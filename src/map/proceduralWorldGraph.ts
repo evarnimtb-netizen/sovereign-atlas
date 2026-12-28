@@ -437,20 +437,23 @@ export function solveCityFootprints<T extends RawCitySeedLike>(
   const layouts: SolvedCityLayout<T>[] = new Array(n);
 
   const baseClusterFor = (tier: number, isCapital: boolean): number => {
-    const base = tier === 0 ? 0.00142 : tier === 1 ? 0.00232 : tier === 2 ? 0.00338 : 0.00442;
-    return isCapital && tier < 3 ? base * 1.08 : base;
+    // Realistic miniature scale (~45% tighter than before) so York, Manchester & Southern Portugal
+    // sit as crisp jewel towns surrounded by wide open countryside rather than covering half a country!
+    const base = tier === 0 ? 0.00078 : tier === 1 ? 0.00124 : tier === 2 ? 0.00172 : 0.00232;
+    return isCapital && tier < 3 ? base * 1.12 : base;
   };
 
   const wallMetricsFor = (clusterScale: number, tier: number, isCoastal: boolean, isCapital: boolean) => {
-    const hasWalls = tier >= 2 || isCapital;
-    // Generous medieval curtain wall diameter so interior cathedral + plaza + intramural townhouses NEVER collide!
+    // Only true Imperial Capitals and Tier-3 Grand Fortified Metropolises receive full stone bastion rings;
+    // regional cities (York, Manchester, Evora, Faro, Bristol) render as compact, organic open historic towns!
+    const hasWalls = tier >= 3 || isCapital;
     const ringMult = isCoastal
-      ? (tier >= 3 ? 2.02 : tier === 2 ? 1.88 : 1.74)
-      : (tier >= 3 ? 2.26 : tier === 2 ? 2.08 : 1.92);
+      ? (tier >= 3 ? 1.96 : 1.80)
+      : (tier >= 3 ? 2.12 : 1.94);
     const wallDiam = hasWalls ? clusterScale * ringMult : 0;
     const wallInnerRad = hasWalls ? wallDiam * 0.455 : clusterScale * 0.72;
     const wallOuterRad = hasWalls ? wallDiam * 0.585 : clusterScale * 0.96;
-    const haloRad = hasWalls ? wallOuterRad + clusterScale * 0.62 : clusterScale * 1.22;
+    const haloRad = hasWalls ? wallOuterRad + clusterScale * 0.52 : clusterScale * 1.05;
     return { hasWalls, wallDiam, wallInnerRad, wallOuterRad, haloRad };
   };
 

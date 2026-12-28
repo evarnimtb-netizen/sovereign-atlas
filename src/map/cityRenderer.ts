@@ -3,6 +3,7 @@ import { getRegimeFlagSpec, type FlagSpec } from '../data/flags.ts';
 import type { LocationNode, StateNode, TerrainKind } from '../types/map.ts';
 import type { LocationPickBuffer } from './pickBuffer.ts';
 import type { RiverRenderer } from './riverRenderer.ts';
+import { resolveVerifiedRealCityCoord } from './realCityCoords.ts';
 import type { CityMeshSeed } from './webglGlobe.ts';
 
 /**
@@ -132,125 +133,6 @@ const ARCH_PALETTE: Record<
     road: '#ccbda0',
   },
 };
-
-/**
- * Real-world geographic coordinates `[lon, lat]` for major European cities & capitals so
- * Dublin sits on Dublin Bay (not central Ireland), Edinburgh on the Firth of Forth,
- * Stockholm on Lake Mälaren, etc., rather than raw polygon centroids.
- */
-const REAL_CITY_COORDS: Readonly<Record<string, readonly [number, number]>> = {
-  dublin: [-6.26, 53.35],
-  edinburgh: [-3.19, 55.95],
-  glasgow: [-4.25, 55.86],
-  belfast: [-5.93, 54.60],
-  cork: [-8.47, 51.90],
-  london: [-0.13, 51.51],
-  stockholm: [18.07, 59.33],
-  gothenburg: [11.97, 57.71],
-  oslo: [10.75, 59.91],
-  christiannia: [10.75, 59.91],
-  bergen: [5.32, 60.39],
-  trondheim: [10.40, 63.43],
-  copenhagen: [12.57, 55.68],
-  helsinki: [24.94, 60.17],
-  reykjavik: [-21.94, 64.15],
-  paris: [2.35, 48.86],
-  marseille: [5.37, 43.30],
-  lyon: [4.84, 45.76],
-  bordeaux: [-0.58, 44.84],
-  toulouse: [1.44, 43.60],
-  nantes: [-1.55, 47.22],
-  strasbourg: [7.75, 48.57],
-  lille: [3.06, 50.63],
-  amsterdam: [4.90, 52.37],
-  rotterdam: [4.48, 51.92],
-  hague: [4.30, 52.08],
-  'the hague': [4.30, 52.08],
-  utrecht: [5.12, 52.09],
-  antwerp: [4.40, 51.22],
-  brussels: [4.35, 50.85],
-  bruges: [3.22, 51.21],
-  ghent: [3.72, 51.05],
-  madrid: [-3.70, 40.42],
-  barcelona: [2.17, 41.39],
-  seville: [-5.98, 37.39],
-  valencia: [-0.38, 39.47],
-  bilbao: [-2.93, 43.26],
-  lisbon: [-9.14, 38.72],
-  porto: [-8.63, 41.16],
-  rome: [12.50, 41.90],
-  venice: [12.32, 45.44],
-  milan: [9.19, 45.46],
-  naples: [14.27, 40.85],
-  genoa: [8.94, 44.41],
-  florence: [11.26, 43.77],
-  turin: [7.69, 45.07],
-  palermo: [13.36, 38.12],
-  bologna: [11.34, 44.49],
-  berlin: [13.40, 52.52],
-  hamburg: [9.99, 53.55],
-  munich: [11.58, 48.14],
-  cologne: [6.96, 50.94],
-  frankfurt: [8.68, 50.11],
-  dresden: [13.74, 51.05],
-  leipzig: [12.37, 51.34],
-  nuremberg: [11.08, 49.45],
-  hanover: [9.74, 52.37],
-  stuttgart: [9.18, 48.78],
-  bremen: [8.80, 53.08],
-  konigsberg: [20.51, 54.71],
-  königsberg: [20.51, 54.71],
-  vienna: [16.37, 48.21],
-  prague: [14.44, 50.08],
-  budapest: [19.04, 47.50],
-  zurich: [8.54, 47.37],
-  zürich: [8.54, 47.37],
-  geneva: [6.14, 46.20],
-  bern: [7.45, 46.95],
-  warsaw: [21.01, 52.23],
-  krakow: [19.94, 50.06],
-  kraków: [19.94, 50.06],
-  gdansk: [18.65, 54.35],
-  gdańsk: [18.65, 54.35],
-  danzig: [18.65, 54.35],
-  breslau: [17.04, 51.11],
-  wroclaw: [17.04, 51.11],
-  riga: [24.11, 56.95],
-  tallinn: [24.75, 59.44],
-  vilnius: [25.28, 54.69],
-  minsk: [27.56, 53.90],
-  moscow: [37.62, 55.75],
-  'st. petersburg': [30.34, 59.93],
-  'saint petersburg': [30.34, 59.93],
-  petersburg: [30.34, 59.93],
-  novgorod: [31.27, 58.52],
-  kiev: [30.52, 50.45],
-  kyiv: [30.52, 50.45],
-  odessa: [30.72, 46.48],
-  kharkiv: [36.23, 49.99],
-  lviv: [24.03, 49.84],
-  constantinople: [28.98, 41.01],
-  istanbul: [28.98, 41.01],
-  athens: [23.73, 37.98],
-  thessaloniki: [22.94, 40.64],
-  izmir: [27.14, 38.42],
-  ankara: [32.86, 39.93],
-  bucharest: [26.10, 44.43],
-  belgrade: [20.45, 44.79],
-  sofia: [23.32, 42.70],
-  zagreb: [15.98, 45.81],
-  sarajevo: [18.41, 43.86],
-  dubrovnik: [18.09, 42.65],
-};
-
-function lookupRealCityCoord(name: string): readonly [number, number] | null {
-  const low = name.trim().toLowerCase();
-  if (REAL_CITY_COORDS[low]) return REAL_CITY_COORDS[low];
-  for (const [k, v] of Object.entries(REAL_CITY_COORDS)) {
-    if (low.includes(k)) return v;
-  }
-  return null;
-}
 
 const ARCH_CODE: Record<ArchStyle, 0 | 1 | 2 | 3 | 4> = {
   mediterranean: 0,
@@ -558,22 +440,19 @@ export class CityRenderer {
 
       // 0. Snap to real-world geographic coordinates if known (Dublin, Edinburgh, Stockholm, etc.)
       let pinnedExact = false;
-      const realCoord = !isSecondary && nameHint ? lookupRealCityCoord(nameHint) : null;
+      const realCoord = !isSecondary && nameHint ? resolveVerifiedRealCityCoord(nameHint, lon0, lat0, 4.5) : null;
       if (realCoord) {
         const [rlon, rlat] = realCoord;
-        // Verify within reasonable distance of the state (~4.5 deg) so homonyms don't teleport across Europe
-        if (Math.hypot((rlon - lon0) * Math.cos(lat0 * DEG2RAD), rlat - lat0) < 4.5) {
-          lon = rlon;
-          lat = rlat;
-          pinnedExact = true;
-          if (coastal && picker) {
-            const anchor = findCoastalAnchor(rlon, rlat, stateId, picker, rivers, rng() * Math.PI * 2);
-            if (anchor && Math.hypot(anchor.lon - rlon, anchor.lat - rlat) < 0.45) {
-              lon = anchor.lon;
-              lat = anchor.lat;
-              coastAngle = anchor.coastAngle;
-              hasPort = true;
-            }
+        lon = rlon;
+        lat = rlat;
+        pinnedExact = true;
+        if (coastal && picker) {
+          const anchor = findCoastalAnchor(rlon, rlat, stateId, picker, rivers, rng() * Math.PI * 2);
+          if (anchor && Math.hypot(anchor.lon - rlon, anchor.lat - rlat) < 0.35) {
+            lon = anchor.lon;
+            lat = anchor.lat;
+            coastAngle = anchor.coastAngle;
+            hasPort = true;
           }
         }
       }
@@ -731,12 +610,10 @@ export class CityRenderer {
       this.primaryByState.set(st.id, s);
     }
 
-    // Secondary satellite towns ONLY inside large sprawling states (`areaKm2 >= 16,000`) and strictly
-    // spaced >= 0.62 deg (~68 km) from every existing settlement so compact regions (Netherlands,
-    // Belgium, Northern Italy, Switzerland, Rhineland) keep 1 crisp jewel town per state with generous
-    // open countryside, polders, windmills, and meadows between towns!
+    // Secondary satellite towns ONLY inside huge sprawling frontier/steppe states (`areaKm2 >= 32,000`)
+    // spaced >= 1.15 deg (~125 km) away so Britain, Portugal, Netherlands, and Italy NEVER crowd into wall-to-wall urban sprawl!
     const candidates = locations
-      .filter((loc) => !loc.isCityState && (stateAreaById.get(loc.stateId) ?? 0) >= 16000)
+      .filter((loc) => !loc.isCityState && (stateAreaById.get(loc.stateId) ?? 0) >= 32000)
       .map((loc) => ({
         loc,
         score:
@@ -748,8 +625,8 @@ export class CityRenderer {
       .sort((a, b) => b.score - a.score);
 
     let secondaryCount = 0;
-    const minSepDegSq = 0.62 * 0.62;
-    for (let i = 0; i < candidates.length && secondaryCount < 85; i++) {
+    const minSepDegSq = 1.15 * 1.15;
+    for (let i = 0; i < candidates.length && secondaryCount < 36; i++) {
       const loc = candidates[i].loc;
       const cosLat = Math.max(0.28, Math.cos(loc.lat * DEG2RAD));
       let tooClose = false;

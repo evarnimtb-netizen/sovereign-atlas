@@ -43,6 +43,7 @@ import {
   type TerrainPackData,
 } from './pickBuffer.ts';
 import { WebGLGlobe } from './webglGlobe.ts';
+import { resolveVerifiedRealCityCoord } from './realCityCoords.ts';
 
 interface PrecomputedArc {
   fromId: number;
@@ -466,6 +467,20 @@ export class GlobeRenderer {
     const europeTerrain = euTerBuf ? parseTerrainPack(euTerBuf, 'ETM1') : null;
     const worldTerrain = wdTerBuf ? parseTerrainPack(wdTerBuf, 'WTM1') : null;
     this.europeTerrain = europeTerrain;
+
+    // Snap major European state anchors (Dublin, Edinburgh, Stockholm, York, Manchester, etc.) to true geographic city coordinates
+    // so 3D cities, map labels, coastal harbors, and road endpoints all converge on the exact real-world city!
+    for (const st of graph.states) {
+      const exact = resolveVerifiedRealCityCoord(st.name, st.lon, st.lat, 4.5);
+      if (exact) {
+        st.lon = exact[0];
+        st.lat = exact[1];
+        const lonR = exact[0] * (Math.PI / 180);
+        const latR = exact[1] * (Math.PI / 180);
+        const cLat = Math.cos(latR);
+        st.centroid3d = [cLat * Math.cos(lonR), cLat * Math.sin(lonR), Math.sin(latR)];
+      }
+    }
 
     this.stateNodes = graph.states;
     this.graphEdges = graph.edges;

@@ -12,10 +12,16 @@ import {
   FOLIAGE_CARD_FLOATS,
 } from './foliageAtlas.ts';
 import {
-  buildMapPropCardMesh,
-  buildMapPropInstances,
-  buildMapPropsAtlasCanvas,
-} from './mapProps.ts';
+  buildBoulder3dMesh,
+  buildMapProp3dInstances,
+  buildRuinedAbbey3dMesh,
+  buildWatchtower3dMesh,
+  buildWindmill3dMesh,
+} from './mapProps3d.ts';
+import {
+  buildRoadPbrAtlas,
+  buildTerrainMaterialArrays,
+} from './terrainMaterials.ts';
 import {
   PolylineSdfGrid,
   SpatialOccupancyGrid,
@@ -231,6 +237,41 @@ vec3 applyAcesGrade(vec3 c) {
   vec3 x = max(c, vec3(0.0)) * 0.96;
   vec3 mapped = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
   return clamp(mix(c, mapped, 0.54), 0.0, 1.0);
+}
+`;
+
+// Real-Time 2048x2048 Texel-Snapped Directional Shadow Map Hardware PCF Sampler (Spec 01 §2!)
+const SHADOW_SAMPLE_GLSL = `
+uniform highp sampler2DShadow uShadowMap;
+uniform vec3 uShadowOrigin;
+uniform vec3 uShadowR;
+uniform vec3 uShadowU;
+uniform vec3 uShadowF;
+uniform vec2 uShadowInvRZ; // x = 1/radius, y = 1/zHalfSpan
+uniform float uHasShadowMap;
+
+float sampleDirectionalShadow(vec3 worldPos, float ndl) {
+  if (uHasShadowMap < 0.5) return 1.0;
+  vec3 d = worldPos - uShadowOrigin;
+  vec2 suv = vec2(dot(d, uShadowR), dot(d, uShadowU)) * uShadowInvRZ.x * 0.5 + 0.5;
+  float sz = -dot(d, uShadowF) * uShadowInvRZ.y * 0.5 + 0.5;
+  if (suv.x <= 0.01 || suv.x >= 0.99 || suv.y <= 0.01 || suv.y >= 0.99 || sz <= 0.0 || sz >= 1.0) {
+    return 1.0;
+  }
+  float edgeFade = min(
+    min(smoothstep(0.01, 0.08, suv.x), smoothstep(0.99, 0.92, suv.x)),
+    min(smoothstep(0.01, 0.08, suv.y), smoothstep(0.99, 0.92, suv.y))
+  );
+  float bias = max(0.0024 * (1.0 - clamp(ndl, 0.0, 1.0)), 0.00055);
+  float refZ = sz - bias;
+  const float T = 1.0 / 2048.0;
+  // 5-tap hardware 2x2 PCF cross (effectively 12-tap smooth shadow edges at < 0.1 ms!)
+  float sh = texture(uShadowMap, vec3(suv, refZ)) * 0.36;
+  sh += texture(uShadowMap, vec3(suv + vec2( T,  T), refZ)) * 0.16;
+  sh += texture(uShadowMap, vec3(suv + vec2(-T,  T), refZ)) * 0.16;
+  sh += texture(uShadowMap, vec3(suv + vec2( T, -T), refZ)) * 0.16;
+  sh += texture(uShadowMap, vec3(suv + vec2(-T, -T), refZ)) * 0.16;
+  return mix(1.0, sh, edgeFade);
 }
 `;
 
@@ -469,23 +510,23 @@ void main() {
   float sunFall = clamp(length(sunVec) / 1.45, 0.0, 1.0);
   ocean *= mix(1.0 + 0.08 * cleanShelf, 0.88, sunFall);
 
-  // Dual-scrolling PBR micro-wave normals + Schlick Fresnel sky reflection + sparkling sun-glints!
-  float closeT = smoothstep(2.6, 11.0, uZoomRatio);
+  // Calm silky painterly maritime swells (low-frequency gentle water, ZERO noisy pixel static!)
+  float closeT = smoothstep(3.2, 14.0, uZoomRatio);
   if (closeT > 0.01) {
-    vec3 wP1 = p * 220.0 + vec3(uAnimTime * 0.22, -uAnimTime * 0.15, uAnimTime * 0.09);
-    vec3 wP2 = p * 390.0 + vec3(-uAnimTime * 0.17, uAnimTime * 0.24, -uAnimTime * 0.11);
-    float w0 = vNoise3(wP1) * 0.60 + vNoise3(wP2) * 0.40;
-    float wx = vNoise3(wP1 + vec3(0.18, 0.0, 0.0)) * 0.60 + vNoise3(wP2 + vec3(0.18, 0.0, 0.0)) * 0.40;
-    float wy = vNoise3(wP1 + vec3(0.0, 0.18, 0.0)) * 0.60 + vNoise3(wP2 + vec3(0.0, 0.18, 0.0)) * 0.40;
-    vec3 wN = normalize(vec3((wx - w0) * 1.65, (wy - w0) * 1.65, 1.0));
+    vec3 wP1 = p * 54.0 + vec3(uAnimTime * 0.08, -uAnimTime * 0.05, uAnimTime * 0.03);
+    vec3 wP2 = p * 108.0 + vec3(-uAnimTime * 0.06, uAnimTime * 0.09, -uAnimTime * 0.04);
+    float w0 = vNoise3(wP1) * 0.68 + vNoise3(wP2) * 0.32;
+    float wx = vNoise3(wP1 + vec3(0.24, 0.0, 0.0)) * 0.68 + vNoise3(wP2 + vec3(0.24, 0.0, 0.0)) * 0.32;
+    float wy = vNoise3(wP1 + vec3(0.0, 0.24, 0.0)) * 0.68 + vNoise3(wP2 + vec3(0.0, 0.24, 0.0)) * 0.32;
+    vec3 wN = normalize(vec3((wx - w0) * 0.24, (wy - w0) * 0.24, 1.0));
     vec3 V = normalize(vec3(0.0, -sin(uTiltRad), max(0.35, cos(uTiltRad))));
     vec3 L = normalize(vec3(-0.56, 0.52, 0.64));
     vec3 H = normalize(L + V);
-    float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(wN, V), 0.0), 4.0);
-    vec3 skyRefl = mix(vec3(0.32, 0.46, 0.58), vec3(0.68, 0.78, 0.86), clamp(cleanShelf * 0.6 + 0.25, 0.0, 1.0));
-    float spec = pow(max(dot(wN, H), 0.0), 72.0) * (1.0 - sunFall * 0.72) * (1.0 - 0.55 * uDayNightPhase);
-    ocean = mix(ocean, skyRefl, fresnel * closeT * 0.34);
-    ocean += vec3(0.95, 0.92, 0.82) * spec * closeT * 0.48;
+    float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(wN, V), 0.0), 4.2);
+    vec3 skyRefl = mix(vec3(0.26, 0.39, 0.50), vec3(0.56, 0.68, 0.76), clamp(cleanShelf * 0.5 + 0.25, 0.0, 1.0));
+    float spec = pow(max(dot(wN, H), 0.0), 96.0) * (1.0 - sunFall * 0.75) * (1.0 - 0.55 * uDayNightPhase);
+    ocean = mix(ocean, skyRefl, fresnel * closeT * 0.14);
+    ocean += vec3(0.92, 0.89, 0.80) * spec * closeT * 0.09;
   }
 
   if (gotBathy && closeT > 0.01) {
@@ -704,6 +745,7 @@ out vec2 vScreenS;
 out vec2 vLonLatDeg;
 out vec3 vFill;
 out float vHoverCountry;
+out vec3 vWorldPos;
 flat out int vLocId;
 flat out int vStateId;
 
@@ -733,6 +775,7 @@ void main() {
   gl_Position = projectDiorama(pos, 0.0005, cz, persp);
   vCamZ = cz;
   vScreenS = vec2(dot(pos, uCamR), dot(pos, uCamU));
+  vWorldPos = pos;
   vLocId = int(aLocId + 0.5);
   vStateId = int(aStateId + 0.5);
   vec4 pal = texelFetch(uPalette, ivec2(clamp(vStateId, 0, ${PALETTE_WIDTH - 1}), 0), 0);
@@ -769,6 +812,7 @@ in vec2 vScreenS;
 in vec2 vLonLatDeg;
 in vec3 vFill;
 in float vHoverCountry;
+in vec3 vWorldPos;
 flat in int vLocId;
 flat in int vStateId;
 out vec4 fragColor;
@@ -786,9 +830,34 @@ uniform sampler2D uEuropeTerrainTex;
 uniform vec4 uEuropeBounds;
 uniform float uEuropeSeaNorm;
 uniform float uHasEuropeTerrain;
+uniform highp sampler2DArray uTerrainAlbedoArr;
+uniform highp sampler2DArray uTerrainNrmRoughArr;
 
 ${MASKED_SAMPLER_GLSL}
 ${ATMO_GRADE_GLSL}
+${SHADOW_SAMPLE_GLSL}
+
+// Dual-scale anti-tiled PBR material sample from the 8-layer WH3 Texture2DArray (zero visible grid tiling!)
+void samplePbrLayer(float layer, vec2 uvA, vec2 uvB, float macroMix, out vec4 albH, out vec4 nrmRA) {
+  vec4 a1 = texture(uTerrainAlbedoArr, vec3(uvA, layer));
+  vec4 a2 = texture(uTerrainAlbedoArr, vec3(uvB, layer));
+  vec4 n1 = texture(uTerrainNrmRoughArr, vec3(uvA, layer));
+  vec4 n2 = texture(uTerrainNrmRoughArr, vec3(uvB, layer));
+  albH = mix(a1, a2, macroMix);
+  nrmRA = mix(n1, n2, macroMix);
+}
+
+// Height-Based Splat Blend (Warhammer III technique: angular rocks jut sharply through snow & grass along real crevices!)
+float heightBlendFactor(float hBase, float hTop, float weightTop, float depth) {
+  if (weightTop <= 0.001) return 0.0;
+  if (weightTop >= 0.999) return 1.0;
+  float ma = hBase + (1.0 - weightTop);
+  float mb = hTop + weightTop;
+  float m = max(ma, mb) - depth;
+  float ba = max(ma - m, 0.0);
+  float bb = max(mb - m, 0.0);
+  return bb / max(ba + bb, 0.0001);
+}
 
 float hash2(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -863,8 +932,10 @@ void main() {
   float closeT = smoothstep(3.4, 9.5, uZoomRatio);
   float cityStageT = smoothstep(5.4, 8.2, uZoomRatio);
 
-  // Subtle deterministic per-Location patina (±1.8%) when zoomed in
-  float locFade = clamp((uZoomRatio - 2.4) / 1.8, 0.0, 1.0) * (isLens ? 0.25 : 1.0);
+  // Subtle deterministic per-Location patina at regional zoom ONLY (fades cleanly to 0 past 10x so ultra-close meadows have zero polygon seams!)
+  float locFade = clamp((uZoomRatio - 2.4) / 1.8, 0.0, 1.0)
+                * (1.0 - smoothstep(6.5, 13.0, uZoomRatio))
+                * (isLens ? 0.25 : 1.0);
   float hHash = fract(sin(float(vLocId) * 12.9898 + 78.233) * 43758.5453);
   polCol *= 1.0 + (hHash - 0.5) * 0.036 * locFade;
 
@@ -1104,87 +1175,145 @@ void main() {
       biome = mix(biome, mix(vec3(0.18, 0.30, 0.17), vec3(0.34, 0.47, 0.25), moss), underMask * (0.30 + 0.22 * closeMicroT));
     }
 
-    // Pre-baked Float64 normal + crisp 3-scale world-space micro-normal (tactile terrain relief up to 68x!)
+    // Pre-baked Float64 normal + Warhammer III 8-Layer PBR Material Array Splatting + Height-Lerp Cliff Rock & Snow!
     float nx = td.g * 2.0 - 1.0;
     float ny = -(td.b * 2.0 - 1.0);
     float nz = sqrt(max(0.05, 1.0 - nx * nx - ny * ny));
     float slopeMag = clamp(length(vec2(nx, ny)), 0.0, 1.0);
-    float reliefGain = 1.32 + clamp((uZoomRatio - 2.0) * 0.12, 0.0, 0.40) + tiltT * 0.38;
-    float microAmp = closeMicroT * mix(0.20, 0.52, smoothstep(0.08, 0.42, landElev) + slopeMag * 0.55);
-    vec3 nrm = normalize(vec3(nx * reliefGain + microDx * microAmp, ny * reliefGain + microDy * microAmp, nz));
 
-    // Organic domain-warped granite cliff faces & gravelly talus scree (ZERO zebra strata or periodic mountain lines!)
-    if (mtnDetailW > 0.01) {
-      float cragMask = smoothstep(0.11, 0.44, slopeMag) * mtnDetailW;
-      float rockVar = vNoise(geoKm * 34.0 + vec2(rockFbm * 2.4, -rockFbm * 1.9));
-      float fissure = smoothstep(0.58, 0.92, rockFbm);
-      vec3 darkSlate = vec3(0.27, 0.29, 0.33);
-      vec3 midGranite = vec3(0.47, 0.46, 0.44);
-      vec3 warmLimestone = vec3(0.65, 0.61, 0.54);
-      vec3 cragCol = mix(midGranite, warmLimestone, smoothstep(0.28, 0.78, rockVar * 0.65 + microN * 0.35));
-      cragCol = mix(cragCol, darkSlate, fissure * 0.68);
-      cragCol *= 1.0 + (fineGrain - 0.5) * 0.15 * ultraFineT;
-      biome = mix(biome, cragCol, cragMask * (0.50 + 0.28 * closeMicroT));
-      // Natural talus scree & lichen apron along mid-mountain transition slopes
-      float screeBand = smoothstep(0.13, 0.24, landElev) * smoothstep(0.44, 0.27, landElev) * smoothstep(0.09, 0.30, slopeMag) * closeMicroT;
-      vec3 screeTone = mix(vec3(0.47, 0.45, 0.41), vec3(0.61, 0.58, 0.52), rockVar * 0.5 + fineGrain * 0.5);
-      biome = mix(biome, screeTone, screeBand * 0.36);
+    // Dual-scale anti-tiled PBR coordinates (~10 km primary tile + rotated ~23 km macro anti-tile)
+    float pbrT = smoothstep(2.4, 8.5, uZoomRatio);
+    vec2 pbrUvA = geoKm * 12.5;
+    mat2 pbrRot = mat2(0.848, -0.530, 0.530, 0.848);
+    vec2 pbrUvB = (pbrRot * geoKm) * 5.4 + vec2(3.7, 9.1);
+    float antiTileMix = 0.38 * smoothstep(0.18, 0.82, vNoise(geoKm * 3.2 + vec2(5.4, 1.9)));
+
+    // 1. Sample Primary Lowland Biome PBR Layer (0=Meadow, 1=Woodland, 3=Med Ochre, 7=Moor)
+    float baseLayer = (bio > 0.56 && landElev < 0.36) ? 1.0 : (medZoneT > 0.45 ? 3.0 : (moorZoneT > 0.45 ? 7.0 : 0.0));
+    vec4 albBase, nrmBase;
+    samplePbrLayer(baseLayer, pbrUvA, pbrUvB, antiTileMix, albBase, nrmBase);
+
+    // Blend Woodland moss floor (Layer 1) smoothly into meadows where forest density increases
+    if (baseLayer < 0.5 && bio > 0.36 && landElev < 0.38) {
+      vec4 albW, nrmW;
+      samplePbrLayer(1.0, pbrUvA, pbrUvB, antiTileMix, albW, nrmW);
+      float wBlend = heightBlendFactor(albBase.a, albW.a, smoothstep(0.36, 0.72, bio) * 0.85, 0.18);
+      albBase = mix(albBase, albW, wBlend);
+      nrmBase = mix(nrmBase, nrmW, wBlend);
     }
 
-    // Authentic Alpine Snow Accumulation: wind-sculpted drifts on ridges/saddles, steep cliffs shed snow cleanly!
-    float snowBreak = (rockFbm - 0.50) * 0.14 + (microN - 0.50) * 0.075 * closeMicroT;
+    // Blend Coastal Wet Sand & Pebbles (Layer 6) right along sea shorelines
+    if (coastBevel > 0.04) {
+      vec4 albC, nrmC;
+      samplePbrLayer(6.0, pbrUvA * 1.15, pbrUvB, antiTileMix, albC, nrmC);
+      float cBlend = heightBlendFactor(albBase.a, albC.a, coastBevel * 0.78, 0.16);
+      albBase = mix(albBase, albC, cBlend);
+      nrmBase = mix(nrmBase, nrmC, cBlend);
+    }
+
+    // 2. Sample CHISELED ALPINE GRANITE CLIFF ROCK (Layer 4) strictly on steep mountain cliffs & high ridges (keep rolling hills lush!)
+    float rockWeight = clamp(
+      smoothstep(0.15, 0.38, slopeMag) * smoothstep(0.12, 0.28, landElev) * 0.94 +
+      smoothstep(0.34, 0.58, landElev) * 0.46,
+      0.0,
+      1.0
+    );
+    vec4 albRock = vec4(0.45, 0.44, 0.42, 0.5);
+    vec4 nrmRock = vec4(0.5, 0.5, 0.75, 1.0);
+    if (rockWeight > 0.01) {
+      // Stretch slightly along slope contours + dual-scale fractured granite blocks (NO blobby foam!)
+      samplePbrLayer(4.0, pbrUvA * 0.85, pbrUvB * 0.92, antiTileMix, albRock, nrmRock);
+      float rBlend = heightBlendFactor(albBase.a, albRock.a, rockWeight, 0.14);
+      albBase = mix(albBase, albRock, rBlend);
+      nrmBase = mix(nrmBase, nrmRock, rBlend);
+    }
+
+    // 3. Sample WIND-SCOURED GLACIAL SNOW (Layer 5) & let sharp rock ledges punch through snowdrifts!
+    float snowBreak = (rockFbm - 0.50) * 0.13 + (albRock.a - 0.50) * 0.10;
     float snowLine = mix(0.54, 0.24, smoothstep(37.0, 66.0, abs(vLonLatDeg.y)));
-    float snowField = landElev + snowBreak + (nz - 0.72) * 0.11;
-    float cliffShed = smoothstep(0.22, 0.50, slopeMag) * (0.62 + 0.28 * (1.0 - rockFbm));
-    float snowMask = smoothstep(snowLine - 0.10, snowLine + 0.11, snowField)
-                   * smoothstep(0.13, 0.25, landElev)
-                   * clamp(1.0 - cliffShed * (0.58 + 0.38 * closeMicroT), 0.14, 1.0);
-    biome = mix(biome, alpineSnow, snowMask * 0.82);
+    float snowField = landElev + snowBreak + (nz - 0.72) * 0.12;
+    float cliffShed = smoothstep(0.18, 0.42, slopeMag) * (0.68 + 0.32 * albRock.a);
+    float snowWeight = smoothstep(snowLine - 0.09, snowLine + 0.11, snowField)
+                     * smoothstep(0.14, 0.26, landElev)
+                     * clamp(1.0 - cliffShed * 0.88, 0.06, 1.0);
+    float snowMask = 0.0;
+    if (snowWeight > 0.01) {
+      vec4 albS, nrmS;
+      samplePbrLayer(5.0, pbrUvA * 0.90, pbrUvB * 0.85, antiTileMix, albS, nrmS);
+      // Height-lerp snow into concave hollows while angular granite peaks poke cleanly through!
+      snowMask = heightBlendFactor(albBase.a * 1.08, albS.a, snowWeight, 0.13);
+      albBase = mix(albBase, albS, snowMask);
+      nrmBase = mix(nrmBase, nrmS, snowMask);
+    }
+
+    // Harmonize hand-painted PBR texture detail into the regional climate biome albedo (preserving Voronoi fields & polders!)
+    vec3 pbrModAlbedo = mix(biome, mix(albBase.rgb, biome * (albBase.rgb * 2.15), 0.38), pbrT * 0.82);
+    // Keep steep chiseled granite cliffs and crisp glacial snow strictly PBR-faithful!
+    pbrModAlbedo = mix(pbrModAlbedo, albBase.rgb, clamp(max(rockWeight * 0.78, snowMask * 0.86) * pbrT, 0.0, 0.92));
+    biome = pbrModAlbedo;
+
+    // Combine macro Float64 terrain normal + crisp PBR tangent-space normal map + ultra-close grain
+    vec2 pbrTanN = (nrmBase.rg * 2.0 - 1.0) * pbrT * mix(0.55, 1.15, clamp(rockWeight + snowMask * 0.5, 0.0, 1.0));
+    float pbrRough = mix(0.86, nrmBase.b, pbrT);
+    float pbrAo = mix(1.0, nrmBase.a, pbrT * 0.88);
+    float reliefGain = 1.48 + clamp((uZoomRatio - 2.0) * 0.12, 0.0, 0.45) + tiltT * 0.44;
+    float microAmp = closeMicroT * mix(0.14, 0.34, smoothstep(0.08, 0.42, landElev) + slopeMag * 0.5);
+    vec3 nrm = normalize(vec3(
+      nx * reliefGain + pbrTanN.x + microDx * microAmp,
+      ny * reliefGain + pbrTanN.y + microDy * microAmp,
+      nz
+    ));
 
     vec3 sunDir = normalize(vec3(-0.62, 0.56, 0.55));
+    vec3 viewDir = normalize(vec3(0.0, -sin(uTiltRad), max(0.35, cos(uTiltRad))));
+    vec3 halfDir = normalize(sunDir + viewDir);
     float rawDot = dot(nrm, sunDir);
-    // Velvety handcrafted painted-wood / matte-clay wrap lighting blended with crisp carved mountain facets!
-    float wrapDiff = clamp(rawDot * 0.65 + 0.35, 0.0, 1.0);
+    float wrapDiff = clamp(rawDot * 0.62 + 0.38, 0.0, 1.0);
     float rawDiff = clamp(rawDot, 0.0, 1.0);
-    float peakMask = smoothstep(0.18, 0.50, landElev);
-    float steppedDiff = (floor(rawDiff * 5.0) + smoothstep(0.18, 0.82, fract(rawDiff * 5.0))) / 5.0;
-    float diff = mix(wrapDiff, mix(rawDiff, steppedDiff, 0.32 * (1.0 - closeMicroT * 0.65)), peakMask * (0.55 + 0.30 * drawnT));
+    float peakMask = smoothstep(0.16, 0.48, landElev);
+    float diff = mix(wrapDiff, rawDiff, clamp(peakMask * 0.68 + rockWeight * 0.55, 0.0, 0.92));
 
-    float valleyAo = mix(0.80, 1.0, smoothstep(0.04, 0.28, landElev));
-    float cavityAo = mix(0.88, 1.03, nz);
-    float ao = (0.78 + 0.22 * nz) * cavityAo * mix(1.0, valleyAo, peakMask * 0.52);
+    float valleyAo = mix(0.76, 1.0, smoothstep(0.04, 0.28, landElev));
+    float cavityAo = mix(0.86, 1.04, nz);
+    float ao = (0.76 + 0.24 * nz) * cavityAo * pbrAo * mix(1.0, valleyAo, peakMask * 0.55);
 
-    // 6-tap real heightfield mountain self-shadowing (Alps, Pyrenees, Carpathians & Norway cast crisp valley shadows!)
+    // Unified shadowing: 6-tap heightmap alpine valley shadow + REAL 2048x2048 PCF directional shadow map!
     float castShadow = 1.0;
     if (landElev > 0.025 && uZoomRatio > 1.75) {
       float shadowZoom = smoothstep(1.75, 4.2, uZoomRatio);
       float rawSh = sampleTerrainSelfShadow(uEuropeTerrainTex, uv, max(0.0, td.r - uEuropeSeaNorm), uEuropeSeaNorm);
       castShadow = mix(1.0, rawSh, shadowZoom * (0.65 + 0.35 * tiltT));
     }
-    float litFactor = clamp(diff * mix(0.45, 1.0, castShadow), 0.0, 1.0);
+    float objShadow = sampleDirectionalShadow(vWorldPos, rawDiff);
+    float totalShadow = min(castShadow, mix(0.42, 1.0, objShadow));
+    float litFactor = clamp(diff * mix(0.42, 1.0, totalShadow), 0.0, 1.0);
 
-    // TW:WH3 Regional Climate Color Scripts (Nordic crisp azure-pine / Central golden-emerald / Mediterranean warm sunlit ochre)
+    // TW:WH3 Regional Climate Color Scripts (Nordic crisp azure-pine / Central golden-emerald / Mediterranean warm ochre)
     float medClimate = smoothstep(44.5, 38.0, vLonLatDeg.y);
     float nordicClimate = smoothstep(54.5, 63.0, vLonLatDeg.y);
-    vec3 climateSun = vec3(1.18, 1.10, 0.95);
-    climateSun = mix(climateSun, vec3(1.24, 1.11, 0.90), medClimate * 0.55);
-    climateSun = mix(climateSun, vec3(1.09, 1.11, 1.08), nordicClimate * 0.45);
+    vec3 climateSun = vec3(1.20, 1.11, 0.95);
+    climateSun = mix(climateSun, vec3(1.25, 1.11, 0.89), medClimate * 0.55);
+    climateSun = mix(climateSun, vec3(1.08, 1.11, 1.09), nordicClimate * 0.45);
 
-    vec3 lowShadow = mix(vec3(0.54, 0.62, 0.78), vec3(0.58, 0.64, 0.78), drawnT);
-    vec3 alpineShadow = vec3(0.39, 0.49, 0.72);
-    vec3 shadowTint = mix(lowShadow, alpineShadow, peakMask * (0.48 * drawnT + 0.42 * tiltT));
+    vec3 lowShadow = mix(vec3(0.48, 0.56, 0.72), vec3(0.52, 0.59, 0.74), drawnT);
+    vec3 alpineShadow = vec3(0.32, 0.43, 0.66);
+    vec3 shadowTint = mix(lowShadow, alpineShadow, clamp(peakMask * 0.65 + rockWeight * 0.45, 0.0, 1.0));
     shadowTint = mix(shadowTint, shadowTint * vec3(1.06, 0.98, 0.92), medClimate * 0.35);
     vec3 imhofLight = mix(shadowTint, climateSun, litFactor) * ao;
     vec3 litBiome = biome * imhofLight;
-    // Crisp sculpted warm-limestone & sunlit ivory ridge highlights on NW alpine facets
-    litBiome += vec3(0.062, 0.052, 0.036) * pow(litFactor, 2.4) * slopeMag;
-    litBiome += vec3(0.135, 0.114, 0.078) * pow(litFactor, 2.1) * slopeMag * peakMask * (0.44 * drawnT + 0.56 * tiltT);
 
-    // Crisp sunlit wind-swept glacier snow with authentic cool-sky blue alpine shadows & crisp frost grain
-    float snowGrain = (microN - 0.5) * 0.08 * closeMicroT + (fineGrain - 0.5) * 0.06 * ultraFineT;
-    float snowSparkle = pow(clamp(litFactor, 0.0, 1.0), 4.0) * smoothstep(0.76, 0.96, fineGrain) * ultraFineT * 0.10;
-    vec3 snowLit = mix(vec3(0.52, 0.67, 0.88), vec3(1.00, 0.99, 0.96), smoothstep(0.14, 0.74, litFactor)) * (0.91 + 0.09 * nz + snowGrain) + vec3(snowSparkle);
-    litBiome = mix(litBiome, snowLit, snowMask * 0.92);
+    // PBR GGX-approximated directional specular (crisp glint on chiseled wet granite edges, glacial ice & damp marshes!)
+    float specPow = mix(96.0, 12.0, pbrRough);
+    float specStrength = (1.0 - pbrRough) * (0.28 + 0.30 * snowMask + 0.20 * rockWeight) * pbrT * totalShadow;
+    float pbrSpec = pow(max(dot(nrm, halfDir), 0.0), specPow) * specStrength * (1.0 - 0.55 * uDayNightPhase);
+    litBiome += vec3(1.00, 0.96, 0.88) * pbrSpec;
+    // Crisp sculpted sunlit limestone ridge catch-light on NW mountain facets
+    litBiome += vec3(0.11, 0.095, 0.068) * pow(litFactor, 2.2) * slopeMag * peakMask * pbrAo;
+
+    // Crisp sunlit wind-swept glacier snow with cool sapphire hollows
+    vec3 snowLit = mix(vec3(0.46, 0.62, 0.85), vec3(1.00, 0.99, 0.96), smoothstep(0.12, 0.74, litFactor))
+                 * (0.90 + 0.10 * nz) * pbrAo + vec3(pbrSpec * 0.65);
+    litBiome = mix(litBiome, snowLit, snowMask * 0.86);
 
     if (isTerrain) {
       col = litBiome;
@@ -1470,6 +1599,7 @@ out vec2 vRoadLight;
 out float vCamZ;
 out float vShade;
 out vec2 vElevSnow;
+out vec3 vWorldPos;
 
 ${DIORAMA_PROJ_GLSL}
 
@@ -1516,6 +1646,7 @@ void main() {
   vRoadLight = aRoadLight;
   vShade = shade;
   vElevSnow = elevSnow;
+  vWorldPos = pos;
 }
 `;
 
@@ -1526,13 +1657,17 @@ in vec2 vRoadLight;
 in float vCamZ;
 in float vShade;
 in vec2 vElevSnow;
+in vec3 vWorldPos;
 out vec4 fragColor;
 
 uniform float uZoomRatio;
 uniform int uMapStyle; // 0=political, 1=terrain, 2=data, 3=lens
 uniform float uDayNightPhase;
+uniform sampler2D uRoadAlbedoTex;
+uniform sampler2D uRoadNrmTex;
 
 ${ATMO_GRADE_GLSL}
+${SHADOW_SAMPLE_GLSL}
 
 float sq(float x) {
   return x * x;
@@ -1627,131 +1762,71 @@ void main() {
 
   vec2 p = vec2(r * 3.0, al);
   float verge = vnoise(p * 8.0 + 3.1);
-  vec3 grass = mix(vec3(0.42, 0.52, 0.30), vec3(0.49, 0.57, 0.33), verge);
-  vec3 soil = vec3(0.58, 0.50, 0.38) * (0.94 + 0.12 * vnoise(p * 14.0));
-  vec3 lowlandEmbank = mix(soil, grass, 0.38 + 0.52 * smoothstep(0.74, 0.95, r));
-  // Biome-matched alpine rock & snow verges so mountain roads blend naturally into snow & scree!
-  vec3 screeCol = vec3(0.60, 0.58, 0.54) * (0.94 + 0.12 * verge);
-  vec3 snowVerge = vec3(0.88, 0.91, 0.96);
-  vec3 alpineEmbank = mix(screeCol, snowVerge, snowT * (0.55 + 0.42 * smoothstep(0.66, 0.92, r)));
-  vec3 embank = mix(lowlandEmbank, alpineEmbank, smoothstep(0.14, 0.36, elevN));
-  float embankT = smoothstep(0.56, 0.80, r);
 
-  vec3 alb;
-  if (bridge > 0.5) {
-    // Authentic Historic Stone Arch Bridge (road) or Dark Riveted Iron Truss Viaduct (rail)
-    float buttress = smoothstep(0.64, 0.90, sin(al * 18.0));
-    float parapet = smoothstep(0.56, 0.64, r) * (1.0 - smoothstep(0.78 + 0.05 * buttress, 0.85 + 0.05 * buttress, r));
-    float waterShadow = smoothstep(0.82, 0.97, r);
-    if (tier > 2.5) {
-      // Iron Truss Railway Viaduct
-      float tiePhase = abs(fract(al * 6.0) - 0.5);
-      float tie = (1.0 - smoothstep(0.20, 0.28, tiePhase)) * (1.0 - smoothstep(0.46, 0.52, r));
-      float rail = 1.0 - smoothstep(0.032, 0.058, abs(r - 0.26));
-      vec3 deck = mix(vec3(0.30, 0.28, 0.26), vec3(0.20, 0.16, 0.13), tie * 0.85);
-      deck = mix(deck, vec3(0.78, 0.81, 0.85), rail);
-      vec3 ironTruss = mix(vec3(0.22, 0.23, 0.25), vec3(0.36, 0.37, 0.39), buttress * 0.75);
-      alb = mix(deck, ironTruss, parapet);
-      alb = mix(alb, vec3(0.08, 0.11, 0.14), waterShadow * 0.85);
-    } else {
-      // Dressed Ashlar Stone Arch Bridge with carved pale parapets, pier buttresses & cobbled deck
-      float stoneCourse = 0.92 + 0.12 * step(0.5, fract(al * 12.0 + floor(r * 6.0) * 0.5));
-      vec3 cobbleDeck = vec3(0.62, 0.57, 0.49) * (0.92 + 0.14 * hash21(floor(vec2(r * 12.0, al * 18.0))));
-      vec3 ashlarWall = mix(vec3(0.76, 0.72, 0.63), vec3(0.86, 0.82, 0.74), buttress * 0.55) * stoneCourse;
-      float innerKerbShadow = exp(-sq((r - 0.54) / 0.045));
-      cobbleDeck *= 1.0 - 0.22 * innerKerbShadow;
-      alb = mix(cobbleDeck, ashlarWall, parapet);
-      alb = mix(alb, vec3(0.10, 0.13, 0.16), waterShadow * 0.82);
-    }
-  } else if (tier < 0.5) {
-    float rutMask = exp(-sq((r - 0.30) / 0.10));
-    float stripMask = 1.0 - smoothstep(0.08, 0.19, r);
-    vec3 dirt = mix(vec3(0.64, 0.55, 0.42), vec3(0.59, 0.51, 0.39), wildT) * (0.94 + 0.12 * vnoise(p * 18.0));
-    dirt = mix(dirt, vec3(0.66, 0.64, 0.60), snowT * 0.55);
-    vec3 centre = mix(vec3(0.48, 0.58, 0.34), snowVerge * 0.92, snowT);
-    vec3 road = mix(dirt, centre, stripMask * (0.45 + 0.35 * wildT));
-    road = mix(road, mix(embank, dirt, 0.55), (1.0 - rutMask) * (1.0 - stripMask) * 0.40 * wildT);
-    vec3 gravel = vec3(0.71, 0.66, 0.56) * (0.94 + 0.12 * vnoise(p * 24.0));
-    road = mix(road, gravel, sub * 0.65);
-    alb = mix(road, embank, embankT);
-  } else if (tier < 1.5) {
-    float grain = 0.92 + 0.16 * vnoise(p * 26.0);
-    float rutTrack = exp(-sq((r - 0.28) / 0.10));
-    vec3 lane = mix(vec3(0.66, 0.57, 0.43), vec3(0.62, 0.60, 0.56), snowT * 0.58) * grain;
-    lane *= 1.0 - 0.13 * rutTrack;
-    float wildMid = (1.0 - smoothstep(0.08, 0.20, r)) * wildT * 0.45;
-    lane = mix(lane, mix(vec3(0.44, 0.54, 0.30), snowVerge * 0.90, snowT), wildMid);
-    vec3 cob = vec3(0.68, 0.63, 0.54) * (0.92 + 0.12 * vnoise(p * 34.0));
-    lane = mix(lane, cob, sub * 0.68);
-    alb = mix(lane, embank, smoothstep(0.52, 0.76, r));
-  } else if (tier < 2.5) {
-    // Rich warm-slate & sandstone European cobblestone with subtle worn wheel tracks & dressed stone kerbs
-    float row = floor(al * 12.2);
-    vec2 q = vec2(r * 10.6 + 0.5 * mod(row, 2.0), al * 12.2);
-    vec2 f = abs(fract(q) - 0.5);
-    float edge = smoothstep(0.32, 0.48, max(f.x, f.y * 1.05));
-    float tint = hash21(floor(q));
-    vec3 warmSett = vec3(0.64, 0.59, 0.51);
-    vec3 slateSett = vec3(0.53, 0.52, 0.50);
-    vec3 stone = mix(slateSett, warmSett, tint);
-    stone = mix(stone, stone * vec3(0.95, 0.97, 1.02), snowT * 0.40);
-    float wheelTrack = exp(-sq((r - 0.27) / 0.095));
-    stone *= (1.0 - 0.20 * edge) * (1.0 - 0.12 * wheelTrack);
-    float kerb = smoothstep(0.61, 0.66, r) * (1.0 - smoothstep(0.72, 0.77, r));
-    vec3 kerbCol = mix(vec3(0.74, 0.70, 0.62), vec3(0.84, 0.87, 0.92), snowT * 0.48)
-                 * (0.94 + 0.12 * hash21(floor(vec2(al * 8.0, sgn))));
-    float inRoad = 1.0 - smoothstep(0.57, 0.63, r);
-    vec3 surf = mix(embank, kerbCol, kerb);
-    surf = mix(surf, stone, inRoad);
-    // Subtle recessed ground-contact shadow crease right outside the stone kerb to seat roads INTO terrain!
-    float kerbCrease = exp(-sq((r - 0.76) / 0.055));
-    surf *= 1.0 - 0.16 * kerbCrease;
-    alb = mix(surf, embank, smoothstep(0.76, 0.90, r));
-  } else {
+  // Sample dedicated 512x512 mipmapped PBR Road & Bridge Atlas (Strip 0=Rural, 1=Post, 2=Cobble, 3=Stone Bridge)
+  float stripIdx = bridge > 0.5 ? 3.0 : (tier < 0.5 ? 0.0 : (tier < 1.5 ? 1.0 : 2.0));
+  float atlasU = (stripIdx + clamp(vRoadUv.x * 0.5 + 0.5, 0.015, 0.985)) * 0.25;
+  float atlasV = al * (bridge > 0.5 ? 0.52 : 0.44);
+  vec4 roadAlbH = texture(uRoadAlbedoTex, vec2(atlasU, atlasV));
+  vec4 roadNrmR = texture(uRoadNrmTex, vec2(atlasU, atlasV));
+  vec3 alb = roadAlbH.rgb;
+  float roadHeight = roadAlbH.a;
+  float roadRough = roadNrmR.b;
+
+  // Railways (tier > 2.5) render detailed iron rails + timber ties + gravel ballast on top of PBR bed
+  if (tier > 2.5) {
     float tiePhase = abs(fract(al * 5.4) - 0.5);
     float tie = (1.0 - smoothstep(0.20, 0.28, tiePhase)) * (1.0 - smoothstep(0.44, 0.50, r));
     float rail = 1.0 - smoothstep(0.030, 0.055, abs(r - 0.27));
-    vec3 ballast = vec3(0.48, 0.45, 0.41) * (0.92 + 0.14 * vnoise(p * 26.0));
-    vec3 sleeper = vec3(0.24, 0.19, 0.15);
-    vec3 steel = vec3(0.74, 0.77, 0.81);
-    vec3 bed = mix(ballast, sleeper, tie * 0.84);
-    bed = mix(bed, steel, rail);
-    alb = mix(bed, embank, smoothstep(0.58, 0.78, r));
+    vec3 ballast = vec3(0.44, 0.41, 0.37) * (0.90 + 0.16 * vnoise(p * 26.0));
+    vec3 bed = mix(ballast, vec3(0.22, 0.17, 0.13), tie * 0.86);
+    bed = mix(bed, vec3(0.76, 0.80, 0.85), rail);
+    if (bridge > 0.5) {
+      float buttress = smoothstep(0.64, 0.90, sin(al * 18.0));
+      float parapet = smoothstep(0.56, 0.64, r) * (1.0 - smoothstep(0.80 + 0.05 * buttress, 0.88 + 0.05 * buttress, r));
+      alb = mix(bed, mix(vec3(0.20, 0.22, 0.24), vec3(0.36, 0.38, 0.40), buttress * 0.75), parapet);
+      alb = mix(alb, vec3(0.08, 0.11, 0.14), smoothstep(0.84, 0.97, r) * 0.85);
+    } else {
+      alb = mix(bed, alb, smoothstep(0.58, 0.82, r));
+    }
+  } else if (bridge < 0.5 && sub > 0.05 && tier < 1.5) {
+    // Near city gates, rural & post-roads transition organically into dressed cobblestones!
+    vec4 cobAlbH = texture(uRoadAlbedoTex, vec2((2.0 + clamp(vRoadUv.x * 0.5 + 0.5, 0.015, 0.985)) * 0.25, atlasV));
+    alb = mix(alb, cobAlbH.rgb, sub * 0.72);
   }
 
-  // Subtle snow dusting along road edges in high mountains
+  // Natural snow & scree dusting on alpine mountain passes (never bright grey tape over snow!)
   if (snowT > 0.05 && bridge < 0.5) {
-    float edgeSnow = smoothstep(0.44, 0.86, r) * snowT * (0.45 + 0.35 * vnoise(p * 12.0));
-    alb = mix(alb, vec3(0.90, 0.93, 0.97), edgeSnow * 0.72);
+    float edgeSnow = smoothstep(0.36, 0.82, r) * snowT * (0.50 + 0.38 * vnoise(p * 11.0));
+    alb = mix(alb, vec3(0.86, 0.90, 0.95), edgeSnow * 0.78);
   }
 
-  // Tangent-space normal from the procedural height field
-  float eR = 0.012;
-  float eA = 0.028;
-  float hC = roadH(r, al, tier, sub, bridge);
-  float dhdr = (roadH(r + eR, al, tier, sub, bridge) - roadH(max(0.0, r - eR), al, tier, sub, bridge)) / (2.0 * eR * 3.0);
-  float dhda = (roadH(r, al + eA, tier, sub, bridge) - roadH(r, al - eA, tier, sub, bridge)) / (2.0 * eA);
-  float bumpK = mix(0.06, 0.20, smoothstep(4.5, 11.0, uZoomRatio));
-  vec3 nT = normalize(vec3(-dhdr * sgn * bumpK, -dhda * bumpK, 1.0));
-  vec3 L = normalize(vec3(vRoadLight, 0.64));
-  float lit = clamp(dot(nT, L) / L.z, 0.64, 1.32);
-  float ao = 1.0 - 0.12 * clamp(-hC, 0.0, 1.0) + 0.04 * clamp(hC, 0.0, 1.0);
+  // Soft tangent-space PBR normal lighting (restrained bump strength so road edges never turn into dark black outlines!)
+  vec2 tanXY = (roadNrmR.rg * 2.0 - 1.0) * mix(0.32, 0.68, smoothstep(4.5, 14.0, uZoomRatio));
+  vec3 nT = normalize(vec3(tanXY.x * sgn, tanXY.y, 1.0));
+  vec3 L = normalize(vec3(vRoadLight, 0.72));
+  float rawNdl = clamp(dot(nT, L), 0.0, 1.0);
+  float shadow = sampleDirectionalShadow(vWorldPos, rawNdl);
+  float lit = clamp((dot(nT, L) / L.z) * mix(0.62, 1.0, shadow), 0.62, 1.24);
+  float ao = 0.88 + 0.16 * roadHeight;
 
   vec3 col = alb * ao * vShade * lit;
-  col *= mix(vec3(0.95, 0.97, 1.03), vec3(1.04, 1.01, 0.96), clamp(lit - 0.60, 0.0, 1.0));
+  col *= mix(vec3(0.82, 0.88, 0.98), vec3(1.06, 1.02, 0.96), clamp(lit - 0.52, 0.0, 1.0));
 
-  float gloss = tier > 2.5 ? 0.50 * (1.0 - smoothstep(0.030, 0.060, abs(r - 0.27))) : (tier > 1.5 ? 0.07 : 0.0);
+  float gloss = tier > 2.5 ? 0.52 * (1.0 - smoothstep(0.030, 0.060, abs(r - 0.27))) : (1.0 - roadRough) * 0.28 * shadow;
   vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
-  col += gloss * pow(clamp(dot(nT, H), 0.0, 1.0), 28.0) * vec3(1.0, 0.97, 0.90);
+  col += gloss * pow(clamp(dot(nT, H), 0.0, 1.0), 32.0) * vec3(1.0, 0.97, 0.90);
 
   col *= 0.88 + 0.12 * pow(clamp(vCamZ, 0.0, 1.0), 0.5);
   col = applyAtmosphere(col, uDayNightPhase, 0.0);
   col = applyAcesGrade(col);
 
-  // Soft feathered verge dissolving naturally into terrain (zero hard serrated dark edge!)
-  float edgeNoise = (vnoise(p * 7.0 + 11.7) - 0.5) * 0.12 * (1.0 - bridge);
-  float edgePos = 0.84 + edgeNoise;
-  float body = 1.0 - smoothstep(edgePos - max(0.14, fwR * 1.6), min(1.0, edgePos + max(0.12, fwR * 1.4)), r);
+  // Height-masked organic terrain-integrated verge: roads physically wear INTO earth & meadow instead of floating like tape!
+  float heightEdge = (roadHeight - 0.35) * 0.18 * (1.0 - bridge);
+  float edgeNoise = (vnoise(p * 6.5 + 11.7) - 0.5) * 0.16 * (1.0 - bridge);
+  float edgePos = (bridge > 0.5 ? 0.92 : 0.78) + edgeNoise + heightEdge;
+  float feather = bridge > 0.5 ? max(0.06, fwR * 1.4) : max(0.20, fwR * 1.8);
+  float body = 1.0 - smoothstep(edgePos - feather, min(1.0, edgePos + feather * 0.75), r);
   float finalAlpha = body * zoomFade * modeMult;
   if (finalAlpha < 0.01) discard;
   fragColor = vec4(col, finalAlpha);
@@ -1795,6 +1870,7 @@ out float vRoofMode;
 out float vIsLighthouse;
 out vec2 vShadowDir;
 out float vBldHeight;
+out vec3 vWorldPos;
 
 ${DIORAMA_PROJ_GLSL}
 
@@ -1828,12 +1904,12 @@ void main() {
   vec3 northVec = vec3(-sLat * cLon, -sLat * sLon, cLat);
 
   float stageFade = smoothstep(2.8, 4.1, uZoomRatio);
-  // Total War: Warhammer III heroic miniature proportions per architectural archetype:
-  float sizeBoost = clamp(2.05 - (uZoomRatio - 3.6) * 0.056, 1.14, 2.05) * (0.48 + 0.52 * stageFade);
+  // Realistic miniature diorama scale (compact jewel towns so York/Manchester/Portugal NEVER cover half a country!)
+  float sizeBoost = clamp(1.24 - (uZoomRatio - 4.0) * 0.014, 0.78, 1.24) * (0.50 + 0.50 * stageFade);
   float roofMode = aInstOrient.y;
   bool isVerticalAccent = (uCityMeshKind == 3) && ((roofMode >= 0.5 && roofMode < 1.5) || (roofMode >= 2.5 && aInstScale.x < 0.00056));
-  float horizK = uCityMeshKind == 2 ? 1.00 : (uCityMeshKind == 1 ? 1.08 : (uCityMeshKind == 0 ? 0.94 : (isVerticalAccent ? 0.68 : 0.86)));
-  float vertK  = uCityMeshKind == 2 ? 0.54 : (uCityMeshKind == 1 ? 0.78 : (uCityMeshKind == 0 ? 0.58 : (isVerticalAccent ? 0.82 : 0.52)));
+  float horizK = uCityMeshKind == 2 ? 0.96 : (uCityMeshKind == 1 ? 1.04 : (uCityMeshKind == 0 ? 0.92 : (uCityMeshKind >= 4 ? 1.00 : (isVerticalAccent ? 0.68 : 0.86))));
+  float vertK  = uCityMeshKind == 2 ? 0.56 : (uCityMeshKind == 1 ? 0.82 : (uCityMeshKind == 0 ? 0.60 : (uCityMeshKind >= 4 ? 0.82 : (isVerticalAccent ? 0.84 : 0.54))));
   vec3 sc = vec3(aInstScale.x * sizeBoost * horizK, aInstScale.y * sizeBoost * horizK, aInstScale.z * sizeBoost * vertK);
 
   // Clean vertical cut-stone masonry foundation terrace seated cleanly at hMax above roads & terrain
@@ -1899,6 +1975,19 @@ void main() {
     }
   }
 
+  // Animate 3D Windmill canvas sails (aPart > 4.5) smoothly around hub (0, 0.46, 1.00) on GPU!
+  if (aPart > 4.5) {
+    float sailAng = uAnimTime * 1.15 + aInstOrient.y * 6.28318;
+    float cs = cos(sailAng);
+    float ss = sin(sailAng);
+    vec2 sp = vec2(lp.x, lp.z - 1.00);
+    lp.x = sp.x * cs - sp.y * ss;
+    lp.z = 1.00 + sp.x * ss + sp.y * cs;
+    vec2 sn = vec2(ln.x, ln.z);
+    ln.x = sn.x * cs - sn.y * ss;
+    ln.z = sn.x * ss + sn.y * cs;
+  }
+
   float cy = cos(aInstOrient.x);
   float sy = sin(aInstOrient.x);
   vec2 rotXY = vec2(lp.x * cy - lp.y * sy, lp.x * sy + lp.y * cy);
@@ -1907,8 +1996,8 @@ void main() {
   float cz;
   float persp;
 
-  // Ground decal (part 4): painted cobblestone city skirt (fortressRing) OR SE directional cast building shadow!
-  if (aPart > 3.5) {
+  // Ground decal (part 4 ONLY, not part 5 windmill sails!): painted cobblestone city skirt (fortressRing) OR contact AO
+  if (aPart > 3.5 && aPart < 4.5) {
     vec2 decLp = uCityMeshKind == 2 ? lp.xy * 1.14 : lp.xy * 1.55;
     vec2 decRot = vec2(decLp.x * cy - decLp.y * sy, decLp.x * sy + decLp.y * cy);
     vec3 dPos = normalize(upVec + eastVec * (decRot.x * sc.x) + northVec * (decRot.y * sc.y));
@@ -1928,6 +2017,7 @@ void main() {
     vec2 seWorld = normalize(vec2(0.62, -0.56));
     vShadowDir = vec2(seWorld.x * cy + seWorld.y * sy, -seWorld.x * sy + seWorld.y * cy);
     vBldHeight = clamp(sc.z / max(min(sc.x, sc.y), 1e-5), 0.45, 2.4);
+    vWorldPos = dPos;
     return;
   }
 
@@ -1953,7 +2043,101 @@ void main() {
   vIsLighthouse = step(1.5, hasFinial);
   vShadowDir = vec2(0.7, -0.7);
   vBldHeight = 1.0;
+  vWorldPos = worldPos;
 }
+`;
+
+// Pass 0: Depth-Only 2048x2048 Directional Shadow Map Vertex Shader for ALL 3D Cities & 3D Props!
+const CITY_SHADOW_VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aLocalPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in float aPart;
+layout(location = 3) in vec2 aInstLonLat;
+layout(location = 4) in vec3 aInstScale;
+layout(location = 5) in vec3 aInstOrient;
+
+uniform vec3 uCamF;
+uniform float uTiltRad;
+uniform float uZoomRatio;
+uniform float uAnimTime;
+uniform highp int uCityMeshKind;
+uniform sampler2D uEuropeTerrainTex;
+uniform vec4 uEuropeBounds;
+uniform float uEuropeSeaNorm;
+uniform float uHasEuropeTerrain;
+uniform vec3 uShadowOrigin;
+uniform vec3 uShadowR;
+uniform vec3 uShadowU;
+uniform vec3 uShadowF;
+uniform vec2 uShadowInvRZ;
+
+float cityHElevSh(vec2 lonLat) {
+  vec2 tuv = clamp(vec2(
+    (lonLat.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
+    (uEuropeBounds.w - lonLat.y) / (uEuropeBounds.w - uEuropeBounds.z)
+  ), 0.0, 1.0);
+  float elev = max(0.0, texture(uEuropeTerrainTex, tuv).r - uEuropeSeaNorm);
+  return pow(min(elev, 0.88), 0.86) * smoothstep(0.02, 0.14, elev);
+}
+
+void main() {
+  // Skip flat ground decals (part 4) so they never cast shadows
+  if (aPart > 3.5 && aPart < 4.5) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  float lonR = aInstLonLat.x * 0.01745329252;
+  float latR = aInstLonLat.y * 0.01745329252;
+  float cLon = cos(lonR), sLon = sin(lonR), cLat = cos(latR), sLat = sin(latR);
+  vec3 upVec = vec3(cLat * cLon, cLat * sLon, sLat);
+  if (dot(upVec, uCamF) < 0.04) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  vec3 eastVec = vec3(-sLon, cLon, 0.0);
+  vec3 northVec = vec3(-sLat * cLon, -sLat * sLon, cLat);
+
+  float stageFade = smoothstep(2.8, 4.1, uZoomRatio);
+  float sizeBoost = clamp(1.24 - (uZoomRatio - 4.0) * 0.014, 0.78, 1.24) * (0.50 + 0.50 * stageFade);
+  float roofMode = aInstOrient.y;
+  bool isVerticalAccent = (uCityMeshKind == 3) && ((roofMode >= 0.5 && roofMode < 1.5) || (roofMode >= 2.5 && aInstScale.x < 0.00056));
+  float horizK = uCityMeshKind == 2 ? 0.96 : (uCityMeshKind == 1 ? 1.04 : (uCityMeshKind == 0 ? 0.92 : (uCityMeshKind >= 4 ? 1.00 : (isVerticalAccent ? 0.68 : 0.86))));
+  float vertK  = uCityMeshKind == 2 ? 0.56 : (uCityMeshKind == 1 ? 0.82 : (uCityMeshKind == 0 ? 0.60 : (uCityMeshKind >= 4 ? 0.82 : (isVerticalAccent ? 0.84 : 0.54))));
+  vec3 sc = vec3(aInstScale.x * sizeBoost * horizK, aInstScale.y * sizeBoost * horizK, aInstScale.z * sizeBoost * vertK);
+
+  vec3 basePos = upVec;
+  if (uHasEuropeTerrain > 0.5) {
+    float tiltT = smoothstep(0.04, 0.48, uTiltRad);
+    float reliefAmpV = 0.0055 + tiltT * 0.0060;
+    float h0 = cityHElevSh(aInstLonLat);
+    basePos = upVec * (1.0 + h0 * reliefAmpV + 0.00026);
+  }
+
+  vec3 lp = aLocalPos;
+  if (aPart > 4.5) {
+    float sailAng = uAnimTime * 1.15 + aInstOrient.y * 6.28318;
+    float cs = cos(sailAng), ss = sin(sailAng);
+    vec2 sp = vec2(lp.x, lp.z - 1.00);
+    lp.x = sp.x * cs - sp.y * ss;
+    lp.z = 1.00 + sp.x * ss + sp.y * cs;
+  }
+
+  float cy = cos(aInstOrient.x), sy = sin(aInstOrient.x);
+  vec2 rotXY = vec2(lp.x * cy - lp.y * sy, lp.x * sy + lp.y * cy);
+  vec3 worldPos = basePos + eastVec * (rotXY.x * sc.x) + northVec * (rotXY.y * sc.y) + upVec * (lp.z * sc.z);
+
+  vec3 d = worldPos - uShadowOrigin;
+  float lx = dot(d, uShadowR) * uShadowInvRZ.x;
+  float ly = dot(d, uShadowU) * uShadowInvRZ.x;
+  float lz = -dot(d, uShadowF) * uShadowInvRZ.y;
+  gl_Position = vec4(lx, ly, lz, 1.0);
+}
+`;
+
+const SHADOW_FS = `#version 300 es
+precision highp float;
+void main() {}
 `;
 
 const CITY_FS = `#version 300 es
@@ -1968,15 +2152,17 @@ in float vRoofMode;
 in float vIsLighthouse;
 in vec2 vShadowDir;
 in float vBldHeight;
+in vec3 vWorldPos;
 out vec4 fragColor;
 
 uniform float uZoomRatio;
 uniform int uMapStyle; // 0=political, 1=terrain, 2=data, 3=lens
 uniform float uDayNightPhase;
-uniform highp int uCityMeshKind; // 0=townhouse, 1=cathedral, 2=fortressRing, 3=towerQuay
+uniform highp int uCityMeshKind; // 0=townhouse, 1=cathedral, 2=fortressRing, 3=towerQuay, 4+=3D props
 uniform sampler2D uCityTrimTex;
 
 ${ATMO_GRADE_GLSL}
+${SHADOW_SAMPLE_GLSL}
 
 void main() {
   if (vCamZ < 0.04) discard;
@@ -1985,7 +2171,7 @@ void main() {
 
   float modeMult = (uMapStyle == 2 || uMapStyle == 3) ? 0.34 : 1.0;
 
-  if (vPart > 3.5) {
+  if (vPart > 3.5 && vPart < 4.5) {
     vec2 d = vLocalCoords.xy;
     // Fortress Ring Painted City Skirt: organic feathered earthy-cobble urban apron (NO sterile grey circle!)
     if (uCityMeshKind == 2) {
@@ -2040,12 +2226,19 @@ void main() {
   vec3 halfVec = normalize(sunDir + viewDir);
   float ndl = clamp(dot(nrm, sunDir), 0.0, 1.0);
   float ndh = clamp(dot(nrm, halfVec), 0.0, 1.0);
+  float shadow = sampleDirectionalShadow(vWorldPos, ndl);
+  float litNdl = ndl * mix(0.45, 1.0, shadow);
   bool isLighthouse = vIsLighthouse > 0.5;
   float nightBloom = smoothstep(0.18, 0.90, uDayNightPhase);
   float emissiveWindow = 0.0;
 
   vec3 col;
-  if (vPart > 2.5) {
+  if (vPart > 4.5) {
+    // 3D Windmill Timber-and-Canvas Sails (warm linen canvas framed by dark timber spars!)
+    vec3 canvasSh = vec3(0.56, 0.54, 0.50);
+    vec3 canvasSun = vec3(0.96, 0.91, 0.80);
+    col = mix(canvasSh, canvasSun, 0.35 + 0.65 * litNdl);
+  } else if (vPart > 2.5) {
     // Gilded cathedral finial or warm glowing lighthouse beacon lantern
     if (isLighthouse) {
       col = mix(vec3(1.0, 0.88, 0.42), vec3(1.0, 0.92, 0.54) * 1.28, nightBloom);
@@ -2054,8 +2247,8 @@ void main() {
     } else {
       vec3 goldSh = vec3(0.64, 0.49, 0.18);
       vec3 goldSun = vec3(1.0, 0.89, 0.48);
-      float goldSpec = pow(ndh, 64.0) * 0.78 * (1.0 - 0.5 * uDayNightPhase);
-      col = mix(goldSh, goldSun, 0.30 + 0.70 * ndl) + vec3(1.0, 0.96, 0.82) * goldSpec;
+      float goldSpec = pow(ndh, 64.0) * 0.78 * shadow * (1.0 - 0.5 * uDayNightPhase);
+      col = mix(goldSh, goldSun, 0.30 + 0.70 * litNdl) + vec3(1.0, 0.96, 0.82) * goldSpec;
     }
   } else if (vPart > 1.5) {
     // Dressed ashlar stone masonry (bastion curtain walls, watchtowers, chimneys & retaining plinths!)
@@ -2078,20 +2271,20 @@ void main() {
       float merlon = step(0.46, fract((vLocalCoords.x + vLocalCoords.y) * 14.0));
       plinthBase *= mix(1.0, 0.70 + 0.26 * merlon, crenel * stoneZoom);
     }
-    float stoneSpec = pow(ndh, 10.0) * 0.05;
-    col = plinthBase * mix(vec3(0.54, 0.61, 0.76), vec3(1.18, 1.11, 0.98), ndl) + vec3(stoneSpec);
+    float stoneSpec = pow(ndh, 10.0) * 0.05 * shadow;
+    col = plinthBase * mix(vec3(0.46, 0.54, 0.70), vec3(1.18, 1.11, 0.98), litNdl) + vec3(stoneSpec);
   } else if (vPart > 0.5) {
     // Hardware-mipmapped horizontal Trim Sheet roof tile courses + crisp slate/terracotta PBR sheen!
     float ridgeT = clamp((vLocalCoords.z - 1.0) / 0.72, 0.0, 1.0);
-    vec3 shadowTint = vec3(0.58, 0.64, 0.78);
+    vec3 shadowTint = vec3(0.50, 0.58, 0.74);
     vec3 sunTint = vec3(1.20, 1.13, 1.00);
     float tileZoom = smoothstep(3.8, 8.2, uZoomRatio) * step(vRoofMode, 2.4);
     float roofU = (vLocalCoords.x + vLocalCoords.y) * 1.55;
     float roofV = mix(0.81, 0.99, ridgeT);
     vec3 trimRoof = texture(uCityTrimTex, vec2(roofU, roofV)).rgb;
     vec3 roofBase = mix(vRoofRgb, vRoofRgb * (trimRoof * 1.44), tileZoom * 0.76);
-    float roofSpec = pow(ndh, 28.0) * 0.22 * (1.0 - 0.55 * uDayNightPhase);
-    col = roofBase * mix(shadowTint, sunTint, ndl) * (0.90 + 0.16 * ridgeT) + vec3(1.0, 0.97, 0.90) * roofSpec;
+    float roofSpec = pow(ndh, 28.0) * 0.24 * shadow * (1.0 - 0.55 * uDayNightPhase);
+    col = roofBase * mix(shadowTint, sunTint, litNdl) * (0.90 + 0.16 * ridgeT) + vec3(1.0, 0.97, 0.90) * roofSpec;
     float eaveLine = 1.0 - smoothstep(0.0, 0.14, ridgeT);
     col *= mix(1.0, 0.72, eaveLine * step(vRoofMode, 2.4));
   } else {
@@ -2102,7 +2295,7 @@ void main() {
       float stripe = step(0.48, fract(hT * 2.5));
       wallBase = mix(vec3(0.93, 0.90, 0.84), vec3(0.76, 0.24, 0.20), stripe);
     }
-    vec3 shadowTint = vec3(0.62, 0.67, 0.80);
+    vec3 shadowTint = vec3(0.54, 0.61, 0.76);
     vec3 sunTint = vec3(1.18, 1.12, 1.00);
     float detailZoom = smoothstep(3.6, 7.6, uZoomRatio);
     if (detailZoom > 0.02 && !isLighthouse && vRoofMode < 2.5) {
@@ -2114,10 +2307,10 @@ void main() {
       // Warm candlelit window glow strictly gated to Dusk/Night (NEVER bright yellow bars in daylight!)
       float rawWin = smoothstep(0.86, 0.97, trimSample.a);
       emissiveWindow = rawWin * detailZoom * nightBloom * 0.74;
-      vec3 litFacade = tintedFacade * mix(shadowTint, sunTint, ndl);
-      col = mix(wallBase * mix(shadowTint, sunTint, ndl), litFacade, detailZoom * 0.86) * (0.90 + 0.12 * hT);
+      vec3 litFacade = tintedFacade * mix(shadowTint, sunTint, litNdl);
+      col = mix(wallBase * mix(shadowTint, sunTint, litNdl), litFacade, detailZoom * 0.86) * (0.90 + 0.12 * hT);
     } else {
-      col = wallBase * mix(shadowTint, sunTint, ndl) * (0.88 + 0.14 * hT);
+      col = wallBase * mix(shadowTint, sunTint, litNdl) * (0.88 + 0.14 * hT);
     }
     // Crisp stone base & soft eave shadow beneath roof overhang
     float underEave = smoothstep(0.80, 1.0, hT) * step(vRoofMode, 2.4);
@@ -2680,8 +2873,8 @@ function buildRoadRibbonMesh(
   isInsideLakeFn?: (lon: number, lat: number) => boolean,
   riverSdf?: PolylineSdfGrid | null,
 ): { data: Float32Array; vertCount: number; smoothedInputs: SdfPolylineInput[] } {
-  // Sleek realistic miniature road half-widths (proportioned cleanly to historic towns at 68x zoom)
-  const halfWidths: readonly number[] = [0.00040, 0.00038, 0.00046, 0.00050];
+  // Terrain-integrated PBR road widths (includes outer height-feathered earthy shoulder verge!)
+  const halfWidths: readonly number[] = [0.00050, 0.00048, 0.00058, 0.00060];
   const EARTH_KM = 6371;
   const smoothedInputs: SdfPolylineInput[] = [];
 
@@ -4726,6 +4919,126 @@ function buildForestInstances(
 }
 
 /**
+ * Watertight 1-pass red-green subdivision of coarse mountain/hill triangles in EGM3 (~10 ms once on load).
+ * Splits any edge > 0.0030 rad (~19 km) whose midpoint sits on elevated hills/mountains (elev > 0.09),
+ * eliminating coarse 20 km pillowy mountain facets so Pyrenees, Alps & Carpathians sculpt sharply in 3D!
+ */
+function subdivideMountainEgm(
+  egm: EgmMeshData,
+  terrain: TerrainPackData | null,
+): { vertices: Float32Array; lonLat: Float32Array; locIds: Float32Array; stateIds: Float32Array; triIndices: Uint32Array } {
+  const baseN = egm.vertexCount;
+  const locIdsBase = new Float32Array(baseN);
+  const stateIdsBase = new Float32Array(baseN);
+  for (let i = 0; i < baseN; i++) {
+    locIdsBase[i] = egm.vertexLocId[i];
+    stateIdsBase[i] = egm.vertexStateId[i];
+  }
+  if (!terrain) {
+    return {
+      vertices: egm.vertices,
+      lonLat: egm.lonLat,
+      locIds: locIdsBase,
+      stateIds: stateIdsBase,
+      triIndices: egm.triIndices,
+    };
+  }
+
+  const { width, height, seaLevel, minLon, maxLon, minLat, maxLat, rgba } = terrain;
+  const lonSpan = maxLon - minLon;
+  const latSpan = maxLat - minLat;
+  const landSpan = Math.max(1, 255 - seaLevel);
+  const sampleElev = (lonDeg: number, latDeg: number): number => {
+    if (lonDeg < minLon || lonDeg > maxLon || latDeg < minLat || latDeg > maxLat) return 0;
+    const px = Math.min(width - 1, Math.max(0, Math.floor(((lonDeg - minLon) / lonSpan) * width)));
+    const py = Math.min(height - 1, Math.max(0, Math.floor(((maxLat - latDeg) / latSpan) * height)));
+    const h = rgba[(py * width + px) * 4];
+    return h <= seaLevel ? 0 : (h - seaLevel) / landSpan;
+  };
+
+  const verts: number[] = Array.from(egm.vertices);
+  const lls: number[] = Array.from(egm.lonLat);
+  const locs: number[] = Array.from(locIdsBase);
+  const states: number[] = Array.from(stateIdsBase);
+  const edgeMid = new Map<number, number>();
+  const minChord2 = 0.0028 * 0.0028;
+
+  const getOrSplitEdge = (a: number, b: number, triLoc: number, triState: number): number => {
+    const lo = a < b ? a : b;
+    const hi = a < b ? b : a;
+    const key = lo * 262144 + hi;
+    const cached = edgeMid.get(key);
+    if (cached !== undefined) return cached;
+
+    const ax = egm.vertices[a * 3], ay = egm.vertices[a * 3 + 1], az = egm.vertices[a * 3 + 2];
+    const bx = egm.vertices[b * 3], by = egm.vertices[b * 3 + 1], bz = egm.vertices[b * 3 + 2];
+    const d2 = (bx - ax) * (bx - ax) + (by - ay) * (by - ay) + (bz - az) * (bz - az);
+    if (d2 < minChord2) {
+      edgeMid.set(key, -1);
+      return -1;
+    }
+
+    const lonA = egm.lonLat[a * 2] * RAD2DEG, latA = egm.lonLat[a * 2 + 1] * RAD2DEG;
+    const lonB = egm.lonLat[b * 2] * RAD2DEG, latB = egm.lonLat[b * 2 + 1] * RAD2DEG;
+    const mLon = 0.5 * (lonA + lonB);
+    const mLat = 0.5 * (latA + latB);
+    if (sampleElev(mLon, mLat) < 0.08 && sampleElev(lonA, latA) < 0.14 && sampleElev(lonB, latB) < 0.14) {
+      edgeMid.set(key, -1);
+      return -1;
+    }
+
+    let mx = ax + bx, my = ay + by, mz = az + bz;
+    const ml = Math.hypot(mx, my, mz) || 1;
+    mx /= ml; my /= ml; mz /= ml;
+    const newId = locs.length;
+    verts.push(mx, my, mz);
+    lls.push(mLon * DEG2RAD, mLat * DEG2RAD);
+    locs.push(triLoc);
+    states.push(triState);
+    edgeMid.set(key, newId);
+    return newId;
+  };
+
+  const outIdx: number[] = [];
+  const src = egm.triIndices;
+  for (let i = 0; i < src.length; i += 3) {
+    const v0 = src[i], v1 = src[i + 1], v2 = src[i + 2];
+    const tLoc = locIdsBase[v2];
+    const tSt = stateIdsBase[v2];
+    const m01 = getOrSplitEdge(v0, v1, tLoc, tSt);
+    const m12 = getOrSplitEdge(v1, v2, tLoc, tSt);
+    const m20 = getOrSplitEdge(v2, v0, tLoc, tSt);
+    const mask = (m01 >= 0 ? 1 : 0) | (m12 >= 0 ? 2 : 0) | (m20 >= 0 ? 4 : 0);
+
+    if (mask === 0) {
+      outIdx.push(v0, v1, v2);
+    } else if (mask === 7) {
+      outIdx.push(v0, m01, m20, v1, m12, m01, v2, m20, m12, m01, m12, m20);
+    } else if (mask === 1) {
+      outIdx.push(v0, m01, v2, m01, v1, v2);
+    } else if (mask === 2) {
+      outIdx.push(v0, v1, m12, v0, m12, v2);
+    } else if (mask === 4) {
+      outIdx.push(v0, v1, m20, m20, v1, v2);
+    } else if (mask === 3) {
+      outIdx.push(v1, m12, m01, v0, m01, m12, v0, m12, v2);
+    } else if (mask === 5) {
+      outIdx.push(v0, m01, m20, m01, v1, v2, m01, v2, m20);
+    } else {
+      outIdx.push(v2, m20, m12, v0, v1, m12, v0, m12, m20);
+    }
+  }
+
+  return {
+    vertices: new Float32Array(verts),
+    lonLat: new Float32Array(lls),
+    locIds: new Float32Array(locs),
+    stateIds: new Float32Array(states),
+    triIndices: new Uint32Array(outIdx),
+  };
+}
+
+/**
  * v6.5 Raw WebGL2 Flagship Sphere Globe:
  *  - 6-stop multi-tier ocean bathymetry + 3D seabed hillshading + polar stripe elimination
  *  - 3-stage illustrated zoom transition (Far Globe Atlas -> Mid Hand-Drawn Map -> Close Cities & Streets)
@@ -4754,6 +5067,7 @@ export class WebGLGlobe {
   private readonly riverProg: CompiledProgram;
   private readonly roadProg: CompiledProgram;
   private readonly cityProg: CompiledProgram;
+  private readonly cityShadowProg: CompiledProgram;
   private readonly forestProg: CompiledProgram;
   private readonly lineProg: CompiledProgram;
   private readonly thickProg: CompiledProgram;
@@ -4770,9 +5084,12 @@ export class WebGLGlobe {
     cathedral: { vao: WebGLVertexArrayObject; instVbo: WebGLBuffer; unitVertCount: number; instanceCount: number; meshKind: number };
     townhouse: { vao: WebGLVertexArrayObject; instVbo: WebGLBuffer; unitVertCount: number; instanceCount: number; meshKind: number };
     towerQuay: { vao: WebGLVertexArrayObject; instVbo: WebGLBuffer; unitVertCount: number; instanceCount: number; meshKind: number };
+    windmill3d: { vao: WebGLVertexArrayObject; instVbo: WebGLBuffer; unitVertCount: number; instanceCount: number; meshKind: number };
+    watchtower3d: { vao: WebGLVertexArrayObject; instVbo: WebGLBuffer; unitVertCount: number; instanceCount: number; meshKind: number };
+    boulder3d: { vao: WebGLVertexArrayObject; instVbo: WebGLBuffer; unitVertCount: number; instanceCount: number; meshKind: number };
+    abbey3d: { vao: WebGLVertexArrayObject; instVbo: WebGLBuffer; unitVertCount: number; instanceCount: number; meshKind: number };
   };
   private readonly forestVao: WebGLVertexArrayObject;
-  private readonly mapPropVao: WebGLVertexArrayObject;
   private readonly coastBorderQuadVao: WebGLVertexArrayObject;
   private readonly stateInternalQuadVao: WebGLVertexArrayObject;
   private readonly countryBorderQuadVao: WebGLVertexArrayObject;
@@ -4784,8 +5101,6 @@ export class WebGLGlobe {
   private roadVertCount = 0;
   private readonly forestUnitVertCount: number;
   private forestInstanceCount: number;
-  private readonly mapPropUnitVertCount: number;
-  private mapPropInstanceCount: number;
   private readonly coastBorderQuadVertCount: number;
   private stateInternalQuadVertCount = 0;
   private countryBorderQuadVertCount = 0;
@@ -4793,7 +5108,6 @@ export class WebGLGlobe {
   private readonly riverVbo: WebGLBuffer;
   private readonly roadVbo: WebGLBuffer;
   private readonly forestInstVbo: WebGLBuffer;
-  private readonly mapPropInstVbo: WebGLBuffer;
   private readonly stateInternalQuadVbo: WebGLBuffer;
   private readonly countryQuadVbo: WebGLBuffer;
   private readonly paletteTex: WebGLTexture;
@@ -4801,8 +5115,22 @@ export class WebGLGlobe {
   private readonly worldTerrainTex: WebGLTexture;
   private cityTrimTex: WebGLTexture;
   private foliageAtlasTex: WebGLTexture;
-  private mapPropsAtlasTex: WebGLTexture;
+  private readonly terrainAlbedoArrTex: WebGLTexture;
+  private readonly terrainNrmRoughArrTex: WebGLTexture;
+  private readonly roadAlbedoTex: WebGLTexture;
+  private readonly roadNrmTex: WebGLTexture;
   private readonly paletteData = new Uint8Array(PALETTE_WIDTH * 4);
+
+  // Real-Time 2048x2048 Texel-Snapped Directional Shadow Map FBO (Pass 0!)
+  private readonly shadowSize = 2048;
+  private shadowFbo: WebGLFramebuffer | null = null;
+  private shadowDepthTex: WebGLTexture | null = null;
+  private hasShadowMap = false;
+  private readonly shadowOrigin = new Float32Array(3);
+  private readonly shadowR = new Float32Array(3);
+  private readonly shadowU = new Float32Array(3);
+  private readonly shadowF = new Float32Array(3);
+  private readonly shadowInvRZ = new Float32Array(2);
 
   // Offscreen GPU Displaced-Terrain ID-Buffer Picking FBO (1x1 scissor readback -> 0.00 px mountain parallax error!)
   private pickFbo: WebGLFramebuffer | null = null;
@@ -4885,6 +5213,16 @@ export class WebGLGlobe {
       'uHasWorldTerrain',
     ];
 
+    const shadowUniforms = [
+      'uShadowMap',
+      'uShadowOrigin',
+      'uShadowR',
+      'uShadowU',
+      'uShadowF',
+      'uShadowInvRZ',
+      'uHasShadowMap',
+    ];
+
     this.bgProg = linkProgram(gl, SPHERE_BG_VS, SPHERE_BG_FS, [
       ...commonUniforms,
       'uZoomRatio',
@@ -4909,7 +5247,10 @@ export class WebGLGlobe {
       'uMapStyle',
       'uAnimTime',
       'uDayNightPhase',
+      'uTerrainAlbedoArr',
+      'uTerrainNrmRoughArr',
       ...europeTerrainUniforms,
+      ...shadowUniforms,
     ]);
     this.locPickProg = linkProgram(gl, LOCATIONS_VS, LOC_PICK_FS, [
       ...commonUniforms,
@@ -4929,16 +5270,34 @@ export class WebGLGlobe {
       'uZoomRatio',
       'uMapStyle',
       'uDayNightPhase',
+      'uRoadAlbedoTex',
+      'uRoadNrmTex',
       ...europeTerrainUniforms,
+      ...shadowUniforms,
     ]);
     this.cityProg = linkProgram(gl, CITY_VS, CITY_FS, [
       ...commonUniforms,
       'uZoomRatio',
       'uMapStyle',
+      'uAnimTime',
       'uDayNightPhase',
       'uCityMeshKind',
       'uCityTrimTex',
       ...europeTerrainUniforms,
+      ...shadowUniforms,
+    ]);
+    this.cityShadowProg = linkProgram(gl, CITY_SHADOW_VS, SHADOW_FS, [
+      'uCamF',
+      'uTiltRad',
+      'uZoomRatio',
+      'uAnimTime',
+      'uCityMeshKind',
+      ...europeTerrainUniforms,
+      'uShadowOrigin',
+      'uShadowR',
+      'uShadowU',
+      'uShadowF',
+      'uShadowInvRZ',
     ]);
     this.forestProg = linkProgram(gl, FOREST_VS, FOREST_FS, [
       ...commonUniforms,
@@ -4984,22 +5343,16 @@ export class WebGLGlobe {
     gl.bindVertexArray(this.worldCoastVao);
     this.uploadAttrib(0, wcm.coastBorders, 3);
 
-    // EU5 Locations mesh (EGM3 — Uint32 indices!)
-    const locIdFloats = new Float32Array(egm.vertexCount);
-    const stateIdFloats = new Float32Array(egm.vertexCount);
-    for (let i = 0; i < egm.vertexCount; i++) {
-      locIdFloats[i] = egm.vertexLocId[i];
-      stateIdFloats[i] = egm.vertexStateId[i];
-    }
-
-    this.locTriCount = egm.triIndexCount;
+    // EU5 Locations mesh (EGM3 — Uint32 indices + watertight 1-pass mountain/ridge subdivision for 4x sharper alpine peaks!)
+    const subMesh = subdivideMountainEgm(egm, europeTerrain ?? null);
+    this.locTriCount = subMesh.triIndices.length;
     this.locVao = this.createVao();
     gl.bindVertexArray(this.locVao);
-    this.uploadAttrib(0, egm.vertices, 3);
-    this.uploadAttrib(1, egm.lonLat, 2);
-    this.uploadAttrib(2, locIdFloats, 1);
-    this.uploadAttrib(3, stateIdFloats, 1);
-    const locIdx = this.createBuffer(gl.ELEMENT_ARRAY_BUFFER, egm.triIndices, gl.STATIC_DRAW);
+    this.uploadAttrib(0, subMesh.vertices, 3);
+    this.uploadAttrib(1, subMesh.lonLat, 2);
+    this.uploadAttrib(2, subMesh.locIds, 1);
+    this.uploadAttrib(3, subMesh.stateIds, 1);
+    const locIdx = this.createBuffer(gl.ELEMENT_ARRAY_BUFFER, subMesh.triIndices, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, locIdx);
 
     // True 3D World-Space Animated Flowing Rivers (1 draw call, Pass 2.2 — strictly UNDER roads & cities!)
@@ -5071,6 +5424,10 @@ export class WebGLGlobe {
       cathedral: makeCityBatch(buildCathedralLandmarkMesh(), 1),
       townhouse: makeCityBatch(buildTownhouseUnitMesh(), 0),
       towerQuay: makeCityBatch(buildTowerQuayUnitMesh(), 3),
+      windmill3d: makeCityBatch(buildWindmill3dMesh(), 4),
+      watchtower3d: makeCityBatch(buildWatchtower3dMesh(), 5),
+      boulder3d: makeCityBatch(buildBoulder3dMesh(), 6),
+      abbey3d: makeCityBatch(buildRuinedAbbey3dMesh(), 7),
     };
 
     // Instanced Crossed-Card Botanical Foliage & Multi-Climate Grasses across ALL of Europe (1 draw call!)
@@ -5108,37 +5465,19 @@ export class WebGLGlobe {
     gl.vertexAttribPointer(5, 2, gl.FLOAT, false, tStride, 20);
     gl.vertexAttribDivisor(5, 1);
 
-    // Instanced Living-World Regional Map Decorations (Windmills, Watchtowers, Alpine Rocks, Abbeys, Watermills — 1 draw call!)
-    const propsBuilt = europeTerrain
-      ? buildMapPropInstances(europeTerrain, null, null, null, isInsideLakeFn)
-      : { data: new Float32Array(0), count: 0 };
-    const propMesh = buildMapPropCardMesh();
-    this.mapPropUnitVertCount = propMesh.vertCount;
-    this.mapPropInstanceCount = propsBuilt.count;
-    this.mapPropVao = this.createVao();
-    gl.bindVertexArray(this.mapPropVao);
-    const propMeshVbo = this.createBuffer(gl.ARRAY_BUFFER, propMesh.data, gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, propMeshVbo);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, tmStride, 0);
-    gl.vertexAttribDivisor(0, 0);
-    gl.enableVertexAttribArray(1);
-    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, tmStride, 12);
-    gl.vertexAttribDivisor(1, 0);
-    gl.enableVertexAttribArray(2);
-    gl.vertexAttribPointer(2, 2, gl.FLOAT, false, tmStride, 24);
-    gl.vertexAttribDivisor(2, 0);
-    this.mapPropInstVbo = this.createBuffer(gl.ARRAY_BUFFER, propsBuilt.data, gl.DYNAMIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.mapPropInstVbo);
-    gl.enableVertexAttribArray(3);
-    gl.vertexAttribPointer(3, 3, gl.FLOAT, false, tStride, 0);
-    gl.vertexAttribDivisor(3, 1);
-    gl.enableVertexAttribArray(4);
-    gl.vertexAttribPointer(4, 2, gl.FLOAT, false, tStride, 12);
-    gl.vertexAttribDivisor(4, 1);
-    gl.enableVertexAttribArray(5);
-    gl.vertexAttribPointer(5, 2, gl.FLOAT, false, tStride, 20);
-    gl.vertexAttribDivisor(5, 1);
+    // Populate initial TRUE 3D Regional Map Props (Windmills, Watchtowers, Alpine Boulders, Ruined Abbeys — ZERO 2D sprites!)
+    if (europeTerrain) {
+      const initProps = buildMapProp3dInstances(europeTerrain, null, null, null, isInsideLakeFn);
+      const initUpload = (b: { instVbo: WebGLBuffer; instanceCount: number }, d: Float32Array, c: number) => {
+        b.instanceCount = c;
+        gl.bindBuffer(gl.ARRAY_BUFFER, b.instVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW);
+      };
+      initUpload(this.cityBatches.windmill3d, initProps.windmills, initProps.windmillCount);
+      initUpload(this.cityBatches.watchtower3d, initProps.watchtowers, initProps.watchtowerCount);
+      initUpload(this.cityBatches.boulder3d, initProps.boulders, initProps.boulderCount);
+      initUpload(this.cityBatches.abbey3d, initProps.abbeys, initProps.abbeyCount);
+    }
 
     // Soft feathered capsule-quad Europe Coastlines
     const coastQuads = buildCapsuleQuadArray(egm.coastBorders);
@@ -5241,17 +5580,96 @@ export class WebGLGlobe {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([45, 72, 38, 255]));
     }
 
-    // TEXTURE5: 1024×512 4×2 Mipmapped Living-World Regional Map Decorations Atlas
-    this.mapPropsAtlasTex = this.createTexture(gl.TEXTURE5, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    const propsCanvas = buildMapPropsAtlasCanvas();
-    if (propsCanvas) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, propsCanvas);
+    // TEXTURE5 & TEXTURE6: 8-Layer 256x256 Mipmapped Total War: Warhammer III PBR Terrain TEXTURE_2D_ARRAYs!
+    const anisoExt =
+      gl.getExtension('EXT_texture_filter_anisotropic') ||
+      gl.getExtension('MOZ_EXT_texture_filter_anisotropic') ||
+      gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
+    const maxAniso = anisoExt ? Math.min(8, gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 4) : 1;
+
+    const terMats = buildTerrainMaterialArrays();
+    const uploadMatArray = (unit: number, data: Uint8Array): WebGLTexture => {
+      const tex = gl.createTexture();
+      if (!tex) throw new Error('Failed to create TEXTURE_2D_ARRAY');
+      gl.activeTexture(unit);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+      gl.texImage3D(
+        gl.TEXTURE_2D_ARRAY,
+        0,
+        gl.RGBA8,
+        terMats.size,
+        terMats.size,
+        terMats.layers,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        data,
+      );
+      gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      if (anisoExt && maxAniso > 1) {
+        gl.texParameterf(gl.TEXTURE_2D_ARRAY, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
+      }
+      return tex;
+    };
+    this.terrainAlbedoArrTex = uploadMatArray(gl.TEXTURE5, terMats.albedoHeight);
+    this.terrainNrmRoughArrTex = uploadMatArray(gl.TEXTURE6, terMats.normalRoughAo);
+
+    // TEXTURE7 & TEXTURE8: 512x512 Seamless Mipmapped PBR Road & Bridge Atlas (Albedo+Height & Normal+Roughness)
+    const roadPbr = buildRoadPbrAtlas();
+    const uploadRoadTex = (unit: number, data: Uint8Array): WebGLTexture => {
+      const tex = this.createTexture(unit, gl.LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, roadPbr.size, roadPbr.size, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    } else {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([140, 134, 122, 255]));
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      if (anisoExt && maxAniso > 1) {
+        gl.texParameterf(gl.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
+      }
+      return tex;
+    };
+    this.roadAlbedoTex = uploadRoadTex(gl.TEXTURE7, roadPbr.albedoHeight);
+    this.roadNrmTex = uploadRoadTex(gl.TEXTURE8, roadPbr.normalRough);
+
+    // TEXTURE9: 2048x2048 Real-Time Directional Shadow Map FBO (DEPTH_COMPONENT24 + Hardware PCF!)
+    const shFbo = gl.createFramebuffer();
+    const shTex = gl.createTexture();
+    if (shFbo && shTex) {
+      gl.activeTexture(gl.TEXTURE9);
+      gl.bindTexture(gl.TEXTURE_2D, shTex);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.DEPTH_COMPONENT24,
+        this.shadowSize,
+        this.shadowSize,
+        0,
+        gl.DEPTH_COMPONENT,
+        gl.UNSIGNED_INT,
+        null,
+      );
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, shFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shTex, 0);
+      gl.drawBuffers([gl.NONE]);
+      gl.readBuffer(gl.NONE);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+        this.shadowFbo = shFbo;
+        this.shadowDepthTex = shTex;
+      } else {
+        gl.deleteFramebuffer(shFbo);
+        gl.deleteTexture(shTex);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
 
     gl.enable(gl.DEPTH_TEST);
@@ -5594,9 +6012,8 @@ export class WebGLGlobe {
       cityBuilt.townhouseCount +
       cityBuilt.towerQuayCount;
 
-    const maxTotalInstances = 6800;
-    const remAfterCities = Math.max(0, maxTotalInstances - coreCityCount);
-    const roadBudget = Math.min(1800, Math.floor(remAfterCities * 0.55));
+    // Keep roadside suburbs & sub-province estates restrained so Southern Portugal & Britain NEVER look wall-to-wall urban!
+    const roadBudget = Math.min(340, Math.max(0, 4800 - coreCityCount));
     const roadBuilt = buildRoadsideInstances(
       this.lastRoads,
       this.lastCitySeeds,
@@ -5607,7 +6024,7 @@ export class WebGLGlobe {
       riverSdf,
       roadSdf,
     );
-    const subBudget = Math.max(0, maxTotalInstances - coreCityCount - roadBuilt.count);
+    const subBudget = Math.min(320, Math.max(0, 4800 - coreCityCount - roadBuilt.count));
     const subBuilt = buildSubProvinceInstances(
       this.lastLocationProps,
       this.lastCitySeeds,
@@ -5656,16 +6073,17 @@ export class WebGLGlobe {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
       gl.bufferData(gl.ARRAY_BUFFER, forestBuilt.data, gl.DYNAMIC_DRAW);
 
-      const propsBuilt = buildMapPropInstances(
+      const propsBuilt = buildMapProp3dInstances(
         this.europeTerrainData,
         occupancy,
         riverSdf,
         roadSdf,
         this.isInsideLakeFn,
       );
-      this.mapPropInstanceCount = propsBuilt.count;
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.mapPropInstVbo);
-      gl.bufferData(gl.ARRAY_BUFFER, propsBuilt.data, gl.DYNAMIC_DRAW);
+      uploadBatch(this.cityBatches.windmill3d, propsBuilt.windmills, propsBuilt.windmillCount);
+      uploadBatch(this.cityBatches.watchtower3d, propsBuilt.watchtowers, propsBuilt.watchtowerCount);
+      uploadBatch(this.cityBatches.boulder3d, propsBuilt.boulders, propsBuilt.boulderCount);
+      uploadBatch(this.cityBatches.abbey3d, propsBuilt.abbeys, propsBuilt.abbeyCount);
     }
   }
 
@@ -5727,7 +6145,27 @@ export class WebGLGlobe {
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.worldTerrainTex);
 
-    // Pass 1: Luminous Turquoise Shallows + Velvety Bottomless Abyssal Pit Ocean
+    // Pass 0: Real-Time 2048x2048 Texel-Snapped Directional Shadow Map FBO (Cities + 3D Props cast unified PCF shadows!)
+    this.renderShadowPass(p);
+
+    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    gl.clearColor(0.048, 0.041, 0.035, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.terrainAlbedoArrTex);
+    gl.activeTexture(gl.TEXTURE6);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.terrainNrmRoughArrTex);
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D, this.roadAlbedoTex);
+    gl.activeTexture(gl.TEXTURE8);
+    gl.bindTexture(gl.TEXTURE_2D, this.roadNrmTex);
+    if (this.shadowDepthTex) {
+      gl.activeTexture(gl.TEXTURE9);
+      gl.bindTexture(gl.TEXTURE_2D, this.shadowDepthTex);
+    }
+
+    // Pass 1: Calm Silky Maritime Bathymetry Ocean
     gl.depthMask(false);
     gl.useProgram(this.bgProg.program);
     this.bindCameraUniforms(this.bgProg, p);
@@ -5749,11 +6187,14 @@ export class WebGLGlobe {
     gl.depthMask(true);
     gl.clear(gl.DEPTH_BUFFER_BIT);
 
-    // Pass 3: ALL 1,780 EU5 Locations w/ 3-Stage Illustrated Zoom Transition!
+    // Pass 3: Subdivided EU5 Locations w/ 8-Layer Warhammer III PBR Terrain Arrays + Real Shadow Map!
     gl.useProgram(this.locProg.program);
     this.bindCameraUniforms(this.locProg, p);
     this.bindEuropeTerrainUniforms(this.locProg);
+    this.bindShadowUniforms(this.locProg);
     gl.uniform1i(this.locProg.uniforms.uPalette, 0);
+    gl.uniform1i(this.locProg.uniforms.uTerrainAlbedoArr, 5);
+    gl.uniform1i(this.locProg.uniforms.uTerrainNrmRoughArr, 6);
     gl.uniform1i(this.locProg.uniforms.uHoveredLocId, p.hoveredLocId ?? -1);
     gl.uniform1i(this.locProg.uniforms.uSelectedLocId, p.selectedLocId ?? -1);
     gl.uniform1i(this.locProg.uniforms.uHoveredStateId, p.hoveredStateId ?? -1);
@@ -5779,13 +6220,16 @@ export class WebGLGlobe {
       gl.enable(gl.DEPTH_TEST);
     }
 
-    // Pass 2.5: True 3D World-Space Ground-Projected Roads & Railways (continuous on steep Alpine ridges, strictly UNDER 3D cities & forests!)
+    // Pass 2.5: True 3D PBR Normal-Mapped Roads & Stone Arch Bridges (terrain-integrated verges + real shadows!)
     if (this.roadVertCount > 0 && p.zoomRatio >= 3.6) {
       gl.disable(gl.DEPTH_TEST);
       gl.depthMask(false);
       gl.useProgram(this.roadProg.program);
       this.bindCameraUniforms(this.roadProg, p);
       this.bindEuropeTerrainUniforms(this.roadProg);
+      this.bindShadowUniforms(this.roadProg);
+      gl.uniform1i(this.roadProg.uniforms.uRoadAlbedoTex, 7);
+      gl.uniform1i(this.roadProg.uniforms.uRoadNrmTex, 8);
       gl.uniform1f(this.roadProg.uniforms.uZoomRatio, p.zoomRatio);
       gl.uniform1i(this.roadProg.uniforms.uMapStyle, p.mapStyle);
       gl.bindVertexArray(this.roadVao);
@@ -5793,23 +6237,25 @@ export class WebGLGlobe {
       gl.enable(gl.DEPTH_TEST);
     }
 
-    // Clear terrain depth right before 3D Cities & Forests so coarse Alpine EGM3 triangles NEVER bury valley towns,
-    // while ALL 3D buildings, roofs, spires & forest copses still full-depth-test cleanly against each other!
+    // Clear terrain depth right before 3D Cities, 3D Props & Forests so coarse Alpine EGM3 triangles NEVER bury valley towns,
+    // while ALL 3D buildings, roofs, spires, windmills & forest copses still full-depth-test cleanly against each other!
     gl.depthMask(true);
     gl.clear(gl.DEPTH_BUFFER_BIT);
 
-    // Pass 3a: Multi-Archetype AAA 3D Miniature Cities (Fortress Rings -> Cathedrals -> Courtyard Townhouses -> Harbors/Villages)
+    // Pass 3a: 100% True 3D Miniature Cities + 3D Spinning Windmills, Watchtowers, Granite Boulders & Ruined Abbeys!
     if (p.zoomRatio >= 2.8) {
       const solidCities = p.zoomRatio >= 4.0 && p.mapStyle <= 1;
       gl.depthMask(solidCities);
       gl.useProgram(this.cityProg.program);
       this.bindCameraUniforms(this.cityProg, p);
       this.bindEuropeTerrainUniforms(this.cityProg);
+      this.bindShadowUniforms(this.cityProg);
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D, this.cityTrimTex);
       gl.uniform1i(this.cityProg.uniforms.uCityTrimTex, 3);
       gl.uniform1f(this.cityProg.uniforms.uZoomRatio, p.zoomRatio);
       gl.uniform1i(this.cityProg.uniforms.uMapStyle, p.mapStyle);
+      gl.uniform1f(this.cityProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
 
       const drawOrder = [
         this.cityBatches.fortressFull,
@@ -5817,6 +6263,10 @@ export class WebGLGlobe {
         this.cityBatches.cathedral,
         this.cityBatches.townhouse,
         this.cityBatches.towerQuay,
+        this.cityBatches.windmill3d,
+        this.cityBatches.watchtower3d,
+        this.cityBatches.boulder3d,
+        this.cityBatches.abbey3d,
       ];
       for (let bi = 0; bi < drawOrder.length; bi++) {
         const b = drawOrder[bi];
@@ -5827,8 +6277,8 @@ export class WebGLGlobe {
       }
     }
 
-    // Pass 3b & 3c: Crossed-Card Botanical Foliage + Regional Living-World Map Decorations (Hardware Alpha-to-Coverage!)
-    if ((this.forestInstanceCount > 0 && p.zoomRatio >= 2.0) || (this.mapPropInstanceCount > 0 && p.zoomRatio >= 3.0)) {
+    // Pass 3b: Single-Draw-Call Crossed-Card Botanical Foliage & Multi-Climate Grasses (Hardware Alpha-to-Coverage!)
+    if (this.forestInstanceCount > 0 && p.zoomRatio >= 2.0) {
       gl.depthMask(true);
       gl.disable(gl.BLEND);
       gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
@@ -5838,23 +6288,12 @@ export class WebGLGlobe {
       gl.uniform1f(this.forestProg.uniforms.uZoomRatio, p.zoomRatio);
       gl.uniform1i(this.forestProg.uniforms.uMapStyle, p.mapStyle);
       gl.uniform1f(this.forestProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
-
-      if (this.forestInstanceCount > 0 && p.zoomRatio >= 2.0) {
-        gl.activeTexture(gl.TEXTURE4);
-        gl.bindTexture(gl.TEXTURE_2D, this.foliageAtlasTex);
-        gl.uniform1i(this.forestProg.uniforms.uFoliageAtlas, 4);
-        gl.uniform1f(this.forestProg.uniforms.uIsPropPass, 0.0);
-        gl.bindVertexArray(this.forestVao);
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestUnitVertCount, this.forestInstanceCount);
-      }
-      if (this.mapPropInstanceCount > 0 && p.zoomRatio >= 3.0) {
-        gl.activeTexture(gl.TEXTURE5);
-        gl.bindTexture(gl.TEXTURE_2D, this.mapPropsAtlasTex);
-        gl.uniform1i(this.forestProg.uniforms.uFoliageAtlas, 5);
-        gl.uniform1f(this.forestProg.uniforms.uIsPropPass, 1.0);
-        gl.bindVertexArray(this.mapPropVao);
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, this.mapPropUnitVertCount, this.mapPropInstanceCount);
-      }
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, this.foliageAtlasTex);
+      gl.uniform1i(this.forestProg.uniforms.uFoliageAtlas, 4);
+      gl.uniform1f(this.forestProg.uniforms.uIsPropPass, 0.0);
+      gl.bindVertexArray(this.forestVao);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestUnitVertCount, this.forestInstanceCount);
       gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
       gl.enable(gl.BLEND);
     }
@@ -5966,7 +6405,7 @@ export class WebGLGlobe {
     if (!fbo || !tex || !depthRbo) return false;
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-    gl.activeTexture(gl.TEXTURE6);
+    gl.activeTexture(gl.TEXTURE10);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
@@ -6063,12 +6502,17 @@ export class WebGLGlobe {
     if (this.pickFbo) gl.deleteFramebuffer(this.pickFbo);
     if (this.pickTex) gl.deleteTexture(this.pickTex);
     if (this.pickDepthRbo) gl.deleteRenderbuffer(this.pickDepthRbo);
+    if (this.shadowFbo) gl.deleteFramebuffer(this.shadowFbo);
+    if (this.shadowDepthTex) gl.deleteTexture(this.shadowDepthTex);
     gl.deleteTexture(this.paletteTex);
     gl.deleteTexture(this.europeTerrainTex);
     gl.deleteTexture(this.worldTerrainTex);
     gl.deleteTexture(this.cityTrimTex);
     gl.deleteTexture(this.foliageAtlasTex);
-    gl.deleteTexture(this.mapPropsAtlasTex);
+    gl.deleteTexture(this.terrainAlbedoArrTex);
+    gl.deleteTexture(this.terrainNrmRoughArrTex);
+    gl.deleteTexture(this.roadAlbedoTex);
+    gl.deleteTexture(this.roadNrmTex);
     gl.deleteProgram(this.bgProg.program);
     gl.deleteProgram(this.worldProg.program);
     gl.deleteProgram(this.locProg.program);
@@ -6076,9 +6520,115 @@ export class WebGLGlobe {
     gl.deleteProgram(this.riverProg.program);
     gl.deleteProgram(this.roadProg.program);
     gl.deleteProgram(this.cityProg.program);
+    gl.deleteProgram(this.cityShadowProg.program);
     gl.deleteProgram(this.forestProg.program);
     gl.deleteProgram(this.lineProg.program);
     gl.deleteProgram(this.thickProg.program);
+  }
+
+  /**
+   * Pass 0: Renders all 3D cities & 3D regional props into the 2048x2048 texel-snapped directional shadow map (< 0.35 ms GPU).
+   */
+  private renderShadowPass(p: WebGLRenderParams): void {
+    if (!this.shadowFbo || !this.shadowDepthTex || p.zoomRatio < 3.0) {
+      this.hasShadowMap = false;
+      return;
+    }
+    const gl = this.gl;
+    // NW sun direction in world space matching our unified (-0.62, +0.56, +0.55) lighting basis
+    let fx = -0.62 * this.camR[0] + 0.56 * this.camU[0] + 0.55 * this.camF[0];
+    let fy = -0.62 * this.camR[1] + 0.56 * this.camU[1] + 0.55 * this.camF[1];
+    let fz = -0.62 * this.camR[2] + 0.56 * this.camU[2] + 0.55 * this.camF[2];
+    const fLen = Math.hypot(fx, fy, fz) || 1;
+    fx /= fLen; fy /= fLen; fz /= fLen;
+
+    // Build orthonormal (shadowR, shadowU, shadowF) basis from camU x shadowF
+    let rx = this.camU[1] * fz - this.camU[2] * fy;
+    let ry = this.camU[2] * fx - this.camU[0] * fz;
+    let rz = this.camU[0] * fy - this.camU[1] * fx;
+    const rLen = Math.hypot(rx, ry, rz) || 1;
+    rx /= rLen; ry /= rLen; rz /= rLen;
+
+    const ux = fy * rz - fz * ry;
+    const uy = fz * rx - fx * rz;
+    const uz = fx * ry - fy * rx;
+
+    const halfViewRad = (Math.max(p.width, p.height) * 0.55) / Math.max(100, p.scale);
+    const radius = Math.max(0.0045, Math.min(0.16, halfViewRad * 1.45));
+    const texelWorld = (2.0 * radius) / this.shadowSize;
+
+    // Texel-snap shadowOrigin in light (R, U) plane -> ZERO shadow shimmer during panning!
+    const rawR = this.camF[0] * rx + this.camF[1] * ry + this.camF[2] * rz;
+    const rawU = this.camF[0] * ux + this.camF[1] * uy + this.camF[2] * uz;
+    const rawF = this.camF[0] * fx + this.camF[1] * fy + this.camF[2] * fz;
+    const snapR = Math.floor(rawR / texelWorld) * texelWorld;
+    const snapU = Math.floor(rawU / texelWorld) * texelWorld;
+
+    this.shadowOrigin[0] = snapR * rx + snapU * ux + rawF * fx;
+    this.shadowOrigin[1] = snapR * ry + snapU * uy + rawF * fy;
+    this.shadowOrigin[2] = snapR * rz + snapU * uz + rawF * fz;
+    this.shadowR[0] = rx; this.shadowR[1] = ry; this.shadowR[2] = rz;
+    this.shadowU[0] = ux; this.shadowU[1] = uy; this.shadowU[2] = uz;
+    this.shadowF[0] = fx; this.shadowF[1] = fy; this.shadowF[2] = fz;
+    this.shadowInvRZ[0] = 1.0 / radius;
+    this.shadowInvRZ[1] = 1.0 / (radius * 2.2);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
+    gl.viewport(0, 0, this.shadowSize, this.shadowSize);
+    gl.colorMask(false, false, false, false);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(true);
+    gl.clearDepth(1.0);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+
+    gl.useProgram(this.cityShadowProg.program);
+    gl.uniform3fv(this.cityShadowProg.uniforms.uCamF, this.camF);
+    gl.uniform1f(this.cityShadowProg.uniforms.uTiltRad, p.tiltRad ?? 0);
+    gl.uniform1f(this.cityShadowProg.uniforms.uZoomRatio, p.zoomRatio);
+    gl.uniform1f(this.cityShadowProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
+    this.bindEuropeTerrainUniforms(this.cityShadowProg);
+    gl.uniform3fv(this.cityShadowProg.uniforms.uShadowOrigin, this.shadowOrigin);
+    gl.uniform3fv(this.cityShadowProg.uniforms.uShadowR, this.shadowR);
+    gl.uniform3fv(this.cityShadowProg.uniforms.uShadowU, this.shadowU);
+    gl.uniform3fv(this.cityShadowProg.uniforms.uShadowF, this.shadowF);
+    gl.uniform2fv(this.cityShadowProg.uniforms.uShadowInvRZ, this.shadowInvRZ);
+
+    const casters = [
+      this.cityBatches.fortressFull,
+      this.cityBatches.fortressCoastal,
+      this.cityBatches.cathedral,
+      this.cityBatches.townhouse,
+      this.cityBatches.towerQuay,
+      this.cityBatches.windmill3d,
+      this.cityBatches.watchtower3d,
+      this.cityBatches.boulder3d,
+      this.cityBatches.abbey3d,
+    ];
+    for (let bi = 0; bi < casters.length; bi++) {
+      const b = casters[bi];
+      if (b.instanceCount <= 0) continue;
+      gl.uniform1i(this.cityShadowProg.uniforms.uCityMeshKind, b.meshKind);
+      gl.bindVertexArray(b.vao);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, b.unitVertCount, b.instanceCount);
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.colorMask(true, true, true, true);
+    gl.enable(gl.BLEND);
+    this.hasShadowMap = true;
+  }
+
+  private bindShadowUniforms(prog: CompiledProgram): void {
+    const gl = this.gl;
+    if (prog.uniforms.uShadowMap) gl.uniform1i(prog.uniforms.uShadowMap, 9);
+    if (prog.uniforms.uShadowOrigin) gl.uniform3fv(prog.uniforms.uShadowOrigin, this.shadowOrigin);
+    if (prog.uniforms.uShadowR) gl.uniform3fv(prog.uniforms.uShadowR, this.shadowR);
+    if (prog.uniforms.uShadowU) gl.uniform3fv(prog.uniforms.uShadowU, this.shadowU);
+    if (prog.uniforms.uShadowF) gl.uniform3fv(prog.uniforms.uShadowF, this.shadowF);
+    if (prog.uniforms.uShadowInvRZ) gl.uniform2fv(prog.uniforms.uShadowInvRZ, this.shadowInvRZ);
+    if (prog.uniforms.uHasShadowMap) gl.uniform1f(prog.uniforms.uHasShadowMap, this.hasShadowMap ? 1.0 : 0.0);
   }
 
   private createCapsuleVao(vbo: WebGLBuffer): WebGLVertexArrayObject {

@@ -137,7 +137,8 @@ export class GlobeCamera {
     // Frame Europe comfortably from Lisbon to Moscow & Sicily to Stockholm
     this.europeScale = clamp(minDim * 1.38, this.globeScale * 2.1, minDim * 1.68);
     this.minScale = this.globeScale * 0.88;
-    this.maxScale = this.globeScale * 68;
+    // Allow deep miniature diorama inspection of realistic-scale 3D cities, bridges & spinning windmills
+    this.maxScale = this.globeScale * 135;
 
     this.projection.translate([safeW * 0.5, safeH * 0.5]);
 
