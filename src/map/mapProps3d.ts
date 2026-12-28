@@ -200,6 +200,26 @@ export function buildRuinedAbbey3dMesh(): UnitMeshData {
   return b.finish();
 }
 
+/** 5. True 3D Sculpted Jagged Alpine Mountain Crag & Peak Cluster (Total War: Warhammer / Rome II Skyline!) */
+export function buildAlpineCrag3dMesh(): UnitMeshData {
+  const b = new PropMeshBuilder();
+  // Broad rooted granite apron plunging cleanly into terrain slope (zero floating mountain bottoms!)
+  b.frustum(0.00, 0.00, -0.55, 0.14, 0.98, 0.66, 6, 2);
+  // Central dramatic sharp knife-edge alpine spire (asymmetric tilted peak)
+  b.frustum(-0.06, 0.04, 0.10, 0.62, 0.62, 0.28, 5, 2);
+  b.frustum(-0.10, 0.06, 0.58, 1.24, 0.30, 0.0, 5, 1); // Snow-dusted sharp summit ridge (part=1)
+  // Secondary flanking serrated rock peak to the east-southeast
+  b.frustum(0.42, -0.18, -0.45, 0.34, 0.54, 0.28, 5, 2);
+  b.frustum(0.46, -0.22, 0.30, 0.88, 0.29, 0.0, 5, 1);
+  // Third lower jagged shoulder ridge to the west-northwest
+  b.frustum(-0.44, -0.14, -0.45, 0.26, 0.48, 0.24, 5, 2);
+  b.frustum(-0.48, -0.16, 0.24, 0.68, 0.25, 0.0, 5, 2);
+  // Sharp low foreground rock tooth
+  b.frustum(0.12, 0.44, -0.42, 0.22, 0.40, 0.16, 4, 2);
+  b.frustum(0.14, 0.46, 0.20, 0.50, 0.17, 0.0, 4, 2);
+  return b.finish();
+}
+
 export interface Prop3dBatches {
   windmills: Float32Array;
   windmillCount: number;
@@ -209,6 +229,8 @@ export interface Prop3dBatches {
   boulderCount: number;
   abbeys: Float32Array;
   abbeyCount: number;
+  alpineCrags: Float32Array;
+  alpineCragCount: number;
 }
 
 /**
@@ -232,6 +254,7 @@ export function buildMapProp3dInstances(
   const watchtowers: number[] = [];
   const boulders: number[] = [];
   const abbeys: number[] = [];
+  const alpineCrags: number[] = [];
 
   const pushInst = (
     arr: number[],
@@ -319,6 +342,61 @@ export function buildMapProp3dInstances(
     }
   }
 
+  // Dedicated High-Resolution Alpine Ridge Crag Pass (Total War: Warhammer II / Rome II sculpted 3D mountain peaks!)
+  const cragStepLat = 0.175;
+  for (let baseLat = minLat + 0.22; baseLat < maxLat - 0.22; baseLat += cragStepLat) {
+    const cosL = Math.max(0.28, Math.cos(baseLat * DEG2RAD));
+    const cragStepLon = cragStepLat / cosL;
+    for (let baseLon = minLon + 0.22; baseLon < maxLon - 0.22; baseLon += cragStepLon) {
+      if (alpineCrags.length >= 2100 * 14) break;
+      const lon = baseLon + (rand() - 0.5) * cragStepLon * 0.78;
+      const lat = baseLat + (rand() - 0.5) * cragStepLat * 0.78;
+      if (lon <= minLon || lon >= maxLon || lat <= minLat || lat >= maxLat) continue;
+      if (isInsideLakeFn && isInsideLakeFn(lon, lat)) continue;
+
+      const px = Math.min(width - 1, Math.max(0, Math.floor(((lon - minLon) / lonSpan) * width)));
+      const py = Math.min(height - 1, Math.max(0, Math.floor(((maxLat - lat) / latSpan) * height)));
+      const off = (py * width + px) * 4;
+      const elev = rgba[off];
+      if (elev <= seaLevel + 1) continue;
+      const landNorm = (elev - seaLevel) / landSpan;
+      const nx = rgba[off + 1] / 127.5 - 1.0;
+      const ny = -(rgba[off + 2] / 127.5 - 1.0);
+      const slope = Math.hypot(nx, ny);
+
+      // Strictly on true alpine & highland mountain ridges (Alps, Pyrenees, Carpathians, Apennines, Norway, Balkans, Caucasus)
+      if (landNorm < 0.23 || (slope < 0.13 && landNorm < 0.36)) continue;
+
+      const rdClear = roadSdf ? roadSdf.signedDistanceRad(lon, lat) : 1.0;
+      const rvClear = riverSdf ? riverSdf.signedDistanceRad(lon, lat) : 1.0;
+      if (rdClear < 0.0028 || rvClear < 0.0020) continue;
+      if (occupancy && occupancy.clearanceFromUrbanRad(lon, lat) < 0.0036) continue;
+
+      // Higher peaks spawn denser, taller sculpted crag spires; lower mountain flanks keep dramatic outcrops
+      const keepP = landNorm >= 0.36 ? 0.68 : 0.42;
+      if (rand() > keepP) continue;
+
+      const elevGain = Math.min(1.55, 0.76 + (landNorm - 0.22) * 1.45);
+      const scW = (0.0020 + rand() * 0.0014) * elevGain;
+      const scD = scW * (0.78 + rand() * 0.36);
+      const scH = scW * (0.72 + rand() * 0.48) * (landNorm >= 0.38 ? 1.18 : 0.92);
+      const yaw = rand() * Math.PI * 2;
+      const latSnowT = Math.max(0, Math.min(1, (Math.abs(lat) - 37.0) / 29.0));
+      const snowLine = 0.54 + (0.24 - 0.54) * (latSnowT * latSnowT * (3 - 2 * latSnowT));
+      // Pack snow-cap intensity into `phase` (aInstOrient.y -> vRoofMode) so CITY_FS dusts snowy peaks naturally!
+      const snowAmt = Math.max(0, Math.min(1, (landNorm - (snowLine - 0.16)) / 0.22));
+      // Regional alpine rock tint: Mediterranean pale limestone vs Alpine blue-grey granite vs Nordic dark slate
+      const rockCol: [number, number, number] =
+        lat < 43.8
+          ? [0.64, 0.59, 0.51]
+          : lat > 57.5
+            ? [0.46, 0.49, 0.54]
+            : [0.55, 0.54, 0.52];
+      const snowTint: [number, number, number] = [0.95, 0.95, 0.93];
+      pushInst(alpineCrags, lon, lat, scW, scD, scH, yaw, snowAmt, rockCol, snowTint);
+    }
+  }
+
   return {
     windmills: new Float32Array(windmills),
     windmillCount: windmills.length / 14,
@@ -328,5 +406,7 @@ export function buildMapProp3dInstances(
     boulderCount: boulders.length / 14,
     abbeys: new Float32Array(abbeys),
     abbeyCount: abbeys.length / 14,
+    alpineCrags: new Float32Array(alpineCrags),
+    alpineCragCount: alpineCrags.length / 14,
   };
 }

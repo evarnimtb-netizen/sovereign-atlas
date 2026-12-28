@@ -23,7 +23,8 @@
  *   Band 3 (U 0.75..1.00): Ashlar stone arch bridge deck & parapet masonry
  */
 
-export const TERRAIN_MAT_SIZE = 256;
+export const TERRAIN_MAT_SIZE = 512;
+export const TERRAIN_MAT_FALLBACK_SIZE = 256;
 export const TERRAIN_MAT_LAYERS = 8;
 
 function hash2(ix: number, iy: number, seed: number): number {
@@ -119,14 +120,16 @@ export interface TerrainMaterialArrayPack {
 
 /**
  * Generates all 8 seamless tileable Warhammer III PBR terrain materials in pure typed arrays
- * (runs identically in browser & Node, ~25 ms total, zero external network dependencies!).
+ * (runs fast at 256x256 and upsamples cleanly to 512x512 so Nano Banana 512x512 PBR layers
+ * can hot-swap directly via gl.texSubImage3D with zero startup delay!).
  */
 export function buildTerrainMaterialArrays(): TerrainMaterialArrayPack {
-  const S = TERRAIN_MAT_SIZE;
+  const S = TERRAIN_MAT_FALLBACK_SIZE;
+  const OUT_S = TERRAIN_MAT_SIZE;
   const L = TERRAIN_MAT_LAYERS;
   const layerBytes = S * S * 4;
-  const albedoHeight = new Uint8Array(layerBytes * L);
-  const normalRoughAo = new Uint8Array(layerBytes * L);
+  const albedoHeightSmall = new Uint8Array(layerBytes * L);
+  const normalRoughAoSmall = new Uint8Array(layerBytes * L);
   const heightBuf = new Float32Array(S * S);
   const roughBuf = new Float32Array(S * S);
   const aoBuf = new Float32Array(S * S);
@@ -293,10 +296,10 @@ export function buildTerrainMaterialArrays(): TerrainMaterialArrayPack {
         roughBuf[idx] = rough;
         aoBuf[idx] = ao;
 
-        albedoHeight[pOff] = Math.round(clamp01(r) * 255);
-        albedoHeight[pOff + 1] = Math.round(clamp01(g) * 255);
-        albedoHeight[pOff + 2] = Math.round(clamp01(b) * 255);
-        albedoHeight[pOff + 3] = Math.round(clamp01(h) * 255);
+        albedoHeightSmall[pOff] = Math.round(clamp01(r) * 255);
+        albedoHeightSmall[pOff + 1] = Math.round(clamp01(g) * 255);
+        albedoHeightSmall[pOff + 2] = Math.round(clamp01(b) * 255);
+        albedoHeightSmall[pOff + 3] = Math.round(clamp01(h) * 255);
       }
     }
 
@@ -324,15 +327,200 @@ export function buildTerrainMaterialArrays(): TerrainMaterialArrayPack {
         const nz = 1.0;
         const invL = 1.0 / Math.hypot(dX, dY, nz);
 
-        normalRoughAo[pOff] = Math.round(clamp01(-dX * invL * 0.5 + 0.5) * 255);
-        normalRoughAo[pOff + 1] = Math.round(clamp01(-dY * invL * 0.5 + 0.5) * 255);
-        normalRoughAo[pOff + 2] = Math.round(clamp01(roughBuf[idx]) * 255);
-        normalRoughAo[pOff + 3] = Math.round(clamp01(aoBuf[idx]) * 255);
+        normalRoughAoSmall[pOff] = Math.round(clamp01(-dX * invL * 0.5 + 0.5) * 255);
+        normalRoughAoSmall[pOff + 1] = Math.round(clamp01(-dY * invL * 0.5 + 0.5) * 255);
+        normalRoughAoSmall[pOff + 2] = Math.round(clamp01(roughBuf[idx]) * 255);
+        normalRoughAoSmall[pOff + 3] = Math.round(clamp01(aoBuf[idx]) * 255);
       }
     }
   }
 
-  return { size: S, layers: L, albedoHeight, normalRoughAo };
+  // Fast 2x bilinear upsample (256 -> 512) so native 512x512 Nano Banana textures hot-swap directly into the array!
+  const upsampleLayers = (src: Uint8Array): Uint8Array => {
+    const outLayerBytes = OUT_S * OUT_S * 4;
+    const dst = new Uint8Array(outLayerBytes * L);
+    for (let layer = 0; layer < L; layer++) {
+      const sOff = layer * layerBytes;
+      const dOff = layer * outLayerBytes;
+      for (let y = 0; y < OUT_S; y++) {
+        const sy = y >> 1;
+        const sy1 = (sy + 1) % S;
+        const fy = (y & 1) * 0.5;
+        for (let x = 0; x < OUT_S; x++) {
+          const sx = x >> 1;
+          const sx1 = (sx + 1) % S;
+          const fx = (x & 1) * 0.5;
+          const i00 = sOff + (sy * S + sx) * 4;
+          const i10 = sOff + (sy * S + sx1) * 4;
+          const i01 = sOff + (sy1 * S + sx) * 4;
+          const i11 = sOff + (sy1 * S + sx1) * 4;
+          const di = dOff + (y * OUT_S + x) * 4;
+          for (let c = 0; c < 4; c++) {
+            const top = src[i00 + c] + (src[i10 + c] - src[i00 + c]) * fx;
+            const bot = src[i01 + c] + (src[i11 + c] - src[i01 + c]) * fx;
+            dst[di + c] = Math.round(top + (bot - top) * fy);
+          }
+        }
+      }
+    }
+    return dst;
+  };
+
+  return {
+    size: OUT_S,
+    layers: L,
+    albedoHeight: upsampleLayers(albedoHeightSmall),
+    normalRoughAo: upsampleLayers(normalRoughAoSmall),
+  };
+}
+
+export interface SeamlessLayerPbr {
+  albedoHeight: Uint8Array;
+  normalRoughAo: Uint8Array;
+}
+
+/**
+ * Converts a high-detail Nano Banana albedo image into a mathematically 0-seam 512x512 PBR layer:
+ *   1. Toroidal half-offset diamond crossfade eliminates any border seams completely.
+ *   2. Derives luminance+contrast micro-height, wrap-aware Sobel tangent-space normals, roughness & cavity AO.
+ */
+export function bakeSeamlessPbrLayerFromImage(
+  img: HTMLImageElement | ImageBitmap,
+  size: number,
+  opts: {
+    normalStrength: number;
+    baseRough: number;
+    roughSpread: number;
+    horizontalOnlyWrap?: boolean;
+    lumaBoost?: number;
+  },
+): SeamlessLayerPbr | null {
+  if (typeof document === 'undefined') return null;
+  const cv = document.createElement('canvas');
+  cv.width = size;
+  cv.height = size;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(img, 0, 0, size, size);
+  const src = ctx.getImageData(0, 0, size, size).data;
+
+  const albedoHeight = new Uint8Array(size * size * 4);
+  const normalRoughAo = new Uint8Array(size * size * 4);
+  const hBuf = new Float32Array(size * size);
+  const half = size >> 1;
+  const lumaBoost = opts.lumaBoost ?? 1.0;
+
+  // Step 1: Mathematically seamless toroidal crossfade + normalized micro-height extraction
+  let hMin = 1e9;
+  let hMax = -1e9;
+  for (let y = 0; y < size; y++) {
+    const wy = opts.horizontalOnlyWrap
+      ? 1.0
+      : Math.sin((y / size) * Math.PI);
+    const sy = opts.horizontalOnlyWrap ? y : (y + half) % size;
+    for (let x = 0; x < size; x++) {
+      const wx = Math.sin((x / size) * Math.PI);
+      const sx = (x + half) % size;
+      // Smooth interior diamond weight: 1 in center, 0 at all tile edges -> 100% continuous wrap!
+      const wRaw = wx * wy;
+      const w = wRaw * wRaw * (3.0 - 2.0 * wRaw);
+
+      const iA = (y * size + x) * 4;
+      const iB = (sy * size + sx) * 4;
+      const r = clamp01(((src[iA] * w + src[iB] * (1 - w)) / 255) * lumaBoost);
+      const g = clamp01(((src[iA + 1] * w + src[iB + 1] * (1 - w)) / 255) * lumaBoost);
+      const b = clamp01(((src[iA + 2] * w + src[iB + 2] * (1 - w)) / 255) * lumaBoost);
+
+      const idx = y * size + x;
+      const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+      hBuf[idx] = luma;
+      if (luma < hMin) hMin = luma;
+      if (luma > hMax) hMax = luma;
+
+      albedoHeight[iA] = Math.round(r * 255);
+      albedoHeight[iA + 1] = Math.round(g * 255);
+      albedoHeight[iA + 2] = Math.round(b * 255);
+    }
+  }
+
+  const invRange = 1.0 / Math.max(0.08, hMax - hMin);
+  for (let i = 0; i < size * size; i++) {
+    const hNorm = clamp01((hBuf[i] - hMin) * invRange);
+    hBuf[i] = hNorm;
+    albedoHeight[i * 4 + 3] = Math.round(hNorm * 255);
+  }
+
+  // Step 2: Wrap-aware Sobel tangent-space normal + PBR roughness + cavity AO
+  for (let y = 0; y < size; y++) {
+    const ym = (y - 1 + size) % size;
+    const yp = (y + 1) % size;
+    for (let x = 0; x < size; x++) {
+      const xm = (x - 1 + size) % size;
+      const xp = (x + 1) % size;
+      const idx = y * size + x;
+      const pOff = idx * 4;
+
+      const tl = hBuf[ym * size + xm];
+      const tc = hBuf[ym * size + x];
+      const tr = hBuf[ym * size + xp];
+      const ml = hBuf[y * size + xm];
+      const mr = hBuf[y * size + xp];
+      const bl = hBuf[yp * size + xm];
+      const bc = hBuf[yp * size + x];
+      const br = hBuf[yp * size + xp];
+
+      const dX = ((tr + 2 * mr + br) - (tl + 2 * ml + bl)) * opts.normalStrength;
+      const dY = ((bl + 2 * bc + br) - (tl + 2 * tc + tr)) * opts.normalStrength;
+      const invL = 1.0 / Math.hypot(dX, dY, 1.0);
+
+      const hVal = hBuf[idx];
+      const rough = clamp01(opts.baseRough + (0.5 - hVal) * opts.roughSpread);
+      const ao = clamp01(0.72 + hVal * 0.30);
+
+      normalRoughAo[pOff] = Math.round(clamp01(-dX * invL * 0.5 + 0.5) * 255);
+      normalRoughAo[pOff + 1] = Math.round(clamp01(-dY * invL * 0.5 + 0.5) * 255);
+      normalRoughAo[pOff + 2] = Math.round(rough * 255);
+      normalRoughAo[pOff + 3] = Math.round(ao * 255);
+    }
+  }
+
+  return { albedoHeight, normalRoughAo };
+}
+
+/**
+ * Loads the Nano Banana architectural Trim Sheet and synthesizes a clean dusk/night
+ * candlelit window-pane mask in the Alpha channel for dark leaded-glass panes in Bands 1–2.
+ */
+export function bakeCityTrimSheetFromImage(img: HTMLImageElement | ImageBitmap, size = 512): ImageData | null {
+  if (typeof document === 'undefined') return null;
+  const cv = document.createElement('canvas');
+  cv.width = size;
+  cv.height = size;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(img, 0, 0, size, size);
+  const imgData = ctx.getImageData(0, 0, size, size);
+  const d = imgData.data;
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const inWindowBand = (v > 0.30 && v < 0.44) || (v > 0.56 && v < 0.70);
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      if (inWindowBand) {
+        const r = d[i];
+        const g = d[i + 1];
+        const b = d[i + 2];
+        // Mullioned leaded glass panes are cool-dark neutral charcoal (distinguished from warm dark-brown wood frames!)
+        const luma = 0.3 * r + 0.59 * g + 0.11 * b;
+        const isGlass = luma < 72 && r - b < 18;
+        d[i + 3] = isGlass ? 248 : 30;
+      } else {
+        d[i + 3] = 20;
+      }
+    }
+  }
+  return imgData;
 }
 
 export interface RoadAtlasPack {

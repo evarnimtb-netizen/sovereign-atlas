@@ -12,6 +12,7 @@ import {
   FOLIAGE_CARD_FLOATS,
 } from './foliageAtlas.ts';
 import {
+  buildAlpineCrag3dMesh,
   buildBoulder3dMesh,
   buildMapProp3dInstances,
   buildRuinedAbbey3dMesh,
@@ -19,8 +20,11 @@ import {
   buildWindmill3dMesh,
 } from './mapProps3d.ts';
 import {
+  bakeCityTrimSheetFromImage,
+  bakeSeamlessPbrLayerFromImage,
   buildRoadPbrAtlas,
   buildTerrainMaterialArrays,
+  TERRAIN_MAT_SIZE,
 } from './terrainMaterials.ts';
 import {
   PolylineSdfGrid,
@@ -527,6 +531,16 @@ void main() {
     float spec = pow(max(dot(wN, H), 0.0), 96.0) * (1.0 - sunFall * 0.75) * (1.0 - 0.55 * uDayNightPhase);
     ocean = mix(ocean, skyRefl, fresnel * closeT * 0.14);
     ocean += vec3(0.92, 0.89, 0.80) * spec * closeT * 0.09;
+  }
+
+  // Heirloom bathymetric depth contours on shallow shelves at strategic/mid zoom (dissolve smoothly before diorama surf!)
+  float bathyContourFade = smoothstep(1.3, 2.2, uZoomRatio) * (1.0 - smoothstep(4.8, 7.2, uZoomRatio));
+  if (gotBathy && bathyContourFade > 0.01 && cleanShelf > 0.06 && cleanShelf < 0.94) {
+    float bcPhase = fract(cleanShelf * 5.0);
+    float bcDist = min(bcPhase, 1.0 - bcPhase);
+    float bcFw = max(0.018, fwidth(cleanShelf * 5.0) * 1.15);
+    float bcLine = (1.0 - smoothstep(0.0, bcFw, bcDist)) * smoothstep(0.06, 0.22, cleanShelf) * smoothstep(0.94, 0.78, cleanShelf);
+    ocean = mix(ocean, vec3(0.46, 0.65, 0.72), bcLine * 0.22 * bathyContourFade);
   }
 
   if (gotBathy && closeT > 0.01) {
@@ -1332,6 +1346,17 @@ void main() {
                  * (0.90 + 0.10 * nz) * pbrAo + vec3(pbrSpec * 0.65);
     litBiome = mix(litBiome, snowLit, snowMask * 0.86);
 
+    // Subtle vintage cartographic hypsometric contour lines at strategic/mid zoom (dissolve cleanly before 3D diorama!)
+    float topoFade = smoothstep(1.4, 2.4, uZoomRatio) * (1.0 - smoothstep(5.4, 8.6, uZoomRatio));
+    if (topoFade > 0.01 && landElev > 0.05 && landElev < 0.88 && !isLens) {
+      float tVal = landElev * 22.0;
+      float tDist = min(fract(tVal), 1.0 - fract(tVal));
+      float tFw = max(0.025, fwidth(tVal) * 1.25);
+      float tLine = (1.0 - smoothstep(0.0, tFw, tDist)) * smoothstep(0.05, 0.14, landElev) * smoothstep(0.06, 0.22, slopeMag);
+      vec3 inkCol = mix(vec3(0.36, 0.26, 0.16), vec3(0.24, 0.30, 0.38), snowMask);
+      litBiome = mix(litBiome, inkCol, tLine * 0.20 * topoFade);
+    }
+
     if (isTerrain) {
       col = litBiome;
     } else {
@@ -1879,7 +1904,7 @@ void main() {
   float lit = clamp((dot(nT, L) / L.z) * mix(0.62, 1.0, shadow), 0.62, 1.24);
   float ao = 0.88 + 0.16 * roadHeight;
 
-  vec3 col = alb * ao * vShade * lit;
+  vec3 col = alb * ao * vShade * lit * (bridge > 0.5 ? 0.98 : 0.92);
   col *= mix(vec3(0.82, 0.88, 0.98), vec3(1.06, 1.02, 0.96), clamp(lit - 0.52, 0.0, 1.0));
 
   float gloss = tier > 2.5 ? 0.52 * (1.0 - smoothstep(0.030, 0.060, abs(r - 0.27))) : (1.0 - roadRough) * 0.28 * shadow;
@@ -1973,13 +1998,17 @@ void main() {
   vec3 eastVec = vec3(-sLon, cLon, 0.0);
   vec3 northVec = vec3(-sLat * cLon, -sLat * sLon, cLat);
 
-  float stageFade = smoothstep(2.8, 4.1, uZoomRatio);
+  float stageFade = uCityMeshKind == 8
+    ? smoothstep(1.8, 3.2, uZoomRatio)
+    : smoothstep(2.8, 4.1, uZoomRatio);
   // Crisp proportional miniature diorama scale (never bloats over small tiles like Venice, Hamburg or Lubeck!)
-  float sizeBoost = clamp(0.94 - (uZoomRatio - 4.0) * 0.010, 0.62, 0.94) * (0.50 + 0.50 * stageFade);
+  float sizeBoost = uCityMeshKind == 8
+    ? (0.72 + 0.28 * stageFade)
+    : clamp(0.94 - (uZoomRatio - 4.0) * 0.010, 0.62, 0.94) * (0.50 + 0.50 * stageFade);
   float roofMode = aInstOrient.y;
   bool isVerticalAccent = (uCityMeshKind == 3) && ((roofMode >= 0.5 && roofMode < 1.5) || (roofMode >= 2.5 && aInstScale.x < 0.00056));
-  float horizK = uCityMeshKind == 2 ? 0.96 : (uCityMeshKind == 1 ? 1.04 : (uCityMeshKind == 0 ? 0.92 : (uCityMeshKind >= 4 ? 1.00 : (isVerticalAccent ? 0.68 : 0.86))));
-  float vertK  = uCityMeshKind == 2 ? 0.56 : (uCityMeshKind == 1 ? 0.82 : (uCityMeshKind == 0 ? 0.60 : (uCityMeshKind >= 4 ? 0.82 : (isVerticalAccent ? 0.84 : 0.54))));
+  float horizK = uCityMeshKind == 8 ? 1.24 : (uCityMeshKind == 2 ? 0.96 : (uCityMeshKind == 1 ? 1.04 : (uCityMeshKind == 0 ? 0.92 : (uCityMeshKind >= 4 ? 1.00 : (isVerticalAccent ? 0.68 : 0.86)))));
+  float vertK  = uCityMeshKind == 8 ? 1.18 : (uCityMeshKind == 2 ? 0.56 : (uCityMeshKind == 1 ? 0.82 : (uCityMeshKind == 0 ? 0.60 : (uCityMeshKind >= 4 ? 0.82 : (isVerticalAccent ? 0.84 : 0.54)))));
   vec3 sc = vec3(aInstScale.x * sizeBoost * horizK, aInstScale.y * sizeBoost * horizK, aInstScale.z * sizeBoost * vertK);
 
   // Clean vertical cut-stone masonry foundation terrace seated cleanly at hMax above roads & terrain
@@ -2179,12 +2208,16 @@ void main() {
   vec3 eastVec = vec3(-sLon, cLon, 0.0);
   vec3 northVec = vec3(-sLat * cLon, -sLat * sLon, cLat);
 
-  float stageFade = smoothstep(2.8, 4.1, uZoomRatio);
-  float sizeBoost = clamp(0.94 - (uZoomRatio - 4.0) * 0.010, 0.62, 0.94) * (0.50 + 0.50 * stageFade);
+  float stageFade = uCityMeshKind == 8
+    ? smoothstep(1.8, 3.2, uZoomRatio)
+    : smoothstep(2.8, 4.1, uZoomRatio);
+  float sizeBoost = uCityMeshKind == 8
+    ? (0.72 + 0.28 * stageFade)
+    : clamp(0.94 - (uZoomRatio - 4.0) * 0.010, 0.62, 0.94) * (0.50 + 0.50 * stageFade);
   float roofMode = aInstOrient.y;
   bool isVerticalAccent = (uCityMeshKind == 3) && ((roofMode >= 0.5 && roofMode < 1.5) || (roofMode >= 2.5 && aInstScale.x < 0.00056));
-  float horizK = uCityMeshKind == 2 ? 0.96 : (uCityMeshKind == 1 ? 1.04 : (uCityMeshKind == 0 ? 0.92 : (uCityMeshKind >= 4 ? 1.00 : (isVerticalAccent ? 0.68 : 0.86))));
-  float vertK  = uCityMeshKind == 2 ? 0.56 : (uCityMeshKind == 1 ? 0.82 : (uCityMeshKind == 0 ? 0.60 : (uCityMeshKind >= 4 ? 0.82 : (isVerticalAccent ? 0.84 : 0.54))));
+  float horizK = uCityMeshKind == 8 ? 1.24 : (uCityMeshKind == 2 ? 0.96 : (uCityMeshKind == 1 ? 1.04 : (uCityMeshKind == 0 ? 0.92 : (uCityMeshKind >= 4 ? 1.00 : (isVerticalAccent ? 0.68 : 0.86)))));
+  float vertK  = uCityMeshKind == 8 ? 1.18 : (uCityMeshKind == 2 ? 0.56 : (uCityMeshKind == 1 ? 0.82 : (uCityMeshKind == 0 ? 0.60 : (uCityMeshKind >= 4 ? 0.82 : (isVerticalAccent ? 0.84 : 0.54)))));
   vec3 sc = vec3(aInstScale.x * sizeBoost * horizK, aInstScale.y * sizeBoost * horizK, aInstScale.z * sizeBoost * vertK);
 
   vec3 basePos = upVec;
@@ -2240,18 +2273,22 @@ out vec4 fragColor;
 uniform float uZoomRatio;
 uniform int uMapStyle; // 0=political, 1=terrain, 2=data, 3=lens
 uniform float uDayNightPhase;
-uniform highp int uCityMeshKind; // 0=townhouse, 1=cathedral, 2=fortressRing, 3=towerQuay, 4+=3D props
+uniform highp int uCityMeshKind; // 0=townhouse, 1=cathedral, 2=fortressRing, 3=towerQuay, 4+=3D props, 8=alpineCrag
 uniform sampler2D uCityTrimTex;
+uniform highp sampler2DArray uTerrainAlbedoArr;
+uniform highp sampler2DArray uTerrainNrmRoughArr;
 
 ${ATMO_GRADE_GLSL}
 ${SHADOW_SAMPLE_GLSL}
 
 void main() {
   if (vCamZ < 0.04) discard;
-  float stageAlpha = smoothstep(2.8, 4.1, uZoomRatio);
+  float stageAlpha = uCityMeshKind == 8
+    ? smoothstep(1.8, 3.2, uZoomRatio)
+    : smoothstep(2.8, 4.1, uZoomRatio);
   if (stageAlpha < 0.01) discard;
 
-  float modeMult = (uMapStyle == 2 || uMapStyle == 3) ? 0.34 : 1.0;
+  float modeMult = (uMapStyle == 2 || uMapStyle == 3) ? (uCityMeshKind == 8 ? 0.42 : 0.34) : 1.0;
 
   if (vPart > 3.5 && vPart < 4.5) {
     vec2 d = vLocalCoords.xy;
@@ -2342,7 +2379,47 @@ void main() {
   float emissiveWindow = 0.0;
 
   vec3 col;
-  if (vPart > 4.5) {
+  if (uCityMeshKind == 8 || uCityMeshKind == 6) {
+    // Sculpted 3D Jagged Alpine Mountain Crag & Boulder with Triplanar Nano Banana Granite PBR (ZERO flat low-poly faces at 30x!)
+    float elevT = clamp((vLocalCoords.z + 0.45) / 1.65, 0.0, 1.0);
+    // Triplanar projection using UNROTATED local face normal (dFdx x dFdy of vLocalCoords) so yaw-rotated crags NEVER stretch!
+    vec3 locFaceN = normalize(cross(dFdx(vLocalCoords), dFdy(vLocalCoords)) + vec3(1e-5));
+    vec3 blendW = pow(abs(locFaceN), vec3(4.0));
+    blendW /= max(0.001, blendW.x + blendW.y + blendW.z);
+    float rockFreq = uCityMeshKind == 8 ? 1.55 : 1.15;
+    vec2 uvX = vec2(vLocalCoords.y, vLocalCoords.z) * rockFreq;
+    vec2 uvY = vec2(vLocalCoords.x, vLocalCoords.z) * rockFreq;
+    vec2 uvZ = vec2(vLocalCoords.x, vLocalCoords.y) * rockFreq;
+    vec4 albTri = texture(uTerrainAlbedoArr, vec3(uvX, 4.0)) * blendW.x
+                + texture(uTerrainAlbedoArr, vec3(uvY, 4.0)) * blendW.y
+                + texture(uTerrainAlbedoArr, vec3(uvZ, 4.0)) * blendW.z;
+    vec4 nrmTri = texture(uTerrainNrmRoughArr, vec3(uvX, 4.0)) * blendW.x
+                + texture(uTerrainNrmRoughArr, vec3(uvY, 4.0)) * blendW.y
+                + texture(uTerrainNrmRoughArr, vec3(uvZ, 4.0)) * blendW.z;
+
+    // Perturb geometric normal with Sobel fractured-rock micro-normal so flat facets splinter into chiseled alpine granite!
+    vec2 tanRock = (nrmTri.rg * 2.0 - 1.0) * 0.72;
+    vec3 rockNrm = normalize(nrm + vec3(tanRock.x, tanRock.y, 0.12));
+    float rockNdl = clamp(dot(rockNrm, sunDir), 0.0, 1.0) * mix(0.42, 1.0, shadow);
+    float rockNdh = clamp(dot(rockNrm, halfVec), 0.0, 1.0);
+    float rockAo = mix(0.72, 1.06, nrmTri.a);
+
+    vec3 rockAlb = mix(albTri.rgb * 1.12, albTri.rgb * (vWallRgb * 2.05), 0.42);
+    // Cool slate-blue alpine shadows vs crisp warm NW sunlit granite facets
+    vec3 alpineShade = mix(vec3(0.32, 0.42, 0.62), vec3(1.26, 1.18, 1.00), rockNdl);
+    float ridgeSpec = pow(rockNdh, 26.0) * (1.0 - nrmTri.b) * 0.28 * shadow * (1.0 - 0.55 * uDayNightPhase);
+    col = rockAlb * alpineShade * rockAo * (0.86 + 0.20 * elevT) + vec3(0.96, 0.94, 0.90) * ridgeSpec;
+
+    // Latitude-aware alpine snow-cap dusting settling into crevices & upper summit facets (vRoofMode = snowAmt!)
+    if (uCityMeshKind == 8 && vRoofMode > 0.04) {
+      float upBias = smoothstep(0.14, 0.58, rockNrm.z);
+      float summitBand = smoothstep(0.42, 0.84, elevT) * (vPart < 1.5 ? 1.18 : 0.74);
+      float snowPocket = smoothstep(0.28, 0.76, albTri.a);
+      float snowCap = clamp(vRoofMode * summitBand * (0.38 + 0.48 * upBias + 0.24 * snowPocket), 0.0, 0.94);
+      vec3 snowLit = mix(vec3(0.48, 0.64, 0.86), vec3(1.00, 0.99, 0.96), smoothstep(0.10, 0.72, rockNdl));
+      col = mix(col, snowLit, snowCap);
+    }
+  } else if (vPart > 4.5) {
     // 3D Windmill Timber-and-Canvas Sails (warm linen canvas framed by dark timber spars!)
     vec3 canvasSh = vec3(0.56, 0.54, 0.50);
     vec3 canvasSun = vec3(0.96, 0.91, 0.80);
@@ -2366,13 +2443,15 @@ void main() {
     vec3 stoneLow = mix(vec3(0.36, 0.34, 0.30), vWallRgb * 0.52, 0.32);
     vec3 stoneTop = mix(vec3(0.78, 0.74, 0.66), vWallRgb * 0.90, 0.42);
     vec3 plinthBase = mix(stoneLow, stoneTop, smoothstep(0.06, 0.88, depthT));
-    // Sample horizontal ashlar stone courses from Trim Sheet Band 0 (V: 0.00..0.16) on close zoom!
-    float stoneZoom = smoothstep(3.8, 8.0, uZoomRatio);
+    // Sample crisp Nano Banana dressed ashlar stone courses from Trim Sheet Band 0 (V: 0.01..0.22) on close zoom!
+    float stoneZoom = smoothstep(3.6, 7.6, uZoomRatio);
     if (stoneZoom > 0.02) {
-      float wallU = (vLocalCoords.x + vLocalCoords.y) * (uCityMeshKind == 2 ? 5.5 : 2.2);
-      float wallV = mix(0.01, 0.15, fract(depthT * 2.2));
+      float wallU = uCityMeshKind == 2
+        ? atan(vLocalCoords.y, vLocalCoords.x) * 3.8
+        : (abs(nrm.x) > abs(nrm.y) ? vLocalCoords.y : vLocalCoords.x) * 2.4;
+      float wallV = mix(0.22, 0.02, fract(depthT * 1.65));
       vec3 ashlar = texture(uCityTrimTex, vec2(wallU, wallV)).rgb;
-      plinthBase = mix(plinthBase, plinthBase * (ashlar * 1.42), stoneZoom * 0.78);
+      plinthBase = mix(plinthBase, mix(ashlar * 1.14, plinthBase * (ashlar * 1.72), 0.44), stoneZoom * 0.88);
     }
     // Crisp dark parapet crenellation shadow lip near top of bastion walls
     if (uCityMeshKind == 2) {
@@ -2383,21 +2462,23 @@ void main() {
     float stoneSpec = pow(ndh, 10.0) * 0.05 * shadow;
     col = plinthBase * mix(vec3(0.46, 0.54, 0.70), vec3(1.18, 1.11, 0.98), litNdl) + vec3(stoneSpec);
   } else if (vPart > 0.5) {
-    // Hardware-mipmapped horizontal Trim Sheet roof tile courses + crisp slate/terracotta PBR sheen!
+    // Hardware-mipmapped Nano Banana Trim Sheet roof band (V: 0.78..0.98; Left half = terracotta tiles, Right half = slate shingles!)
     float ridgeT = clamp((vLocalCoords.z - 1.0) / 0.72, 0.0, 1.0);
     vec3 shadowTint = vec3(0.50, 0.58, 0.74);
     vec3 sunTint = vec3(1.20, 1.13, 1.00);
-    float tileZoom = smoothstep(3.8, 8.2, uZoomRatio) * step(vRoofMode, 2.4);
-    float roofU = (vLocalCoords.x + vLocalCoords.y) * 1.55;
-    float roofV = mix(0.81, 0.99, ridgeT);
+    float tileZoom = smoothstep(3.6, 8.0, uZoomRatio) * step(vRoofMode, 2.4);
+    bool warmClayRoof = vRoofRgb.r > vRoofRgb.b + 0.12;
+    float rawRoofU = fract((vLocalCoords.x + vLocalCoords.y) * 1.45);
+    float roofU = warmClayRoof ? (0.02 + rawRoofU * 0.44) : (0.54 + rawRoofU * 0.44);
+    float roofV = mix(0.98, 0.78, ridgeT);
     vec3 trimRoof = texture(uCityTrimTex, vec2(roofU, roofV)).rgb;
-    vec3 roofBase = mix(vRoofRgb, vRoofRgb * (trimRoof * 1.44), tileZoom * 0.76);
+    vec3 roofBase = mix(vRoofRgb, mix(trimRoof * 1.12, vRoofRgb * (trimRoof * 1.56), 0.52), tileZoom * 0.84);
     float roofSpec = pow(ndh, 28.0) * 0.24 * shadow * (1.0 - 0.55 * uDayNightPhase);
     col = roofBase * mix(shadowTint, sunTint, litNdl) * (0.90 + 0.16 * ridgeT) + vec3(1.0, 0.97, 0.90) * roofSpec;
     float eaveLine = 1.0 - smoothstep(0.0, 0.14, ridgeT);
     col *= mix(1.0, 0.72, eaveLine * step(vRoofMode, 2.4));
   } else {
-    // Hardware-mipmapped 4-Bay Architectural Trim Sheet walls (warm stucco, timber framing, arched doors, subtle windows!)
+    // Hardware-mipmapped Nano Banana 4-Band Architectural Trim Sheet walls (Band 1 = arched stone doors, Band 2 = half-timber windows!)
     float hT = clamp(vLocalCoords.z, 0.0, 1.0);
     vec3 wallBase = vWallRgb * vec3(0.98, 0.96, 0.92);
     if (isLighthouse) {
@@ -2406,18 +2487,19 @@ void main() {
     }
     vec3 shadowTint = vec3(0.54, 0.61, 0.76);
     vec3 sunTint = vec3(1.18, 1.12, 1.00);
-    float detailZoom = smoothstep(3.6, 7.6, uZoomRatio);
+    float detailZoom = smoothstep(3.5, 7.5, uZoomRatio);
     if (detailZoom > 0.02 && !isLighthouse && vRoofMode < 2.5) {
       float sideCoord = abs(nrm.x) > abs(nrm.y) ? vLocalCoords.y : vLocalCoords.x;
       float trimU = (sideCoord + 0.5) * 0.92 + fract(vWallRgb.r * 13.7);
-      float trimV = mix(0.02, 0.78, hT);
+      // Right-side-up story mapping: ground floor hT 0..0.5 -> V 0.49..0.26; upper half-timber hT 0.5..1.0 -> V 0.74..0.51!
+      float trimV = hT < 0.5 ? mix(0.49, 0.26, hT * 2.0) : mix(0.74, 0.51, (hT - 0.5) * 2.0);
       vec4 trimSample = texture(uCityTrimTex, vec2(trimU, trimV));
-      vec3 tintedFacade = wallBase * (trimSample.rgb * 1.34);
-      // Warm candlelit window glow strictly gated to Dusk/Night (NEVER bright yellow bars in daylight!)
-      float rawWin = smoothstep(0.86, 0.97, trimSample.a);
-      emissiveWindow = rawWin * detailZoom * nightBloom * 0.74;
+      vec3 tintedFacade = mix(trimSample.rgb * 1.24, wallBase * (trimSample.rgb * 1.68), 0.44);
+      // Warm candlelit window glow strictly gated to Dusk/Night inside mullioned glass panes!
+      float rawWin = smoothstep(0.84, 0.97, trimSample.a);
+      emissiveWindow = rawWin * detailZoom * nightBloom * 0.76;
       vec3 litFacade = tintedFacade * mix(shadowTint, sunTint, litNdl);
-      col = mix(wallBase * mix(shadowTint, sunTint, litNdl), litFacade, detailZoom * 0.86) * (0.90 + 0.12 * hT);
+      col = mix(wallBase * mix(shadowTint, sunTint, litNdl), litFacade, detailZoom * 0.92) * (0.92 + 0.12 * hT);
     } else {
       col = wallBase * mix(shadowTint, sunTint, litNdl) * (0.88 + 0.14 * hT);
     }
@@ -2643,9 +2725,11 @@ void main() {
   float northCool = smoothstep(54.0, 64.0, vLonLat.y);
   vec3 climateTint = mix(vec3(1.0), vec3(1.06, 1.00, 0.88), medWarm * 0.45);
   climateTint = mix(climateTint, vec3(0.90, 0.97, 1.04), northCool * 0.42);
-  // Subtle organic autumn/russet mottling on ~14% of temperate oaks & birches
-  if (vSpecies > 0.5 && vSpecies < 2.5 && vSeed > 0.86) {
-    albedo = mix(albedo, albedo * vec3(1.26, 0.96, 0.68), 0.48);
+  // Organic autumn russet & amber-gold canopy accents on ~20% of temperate oaks & birches (Ulthuan WH2 foliage richness!)
+  if (vSpecies > 0.5 && vSpecies < 2.5 && vSeed > 0.78) {
+    float autT = smoothstep(0.78, 0.96, vSeed);
+    vec3 autTint = mix(vec3(1.24, 1.02, 0.62), vec3(1.34, 0.80, 0.44), autT);
+    albedo = mix(albedo, albedo * autTint, 0.58);
   }
 
   // Painterly gouache directional lighting: cool slate-teal shaded base vs warm golden-olive sunlit upper crown!
@@ -2932,8 +3016,8 @@ function buildRoadRibbonMesh(
   isInsideLakeFn?: (lon: number, lat: number) => boolean,
   riverSdf?: PolylineSdfGrid | null,
 ): { data: Float32Array; vertCount: number; smoothedInputs: SdfPolylineInput[] } {
-  // Strictly uniform delicate miniature PBR road widths per tier (slimmer than rivers & cities — ZERO mega-highways!)
-  const halfWidths: readonly number[] = [0.00021, 0.00024, 0.00028, 0.00031];
+  // Delicate Total War: Rome II / Warhammer II winding country path widths (~40% slimmer than thick highways!)
+  const halfWidths: readonly number[] = [0.000125, 0.000145, 0.000175, 0.000205];
   const EARTH_KM = 6371;
   const smoothedInputs: SdfPolylineInput[] = [];
 
@@ -4874,8 +4958,8 @@ function buildForestInstances(
   };
 
   const out: number[] = [];
-  const stepLat = 0.125;
-  const maxInstances = 22500;
+  const stepLat = 0.105;
+  const maxInstances = 31000;
   const landSpan = Math.max(1, 255 - seaLevel);
 
   for (let baseLat = minLat + 0.12; baseLat < maxLat - 0.12; baseLat += stepLat) {
@@ -4974,14 +5058,14 @@ function buildForestInstances(
           species = inPontic || inPuszta || inIberiaDry ? 6.0 : inMoorWetland ? 7.0 : 5.0;
           scale = 0.48 + rand() * 0.22;
         }
-      } else if (clearForTree && bio >= 90 && landNorm < snowLine - 0.06) {
-        const bioNorm = Math.max(0, (bio - 90) / 165);
-        // Natural woodland grove vs sunlit meadow clearing wave (clumps dense forest masses framing open valleys & farmland!)
+      } else if (clearForTree && bio >= 88 && landNorm < snowLine - 0.06) {
+        const bioNorm = Math.max(0, (bio - 88) / 167);
+        // Natural woodland grove vs sunlit meadow clearing wave (dense continuous forest canopies framing open valleys!)
         const groveWave = 0.5 + 0.5 * Math.sin(lon * 3.1 + lat * 2.4) * Math.cos(lon * 1.9 - lat * 3.7);
-        const foothillBoost = landNorm >= 0.12 && landNorm < snowLine - 0.08 ? 0.22 : 0.0;
-        const riverEdgeBoost = rvClear >= 0.00145 && rvClear < 0.0040 ? 0.18 : 0.0;
-        const groveMult = groveWave > 0.34 ? 1.24 : 0.52;
-        const keepProb = Math.min(0.95, (0.24 + 0.66 * bioNorm + foothillBoost + riverEdgeBoost) * groveMult);
+        const foothillBoost = landNorm >= 0.11 && landNorm < snowLine - 0.07 ? 0.28 : 0.0;
+        const riverEdgeBoost = rvClear >= 0.00145 && rvClear < 0.0040 ? 0.20 : 0.0;
+        const groveMult = groveWave > 0.30 ? 1.38 : 0.36;
+        const keepProb = Math.min(0.96, (0.26 + 0.68 * bioNorm + foothillBoost + riverEdgeBoost) * groveMult);
         if (rand() <= keepProb) {
           if (landNorm >= snowLine - 0.19 || (lat >= 62.5 && rand() < 0.52)) {
             species = 4.0; // Snow-Dusted Sub-Alpine Fir near snowlines & Arctic North
@@ -4998,7 +5082,7 @@ function buildForestInstances(
             const r = rand();
             species = r < 0.58 ? 1.0 : r < 0.84 ? 2.0 : 0.0;
           }
-          scale = (0.76 + bioNorm * 0.36 + rand() * 0.28) * treelineScale;
+          scale = (0.84 + bioNorm * 0.40 + rand() * 0.30) * treelineScale;
         }
       } else if (landNorm <= 0.19 && !onRoadsideVerge) {
         // Multi-Climate 3D Ground Grasses, Steppe Plumes, Marsh Reeds & Moorland Heather!
@@ -5211,6 +5295,7 @@ export class WebGLGlobe {
     watchtower3d: { vao: WebGLVertexArrayObject; instVbo: WebGLBuffer; unitVertCount: number; instanceCount: number; meshKind: number };
     boulder3d: { vao: WebGLVertexArrayObject; instVbo: WebGLBuffer; unitVertCount: number; instanceCount: number; meshKind: number };
     abbey3d: { vao: WebGLVertexArrayObject; instVbo: WebGLBuffer; unitVertCount: number; instanceCount: number; meshKind: number };
+    alpineCrag3d: { vao: WebGLVertexArrayObject; instVbo: WebGLBuffer; unitVertCount: number; instanceCount: number; meshKind: number };
   };
   private readonly forestVao: WebGLVertexArrayObject;
   private readonly coastBorderQuadVao: WebGLVertexArrayObject;
@@ -5406,6 +5491,8 @@ export class WebGLGlobe {
       'uDayNightPhase',
       'uCityMeshKind',
       'uCityTrimTex',
+      'uTerrainAlbedoArr',
+      'uTerrainNrmRoughArr',
       ...europeTerrainUniforms,
       ...shadowUniforms,
     ]);
@@ -5550,6 +5637,7 @@ export class WebGLGlobe {
       watchtower3d: makeCityBatch(buildWatchtower3dMesh(), 5),
       boulder3d: makeCityBatch(buildBoulder3dMesh(), 6),
       abbey3d: makeCityBatch(buildRuinedAbbey3dMesh(), 7),
+      alpineCrag3d: makeCityBatch(buildAlpineCrag3dMesh(), 8),
     };
 
     // Instanced Crossed-Card Botanical Foliage & Multi-Climate Grasses across ALL of Europe (1 draw call!)
@@ -5599,6 +5687,7 @@ export class WebGLGlobe {
       initUpload(this.cityBatches.watchtower3d, initProps.watchtowers, initProps.watchtowerCount);
       initUpload(this.cityBatches.boulder3d, initProps.boulders, initProps.boulderCount);
       initUpload(this.cityBatches.abbey3d, initProps.abbeys, initProps.abbeyCount);
+      initUpload(this.cityBatches.alpineCrag3d, initProps.alpineCrags, initProps.alpineCragCount);
     }
 
     // Soft 2-pass Chaikin-smoothed Europe Coastlines (ZERO raw angular coastline corners!)
@@ -5740,6 +5829,9 @@ export class WebGLGlobe {
     };
     this.terrainAlbedoArrTex = uploadMatArray(gl.TEXTURE5, terMats.albedoHeight);
     this.terrainNrmRoughArrTex = uploadMatArray(gl.TEXTURE6, terMats.normalRoughAo);
+
+    // Asynchronously hot-load studio-grade 512x512 Nano Banana 3 PBR terrain & trim-sheet textures (zero startup stall!)
+    this.loadNanoBananaTextures();
 
     // TEXTURE7 & TEXTURE8: 512x512 Seamless Mipmapped PBR Road & Bridge Atlas (Albedo+Height & Normal+Roughness)
     const roadPbr = buildRoadPbrAtlas();
@@ -6207,7 +6299,94 @@ export class WebGLGlobe {
       uploadBatch(this.cityBatches.watchtower3d, propsBuilt.watchtowers, propsBuilt.watchtowerCount);
       uploadBatch(this.cityBatches.boulder3d, propsBuilt.boulders, propsBuilt.boulderCount);
       uploadBatch(this.cityBatches.abbey3d, propsBuilt.abbeys, propsBuilt.abbeyCount);
+      uploadBatch(this.cityBatches.alpineCrag3d, propsBuilt.alpineCrags, propsBuilt.alpineCragCount);
     }
+  }
+
+  /**
+   * Asynchronously fetches Nano Banana 3 painted textures from `/textures/`, runs mathematically
+   * 0-seam toroidal blending + Sobel normal/roughness/AO derivation, and hot-uploads into GPU arrays.
+   */
+  private loadNanoBananaTextures(): void {
+    if (typeof Image === 'undefined') return;
+    const gl = this.gl;
+    const loadImg = (url: string, onLoad: (img: HTMLImageElement) => void): void => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        if (this.contextLost) return;
+        onLoad(img);
+        if (this.lastRenderParams) {
+          this.render(this.lastRenderParams);
+        }
+      };
+      img.src = url;
+    };
+
+    const layers: readonly {
+      layer: number;
+      url: string;
+      normalStrength: number;
+      baseRough: number;
+      roughSpread: number;
+      horizontalOnlyWrap?: boolean;
+      lumaBoost?: number;
+    }[] = [
+      { layer: 0, url: '/textures/terrain_meadow.jpg', normalStrength: 2.6, baseRough: 0.86, roughSpread: 0.14, lumaBoost: 1.18 },
+      { layer: 1, url: '/textures/terrain_woodland.jpg', normalStrength: 2.8, baseRough: 0.90, roughSpread: 0.14, lumaBoost: 1.24 },
+      { layer: 2, url: '/textures/terrain_farmland.jpg', normalStrength: 3.4, baseRough: 0.84, roughSpread: 0.18, horizontalOnlyWrap: true, lumaBoost: 1.14 },
+      { layer: 3, url: '/textures/terrain_mediterranean.jpg', normalStrength: 2.8, baseRough: 0.85, roughSpread: 0.16, lumaBoost: 1.06 },
+      { layer: 4, url: '/textures/terrain_alpine_rock.jpg', normalStrength: 5.4, baseRough: 0.72, roughSpread: 0.24, lumaBoost: 1.05 },
+    ];
+
+    for (const cfg of layers) {
+      loadImg(cfg.url, (img) => {
+        const baked = bakeSeamlessPbrLayerFromImage(img, TERRAIN_MAT_SIZE, cfg);
+        if (!baked) return;
+        gl.activeTexture(gl.TEXTURE5);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.terrainAlbedoArrTex);
+        gl.texSubImage3D(
+          gl.TEXTURE_2D_ARRAY,
+          0,
+          0,
+          0,
+          cfg.layer,
+          TERRAIN_MAT_SIZE,
+          TERRAIN_MAT_SIZE,
+          1,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          baked.albedoHeight,
+        );
+        gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+
+        gl.activeTexture(gl.TEXTURE6);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.terrainNrmRoughArrTex);
+        gl.texSubImage3D(
+          gl.TEXTURE_2D_ARRAY,
+          0,
+          0,
+          0,
+          cfg.layer,
+          TERRAIN_MAT_SIZE,
+          TERRAIN_MAT_SIZE,
+          1,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          baked.normalRoughAo,
+        );
+        gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+      });
+    }
+
+    loadImg('/textures/city_trim_sheet.jpg', (img) => {
+      const trimData = bakeCityTrimSheetFromImage(img, 512);
+      if (!trimData) return;
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, this.cityTrimTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 512, 512, 0, gl.RGBA, gl.UNSIGNED_BYTE, trimData.data);
+      gl.generateMipmap(gl.TEXTURE_2D);
+    });
   }
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
@@ -6365,8 +6544,8 @@ export class WebGLGlobe {
     gl.depthMask(true);
     gl.clear(gl.DEPTH_BUFFER_BIT);
 
-    // Pass 3a: 100% True 3D Miniature Cities + 3D Spinning Windmills, Watchtowers, Granite Boulders & Ruined Abbeys!
-    if (p.zoomRatio >= 2.8) {
+    // Pass 3a: 100% True 3D Miniature Cities + 3D Sculpted Alpine Crags + Windmills, Watchtowers, Boulders & Abbeys!
+    if (p.zoomRatio >= 1.9) {
       const solidCities = p.zoomRatio >= 4.0 && p.mapStyle <= 1;
       gl.depthMask(solidCities);
       gl.useProgram(this.cityProg.program);
@@ -6376,6 +6555,12 @@ export class WebGLGlobe {
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D, this.cityTrimTex);
       gl.uniform1i(this.cityProg.uniforms.uCityTrimTex, 3);
+      gl.activeTexture(gl.TEXTURE5);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.terrainAlbedoArrTex);
+      gl.uniform1i(this.cityProg.uniforms.uTerrainAlbedoArr, 5);
+      gl.activeTexture(gl.TEXTURE6);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.terrainNrmRoughArrTex);
+      gl.uniform1i(this.cityProg.uniforms.uTerrainNrmRoughArr, 6);
       gl.uniform1f(this.cityProg.uniforms.uZoomRatio, p.zoomRatio);
       gl.uniform1i(this.cityProg.uniforms.uMapStyle, p.mapStyle);
       gl.uniform1f(this.cityProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
@@ -6390,6 +6575,7 @@ export class WebGLGlobe {
         this.cityBatches.watchtower3d,
         this.cityBatches.boulder3d,
         this.cityBatches.abbey3d,
+        this.cityBatches.alpineCrag3d,
       ];
       for (let bi = 0; bi < drawOrder.length; bi++) {
         const b = drawOrder[bi];
@@ -6729,6 +6915,7 @@ export class WebGLGlobe {
       this.cityBatches.watchtower3d,
       this.cityBatches.boulder3d,
       this.cityBatches.abbey3d,
+      this.cityBatches.alpineCrag3d,
     ];
     for (let bi = 0; bi < casters.length; bi++) {
       const b = casters[bi];
