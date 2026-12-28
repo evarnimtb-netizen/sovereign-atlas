@@ -357,18 +357,42 @@ float spherePolarBathy(vec3 p) {
   return 0.19 + (n1 * 0.65 + n2 * 0.35 - 0.5) * 0.14;
 }
 
-// Authentic Victoria 3 / Total War Maritime Slate-Indigo Bathymetry Ramp (ZERO radioactive cyan halo!)
-vec3 sampleOceanDepthRamp(float cleanShelf) {
-  vec3 cAbyss = vec3(0.034, 0.088, 0.148);   // #091726: rich maritime deep Atlantic navy
-  vec3 cDeep  = vec3(0.058, 0.142, 0.224);   // #0f2439: lower continental slope
-  vec3 cSlope = vec3(0.098, 0.228, 0.312);   // #193a50: upper continental shelf
-  vec3 cShelf = vec3(0.155, 0.332, 0.398);   // #275566: refined coastal sea-teal
-  vec3 cShoal = vec3(0.245, 0.448, 0.472);   // #3e7278: warm sunlit coastal shoals
+// 9-tap continuous Gaussian bathymetry filter (clamps land smoothly to 1.0, eliminates 8-bit texel blocks & grid steps!)
+float sampleSmoothOceanShelf(sampler2D tex, vec2 uv, float seaNorm, vec2 warpTexels) {
+  vec2 invSz = 1.0 / vec2(textureSize(tex, 0));
+  vec2 baseUv = clamp(uv + warpTexels * invSz, vec2(0.001), vec2(0.999));
+  float invSea = 1.0 / max(0.01, seaNorm);
 
-  if (cleanShelf < 0.25) return mix(cAbyss, cDeep, smoothstep(0.0, 0.25, cleanShelf));
-  if (cleanShelf < 0.58) return mix(cDeep, cSlope, (cleanShelf - 0.25) / 0.33);
-  if (cleanShelf < 0.85) return mix(cSlope, cShelf, (cleanShelf - 0.58) / 0.27);
-  return mix(cShelf, cShoal, (cleanShelf - 0.85) / 0.15);
+  float c0 = clamp(texture(tex, baseUv).r * invSea, 0.0, 1.0);
+  // Inner cardinal ring (1.35 texels)
+  vec2 d1 = invSz * 1.35;
+  float c1 = clamp(texture(tex, clamp(baseUv + vec2( d1.x, 0.0), vec2(0.001), vec2(0.999))).r * invSea, 0.0, 1.0)
+           + clamp(texture(tex, clamp(baseUv + vec2(-d1.x, 0.0), vec2(0.001), vec2(0.999))).r * invSea, 0.0, 1.0)
+           + clamp(texture(tex, clamp(baseUv + vec2(0.0,  d1.y), vec2(0.001), vec2(0.999))).r * invSea, 0.0, 1.0)
+           + clamp(texture(tex, clamp(baseUv + vec2(0.0, -d1.y), vec2(0.001), vec2(0.999))).r * invSea, 0.0, 1.0);
+  // Outer diagonal ring (2.25 texels)
+  vec2 d2 = invSz * 2.25;
+  float c2 = clamp(texture(tex, clamp(baseUv + vec2( d2.x,  d2.y), vec2(0.001), vec2(0.999))).r * invSea, 0.0, 1.0)
+           + clamp(texture(tex, clamp(baseUv + vec2(-d2.x,  d2.y), vec2(0.001), vec2(0.999))).r * invSea, 0.0, 1.0)
+           + clamp(texture(tex, clamp(baseUv + vec2( d2.x, -d2.y), vec2(0.001), vec2(0.999))).r * invSea, 0.0, 1.0)
+           + clamp(texture(tex, clamp(baseUv + vec2(-d2.x, -d2.y), vec2(0.001), vec2(0.999))).r * invSea, 0.0, 1.0);
+
+  return (c0 * 0.24 + c1 * 0.125 + c2 * 0.065);
+}
+
+// Smooth C1 Maritime Slate-Indigo to Coastal Sea-Teal Bathymetry Ramp (ZERO color bands or kinks!)
+vec3 sampleOceanDepthRamp(float cleanShelf) {
+  vec3 cAbyss = vec3(0.036, 0.092, 0.154);   // rich deep Atlantic navy
+  vec3 cDeep  = vec3(0.062, 0.148, 0.232);   // lower continental slope
+  vec3 cSlope = vec3(0.104, 0.236, 0.318);   // upper continental shelf
+  vec3 cShelf = vec3(0.162, 0.340, 0.404);   // refined coastal sea-teal
+  vec3 cShoal = vec3(0.248, 0.452, 0.478);   // sunlit coastal turquoise shoals
+
+  vec3 col = mix(cAbyss, cDeep, smoothstep(0.00, 0.34, cleanShelf));
+  col = mix(col, cSlope, smoothstep(0.20, 0.64, cleanShelf));
+  col = mix(col, cShelf, smoothstep(0.52, 0.88, cleanShelf));
+  col = mix(col, cShoal, smoothstep(0.78, 1.00, cleanShelf));
+  return col;
 }
 
 void main() {
@@ -460,17 +484,20 @@ void main() {
   float latDeg = asin(clamp(p.z, -1.0, 1.0)) * 57.2957795;
 
   float shelf = 0.26;
-  vec2 bedNrm = vec2(0.0);
   bool gotBathy = false;
+
+  // Subtle isotropic 3D spherical warp breaks up any residual rectangular heightmap texel alignment
+  vec2 bathyWarp = vec2(
+    vNoise3(p * 86.0 + vec3(3.1, 7.4, 1.9)) - 0.5,
+    vNoise3(p * 86.0 + vec3(19.7, 2.3, 11.5)) - 0.5
+  ) * 1.15;
 
   if (uHasWorldTerrain > 0.5) {
     vec2 wuv = clamp(vec2(
       (lonDeg - uWorldBounds.x) / (uWorldBounds.y - uWorldBounds.x),
       (uWorldBounds.w - latDeg) / (uWorldBounds.w - uWorldBounds.z)
     ), 0.0, 1.0);
-    vec4 wt = sampleMaskedTerrain(uWorldTerrainTex, wuv, uWorldSeaNorm, false);
-    shelf = clamp(wt.r / max(0.01, uWorldSeaNorm), 0.0, 1.0);
-    bedNrm = vec2(wt.g * 2.0 - 1.0, -(wt.b * 2.0 - 1.0));
+    shelf = sampleSmoothOceanShelf(uWorldTerrainTex, wuv, uWorldSeaNorm, bathyWarp * 0.75);
     gotBathy = true;
   }
 
@@ -481,79 +508,63 @@ void main() {
       (lonDeg - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
       (uEuropeBounds.w - latDeg) / (uEuropeBounds.w - uEuropeBounds.z)
     );
-    vec4 et = sampleMaskedTerrain(uEuropeTerrainTex, euv, uEuropeSeaNorm, false);
-    float eShelf = clamp(et.r / max(0.01, uEuropeSeaNorm), 0.0, 1.0);
-    vec2 eNrm = vec2(et.g * 2.0 - 1.0, -(et.b * 2.0 - 1.0));
+    float eShelf = sampleSmoothOceanShelf(uEuropeTerrainTex, euv, uEuropeSeaNorm, bathyWarp);
     float fx = min(
-      smoothstep(uEuropeBounds.x, uEuropeBounds.x + 2.5, lonDeg),
-      smoothstep(uEuropeBounds.y, uEuropeBounds.y - 2.5, lonDeg)
+      smoothstep(uEuropeBounds.x, uEuropeBounds.x + 3.0, lonDeg),
+      smoothstep(uEuropeBounds.y, uEuropeBounds.y - 3.0, lonDeg)
     );
     float fy = min(
-      smoothstep(uEuropeBounds.z, uEuropeBounds.z + 2.5, latDeg),
-      smoothstep(uEuropeBounds.w, uEuropeBounds.w - 2.5, latDeg)
+      smoothstep(uEuropeBounds.z, uEuropeBounds.z + 3.0, latDeg),
+      smoothstep(uEuropeBounds.w, uEuropeBounds.w - 3.0, latDeg)
     );
     float blend = gotBathy ? (fx * fy) : 1.0;
     shelf = mix(shelf, eShelf, blend);
-    bedNrm = mix(bedNrm, eNrm, blend);
     gotBathy = true;
   }
 
   // Eliminate polar equirectangular compression & north-south striping above 64°N / below -64°S!
   float absLat = abs(latDeg);
-  float polarFade = smoothstep(82.0, 64.0, absLat);
-  bedNrm *= polarFade;
-  float polarBlend = smoothstep(68.0, 82.0, absLat);
+  float polarBlend = smoothstep(66.0, 82.0, absLat);
   if (polarBlend > 0.001) {
     shelf = mix(shelf, spherePolarBathy(p), polarBlend);
   }
 
-  // Pure coastal-shelf-only curve with refined Beer-Lambert maritime depth falloff (no radioactive bloom!)
-  float cleanShelf = smoothstep(0.62, 0.99, shelf);
+  // Silky smooth coastal-shelf gradient (ZERO 8-bit stepping or hard contour bands!)
+  float cleanShelf = smoothstep(0.56, 0.995, shelf);
   vec3 ocean = sampleOceanDepthRamp(cleanShelf);
   vec2 sunVec = s - vec2(-0.26, 0.28);
   float sunFall = clamp(length(sunVec) / 1.45, 0.0, 1.0);
-  ocean *= mix(1.0 + 0.08 * cleanShelf, 0.88, sunFall);
+  ocean *= mix(1.0 + 0.07 * cleanShelf, 0.89, sunFall);
 
-  // Calm silky painterly maritime swells (low-frequency gentle water, ZERO noisy pixel static!)
-  float closeT = smoothstep(3.2, 14.0, uZoomRatio);
+  // Calm silky painterly maritime swells & gentle sunlit sparkle (ZERO blocky noise or grid lines!)
+  float closeT = smoothstep(2.6, 12.0, uZoomRatio);
   if (closeT > 0.01) {
-    vec3 wP1 = p * 54.0 + vec3(uAnimTime * 0.08, -uAnimTime * 0.05, uAnimTime * 0.03);
-    vec3 wP2 = p * 108.0 + vec3(-uAnimTime * 0.06, uAnimTime * 0.09, -uAnimTime * 0.04);
-    float w0 = vNoise3(wP1) * 0.68 + vNoise3(wP2) * 0.32;
-    float wx = vNoise3(wP1 + vec3(0.24, 0.0, 0.0)) * 0.68 + vNoise3(wP2 + vec3(0.24, 0.0, 0.0)) * 0.32;
-    float wy = vNoise3(wP1 + vec3(0.0, 0.24, 0.0)) * 0.68 + vNoise3(wP2 + vec3(0.0, 0.24, 0.0)) * 0.32;
-    vec3 wN = normalize(vec3((wx - w0) * 0.24, (wy - w0) * 0.24, 1.0));
+    vec3 wP1 = p * 46.0 + vec3(uAnimTime * 0.07, -uAnimTime * 0.04, uAnimTime * 0.025);
+    vec3 wP2 = p * 98.0 + vec3(-uAnimTime * 0.05, uAnimTime * 0.08, -uAnimTime * 0.035);
+    float w0 = vNoise3(wP1) * 0.65 + vNoise3(wP2) * 0.35;
+    float wx = vNoise3(wP1 + vec3(0.28, 0.0, 0.0)) * 0.65 + vNoise3(wP2 + vec3(0.28, 0.0, 0.0)) * 0.35;
+    float wy = vNoise3(wP1 + vec3(0.0, 0.28, 0.0)) * 0.65 + vNoise3(wP2 + vec3(0.0, 0.28, 0.0)) * 0.35;
+    vec3 wN = normalize(vec3((wx - w0) * 0.20, (wy - w0) * 0.20, 1.0));
     vec3 V = normalize(vec3(0.0, -sin(uTiltRad), max(0.35, cos(uTiltRad))));
     vec3 L = normalize(vec3(-0.56, 0.52, 0.64));
     vec3 H = normalize(L + V);
     float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(wN, V), 0.0), 4.2);
     vec3 skyRefl = mix(vec3(0.26, 0.39, 0.50), vec3(0.56, 0.68, 0.76), clamp(cleanShelf * 0.5 + 0.25, 0.0, 1.0));
-    float spec = pow(max(dot(wN, H), 0.0), 96.0) * (1.0 - sunFall * 0.75) * (1.0 - 0.55 * uDayNightPhase);
+    float spec = pow(max(dot(wN, H), 0.0), 92.0) * (1.0 - sunFall * 0.72) * (1.0 - 0.55 * uDayNightPhase);
     ocean = mix(ocean, skyRefl, fresnel * closeT * 0.14);
-    ocean += vec3(0.92, 0.89, 0.80) * spec * closeT * 0.09;
-  }
-
-  // Heirloom bathymetric depth contours on shallow shelves at strategic/mid zoom (dissolve smoothly before diorama surf!)
-  float bathyContourFade = smoothstep(1.3, 2.2, uZoomRatio) * (1.0 - smoothstep(4.8, 7.2, uZoomRatio));
-  if (gotBathy && bathyContourFade > 0.01 && cleanShelf > 0.06 && cleanShelf < 0.94) {
-    float bcPhase = fract(cleanShelf * 5.0);
-    float bcDist = min(bcPhase, 1.0 - bcPhase);
-    float bcFw = max(0.018, fwidth(cleanShelf * 5.0) * 1.15);
-    float bcLine = (1.0 - smoothstep(0.0, bcFw, bcDist)) * smoothstep(0.06, 0.22, cleanShelf) * smoothstep(0.94, 0.78, cleanShelf);
-    ocean = mix(ocean, vec3(0.46, 0.65, 0.72), bcLine * 0.22 * bathyContourFade);
+    ocean += vec3(0.94, 0.91, 0.82) * spec * closeT * 0.11;
   }
 
   if (gotBathy && closeT > 0.01) {
-    // Organic lapping coastal breaking surf foam hugging shorelines smoothly (ZERO contour rings!)
-    float coastalShallow = smoothstep(0.50, 0.99, cleanShelf);
-    float surfZone = smoothstep(0.76, 0.99, coastalShallow);
-    if (surfZone > 0.01) {
-      float foamNoise = vNoise3(p * 125.0 + vec3(uAnimTime * 0.14, -uAnimTime * 0.10, 0.0));
-      float waveRoll = sin(coastalShallow * 24.0 - uAnimTime * 2.1 + foamNoise * 3.8);
-      float surfCrest = smoothstep(0.36, 0.92, waveRoll) * surfZone * (0.45 + 0.55 * foamNoise);
-      float shoreHug = smoothstep(0.91, 0.994, coastalShallow) * (0.62 + 0.38 * sin(uAnimTime * 1.6 + foamNoise * 5.0));
-      float foamAmt = clamp(max(surfCrest * 0.48, shoreHug * 0.66), 0.0, 0.80) * closeT;
-      ocean = mix(ocean, vec3(0.84, 0.90, 0.92), foamAmt * 0.58);
+    // Pure organic lacy shoreline seafoam hugging ONLY the immediate coast edge (ZERO concentric wave rings!)
+    float shoreZone = smoothstep(0.84, 0.992, cleanShelf);
+    if (shoreZone > 0.01) {
+      float foamN1 = vNoise3(p * 110.0 + vec3(uAnimTime * 0.11, -uAnimTime * 0.08, 0.0));
+      float foamN2 = vNoise3(p * 230.0 + vec3(-uAnimTime * 0.07, uAnimTime * 0.09, 4.3));
+      float lace = smoothstep(0.38, 0.82, foamN1 * 0.62 + foamN2 * 0.38);
+      float shoreEdge = smoothstep(0.92, 0.996, cleanShelf) * (0.65 + 0.35 * foamN1);
+      float foamAmt = clamp(max(shoreZone * lace * 0.38, shoreEdge * 0.58), 0.0, 0.72) * closeT;
+      ocean = mix(ocean, vec3(0.84, 0.91, 0.93), foamAmt * 0.52);
     }
   }
 
@@ -565,24 +576,10 @@ void main() {
     float c2 = vNoise3(p * 24.0 + cDrift * 1.55 + vec3(4.1, 2.3, 6.7));
     float cMask = smoothstep(0.58, 0.84, c1 * 0.68 + c2 * 0.32);
     // Subtle dark cloud shadow on ocean surface
-    ocean *= 1.0 - cMask * 0.13 * oceanCloudZoom;
+    ocean *= 1.0 - cMask * 0.12 * oceanCloudZoom;
     // Gossamer sunlit cloud veil mostly at macro/medium altitudes, fading out when deep-zoomed into towns
     float wispVis = smoothstep(1.1, 2.4, uZoomRatio) * (1.0 - smoothstep(6.5, 16.0, uZoomRatio));
-    ocean = mix(ocean, vec3(0.88, 0.92, 0.95), cMask * wispVis * 0.14);
-  }
-
-  // Subtle antique cartographic graticule strictly at orbital/macro view (fade out completely above 4.5x -> zero ocean crosshairs!)
-  float gratFade = 1.0 - smoothstep(2.4, 4.6, uZoomRatio);
-  if (gratFade > 0.01) {
-    float stepDeg = 15.0;
-    float gLon = abs(fract(lonDeg / stepDeg + 0.5) - 0.5) * stepDeg;
-    float gLat = abs(fract(latDeg / stepDeg + 0.5) - 0.5) * stepDeg;
-    float fwLon = max(0.03, fwidth(lonDeg));
-    float fwLat = max(0.03, fwidth(latDeg));
-    float latMask = smoothstep(66.0, 54.0, absLat);
-    float lineLon = (1.0 - smoothstep(0.0, fwLon * 1.25, gLon)) * latMask;
-    float lineLat = (1.0 - smoothstep(0.0, fwLat * 1.25, gLat)) * smoothstep(82.0, 72.0, absLat);
-    ocean = mix(ocean, vec3(0.76, 0.79, 0.74), max(lineLon, lineLat) * 0.062 * gratFade);
+    ocean = mix(ocean, vec3(0.88, 0.92, 0.95), cMask * wispVis * 0.13);
   }
 
   // Subtle limb darkening & luminous atmospheric Fresnel horizon rim
@@ -597,6 +594,8 @@ void main() {
   ocean = applyAtmosphere(ocean, uDayNightPhase, 1.0);
   ocean = mix(ocean, rimCol, rim * (0.28 + 0.16 * atmoDusk + 0.12 * atmoNight));
   ocean = applyAcesGrade(ocean);
+  // Subtle 1-LSB screen dithering eliminates 8-bit display color banding on deep ocean gradients!
+  ocean += (hash21(px) - 0.5) * (1.25 / 255.0);
   vec3 gradedBg = mix(bgCol, bgCol * vec3(0.68, 0.76, 1.08) + vec3(0.004, 0.008, 0.022), atmoNight * 0.85);
 
   fragColor = vec4(mix(gradedBg, ocean, sphereAA), 1.0);
