@@ -808,6 +808,7 @@ flat in int vStateId;
 out vec4 fragColor;
 
 uniform sampler2D uEuropeTerrainTex;
+uniform sampler2D uRoadMaskTex;
 uniform vec4 uEuropeBounds;
 uniform float uEuropeSeaNorm;
 uniform float uHasEuropeTerrain;
@@ -822,8 +823,9 @@ void main() {
     vec4 td = texture(uEuropeTerrainTex, uv);
     float landElev = clamp((td.r - uEuropeSeaNorm) / max(0.001, 1.0 - uEuropeSeaNorm), 0.0, 1.0);
     float slopeMag = length(vec2(td.g * 2.0 - 1.0, -(td.b * 2.0 - 1.0)));
+    float roadPass = texture(uRoadMaskTex, uv).r;
     if (landElev <= 0.001) discard;
-    if (landElev >= 0.25 && (slopeMag >= 0.14 || landElev >= 0.34)) discard;
+    if (roadPass < 0.28 && landElev >= 0.25 && (slopeMag >= 0.14 || landElev >= 0.34)) discard;
   }
   uint lid = uint(max(0, vLocId + 1));
   uint sid = uint(max(0, vStateId + 1));
@@ -858,6 +860,7 @@ uniform int uMapStyle; // 0=political, 1=terrain, 2=data choropleth, 3=lens
 uniform float uAnimTime;
 uniform float uDayNightPhase;
 uniform sampler2D uEuropeTerrainTex;
+uniform sampler2D uRoadMaskTex;
 uniform vec4 uEuropeBounds;
 uniform float uEuropeSeaNorm;
 uniform float uHasEuropeTerrain;
@@ -1046,6 +1049,7 @@ void main() {
     float landElev = clamp((td.r - uEuropeSeaNorm) / max(0.001, 1.0 - uEuropeSeaNorm), 0.0, 1.0);
     float bio = td.a;
     float latT = clamp((vLonLatDeg.y - 36.0) / 32.0, 0.0, 1.0);
+    float roadCorridor = texture(uRoadMaskTex, uv).r;
 
     // --- Stage 1 (Far): Sunlit Physical Relief Palette (Grounded Total War: Warhammer III Realism) ---
     vec3 geoAridMed = vec3(0.56, 0.50, 0.35);     // warm dry limestone-ochre Mediterranean hills
@@ -1111,7 +1115,11 @@ void main() {
     }
 
     vec3 biome = mix(lowland, uplandHills, smoothstep(0.08, 0.29, landElev));
-    biome = mix(biome, graniteRidge, smoothstep(0.30, 0.62, landElev));
+    float passMacroClear = smoothstep(0.22, 0.78, roadCorridor);
+    biome = mix(biome, graniteRidge, smoothstep(0.32, 0.64, landElev) * (1.0 - passMacroClear * 0.78));
+    // Natural sunlit highland pass soil/scree along mountain roads (never dark lowland green slicing through snow!)
+    vec3 passFloorCol = mix(uplandHills, vec3(0.62, 0.57, 0.46), 0.48);
+    biome = mix(biome, passFloorCol, passMacroClear * smoothstep(0.16, 0.38, landElev) * 0.58);
     float tiltT = smoothstep(0.04, 0.48, uTiltRad);
 
     // Native 3D Organic Cellular Voronoi Agricultural Parcels & Contour Vineyards (Manor Lords / Illustrated Countryside!)
@@ -1311,13 +1319,15 @@ void main() {
       nrmBase = mix(nrmBase, nrmC, cBlend);
     }
 
-    // 2. Sample CHISELED ALPINE GRANITE CLIFF ROCK (Layer 4) STRICTLY on steep mountain cliffs & high ridges (keep Turin/Alpine valleys lush green!)
+    // 2. Sample CHISELED ALPINE GRANITE CLIFF ROCK (Layer 4) STRICTLY on steep mountain cliffs & high ridges
+    //    and strictly CLEARED along road valley corridors (uRoadMaskTex) with organic fBM breakup!
+    float roadClear = smoothstep(0.18, 0.78, roadCorridor + (rockFbm - 0.50) * 0.30);
     float rockWeight = clamp(
-      smoothstep(0.22, 0.45, slopeMag) * smoothstep(0.17, 0.34, landElev) * 0.94 +
-      smoothstep(0.38, 0.62, landElev) * 0.54,
+      smoothstep(0.25, 0.48, slopeMag) * smoothstep(0.20, 0.38, landElev) * 0.94 +
+      smoothstep(0.40, 0.64, landElev) * 0.54,
       0.0,
       1.0
-    );
+    ) * (1.0 - roadClear * 0.94);
     vec4 albRock = vec4(0.45, 0.44, 0.42, 0.5);
     vec4 nrmRock = vec4(0.5, 0.5, 0.75, 1.0);
     if (rockWeight > 0.01) {
@@ -1330,12 +1340,13 @@ void main() {
 
     // 3. Sample WIND-SCOURED GLACIAL SNOW (Layer 5) & let sharp rock ledges punch through snowdrifts!
     float snowBreak = (rockFbm - 0.50) * 0.13 + (albRock.a - 0.50) * 0.10;
-    float snowLine = mix(0.54, 0.24, smoothstep(37.0, 66.0, abs(vLonLatDeg.y)));
+    float snowLine = mix(0.56, 0.27, smoothstep(37.0, 66.0, abs(vLonLatDeg.y)));
     float snowField = landElev + snowBreak + (nz - 0.72) * 0.12;
     float cliffShed = smoothstep(0.18, 0.42, slopeMag) * (0.68 + 0.32 * albRock.a);
-    float snowWeight = smoothstep(snowLine - 0.09, snowLine + 0.11, snowField)
-                     * smoothstep(0.14, 0.26, landElev)
-                     * clamp(1.0 - cliffShed * 0.88, 0.06, 1.0);
+    float snowWeight = smoothstep(snowLine - 0.08, snowLine + 0.11, snowField)
+                     * smoothstep(0.18, 0.30, landElev)
+                     * clamp(1.0 - cliffShed * 0.88, 0.06, 1.0)
+                     * (1.0 - roadClear * 0.97);
     float snowMask = 0.0;
     if (snowWeight > 0.01) {
       vec4 albS, nrmS;
@@ -1356,7 +1367,10 @@ void main() {
 
     // Impassable high mountain massif mask (Alps, Pyrenees, Sistema Iberico, Carpathians, Caucasus, Norway):
     // Mountains show pure raw sculpted rock & snow with ZERO province/political color fill or hover boxes!
-    impassableMtn = smoothstep(0.22, 0.28, landElev) * max(smoothstep(0.11, 0.19, slopeMag), smoothstep(0.31, 0.37, landElev));
+    // Road corridors carve navigable mountain passes cleanly through the mask.
+    impassableMtn = smoothstep(0.22, 0.28, landElev)
+                  * max(smoothstep(0.11, 0.19, slopeMag), smoothstep(0.31, 0.37, landElev))
+                  * (1.0 - smoothstep(0.12, 0.56, roadCorridor));
 
     // Combine macro Float64 terrain normal + crisp PBR tangent-space normal map + ultra-close grain
     vec2 pbrTanN = (nrmBase.rg * 2.0 - 1.0) * pbrT * mix(0.55, 1.30, clamp(rockWeight + snowMask * 0.5, 0.0, 1.0));
@@ -1968,11 +1982,7 @@ void main() {
     alb = mix(alb, cobAlbH.rgb, sub * 0.46);
   }
 
-  // Natural snow & scree dusting on alpine mountain passes (never bright grey tape over snow!)
-  if (snowT > 0.05 && bridge < 0.5) {
-    float edgeSnow = smoothstep(0.36, 0.82, r) * snowT * (0.50 + 0.38 * vnoise(p * 11.0));
-    alb = mix(alb, vec3(0.86, 0.90, 0.95), edgeSnow * 0.78);
-  }
+  // Keep mountain pass roads clean packed earth/cobble (no snowdrifts plastered across playable highways)
 
   // Soft tangent-space PBR normal lighting (restrained bump strength so road edges never turn into dark black outlines!)
   vec2 tanXY = (roadNrmR.rg * 2.0 - 1.0) * mix(0.32, 0.68, smoothstep(4.5, 14.0, uZoomRatio));
@@ -3047,62 +3057,55 @@ void main() {
     float capDamp = 1.0 - smoothstep(0.0, uHalfWidthPx * 0.75, capExtra) * 0.55;
     fragColor = vec4(uColor.rgb, uColor.a * coreAlpha * pattern * capDamp);
   } else if (uUseRibbonColor > 0.5) {
-    // Strictly select pure side color with ZERO cross-frontier brown mud blending!
+    // Strictly select pure side color with ZERO cross-frontier mud blending
     vec3 sideCol = (vEdge >= 0.0) ? vColorPos : vColorNeg;
-    // Tasteful regal harmonization (+10% saturation richness, clamped so never neon)
     float sLuma = dot(sideCol, vec3(0.299, 0.587, 0.114));
-    sideCol = clamp(mix(vec3(sLuma), sideCol, 1.10) * 1.03, 0.07, 0.88);
+    sideCol = clamp(mix(vec3(sLuma), sideCol, 1.06) * 0.98, 0.08, 0.84);
 
-    // Compact crisp EU4 gilded filigree center + twin espresso-ink borders + Paradox close-up inward country bleed!
-    //   0.00..0.75 px: continuous antique-gold filigree core
-    //   0.75..1.65 px: crisp espresso-ink border framing + delicate decorative filigree bead
-    //   1.65..3.40 px: rich pure country piping accent (~0.76 alpha)
-    //   3.40..uHalfWidthPx (expands up to 18.5px on Stage 2-3 close zoom!): soft inward watercolor bleed -> 0.0 transparent!
-    float goldHalfPx = 0.75;
-    float inkOuterPx = 1.65;
-    float pipeOuterPx = min(uHalfWidthPx * 0.85, 3.40);
+    // Crisp Paradox/Cartographic International Frontier (EU4 / Victoria 3 / Imperator style):
+    //   0.00..0.42 px: delicate antique-gold glint core (subtle at mid/far zoom)
+    //   0.42..1.18 px: razor-sharp warm espresso-ink hairline frontier
+    //   1.18..uHalfWidthPx (<= 4.8px max): disciplined, narrow translucent side color piping -> 0.0
+    //   ZERO overlapping semicircular paint clouds at tight corners (capExtra strictly trims color band!)
+    float goldHalfPx = 0.42;
+    float inkOuterPx = 1.18;
 
-    vec3 espressoInk = vec3(0.11, 0.08, 0.055);
-    float filigree = 0.94 + 0.06 * cos(vLocalPos.x * 0.42);
-    vec3 antiqueGold = vec3(0.90, 0.76, 0.44) * filigree;
-    // Delicate filigree bead accent nestled in the espresso framing band
-    float bead = 0.5 + 0.5 * cos(vLocalPos.x * 0.85);
-    vec3 framedInk = mix(espressoInk, vec3(0.32, 0.24, 0.14), bead * 0.24 * smoothstep(0.80, 1.30, distPx) * (1.0 - smoothstep(1.30, 1.65, distPx)));
+    vec3 espressoInk = vec3(0.12, 0.09, 0.065);
+    vec3 antiqueGold = vec3(0.86, 0.73, 0.44);
 
-    // 1. Soft painterly inward watercolor bleed (expands smoothly on Stage 2-3 zoom, ZERO harsh dark outline!)
-    float bleedSpan = max(0.5, uHalfWidthPx - pipeOuterPx);
-    float bleedT = clamp((distPx - pipeOuterPx) / bleedSpan, 0.0, 1.0);
-    float bleedCurve = pow(1.0 - bleedT, 1.85);
-    float nearPipeAlpha = 0.64 * uColor.a;
-    float farBleedAlpha = 0.34 * uColor.a * bleedCurve;
-    float sideAlpha = (distPx <= pipeOuterPx)
-      ? mix(nearPipeAlpha, 0.44 * uColor.a, smoothstep(inkOuterPx, pipeOuterPx, distPx) * 0.55)
-      : farBleedAlpha;
-    // Trim outer watercolor cap overlap at polygon vertices so bends never double-darken into knots
-    float outerCapTrim = 1.0 - smoothstep(0.0, max(1.0, uHalfWidthPx * 0.55), capExtra) * smoothstep(pipeOuterPx * 0.75, uHalfWidthPx, distPx) * 0.78;
-    sideAlpha *= outerCapTrim;
+    // 1. Disciplined, narrow inward side-color ribbon (never swells into foggy caterpillars!)
+    float pipeSpan = max(0.6, uHalfWidthPx - inkOuterPx);
+    float pipeT = clamp((distPx - inkOuterPx) / pipeSpan, 0.0, 1.0);
+    float pipeCurve = pow(1.0 - pipeT, 1.75);
+    // Hard-trim capsule endcaps outside the ink core so tight bends in Germany/Italy NEVER stack alpha!
+    float capSuppress = 1.0 - smoothstep(0.0, 0.85, capExtra);
+    float closeWashFade = 1.0 - smoothstep(6.0, 16.0, uZoomRatio) * 0.60;
+    float sideAlpha = 0.58 * uColor.a * pipeCurve * capSuppress * closeWashFade;
 
-    // 2. Soft low-contrast warm-sepia ink framing edges with broad painterly anti-aliasing
-    float softAa = max(aaPx * 2.4, 1.10);
-    float inkMask = 1.0 - smoothstep(inkOuterPx - softAa, inkOuterPx + softAa, distPx);
-    vec3 framedRgb = mix(sideCol, framedInk, inkMask * 0.68);
+    // 2. Sharp, crisp engraved espresso-ink frontier line (clean 0.62px AA, never smeared)
+    float crispAa = max(aaPx, 0.62);
+    float inkMask = 1.0 - smoothstep(inkOuterPx - crispAa, inkOuterPx + crispAa, distPx);
+    // Keep thin rounded joins only on the narrow ink hairline (avoid knot darkening)
+    float inkCapDamp = 1.0 - smoothstep(0.0, inkOuterPx * 1.1, capExtra) * 0.35;
+    float effInk = inkMask * inkCapDamp;
 
-    // 3. Soft continuous antique gold-leaf filigree core (0.0..0.75 px)
-    float goldMask = 1.0 - smoothstep(goldHalfPx - softAa, goldHalfPx + softAa, distPx);
-    vec3 finalRgb = mix(framedRgb, antiqueGold, goldMask * 0.78);
+    // 3. Subtle antique-gold inner thread inside the crisp espresso border
+    float goldMask = (1.0 - smoothstep(goldHalfPx - crispAa * 0.65, goldHalfPx + crispAa * 0.65, distPx)) * effInk;
+    vec3 borderCoreCol = mix(espressoInk, antiqueGold, goldMask * 0.58 * (1.0 - smoothstep(8.0, 18.0, uZoomRatio) * 0.6));
 
-    // Soften thick border inlay cleanly past 5.5x zoom so mid/close landscapes look organic & fluid (never sharp polygons!)
-    float closeCalm = 1.0 - smoothstep(5.5, 16.0, uZoomRatio) * 0.76;
-    float finalAlpha = mix(sideAlpha * closeCalm, mix(0.28, 0.84, closeCalm), max(inkMask, goldMask));
+    vec3 finalRgb = mix(sideCol, borderCoreCol, effInk);
+    float inkAlpha = mix(0.86, 0.46, smoothstep(7.0, 18.0, uZoomRatio)) * uColor.a;
+    float finalAlpha = max(sideAlpha, effInk * inkAlpha);
 
-    // At far orbital space zoom (zoomRatio <= 2.6), blend cleanly into a 100% solid continuous border line (ZERO dotty segments!)
-    float farT = smoothstep(2.6, 1.15, uZoomRatio);
+    // At far orbital space zoom (zoomRatio <= 2.4), keep a clean crisp dark/gold frontier
+    float farT = smoothstep(2.4, 1.15, uZoomRatio);
     if (farT > 0.01) {
-      float farCore = 1.0 - smoothstep(max(0.95, uHalfWidthPx * 0.45) - aaPx, uHalfWidthPx, distPx);
-      vec3 farLineCol = mix(sideCol * 0.62 + espressoInk * 0.38, vec3(0.84, 0.70, 0.40), 1.0 - smoothstep(0.4, 1.15, distPx));
+      float farCore = 1.0 - smoothstep(max(0.85, uHalfWidthPx * 0.42) - crispAa, uHalfWidthPx, distPx);
+      vec3 farLineCol = mix(sideCol * 0.45 + espressoInk * 0.55, antiqueGold, goldMask * 0.55);
       finalRgb = mix(finalRgb, farLineCol, farT);
-      finalAlpha = mix(finalAlpha, farCore * 0.92, farT);
+      finalAlpha = mix(finalAlpha, farCore * 0.88 * uColor.a, farT);
     }
+    if (finalAlpha < 0.01) discard;
     fragColor = vec4(finalRgb, finalAlpha);
   } else {
     // 100% solid continuous warm ink (Europe coastlines & data/lens borders) with crisp anti-aliased edge
@@ -5355,6 +5358,7 @@ export class WebGLGlobe {
   private readonly terrainNrmRoughArrTex: WebGLTexture;
   private readonly roadAlbedoTex: WebGLTexture;
   private readonly roadNrmTex: WebGLTexture;
+  private readonly roadMaskTex: WebGLTexture;
   private readonly paletteData = new Uint8Array(PALETTE_WIDTH * 4);
 
   // Real-Time 2048x2048 Texel-Snapped Directional Shadow Map FBO (Pass 0!)
@@ -5485,12 +5489,14 @@ export class WebGLGlobe {
       'uDayNightPhase',
       'uTerrainAlbedoArr',
       'uTerrainNrmRoughArr',
+      'uRoadMaskTex',
       ...europeTerrainUniforms,
       ...shadowUniforms,
     ]);
     this.locPickProg = linkProgram(gl, LOCATIONS_VS, LOC_PICK_FS, [
       ...commonUniforms,
       'uPalette',
+      'uRoadMaskTex',
       ...europeTerrainUniforms,
     ]);
     this.riverProg = linkProgram(gl, RIVER_VS, RIVER_FS, [
@@ -5878,6 +5884,10 @@ export class WebGLGlobe {
     this.roadAlbedoTex = uploadRoadTex(gl.TEXTURE7, roadPbr.albedoHeight);
     this.roadNrmTex = uploadRoadTex(gl.TEXTURE8, roadPbr.normalRough);
 
+    // TEXTURE11: GPU Road Corridor SDF Mask (clears alpine rock/snow cleanly along all road valley passes!)
+    this.roadMaskTex = this.createTexture(gl.TEXTURE11, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([0]));
+
     // TEXTURE9: 2048x2048 Real-Time Directional Shadow Map FBO (DEPTH_COMPONENT24 + Hardware PCF!)
     const shFbo = gl.createFramebuffer();
     const shTex = gl.createTexture();
@@ -6157,6 +6167,65 @@ export class WebGLGlobe {
     return new PolylineSdfGrid(riverInputs, 0.34);
   }
 
+  private uploadRoadCorridorMask(smoothedRoads: readonly SdfPolylineInput[]): void {
+    const gl = this.gl;
+    const W = 1024;
+    const H = 768;
+    const mask = new Uint8Array(W * H);
+    const lonMin = this.europeBounds[0];
+    const lonSpan = this.europeBounds[1] - lonMin;
+    const latMin = this.europeBounds[2];
+    const latMax = this.europeBounds[3];
+    const latSpan = latMax - latMin;
+    const invLonSpan = W / lonSpan;
+    const invLatSpan = H / latSpan;
+    const radTex = 1.85; // tight organic valley-pass corridor (~8-9 km) clearing rock/snow cleanly along roads without wide trenches
+    const radSq = radTex * radTex;
+    const pad = Math.ceil(radTex);
+
+    for (let r = 0; r < smoothedRoads.length; r++) {
+      const pts = smoothedRoads[r].points;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const ax = (pts[i][0] - lonMin) * invLonSpan;
+        const ay = (latMax - pts[i][1]) * invLatSpan;
+        const bx = (pts[i + 1][0] - lonMin) * invLonSpan;
+        const by = (latMax - pts[i + 1][1]) * invLatSpan;
+
+        const minX = Math.max(0, Math.floor(Math.min(ax, bx)) - pad);
+        const maxX = Math.min(W - 1, Math.ceil(Math.max(ax, bx)) + pad);
+        const minY = Math.max(0, Math.floor(Math.min(ay, by)) - pad);
+        const maxY = Math.min(H - 1, Math.ceil(Math.max(ay, by)) + pad);
+
+        const abx = bx - ax;
+        const aby = by - ay;
+        const abLenSq = abx * abx + aby * aby;
+
+        for (let ty = minY; ty <= maxY; ty++) {
+          const py = ty + 0.5;
+          const row = ty * W;
+          for (let tx = minX; tx <= maxX; tx++) {
+            const px = tx + 0.5;
+            let t = abLenSq > 1e-8 ? ((px - ax) * abx + (py - ay) * aby) / abLenSq : 0;
+            if (t < 0) t = 0;
+            else if (t > 1) t = 1;
+            const dx = px - (ax + abx * t);
+            const dy = py - (ay + aby * t);
+            const d2 = dx * dx + dy * dy;
+            if (d2 >= radSq) continue;
+            const val = Math.round((1.0 - Math.sqrt(d2) / radTex) * 255);
+            const idx = row + tx;
+            if (val > mask[idx]) mask[idx] = val;
+          }
+        }
+      }
+    }
+
+    gl.activeTexture(gl.TEXTURE11);
+    gl.bindTexture(gl.TEXTURE_2D, this.roadMaskTex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, W, H, 0, gl.RED, gl.UNSIGNED_BYTE, mask);
+  }
+
   private rebuildRoadMesh(riverSdf?: PolylineSdfGrid | null): SdfPolylineInput[] {
     const cityStreets = buildCityStreetPolylines(this.lastCitySeeds);
     const allRoads = cityStreets.length > 0 ? [...this.lastRoads, ...cityStreets] : this.lastRoads;
@@ -6166,6 +6235,7 @@ export class WebGLGlobe {
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.roadVbo);
     gl.bufferData(gl.ARRAY_BUFFER, built.data, gl.DYNAMIC_DRAW);
+    this.uploadRoadCorridorMask(built.smoothedInputs);
     return built.smoothedInputs;
   }
 
@@ -6481,6 +6551,8 @@ export class WebGLGlobe {
       gl.activeTexture(gl.TEXTURE9);
       gl.bindTexture(gl.TEXTURE_2D, this.shadowDepthTex);
     }
+    gl.activeTexture(gl.TEXTURE11);
+    gl.bindTexture(gl.TEXTURE_2D, this.roadMaskTex);
 
     // Pass 1: Calm Silky Maritime Bathymetry Ocean
     gl.depthMask(false);
@@ -6512,6 +6584,7 @@ export class WebGLGlobe {
     gl.uniform1i(this.locProg.uniforms.uPalette, 0);
     gl.uniform1i(this.locProg.uniforms.uTerrainAlbedoArr, 5);
     gl.uniform1i(this.locProg.uniforms.uTerrainNrmRoughArr, 6);
+    gl.uniform1i(this.locProg.uniforms.uRoadMaskTex, 11);
     gl.uniform1i(this.locProg.uniforms.uHoveredLocId, p.hoveredLocId ?? -1);
     gl.uniform1i(this.locProg.uniforms.uSelectedLocId, p.selectedLocId ?? -1);
     gl.uniform1i(this.locProg.uniforms.uHoveredStateId, p.hoveredStateId ?? -1);
@@ -6686,12 +6759,13 @@ export class WebGLGlobe {
       gl.bindVertexArray(this.countryBorderQuadVao);
 
       if (p.mapStyle === 0 || p.mapStyle === 1) {
-        // Compact gilded inlay at Far (3.6..5.2px) -> wide Paradox inward watercolor country-color bleed at Stage 2-3 Close (up to 18.5px!)
-        const stageMidT = Math.max(0, Math.min(1, (p.zoomRatio - 1.6) / 2.2));
-        const rawClose = Math.max(0, Math.min(1, (p.zoomRatio - 3.6) / 6.9));
+        // Disciplined Paradox/Cartographic international frontier:
+        // crisp engraved espresso/gold line + restrained narrow side color band (2.4..4.8px half-width max!)
+        const stageMidT = Math.max(0, Math.min(1, (p.zoomRatio - 1.6) / 2.6));
+        const rawClose = Math.max(0, Math.min(1, (p.zoomRatio - 4.2) / 6.5));
         const stageCloseT = rawClose * rawClose * (3 - 2 * rawClose);
-        const pipingHalfW = 3.6 + stageMidT * 1.6 + stageCloseT * 9.4;
-        const pipingAlpha = p.mapStyle === 1 ? 0.74 : 0.94;
+        const pipingHalfW = 2.6 + stageMidT * 1.4 + stageCloseT * 1.4;
+        const pipingAlpha = p.mapStyle === 1 ? 0.68 : 0.90;
 
         gl.uniform1f(this.thickProg.uniforms.uUseRibbonColor, 1.0);
         gl.uniform1f(this.thickProg.uniforms.uDepthBias, 0.0025);
@@ -6797,11 +6871,14 @@ export class WebGLGlobe {
     gl.bindTexture(gl.TEXTURE_2D, this.paletteTex);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.europeTerrainTex);
+    gl.activeTexture(gl.TEXTURE11);
+    gl.bindTexture(gl.TEXTURE_2D, this.roadMaskTex);
 
     gl.useProgram(this.locPickProg.program);
     this.bindCameraUniforms(this.locPickProg, p);
     this.bindEuropeTerrainUniforms(this.locPickProg);
     if (this.locPickProg.uniforms.uPalette) gl.uniform1i(this.locPickProg.uniforms.uPalette, 0);
+    if (this.locPickProg.uniforms.uRoadMaskTex) gl.uniform1i(this.locPickProg.uniforms.uRoadMaskTex, 11);
     gl.bindVertexArray(this.locVao);
     gl.drawElements(gl.TRIANGLES, this.locTriCount, gl.UNSIGNED_INT, 0);
 
@@ -6838,6 +6915,7 @@ export class WebGLGlobe {
     gl.deleteTexture(this.terrainNrmRoughArrTex);
     gl.deleteTexture(this.roadAlbedoTex);
     gl.deleteTexture(this.roadNrmTex);
+    gl.deleteTexture(this.roadMaskTex);
     gl.deleteProgram(this.bgProg.program);
     gl.deleteProgram(this.worldProg.program);
     gl.deleteProgram(this.locProg.program);
