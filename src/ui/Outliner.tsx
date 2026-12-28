@@ -63,11 +63,24 @@ export const Outliner = memo(function Outliner() {
         <button
           type="button"
           className="drawer-close"
-          style={{ width: 22, height: 22, fontSize: 13 }}
+          style={{ width: 24, height: 24, minWidth: 24 }}
           onClick={toggleOutliner}
           title="Collapse Outliner"
+          aria-label="Close Outliner"
         >
-          ×
+          <svg
+            width={11}
+            height={11}
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2.2}
+            strokeLinecap="round"
+            style={{ display: 'block', overflow: 'visible' }}
+            aria-hidden="true"
+          >
+            <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+          </svg>
         </button>
       </div>
 

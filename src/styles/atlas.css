@@ -1347,18 +1347,30 @@ body,
 }
 
 .drawer-close {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  padding: 0;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  overflow: visible;
   border-radius: var(--radius-xs);
   border: 1px solid var(--brass);
   background: linear-gradient(180deg, #4b3626, #322419);
   color: var(--cream);
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 15px;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 16px;
   line-height: 1;
+}
+
+.drawer-close svg {
+  display: block;
+  flex-shrink: 0;
+  overflow: visible;
 }
 
 .drawer-close:hover {
@@ -3106,7 +3118,8 @@ body,
 }
 
 .folio-header {
-  padding: 15px 18px 8px;
+  padding: 14px 18px 12px;
+  min-height: 56px;
 }
 
 .atlas-shell[data-flag-form='banner'] .folio-header {
@@ -3180,7 +3193,7 @@ body,
 
 /* Baroque notched 3px beveled wood/iron buttons */
 .atlas-shell[data-skin='baroque-wood'] .btn,
-.atlas-shell[data-skin='baroque-wood'] .folio-return-btn,
+.atlas-shell[data-skin='baroque-wood'] .folio-return-btn:not(.folio-close-icon-btn),
 .atlas-shell[data-skin='baroque-wood'] .lobby-start-btn {
   border-radius: 0;
   clip-path: polygon(3px 0, calc(100% - 3px) 0, 100% 3px, 100% calc(100% - 3px), calc(100% - 3px) 100%, 3px 100%, 0 calc(100% - 3px), 0 3px);
@@ -3682,12 +3695,21 @@ body,
   width: 30px;
   height: 30px;
   min-width: 30px;
+  box-sizing: border-box;
   padding: 0 !important;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  line-height: 1;
+  line-height: 0;
+  overflow: visible;
+  clip-path: none !important;
   flex-shrink: 0;
+}
+
+.folio-close-icon-btn svg {
+  display: block;
+  flex-shrink: 0;
+  overflow: visible;
 }
 
 .era-badge {
@@ -3702,16 +3724,16 @@ body,
 
 /* Optical baseline compensation for uppercase display serif/sans skins (Cinzel, Oswald, Josefin Sans) */
 .atlas-shell[data-skin='baroque-wood'] .dock-cam-btn,
-.atlas-shell[data-skin='baroque-wood'] .folio-return-btn,
+.atlas-shell[data-skin='baroque-wood'] .folio-return-btn:not(.folio-close-icon-btn),
 .atlas-shell[data-skin='baroque-wood'] .lobby-start-btn,
 .atlas-shell[data-skin='merchant-republic'] .dock-cam-btn,
-.atlas-shell[data-skin='merchant-republic'] .folio-return-btn,
+.atlas-shell[data-skin='merchant-republic'] .folio-return-btn:not(.folio-close-icon-btn),
 .atlas-shell[data-skin='merchant-republic'] .lobby-start-btn,
 .atlas-shell[data-skin='vanguard-steel'] .dock-cam-btn,
-.atlas-shell[data-skin='vanguard-steel'] .folio-return-btn,
+.atlas-shell[data-skin='vanguard-steel'] .folio-return-btn:not(.folio-close-icon-btn),
 .atlas-shell[data-skin='vanguard-steel'] .folio-tab-btn,
 .atlas-shell[data-skin='vanguard-steel'] .lobby-start-btn,
-.atlas-shell[data-skin='modern-bakelite'] .folio-return-btn,
+.atlas-shell[data-skin='modern-bakelite'] .folio-return-btn:not(.folio-close-icon-btn),
 .atlas-shell[data-skin='modern-bakelite'] .folio-tab-btn,
 .atlas-shell[data-skin='modern-bakelite'] .dock-cam-btn,
 .atlas-shell[data-skin='modern-bakelite'] .lobby-start-btn {

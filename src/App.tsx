@@ -300,6 +300,7 @@ function ActiveDrawerContainer() {
               stroke="currentColor"
               strokeWidth={2.2}
               strokeLinecap="round"
+              style={{ display: 'block', overflow: 'visible' }}
               aria-hidden="true"
             >
               <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
@@ -334,8 +335,21 @@ function ActiveDrawerContainer() {
           className="drawer-close"
           onClick={() => setActiveDrawer(null)}
           title="Collapse side panel (Esc)"
+          aria-label="Close"
         >
-          ×
+          <svg
+            width={12}
+            height={12}
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2.2}
+            strokeLinecap="round"
+            style={{ display: 'block', overflow: 'visible' }}
+            aria-hidden="true"
+          >
+            <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+          </svg>
         </button>
       </div>
       <div className="drawer-body">{content}</div>
