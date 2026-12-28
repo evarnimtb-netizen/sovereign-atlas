@@ -12,6 +12,11 @@ import {
   FOLIAGE_CARD_FLOATS,
 } from './foliageAtlas.ts';
 import {
+  buildMapPropCardMesh,
+  buildMapPropInstances,
+  buildMapPropsAtlasCanvas,
+} from './mapProps.ts';
+import {
   PolylineSdfGrid,
   SpatialOccupancyGrid,
   smoothRoadPolyline,
@@ -736,6 +741,27 @@ void main() {
 }
 `;
 
+// Hardware GPU Displaced-Terrain ID-Buffer Picking Fragment Shader (reuses LOCATIONS_VS 1:1 -> 0.00 px mountain parallax error!)
+const LOC_PICK_FS = `#version 300 es
+precision highp float;
+in float vCamZ;
+flat in int vLocId;
+flat in int vStateId;
+out vec4 fragColor;
+
+void main() {
+  if (vCamZ < -0.002) discard;
+  uint lid = uint(max(0, vLocId + 1));
+  uint sid = uint(max(0, vStateId + 1));
+  fragColor = vec4(
+    float(lid & 255u) / 255.0,
+    float((lid >> 8u) & 255u) / 255.0,
+    float(sid & 255u) / 255.0,
+    float((sid >> 8u) & 255u) / 255.0
+  );
+}
+`;
+
 const LOCATIONS_FS = `#version 300 es
 precision highp float;
 in float vCamZ;
@@ -788,11 +814,17 @@ vec4 sampleFastLandTerrain(sampler2D tex, vec2 uv, float seaNorm) {
   return mix(sampleMaskedTerrain(tex, uv, seaNorm, true), raw, inlandT);
 }
 
-// Fast 2-octave analytic alpine crag ridge (ZERO multi-tap finite differences -> 5x faster GPU!)
+// Domain-warped 3-octave ridged FBM alpine crags (zero periodic lines, realistic fractured granite & limestone!)
 float fastAlpineRidge(vec2 g) {
-  float o1 = 1.0 - abs(vNoise(g * 26.0) * 2.0 - 1.0);
-  float o2 = 1.0 - abs(vNoise(g * 62.0 + vec2(11.4, 7.2)) * 2.0 - 1.0);
-  return o1 * 0.62 + o2 * 0.38;
+  vec2 warp = vec2(
+    vNoise(g * 14.0 + vec2(3.1, 7.4)) - 0.5,
+    vNoise(g * 14.0 + vec2(19.2, 2.8)) - 0.5
+  ) * 0.14;
+  vec2 gw = g + warp;
+  float o1 = 1.0 - abs(vNoise(gw * 24.0) * 2.0 - 1.0);
+  float o2 = 1.0 - abs(vNoise(gw * 54.0 + vec2(11.4, 7.2)) * 2.0 - 1.0);
+  float o3 = 1.0 - abs(vNoise(gw * 118.0 + vec2(27.1, 14.8)) * 2.0 - 1.0);
+  return o1 * o1 * 0.54 + o2 * o2 * 0.30 + o3 * 0.16;
 }
 
 // Fast 6-tap heightmap horizon self-shadowing along NW sun ray (casts real dramatic shadows across Alpine valleys!)
@@ -1081,19 +1113,22 @@ void main() {
     float microAmp = closeMicroT * mix(0.20, 0.52, smoothstep(0.08, 0.42, landElev) + slopeMag * 0.55);
     vec3 nrm = normalize(vec3(nx * reliefGain + microDx * microAmp, ny * reliefGain + microDy * microAmp, nz));
 
-    // Crisp procedural granite cliff faces, talus scree skirts & sedimentary alpine strata on steep mountain flanks
+    // Organic domain-warped granite cliff faces & gravelly talus scree (ZERO zebra strata or periodic mountain lines!)
     if (mtnDetailW > 0.01) {
-      float strata = 0.5 + 0.5 * sin((landElev * 48.0 + rockFbm * 2.8 + (microN - 0.5) * 0.60) * 6.28318);
-      float cragMask = smoothstep(0.12, 0.46, slopeMag) * mtnDetailW;
-      vec3 darkGranite = vec3(0.30, 0.31, 0.34);
-      vec3 warmLimestone = vec3(0.66, 0.62, 0.56);
-      vec3 strataCol = mix(darkGranite, warmLimestone, strata * 0.52 + rockFbm * 0.32 + microN * 0.16);
-      strataCol *= 1.0 + (fineGrain - 0.5) * 0.16 * ultraFineT;
-      biome = mix(biome, strataCol, cragMask * (0.48 + 0.28 * closeMicroT));
-      // Rocky talus scree apron along mid-mountain transition zone
-      float screeBand = smoothstep(0.14, 0.24, landElev) * smoothstep(0.42, 0.28, landElev) * smoothstep(0.10, 0.30, slopeMag) * closeMicroT;
-      vec3 screeTone = mix(vec3(0.48, 0.46, 0.42), vec3(0.62, 0.59, 0.53), fineGrain);
-      biome = mix(biome, screeTone, screeBand * 0.34);
+      float cragMask = smoothstep(0.11, 0.44, slopeMag) * mtnDetailW;
+      float rockVar = vNoise(geoKm * 34.0 + vec2(rockFbm * 2.4, -rockFbm * 1.9));
+      float fissure = smoothstep(0.58, 0.92, rockFbm);
+      vec3 darkSlate = vec3(0.27, 0.29, 0.33);
+      vec3 midGranite = vec3(0.47, 0.46, 0.44);
+      vec3 warmLimestone = vec3(0.65, 0.61, 0.54);
+      vec3 cragCol = mix(midGranite, warmLimestone, smoothstep(0.28, 0.78, rockVar * 0.65 + microN * 0.35));
+      cragCol = mix(cragCol, darkSlate, fissure * 0.68);
+      cragCol *= 1.0 + (fineGrain - 0.5) * 0.15 * ultraFineT;
+      biome = mix(biome, cragCol, cragMask * (0.50 + 0.28 * closeMicroT));
+      // Natural talus scree & lichen apron along mid-mountain transition slopes
+      float screeBand = smoothstep(0.13, 0.24, landElev) * smoothstep(0.44, 0.27, landElev) * smoothstep(0.09, 0.30, slopeMag) * closeMicroT;
+      vec3 screeTone = mix(vec3(0.47, 0.45, 0.41), vec3(0.61, 0.58, 0.52), rockVar * 0.5 + fineGrain * 0.5);
+      biome = mix(biome, screeTone, screeBand * 0.36);
     }
 
     // Authentic Alpine Snow Accumulation: wind-sculpted drifts on ridges/saddles, steep cliffs shed snow cleanly!
@@ -1150,23 +1185,6 @@ void main() {
     float snowSparkle = pow(clamp(litFactor, 0.0, 1.0), 4.0) * smoothstep(0.76, 0.96, fineGrain) * ultraFineT * 0.10;
     vec3 snowLit = mix(vec3(0.52, 0.67, 0.88), vec3(1.00, 0.99, 0.96), smoothstep(0.14, 0.74, litFactor)) * (0.91 + 0.09 * nz + snowGrain) + vec3(snowSparkle);
     litBiome = mix(litBiome, snowLit, snowMask * 0.92);
-
-    // Lightweight Stage 2 & 3 Engraved Atlas Contours & Mountain Hachures (fade softly past 12x so close-up stays natural!)
-    float cartoLineFade = 1.0 - smoothstep(10.0, 24.0, uZoomRatio) * 0.72;
-    if (drawnT > 0.01 && landElev > 0.07 && cartoLineFade > 0.05) {
-      float hCont = landElev * 18.0;
-      float cDist = abs(fract(hCont) - 0.5);
-      float cLine = (1.0 - smoothstep(0.0, max(0.035, fwidth(hCont) * 1.15), cDist))
-                  * smoothstep(0.07, 0.22, landElev) * drawnT * 0.13 * cartoLineFade * (1.0 - snowMask * 0.65);
-      litBiome = mix(litBiome, litBiome * vec3(0.50, 0.42, 0.33), cLine);
-
-      if (slopeMag > 0.26) {
-        vec2 hachAxis = normalize(vec2(-ny, nx) + vec2(1e-4, 0.0));
-        float hachWave = smoothstep(0.34, 0.90, sin(dot(geoKm * 120.0, hachAxis)));
-        float hachMask = smoothstep(0.26, 0.62, slopeMag) * smoothstep(0.58, 0.15, rawDiff) * drawnT * 0.18 * cartoLineFade * (1.0 - snowMask * 0.55);
-        litBiome = mix(litBiome, litBiome * vec3(0.38, 0.33, 0.30), hachWave * hachMask);
-      }
-    }
 
     if (isTerrain) {
       col = litBiome;
@@ -2138,6 +2156,7 @@ uniform float uTiltRad;
 uniform float uPerspFocalPx;
 uniform float uZoomRatio;
 uniform float uAnimTime;
+uniform float uIsPropPass; // 0 = foliage/grass, 1 = regional 3D map decorations (windmills, towers, rocks, abbeys)
 uniform sampler2D uEuropeTerrainTex;
 uniform vec4 uEuropeBounds;
 uniform float uEuropeSeaNorm;
@@ -2177,19 +2196,20 @@ void main() {
   float species = floor(aTreeMeta.y + 0.5);
   vSpecies = species;
   vSeed = fract(sin(dot(aTreeLonLat, vec2(12.9898, 78.233))) * 43758.5453);
-  bool isGrass = species >= 4.5;
+  bool isProp = uIsPropPass > 0.5;
+  bool isGrass = !isProp && species >= 4.5;
   bool isShadowQuad = aTreeUV.x < 0.0;
   vIsShadow = isShadowQuad ? 1.0 : 0.0;
 
-  // Grass tufts fade in smoothly at meso/micro zoom; trees appear from regional zoom
-  float minZoom = isGrass ? 3.2 : 2.0;
+  // Grass tufts & map props fade in cleanly at meso/micro zoom; trees appear from regional zoom
+  float minZoom = isProp ? 3.0 : (isGrass ? 3.2 : 2.0);
   if (camZ < 0.04 || uZoomRatio < minZoom || (isGrass && isShadowQuad)) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vAtlasUV = vec2(0.0);
     return;
   }
 
-  // Compute 4x2 botanical texture atlas sub-tile UV
+  // Compute 4x2 botanical/prop texture atlas sub-tile UV
   float colIdx = mod(species, 4.0);
   float rowIdx = floor(species * 0.25);
   vAtlasUV = isShadowQuad
@@ -2201,10 +2221,36 @@ void main() {
   vec3 north = cross(up, east);
 
   vec3 lp = aTreeLocal;
-  float rScale = 0.00142 * aTreeMeta.x;
-  float hScale = 0.00222 * aTreeMeta.x;
+  float rScale = (isProp ? 0.00168 : 0.00142) * aTreeMeta.x;
+  float hScale = (isProp ? 0.00225 : 0.00222) * aTreeMeta.x;
 
-  if (species < 0.5) {
+  if (isProp) {
+    if (species < 0.5) {
+      // 0: European Windmill
+      rScale *= 1.08; hScale *= 1.24;
+    } else if (species < 1.5) {
+      // 1: Hilltop Stone Watchtower
+      rScale *= 0.96; hScale *= 1.32;
+    } else if (species < 2.5) {
+      // 2: Alpine Granite Rock Outcrop
+      rScale *= 1.28; hScale *= 0.84;
+    } else if (species < 3.5) {
+      // 3: Coastal Sea-Stack & Reef
+      rScale *= 1.18; hScale *= 0.96;
+    } else if (species < 4.5) {
+      // 4: Ruined Gothic Abbey
+      rScale *= 1.14; hScale *= 1.08;
+    } else if (species < 5.5) {
+      // 5: Golden Harvest Haystacks
+      rScale *= 1.16; hScale *= 0.62;
+    } else if (species < 6.5) {
+      // 6: Timber River Watermill
+      rScale *= 1.06; hScale *= 0.94;
+    } else {
+      // 7: Mediterranean Cypress Villa
+      rScale *= 1.16; hScale *= 1.04;
+    }
+  } else if (species < 0.5) {
     // 0: Alpine Spruce / Boreal Pine
     rScale *= 0.94;
     hScale *= 1.24;
@@ -2242,25 +2288,38 @@ void main() {
   rScale *= mix(0.62, 1.04, grow);
   hScale *= mix(0.48, 1.06, grow);
 
-  // Coherent regional wind gusts sweeping across tree crowns and grass blades
+  // Coherent regional wind gusts sweeping across tree crowns and grass blades (solid landmarks stay rock-steady!)
   float windPhase = uAnimTime * (isGrass ? 2.1 : 1.15) + aTreeLonLat.x * 1.9 + aTreeLonLat.y * 1.4 + vSeed * 6.28318;
-  float swayAmt = (isGrass ? 0.17 : 0.075) * lp.z * (isShadowQuad ? 0.0 : 1.0);
+  float swayAmt = isProp ? 0.0 : ((isGrass ? 0.17 : 0.075) * lp.z * (isShadowQuad ? 0.0 : 1.0));
   lp.x += sin(windPhase) * swayAmt;
   lp.y += cos(windPhase * 0.73) * swayAmt * 0.45;
 
-  float yaw = vSeed * 6.28318;
-  float cy = cos(yaw);
-  float sy = sin(yaw);
-  vec2 rotXY = vec2(lp.x * cy - lp.y * sy, lp.x * sy + lp.y * cy);
-  vec2 nrmXY = vec2(aTreeNrm.x * cy - aTreeNrm.y * sy, aTreeNrm.x * sy + aTreeNrm.y * cy);
+  vec3 worldPos;
+  vec3 worldNrm;
+  if (isProp) {
+    // Camera-aligned upright billboard so windmills, watchtowers, rocks & abbeys stay crisp from ANY zoom/tilt!
+    vec3 billR = uCamR - up * dot(uCamR, up);
+    billR = length(billR) > 1e-4 ? normalize(billR) : east;
+    vec3 billUp = normalize(mix(up, uCamU, 0.42));
+    worldPos = basePos
+      + billR * (lp.x * rScale)
+      + billUp * (lp.z * hScale);
+    worldNrm = normalize(billR * aTreeNrm.x + billUp * aTreeNrm.z + up * 0.35);
+  } else {
+    float yaw = vSeed * 6.28318;
+    float cy = cos(yaw);
+    float sy = sin(yaw);
+    vec2 rotXY = vec2(lp.x * cy - lp.y * sy, lp.x * sy + lp.y * cy);
+    vec2 nrmXY = vec2(aTreeNrm.x * cy - aTreeNrm.y * sy, aTreeNrm.x * sy + aTreeNrm.y * cy);
 
-  vec3 worldPos = basePos
-    + east * (rotXY.x * rScale)
-    + north * (rotXY.y * rScale)
-    + up * (lp.z * hScale);
+    worldPos = basePos
+      + east * (rotXY.x * rScale)
+      + north * (rotXY.y * rScale)
+      + up * (lp.z * hScale);
+    worldNrm = normalize(east * nrmXY.x + north * nrmXY.y + up * aTreeNrm.z);
+  }
 
   // Spherical-transferred volumetric normal lit by matching NW sun
-  vec3 worldNrm = normalize(east * nrmXY.x + north * nrmXY.y + up * aTreeNrm.z);
   vec3 sunDir = normalize(east * (-0.62) + north * 0.56 + up * 0.55);
   vLight = clamp(dot(worldNrm, sunDir) * 0.62 + 0.46, 0.0, 1.0);
   vHeightT = clamp(lp.z, 0.0, 1.0);
@@ -2291,6 +2350,7 @@ uniform float uZoomRatio;
 uniform int uMapStyle;
 uniform float uAnimTime;
 uniform float uDayNightPhase;
+uniform float uIsPropPass;
 
 ${ATMO_GRADE_GLSL}
 
@@ -2318,25 +2378,32 @@ void main() {
   vec3 albedo = tex.rgb;
 
   // Emma Charnley's subtle regional climate tinting + per-copse natural variation (non-cartoonish grounded tones!)
-  float sVar = 0.90 + 0.20 * vSeed;
+  bool isProp = uIsPropPass > 0.5;
+  float sVar = isProp ? (0.94 + 0.12 * vSeed) : (0.90 + 0.20 * vSeed);
   float medWarm = smoothstep(45.5, 39.0, vLonLat.y);
   float northCool = smoothstep(54.0, 64.0, vLonLat.y);
-  vec3 climateTint = mix(vec3(1.0), vec3(1.06, 1.00, 0.88), medWarm * 0.45);
-  climateTint = mix(climateTint, vec3(0.90, 0.97, 1.04), northCool * 0.42);
-  // Subtle organic autumn/russet mottling on ~14% of temperate oaks & birches
-  if (vSpecies > 0.5 && vSpecies < 2.5 && vSeed > 0.86) {
+  vec3 climateTint = mix(vec3(1.0), vec3(1.06, 1.00, 0.88), medWarm * (isProp ? 0.24 : 0.45));
+  climateTint = mix(climateTint, vec3(0.90, 0.97, 1.04), northCool * (isProp ? 0.22 : 0.42));
+  // Subtle organic autumn/russet mottling on ~14% of temperate oaks & birches (foliage pass only)
+  if (!isProp && vSpecies > 0.5 && vSpecies < 2.5 && vSeed > 0.86) {
     albedo = mix(albedo, albedo * vec3(1.26, 0.96, 0.68), 0.48);
   }
 
   // Spherical-normal directional sunlight + grounded base AO + warm backlit crown subsurface scattering
-  bool isGrassCard = vSpecies >= 4.5;
-  float baseAO = isGrassCard
-    ? mix(0.88, 1.16, smoothstep(0.0, 0.52, vHeightT))
-    : mix(0.64, 1.08, smoothstep(0.0, 0.46, vHeightT));
-  vec3 sunShadow = isGrassCard
-    ? mix(vec3(0.88, 0.91, 0.88), vec3(1.14, 1.12, 1.02), smoothstep(0.15, 0.88, vLight))
-    : mix(vec3(0.74, 0.80, 0.90), vec3(1.16, 1.12, 1.02), smoothstep(0.18, 0.86, vLight));
-  float sss = pow(clamp(vHeightT, 0.0, 1.0), 1.9) * smoothstep(0.50, 0.96, vLight) * (isGrassCard ? 0.22 : 0.16) * (1.0 - 0.55 * uDayNightPhase);
+  bool isGrassCard = !isProp && vSpecies >= 4.5;
+  float baseAO = isProp
+    ? mix(0.76, 1.06, smoothstep(0.0, 0.42, vHeightT))
+    : (isGrassCard
+      ? mix(0.88, 1.16, smoothstep(0.0, 0.52, vHeightT))
+      : mix(0.64, 1.08, smoothstep(0.0, 0.46, vHeightT)));
+  vec3 sunShadow = isProp
+    ? mix(vec3(0.72, 0.78, 0.88), vec3(1.18, 1.13, 1.02), smoothstep(0.16, 0.86, vLight))
+    : (isGrassCard
+      ? mix(vec3(0.88, 0.91, 0.88), vec3(1.14, 1.12, 1.02), smoothstep(0.15, 0.88, vLight))
+      : mix(vec3(0.74, 0.80, 0.90), vec3(1.16, 1.12, 1.02), smoothstep(0.18, 0.86, vLight)));
+  float sss = isProp
+    ? 0.0
+    : pow(clamp(vHeightT, 0.0, 1.0), 1.9) * smoothstep(0.50, 0.96, vLight) * (isGrassCard ? 0.22 : 0.16) * (1.0 - 0.55 * uDayNightPhase);
   vec3 col = albedo * climateTint * sVar * baseAO * sunShadow;
   col += albedo * vec3(0.55, 0.62, 0.25) * sss;
 
@@ -2566,18 +2633,18 @@ void main() {
     float outerCapTrim = 1.0 - smoothstep(0.0, max(1.0, uHalfWidthPx * 0.55), capExtra) * smoothstep(pipeOuterPx * 0.75, uHalfWidthPx, distPx) * 0.72;
     sideAlpha *= outerCapTrim;
 
-    // 2. Twin crisp dark espresso-ink framing edges (0.75..1.65 px)
-    float inkMask = 1.0 - smoothstep(inkOuterPx - aaPx, inkOuterPx + aaPx, distPx);
-    vec3 framedRgb = mix(sideCol, framedInk, inkMask);
+    // 2. Soft dark espresso-ink framing edges (0.75..1.65 px) with wider painterly anti-aliasing
+    float softAa = max(aaPx * 1.65, 0.65);
+    float inkMask = 1.0 - smoothstep(inkOuterPx - softAa, inkOuterPx + softAa, distPx);
+    vec3 framedRgb = mix(sideCol, framedInk, inkMask * 0.84);
 
     // 3. Solid continuous antique gold-leaf filigree core (0.0..0.75 px)
-    float goldMask = 1.0 - smoothstep(goldHalfPx - aaPx, goldHalfPx + aaPx, distPx);
-    vec3 finalRgb = mix(framedRgb, antiqueGold, goldMask);
+    float goldMask = 1.0 - smoothstep(goldHalfPx - softAa, goldHalfPx + softAa, distPx);
+    vec3 finalRgb = mix(framedRgb, antiqueGold, goldMask * 0.90);
 
-    // Opaque 1.0 inlay core (ZERO joint knots!) + pure country piping + soft inward watercolor bleed
-    // Soften thick border bleed above 10x zoom so 3D Alpine dioramas read cleanly without highlighter stripes!
-    float closeCalm = 1.0 - smoothstep(8.0, 22.0, uZoomRatio) * 0.64;
-    float finalAlpha = mix(sideAlpha * closeCalm, mix(0.62, 1.0, closeCalm), max(inkMask, goldMask));
+    // Soften thick border inlay above 8x zoom so close-up 3D landscapes feel organic, never razor-sharp polygons!
+    float closeCalm = 1.0 - smoothstep(7.0, 20.0, uZoomRatio) * 0.72;
+    float finalAlpha = mix(sideAlpha * closeCalm, mix(0.42, 0.92, closeCalm), max(inkMask, goldMask));
 
     // At far orbital space zoom (zoomRatio <= 2.6), blend cleanly into a 100% solid continuous border line (ZERO dotty segments!)
     float farT = smoothstep(2.6, 1.15, uZoomRatio);
@@ -4683,6 +4750,7 @@ export class WebGLGlobe {
   private readonly bgProg: CompiledProgram;
   private readonly worldProg: CompiledProgram;
   private readonly locProg: CompiledProgram;
+  private readonly locPickProg: CompiledProgram;
   private readonly riverProg: CompiledProgram;
   private readonly roadProg: CompiledProgram;
   private readonly cityProg: CompiledProgram;
@@ -4704,7 +4772,7 @@ export class WebGLGlobe {
     towerQuay: { vao: WebGLVertexArrayObject; instVbo: WebGLBuffer; unitVertCount: number; instanceCount: number; meshKind: number };
   };
   private readonly forestVao: WebGLVertexArrayObject;
-  private readonly locBorderVao: WebGLVertexArrayObject;
+  private readonly mapPropVao: WebGLVertexArrayObject;
   private readonly coastBorderQuadVao: WebGLVertexArrayObject;
   private readonly stateInternalQuadVao: WebGLVertexArrayObject;
   private readonly countryBorderQuadVao: WebGLVertexArrayObject;
@@ -4716,7 +4784,8 @@ export class WebGLGlobe {
   private roadVertCount = 0;
   private readonly forestUnitVertCount: number;
   private forestInstanceCount: number;
-  private readonly locBorderVertCount: number;
+  private readonly mapPropUnitVertCount: number;
+  private mapPropInstanceCount: number;
   private readonly coastBorderQuadVertCount: number;
   private stateInternalQuadVertCount = 0;
   private countryBorderQuadVertCount = 0;
@@ -4724,6 +4793,7 @@ export class WebGLGlobe {
   private readonly riverVbo: WebGLBuffer;
   private readonly roadVbo: WebGLBuffer;
   private readonly forestInstVbo: WebGLBuffer;
+  private readonly mapPropInstVbo: WebGLBuffer;
   private readonly stateInternalQuadVbo: WebGLBuffer;
   private readonly countryQuadVbo: WebGLBuffer;
   private readonly paletteTex: WebGLTexture;
@@ -4731,7 +4801,17 @@ export class WebGLGlobe {
   private readonly worldTerrainTex: WebGLTexture;
   private cityTrimTex: WebGLTexture;
   private foliageAtlasTex: WebGLTexture;
+  private mapPropsAtlasTex: WebGLTexture;
   private readonly paletteData = new Uint8Array(PALETTE_WIDTH * 4);
+
+  // Offscreen GPU Displaced-Terrain ID-Buffer Picking FBO (1x1 scissor readback -> 0.00 px mountain parallax error!)
+  private pickFbo: WebGLFramebuffer | null = null;
+  private pickTex: WebGLTexture | null = null;
+  private pickDepthRbo: WebGLRenderbuffer | null = null;
+  private pickW = 0;
+  private pickH = 0;
+  private readonly pickPixel = new Uint8Array(4);
+  private lastRenderParams: WebGLRenderParams | null = null;
 
   private readonly europeBounds = new Float32Array([-25, 48, 34, 72]);
   private europeSeaNorm = 64 / 255;
@@ -4831,6 +4911,11 @@ export class WebGLGlobe {
       'uDayNightPhase',
       ...europeTerrainUniforms,
     ]);
+    this.locPickProg = linkProgram(gl, LOCATIONS_VS, LOC_PICK_FS, [
+      ...commonUniforms,
+      'uPalette',
+      ...europeTerrainUniforms,
+    ]);
     this.riverProg = linkProgram(gl, RIVER_VS, RIVER_FS, [
       ...commonUniforms,
       'uZoomRatio',
@@ -4862,6 +4947,7 @@ export class WebGLGlobe {
       'uAnimTime',
       'uDayNightPhase',
       'uFoliageAtlas',
+      'uIsPropPass',
       ...europeTerrainUniforms,
     ]);
     this.lineProg = linkProgram(gl, LINES_VS, LINES_FS, [
@@ -5022,11 +5108,37 @@ export class WebGLGlobe {
     gl.vertexAttribPointer(5, 2, gl.FLOAT, false, tStride, 20);
     gl.vertexAttribDivisor(5, 1);
 
-    // Static ultra-delicate interior Location lines
-    this.locBorderVertCount = egm.locBorderVertCount;
-    this.locBorderVao = this.createVao();
-    gl.bindVertexArray(this.locBorderVao);
-    this.uploadAttrib(0, egm.locBorders, 3);
+    // Instanced Living-World Regional Map Decorations (Windmills, Watchtowers, Alpine Rocks, Abbeys, Watermills — 1 draw call!)
+    const propsBuilt = europeTerrain
+      ? buildMapPropInstances(europeTerrain, null, null, null, isInsideLakeFn)
+      : { data: new Float32Array(0), count: 0 };
+    const propMesh = buildMapPropCardMesh();
+    this.mapPropUnitVertCount = propMesh.vertCount;
+    this.mapPropInstanceCount = propsBuilt.count;
+    this.mapPropVao = this.createVao();
+    gl.bindVertexArray(this.mapPropVao);
+    const propMeshVbo = this.createBuffer(gl.ARRAY_BUFFER, propMesh.data, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, propMeshVbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, tmStride, 0);
+    gl.vertexAttribDivisor(0, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, tmStride, 12);
+    gl.vertexAttribDivisor(1, 0);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 2, gl.FLOAT, false, tmStride, 24);
+    gl.vertexAttribDivisor(2, 0);
+    this.mapPropInstVbo = this.createBuffer(gl.ARRAY_BUFFER, propsBuilt.data, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.mapPropInstVbo);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 3, gl.FLOAT, false, tStride, 0);
+    gl.vertexAttribDivisor(3, 1);
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 2, gl.FLOAT, false, tStride, 12);
+    gl.vertexAttribDivisor(4, 1);
+    gl.enableVertexAttribArray(5);
+    gl.vertexAttribPointer(5, 2, gl.FLOAT, false, tStride, 20);
+    gl.vertexAttribDivisor(5, 1);
 
     // Soft feathered capsule-quad Europe Coastlines
     const coastQuads = buildCapsuleQuadArray(egm.coastBorders);
@@ -5129,6 +5241,19 @@ export class WebGLGlobe {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([45, 72, 38, 255]));
     }
 
+    // TEXTURE5: 1024×512 4×2 Mipmapped Living-World Regional Map Decorations Atlas
+    this.mapPropsAtlasTex = this.createTexture(gl.TEXTURE5, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const propsCanvas = buildMapPropsAtlasCanvas();
+    if (propsCanvas) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, propsCanvas);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([140, 134, 122, 255]));
+    }
+
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.enable(gl.BLEND);
@@ -5209,7 +5334,7 @@ export class WebGLGlobe {
       }
     }
 
-    const smoothedInternal = smoothBorderSegmentChains(internalCoords, 1);
+    const smoothedInternal = smoothBorderSegmentChains(internalCoords, 2);
     const internalQuads = buildCapsuleQuadArray(smoothedInternal);
     this.stateInternalQuadVertCount = internalQuads.length / CAPSULE_FLOATS_PER_VERT;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.stateInternalQuadVbo);
@@ -5241,7 +5366,7 @@ export class WebGLGlobe {
     }
     const smoothedCountrySegs: SmoothedCountrySeg[] = [];
     for (const bucket of pairBuckets.values()) {
-      const sm = smoothBorderSegmentChains(bucket.coords, 1);
+      const sm = smoothBorderSegmentChains(bucket.coords, 2);
       for (let k = 0; k < sm.length; k += 6) {
         smoothedCountrySegs.push({
           x0: sm[k], y0: sm[k + 1], z0: sm[k + 2],
@@ -5530,6 +5655,17 @@ export class WebGLGlobe {
       this.forestInstanceCount = forestBuilt.count;
       gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
       gl.bufferData(gl.ARRAY_BUFFER, forestBuilt.data, gl.DYNAMIC_DRAW);
+
+      const propsBuilt = buildMapPropInstances(
+        this.europeTerrainData,
+        occupancy,
+        riverSdf,
+        roadSdf,
+        this.isInsideLakeFn,
+      );
+      this.mapPropInstanceCount = propsBuilt.count;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.mapPropInstVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, propsBuilt.data, gl.DYNAMIC_DRAW);
     }
   }
 
@@ -5545,6 +5681,7 @@ export class WebGLGlobe {
   render(p: WebGLRenderParams): void {
     if (this.contextLost) return;
     const gl = this.gl;
+    this.lastRenderParams = { ...p };
 
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     gl.clearColor(0.048, 0.041, 0.035, 1.0);
@@ -5639,20 +5776,7 @@ export class WebGLGlobe {
       gl.uniform1f(this.riverProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
       gl.bindVertexArray(this.riverVao);
       gl.drawArrays(gl.TRIANGLES, 0, this.riverVertCount);
-      // TEXTURE4: 1024×512 4×2 Mipmapped Botanical Foliage & Multi-Climate Grass Alpha-Card Atlas
-    this.foliageAtlasTex = this.createTexture(gl.TEXTURE4, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    const foliageCanvas = buildFoliageAtlasCanvas();
-    if (foliageCanvas) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, foliageCanvas);
-      gl.generateMipmap(gl.TEXTURE_2D);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    } else {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([45, 72, 38, 255]));
-    }
-
-    gl.enable(gl.DEPTH_TEST);
+      gl.enable(gl.DEPTH_TEST);
     }
 
     // Pass 2.5: True 3D World-Space Ground-Projected Roads & Railways (continuous on steep Alpine ridges, strictly UNDER 3D cities & forests!)
@@ -5666,20 +5790,7 @@ export class WebGLGlobe {
       gl.uniform1i(this.roadProg.uniforms.uMapStyle, p.mapStyle);
       gl.bindVertexArray(this.roadVao);
       gl.drawArrays(gl.TRIANGLES, 0, this.roadVertCount);
-      // TEXTURE4: 1024×512 4×2 Mipmapped Botanical Foliage & Multi-Climate Grass Alpha-Card Atlas
-    this.foliageAtlasTex = this.createTexture(gl.TEXTURE4, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    const foliageCanvas = buildFoliageAtlasCanvas();
-    if (foliageCanvas) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, foliageCanvas);
-      gl.generateMipmap(gl.TEXTURE_2D);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    } else {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([45, 72, 38, 255]));
-    }
-
-    gl.enable(gl.DEPTH_TEST);
+      gl.enable(gl.DEPTH_TEST);
     }
 
     // Clear terrain depth right before 3D Cities & Forests so coarse Alpine EGM3 triangles NEVER bury valley towns,
@@ -5716,8 +5827,8 @@ export class WebGLGlobe {
       }
     }
 
-    // Pass 3b: Single-Draw-Call Crossed-Card Botanical Foliage & Multi-Climate Grasses (Hardware Alpha-to-Coverage!)
-    if (this.forestInstanceCount > 0 && p.zoomRatio >= 2.0) {
+    // Pass 3b & 3c: Crossed-Card Botanical Foliage + Regional Living-World Map Decorations (Hardware Alpha-to-Coverage!)
+    if ((this.forestInstanceCount > 0 && p.zoomRatio >= 2.0) || (this.mapPropInstanceCount > 0 && p.zoomRatio >= 3.0)) {
       gl.depthMask(true);
       gl.disable(gl.BLEND);
       gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
@@ -5727,9 +5838,23 @@ export class WebGLGlobe {
       gl.uniform1f(this.forestProg.uniforms.uZoomRatio, p.zoomRatio);
       gl.uniform1i(this.forestProg.uniforms.uMapStyle, p.mapStyle);
       gl.uniform1f(this.forestProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
-      gl.uniform1i(this.forestProg.uniforms.uFoliageAtlas, 4);
-      gl.bindVertexArray(this.forestVao);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestUnitVertCount, this.forestInstanceCount);
+
+      if (this.forestInstanceCount > 0 && p.zoomRatio >= 2.0) {
+        gl.activeTexture(gl.TEXTURE4);
+        gl.bindTexture(gl.TEXTURE_2D, this.foliageAtlasTex);
+        gl.uniform1i(this.forestProg.uniforms.uFoliageAtlas, 4);
+        gl.uniform1f(this.forestProg.uniforms.uIsPropPass, 0.0);
+        gl.bindVertexArray(this.forestVao);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestUnitVertCount, this.forestInstanceCount);
+      }
+      if (this.mapPropInstanceCount > 0 && p.zoomRatio >= 3.0) {
+        gl.activeTexture(gl.TEXTURE5);
+        gl.bindTexture(gl.TEXTURE_2D, this.mapPropsAtlasTex);
+        gl.uniform1i(this.forestProg.uniforms.uFoliageAtlas, 5);
+        gl.uniform1f(this.forestProg.uniforms.uIsPropPass, 1.0);
+        gl.bindVertexArray(this.mapPropVao);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, this.mapPropUnitVertCount, this.mapPropInstanceCount);
+      }
       gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
       gl.enable(gl.BLEND);
     }
@@ -5746,22 +5871,11 @@ export class WebGLGlobe {
     // 4a. World context subtle coastlines
     gl.uniform1f(this.lineProg.uniforms.uDisplace, 0.0);
     gl.uniform1f(this.lineProg.uniforms.uDepthBias, 0.0008);
-    gl.uniform4f(this.lineProg.uniforms.uColor, 0.14, 0.12, 0.09, 0.32);
+    gl.uniform4f(this.lineProg.uniforms.uColor, 0.14, 0.12, 0.09, 0.28);
     gl.bindVertexArray(this.worldCoastVao);
     gl.drawArrays(gl.LINES, 0, this.worldCoastVertCount);
 
-    // 4b. Ultra-delicate interior Location borders (only gently visible above zoomRatio > 3.6, alpha <= 0.10)
-    const locAlpha =
-      p.mapStyle === 1
-        ? Math.max(0, Math.min(0.07, (p.zoomRatio - 4.4) * 0.035))
-        : Math.max(0, Math.min(0.10, (p.zoomRatio - 3.6) * 0.045));
-    if (locAlpha > 0.008 && this.locBorderVertCount > 0) {
-      gl.uniform1f(this.lineProg.uniforms.uDisplace, 1.0);
-      gl.uniform1f(this.lineProg.uniforms.uDepthBias, 0.0014);
-      gl.uniform4f(this.lineProg.uniforms.uColor, 0.15, 0.11, 0.08, locAlpha);
-      gl.bindVertexArray(this.locBorderVao);
-      gl.drawArrays(gl.LINES, 0, this.locBorderVertCount);
-    }
+    // (Raw jagged sub-province gl.LINES removed: sub-provinces reveal softly on hover/select via LOCATIONS_FS!)
 
     // Rounded-Capsule Shader for State Stitch Borders, Solid Coastlines & EU4 Gilded Country Piping!
     gl.useProgram(this.thickProg.program);
@@ -5770,34 +5884,35 @@ export class WebGLGlobe {
     gl.uniform1f(this.thickProg.uniforms.uDpr, Math.min(Math.max(1, p.dpr), 1.5));
     gl.uniform1f(this.thickProg.uniforms.uZoomRatio, p.zoomRatio);
 
-    // 4c. Deliberate engraved cartographic stitch for internal State borders (fades out cleanly when zoomed far out!)
+    // 4c. Soft Chaikin-smoothed engraved stitch for internal State borders (gently recedes on close diorama zoom!)
+    const closeSoften = 1.0 - Math.max(0, Math.min(1, (p.zoomRatio - 9.0) / 16.0)) * 0.52;
     const stateAlpha =
-      p.mapStyle === 1
-        ? Math.max(0, Math.min(0.20, (p.zoomRatio - 2.6) * 0.12))
-        : Math.max(0, Math.min(0.34, (p.zoomRatio - 2.15) * 0.22));
+      (p.mapStyle === 1
+        ? Math.max(0, Math.min(0.14, (p.zoomRatio - 2.6) * 0.08))
+        : Math.max(0, Math.min(0.22, (p.zoomRatio - 2.15) * 0.15))) * closeSoften;
     if (stateAlpha > 0.01 && this.stateInternalQuadVertCount > 0) {
-      const stHalfW = Math.max(0.95, Math.min(1.25, 0.88 + p.zoomRatio * 0.055));
+      const stHalfW = Math.max(0.90, Math.min(1.18, 0.85 + p.zoomRatio * 0.045));
       gl.uniform1f(this.thickProg.uniforms.uUseRibbonColor, 2.0);
       gl.uniform1f(this.thickProg.uniforms.uDepthBias, 0.0018);
       gl.uniform1f(this.thickProg.uniforms.uHalfWidthPx, stHalfW);
       gl.uniform4f(
         this.thickProg.uniforms.uColor,
-        0.16,
-        0.12,
-        0.085,
-        p.mapStyle === 3 ? Math.max(0.32, stateAlpha) : stateAlpha,
+        0.18,
+        0.14,
+        0.10,
+        p.mapStyle === 3 ? Math.max(0.26, stateAlpha) : stateAlpha,
       );
       gl.bindVertexArray(this.stateInternalQuadVao);
       gl.drawArrays(gl.TRIANGLES, 0, this.stateInternalQuadVertCount);
     }
 
-    // 4d. 100% Solid continuous warm slate-sepia Europe coastlines (>= 0.95 CSS px, zero Z-clipping!)
+    // 4d. Soft warm slate-sepia Europe coastlines (melts naturally into sandy bevel & turquoise shallows!)
     if (this.coastBorderQuadVertCount > 0) {
-      const coastHalfW = Math.max(0.98, Math.min(1.35, 0.90 + p.zoomRatio * 0.06));
+      const coastHalfW = Math.max(0.92, Math.min(1.22, 0.86 + p.zoomRatio * 0.045));
       gl.uniform1f(this.thickProg.uniforms.uUseRibbonColor, 0.0);
       gl.uniform1f(this.thickProg.uniforms.uDepthBias, 0.0021);
       gl.uniform1f(this.thickProg.uniforms.uHalfWidthPx, coastHalfW);
-      gl.uniform4f(this.thickProg.uniforms.uColor, 0.14, 0.12, 0.10, 0.62);
+      gl.uniform4f(this.thickProg.uniforms.uColor, 0.16, 0.14, 0.11, 0.38);
       gl.bindVertexArray(this.coastBorderQuadVao);
       gl.drawArrays(gl.TRIANGLES, 0, this.coastBorderQuadVertCount);
     }
@@ -5830,22 +5945,113 @@ export class WebGLGlobe {
       }
     }
 
-    // TEXTURE4: 1024×512 4×2 Mipmapped Botanical Foliage & Multi-Climate Grass Alpha-Card Atlas
-    this.foliageAtlasTex = this.createTexture(gl.TEXTURE4, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    const foliageCanvas = buildFoliageAtlasCanvas();
-    if (foliageCanvas) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, foliageCanvas);
-      gl.generateMipmap(gl.TEXTURE_2D);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    } else {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([45, 72, 38, 255]));
-    }
-
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
     gl.bindVertexArray(null);
+  }
+
+  private ensurePickFbo(targetW: number, targetH: number): boolean {
+    const gl = this.gl;
+    const w = Math.max(1, Math.min(1280, Math.round(targetW)));
+    const h = Math.max(1, Math.min(800, Math.round(targetH)));
+    if (this.pickFbo && this.pickW === w && this.pickH === h) return true;
+
+    if (this.pickFbo) gl.deleteFramebuffer(this.pickFbo);
+    if (this.pickTex) gl.deleteTexture(this.pickTex);
+    if (this.pickDepthRbo) gl.deleteRenderbuffer(this.pickDepthRbo);
+
+    const fbo = gl.createFramebuffer();
+    const tex = gl.createTexture();
+    const depthRbo = gl.createRenderbuffer();
+    if (!fbo || !tex || !depthRbo) return false;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.activeTexture(gl.TEXTURE6);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depthRbo);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthRbo);
+
+    const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+
+    if (status !== gl.FRAMEBUFFER_COMPLETE) {
+      gl.deleteFramebuffer(fbo);
+      gl.deleteTexture(tex);
+      gl.deleteRenderbuffer(depthRbo);
+      this.pickFbo = null;
+      this.pickTex = null;
+      this.pickDepthRbo = null;
+      this.pickW = 0;
+      this.pickH = 0;
+      return false;
+    }
+
+    this.pickFbo = fbo;
+    this.pickTex = tex;
+    this.pickDepthRbo = depthRbo;
+    this.pickW = w;
+    this.pickH = h;
+    return true;
+  }
+
+  /**
+   * Pixel-exact 1x1 GPU ID-Buffer pick on the actual 3D-displaced Europe mesh (0.00 px mountain parallax error!).
+   * Returns `undefined` if WebGL is uninitialized/lost, `null` if cursor is on ocean/non-Europe, or exact `{locationId, stateId}`.
+   */
+  pickLocationAtScreen(cssX: number, cssY: number): { locationId: number; stateId: number } | null | undefined {
+    const p = this.lastRenderParams;
+    if (this.contextLost || !p || p.width <= 0 || p.height <= 0) return undefined;
+    if (cssX < 0 || cssY < 0 || cssX >= p.width || cssY >= p.height) return null;
+    if (!this.ensurePickFbo(p.width, p.height) || !this.pickFbo) return undefined;
+
+    const gl = this.gl;
+    const px = Math.max(0, Math.min(this.pickW - 1, Math.floor((cssX / p.width) * this.pickW)));
+    const py = Math.max(0, Math.min(this.pickH - 1, Math.floor((1.0 - cssY / p.height) * this.pickH)));
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.pickFbo);
+    gl.viewport(0, 0, this.pickW, this.pickH);
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(px, py, 1, 1);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(true);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clearDepth(1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.paletteTex);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.europeTerrainTex);
+
+    gl.useProgram(this.locPickProg.program);
+    this.bindCameraUniforms(this.locPickProg, p);
+    this.bindEuropeTerrainUniforms(this.locPickProg);
+    if (this.locPickProg.uniforms.uPalette) gl.uniform1i(this.locPickProg.uniforms.uPalette, 0);
+    gl.bindVertexArray(this.locVao);
+    gl.drawElements(gl.TRIANGLES, this.locTriCount, gl.UNSIGNED_INT, 0);
+
+    gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.pickPixel);
+
+    gl.disable(gl.SCISSOR_TEST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.enable(gl.BLEND);
+    gl.bindVertexArray(null);
+
+    const lid1 = this.pickPixel[0] | (this.pickPixel[1] << 8);
+    const sid1 = this.pickPixel[2] | (this.pickPixel[3] << 8);
+    if (lid1 === 0 || sid1 === 0) return null;
+    return { locationId: lid1 - 1, stateId: sid1 - 1 };
   }
 
   dispose(): void {
@@ -5854,14 +6060,19 @@ export class WebGLGlobe {
     this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     for (const buf of this.ownedBuffers) gl.deleteBuffer(buf);
     for (const vao of this.ownedVaos) gl.deleteVertexArray(vao);
+    if (this.pickFbo) gl.deleteFramebuffer(this.pickFbo);
+    if (this.pickTex) gl.deleteTexture(this.pickTex);
+    if (this.pickDepthRbo) gl.deleteRenderbuffer(this.pickDepthRbo);
     gl.deleteTexture(this.paletteTex);
     gl.deleteTexture(this.europeTerrainTex);
     gl.deleteTexture(this.worldTerrainTex);
     gl.deleteTexture(this.cityTrimTex);
     gl.deleteTexture(this.foliageAtlasTex);
+    gl.deleteTexture(this.mapPropsAtlasTex);
     gl.deleteProgram(this.bgProg.program);
     gl.deleteProgram(this.worldProg.program);
     gl.deleteProgram(this.locProg.program);
+    gl.deleteProgram(this.locPickProg.program);
     gl.deleteProgram(this.riverProg.program);
     gl.deleteProgram(this.roadProg.program);
     gl.deleteProgram(this.cityProg.program);

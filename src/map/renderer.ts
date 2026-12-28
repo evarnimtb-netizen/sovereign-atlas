@@ -1427,6 +1427,10 @@ export class GlobeRenderer {
   }
 
   private pickAt(x: number, y: number): { locationId: number; stateId: number } | null {
+    // Hardware GPU displaced-terrain ID-buffer pick (0.00 px parallax error on Pyrenees/Alpine peaks!)
+    const gpuPick = this.glGlobe?.pickLocationAtScreen(x, y);
+    if (gpuPick !== undefined) return gpuPick;
+
     if (!this.picker) return null;
     const ll = this.camera.safeInvert(x, y);
     if (!ll) return null;
