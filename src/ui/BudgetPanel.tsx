@@ -10,6 +10,7 @@ import {
   openGoodDetail,
   sendCommand,
   setBudgetSlidersLocal,
+  setMilitaryFactorsLocal,
   toggleConsumptionTaxLocal,
   useStoreSlice,
 } from '../store/gameStore.ts';
@@ -48,10 +49,15 @@ export const BudgetPanel = memo(function BudgetPanel({
     0,
     country.weeklyExpense - (country.taxBreakdown?.interestCost ?? (country.debt * country.interestRate) / 52),
   );
-  const wSum = 0.28 * prefs.adminScale + 0.36 * prefs.militaryScale + 0.24 * prefs.infraScale;
+  const milPayWeight = 0.22 * prefs.milQuality;
+  const milSupWeight = 0.18 * prefs.milSupply;
+  const milLevWeight = 0.14 * prefs.milManpower;
+  const wSum = 0.28 * prefs.adminScale + milPayWeight + milSupWeight + milLevWeight + 0.18 * prefs.infraScale;
   const adminWeekly = nonInterestExp * ((0.28 * prefs.adminScale) / Math.max(0.01, wSum));
-  const milWeekly = nonInterestExp * ((0.36 * prefs.militaryScale) / Math.max(0.01, wSum));
-  const infraWeekly = nonInterestExp * ((0.24 * prefs.infraScale) / Math.max(0.01, wSum));
+  const milPayWeekly = nonInterestExp * (milPayWeight / Math.max(0.01, wSum));
+  const milSupWeekly = nonInterestExp * (milSupWeight / Math.max(0.01, wSum));
+  const milLevWeekly = nonInterestExp * (milLevWeight / Math.max(0.01, wSum));
+  const infraWeekly = nonInterestExp * ((0.18 * prefs.infraScale) / Math.max(0.01, wSum));
 
   return (
     <div className="col-gap-md">
@@ -159,9 +165,9 @@ export const BudgetPanel = memo(function BudgetPanel({
 
           <div>
             <div className="row-between" style={{ fontSize: 10.5 }}>
-              <span className="muted">Military Wages &amp; Supply</span>
+              <span className="muted">Soldier &amp; Officer Pay</span>
               <span className="num">
-                {Math.round(prefs.militaryScale * 100)}% · £{fmtMoney(milWeekly)}/wk
+                {Math.round(prefs.milQuality * 100)}% · £{fmtMoney(milPayWeekly)}/wk
               </span>
             </div>
             <div className="muted" style={{ fontSize: 9.5, marginBottom: 2 }}>
@@ -172,22 +178,77 @@ export const BudgetPanel = memo(function BudgetPanel({
               <button type="button" className="atlas-inline-link" onClick={() => openEntityRef({ kind: 'ig', igId: 6 })}>
                 Armed Forces
               </button>
-              {' · Troop quality, officer morale & readiness'}
+              {' · Discipline, officer loyalty & combat quality (independent of supply)'}
             </div>
             <input
               type="range"
-              min={0.6}
-              max={1.5}
+              min={0.4}
+              max={1.8}
               step={0.05}
-              value={prefs.militaryScale}
+              value={prefs.milQuality}
               className="atlas-slider"
-              onChange={(e) =>
-                setBudgetSlidersLocal(
-                  prefs.adminScale,
-                  Number(e.target.value),
-                  prefs.infraScale,
-                )
-              }
+              onChange={(e) => {
+                const q = Number(e.target.value);
+                setMilitaryFactorsLocal(prefs.milManpower, q, prefs.milSupply);
+              }}
+            />
+          </div>
+
+          <div>
+            <div className="row-between" style={{ fontSize: 10.5 }}>
+              <span className="muted">Army Supply &amp; Munitions</span>
+              <span className="num">
+                {Math.round(prefs.milSupply * 100)}% · £{fmtMoney(milSupWeekly)}/wk
+              </span>
+            </div>
+            <div className="muted" style={{ fontSize: 9.5, marginBottom: 2 }}>
+              <button type="button" className="atlas-inline-link" onClick={() => openGoodDetail(13)}>
+                Small Arms
+              </button>
+              {', '}
+              <button type="button" className="atlas-inline-link" onClick={() => openGoodDetail(0)}>
+                Grain
+              </button>
+              {' & Logistics · Feeds & equips troops regardless of troop quality'}
+            </div>
+            <input
+              type="range"
+              min={0.4}
+              max={1.8}
+              step={0.05}
+              value={prefs.milSupply}
+              className="atlas-slider"
+              onChange={(e) => {
+                const sup = Number(e.target.value);
+                setMilitaryFactorsLocal(prefs.milManpower, prefs.milQuality, sup);
+              }}
+            />
+          </div>
+
+          <div>
+            <div className="row-between" style={{ fontSize: 10.5 }}>
+              <span className="muted">Levies &amp; Manpower Depth</span>
+              <span className="num">
+                {Math.round(prefs.milManpower * 100)}% · £{fmtMoney(milLevWeekly)}/wk
+              </span>
+            </div>
+            <div className="muted" style={{ fontSize: 9.5, marginBottom: 2 }}>
+              <button type="button" className="atlas-inline-link" onClick={() => openEntityRef({ kind: 'pop', professionId: 0 })}>
+                Peasants
+              </button>
+              {' & Barracks · Raw army headcount (mass levies vs small elite force)'}
+            </div>
+            <input
+              type="range"
+              min={0.4}
+              max={1.8}
+              step={0.05}
+              value={prefs.milManpower}
+              className="atlas-slider"
+              onChange={(e) => {
+                const mp = Number(e.target.value);
+                setMilitaryFactorsLocal(mp, prefs.milQuality, prefs.milSupply);
+              }}
             />
           </div>
 

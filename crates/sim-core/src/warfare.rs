@@ -595,16 +595,18 @@ pub fn military_factors(state: &SimState, country_id: usize) -> (f32, f32, f32) 
     let pop_term = (pop / 450_000.0).sqrt().clamp(0.5, 14.0);
     let manpower_size = ((10.0 + barracks * 8.0 + pop_term * 5.0) * mp_scale).max(4.0);
 
-    // 2. Troop Quality: tech era + literacy + officer/soldier ratio + marshal skill + quality budget
+    // 2. Troop Quality: tech era + literacy + officer/soldier ratio + marshal skill + soldier/officer pay (decoupled from supply!)
     let tech_q = 1.0 + state.country_tech_level[country_id] as f32 * 0.22;
     let lit = state.country_literacy[country_id].clamp(0.05, 1.0);
     let officer_ratio = (officers / (soldiers + 100.0)).clamp(0.02, 0.25);
     let cab = cabinet_bonuses(state, country_id);
     let mil_skill = cab[3].clamp(0.6, 1.6);
-    let troop_quality = (tech_q * (0.72 + 0.38 * lit + officer_ratio * 0.9) * mil_skill * (0.55 + 0.45 * qual_scale))
+    let pay_mult = (0.55 + 0.45 * qual_scale) * (0.78 + 0.22 * mil_scale.clamp(0.5, 1.5));
+    let troop_quality = (tech_q * (0.72 + 0.38 * lit + officer_ratio * 0.9) * mil_skill * pay_mult)
         .clamp(0.35, 3.8);
 
-    // 3. Supply & Logistics: arms/grain/gunpowder/steel availability + avg market access + supply budget
+    // 3. Supply & Logistics: strictly decoupled from soldier pay — depends ONLY on Arms/Grain/Gunpowder/Steel market
+    //    production, national market access, and dedicated logistics allocation (`sup_scale`).
     let arms_s = state.mkt_supply[SimState::mkt_idx(country_id, GOOD_ARMS)];
     let arms_d = state.mkt_demand[SimState::mkt_idx(country_id, GOOD_ARMS)].max(1.0);
     let arms_stock = state.mkt_stockpile[SimState::mkt_idx(country_id, GOOD_ARMS)];
@@ -623,8 +625,7 @@ pub fn military_factors(state: &SimState, country_id: usize) -> (f32, f32, f32) 
     let access = state.country_avg_access[country_id].clamp(0.2, 1.0);
     let supply_logistics = ((arms_ratio * 0.44 + grain_ratio * 0.28 + access * 0.28)
         * ordnance_bonus
-        * (0.55 + 0.45 * sup_scale)
-        * mil_scale.min(1.2))
+        * (0.52 + 0.48 * sup_scale))
         .clamp(0.15, 1.35);
 
     (manpower_size, troop_quality, supply_logistics)

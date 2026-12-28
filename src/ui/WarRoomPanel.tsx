@@ -9,6 +9,7 @@ import {
   openEntityRef,
   openGoodDetail,
   sendCommand,
+  setMilitaryFactorsLocal,
   setTheaterMetaLocal,
   useStoreSlice,
 } from '../store/gameStore.ts';
@@ -88,21 +89,13 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
   const [targetCountryId, setTargetCountryId] = useState<number>(playerCountryId === 7 ? 3 : 7);
   const [goalKind, setGoalKind] = useState<number>(0);
   const [goalStateId, setGoalStateId] = useState<number>(0);
-  const [manpowerScale, setManpowerScale] = useState<number>(1.0);
-  const [qualityScale, setQualityScale] = useState<number>(1.0);
-  const [supplyScale, setSupplyScale] = useState<number>(1.0);
+  const prefs = useStoreSlice((s) => s.prefs);
+  const manpowerScale = prefs.milManpower;
+  const qualityScale = prefs.milQuality;
+  const supplyScale = prefs.milSupply;
 
   const applyMilitaryFactors = (mp: number, q: number, sup: number) => {
-    setManpowerScale(mp);
-    setQualityScale(q);
-    setSupplyScale(sup);
-    sendCommand({
-      op: 35 as CommandOpcode,
-      countryId: playerCountryId,
-      manpower: mp,
-      quality: q,
-      supply: sup,
-    } as unknown as Parameters<typeof sendCommand>[0]);
+    setMilitaryFactorsLocal(mp, q, sup);
   };
 
   const generals = [...cabinet, ...pool];

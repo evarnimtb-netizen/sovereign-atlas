@@ -30,10 +30,15 @@ export const EconomyPanel = memo(function EconomyPanel() {
   const tariffs = tb?.tariffIncome ?? 0;
   const other = Math.max(0, country.weeklyIncome - taxes - tariffs);
   const spendOther = Math.max(0, country.weeklyExpense - interestWk);
-  const wSum = 0.28 * prefs.adminScale + 0.36 * prefs.militaryScale + 0.24 * prefs.infraScale;
-  const adminExp = spendOther * ((0.28 * prefs.adminScale) / Math.max(0.01, wSum));
-  const milExp = spendOther * ((0.36 * prefs.militaryScale) / Math.max(0.01, wSum));
-  const infraExp = spendOther * ((0.24 * prefs.infraScale) / Math.max(0.01, wSum));
+  const wAdmin = 0.28 * prefs.adminScale;
+  const wMilPay = 0.22 * prefs.milQuality + 0.14 * prefs.milManpower;
+  const wMilSup = 0.18 * prefs.milSupply;
+  const wInfra = 0.18 * prefs.infraScale;
+  const wSum = Math.max(0.01, wAdmin + wMilPay + wMilSup + wInfra);
+  const adminExp = spendOther * (wAdmin / wSum);
+  const milPayExp = spendOther * (wMilPay / wSum);
+  const milSupExp = spendOther * (wMilSup / wSum);
+  const infraExp = spendOther * (wInfra / wSum);
 
   const incomeLines: Array<{ label: string; value: number }> = [
     { label: 'Direct & Excise Taxes', value: taxes },
@@ -41,8 +46,9 @@ export const EconomyPanel = memo(function EconomyPanel() {
     ...(other > 0.5 ? [{ label: 'Minting & Dividends', value: other }] : []),
   ];
   const expenseLines: Array<{ label: string; value: number }> = [
-    { label: 'Administration Wages', value: adminExp },
-    { label: 'Military Wages & Supply', value: milExp },
+    { label: 'Administration & Civic', value: adminExp },
+    { label: 'Soldier Pay & Levies', value: milPayExp },
+    { label: 'Army Supply & Munitions', value: milSupExp },
     { label: 'Infrastructure Upkeep', value: infraExp },
     { label: 'Debt Interest', value: interestWk },
   ];

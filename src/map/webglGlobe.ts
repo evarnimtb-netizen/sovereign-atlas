@@ -4131,37 +4131,47 @@ function buildCityInstances(
       const pierLen = 0.00128 * (0.76 + s.tier * 0.12) * Math.max(0.46, bScale);
       const qlon = originLon + (pierStartE + seaCos * pierLen * 0.30) * radToDegLon;
       const qlat = originLat + (pierStartN + seaSin * pierLen * 0.30) * radToDegLat;
-      occ.addDisk(qlon, qlat, pierLen * 0.62, 'harbor');
-      emitRaw(
-        qlon,
-        qlat,
-        pierLen * 1.35,
-        0.00058 * (0.85 + s.tier * 0.08) * Math.max(0.48, bScale),
-        0.00078 * Math.max(0.55, bScale),
-        s.seaAngle,
-        3,
-        0,
-        [0.64, 0.59, 0.51],
-        [0.72, 0.67, 0.59],
-        0.98,
-      );
+      const lhLon = originLon + (pierStartE + seaCos * pierLen * 0.80) * radToDegLon;
+      const lhLat = originLat + (pierStartN + seaSin * pierLen * 0.80) * radToDegLat;
+      const farSeaLon = originLon + (pierStartE + seaCos * (pierLen * 2.4)) * radToDegLon;
+      const farSeaLat = originLat + (pierStartN + seaSin * (pierLen * 2.4)) * radToDegLat;
+      const inInlandLake =
+        Boolean(isInsideLakeFn) &&
+        (isInsideLakeFn!(qlon, qlat) ||
+          isInsideLakeFn!(lhLon, lhLat) ||
+          isInsideLakeFn!(farSeaLon, farSeaLat));
 
-      if (s.tier >= 1) {
-        const lhLon = originLon + (pierStartE + seaCos * pierLen * 0.80) * radToDegLon;
-        const lhLat = originLat + (pierStartN + seaSin * pierLen * 0.80) * radToDegLat;
+      if (!inInlandLake) {
+        occ.addDisk(qlon, qlat, pierLen * 0.62, 'harbor');
         emitRaw(
-          lhLon,
-          lhLat,
-          0.00030 * Math.max(0.55, bScale),
-          0.00030 * Math.max(0.55, bScale),
-          (0.00132 + s.tier * 0.00018) * Math.max(0.58, bScale),
+          qlon,
+          qlat,
+          pierLen * 1.35,
+          0.00058 * (0.85 + s.tier * 0.08) * Math.max(0.48, bScale),
+          0.00078 * Math.max(0.55, bScale),
           s.seaAngle,
-          1,
-          2,
-          [0.93, 0.91, 0.86],
-          [0.72, 0.25, 0.20],
-          1.0,
+          3,
+          0,
+          [0.64, 0.59, 0.51],
+          [0.72, 0.67, 0.59],
+          0.98,
         );
+
+        if (s.tier >= 1) {
+          emitRaw(
+            lhLon,
+            lhLat,
+            0.00030 * Math.max(0.55, bScale),
+            0.00030 * Math.max(0.55, bScale),
+            (0.00132 + s.tier * 0.00018) * Math.max(0.58, bScale),
+            s.seaAngle,
+            1,
+            2,
+            [0.93, 0.91, 0.86],
+            [0.72, 0.25, 0.20],
+            1.0,
+          );
+        }
       }
 
       if (s.tier >= 1 && bScale >= 0.48) {

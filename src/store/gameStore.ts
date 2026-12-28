@@ -91,6 +91,9 @@ export interface LocalUiPreferences {
   adminScale: number;
   militaryScale: number;
   infraScale: number;
+  milManpower: number;
+  milQuality: number;
+  milSupply: number;
   agreements: Record<string, Set<DiplomaticKind>>;
   theaterMeta: Record<
     number,
@@ -211,6 +214,9 @@ const initialPrefs: LocalUiPreferences = {
   adminScale: 1.0,
   militaryScale: 1.0,
   infraScale: 1.0,
+  milManpower: 1.0,
+  milQuality: 1.0,
+  milSupply: 1.0,
   agreements: {},
   theaterMeta: {},
 };
@@ -1293,6 +1299,19 @@ export function setBudgetSlidersLocal(adminScale: number, militaryScale: number,
     adminScale,
     militaryScale,
     infraScale,
+  });
+}
+
+export function setMilitaryFactorsLocal(manpower: number, quality: number, supply: number) {
+  setState({
+    prefs: { ...state.prefs, milManpower: manpower, milQuality: quality, milSupply: supply },
+  });
+  sendCommand({
+    op: CommandOpcode.SetMilitaryFactors,
+    countryId: state.playerCountryId,
+    manpower,
+    quality,
+    supply,
   });
 }
 

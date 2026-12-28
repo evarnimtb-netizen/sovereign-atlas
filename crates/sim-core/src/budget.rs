@@ -369,12 +369,12 @@ pub fn fiscal_detail(state: &SimState, country_id: usize) -> FiscalDetail {
     let inst_expense = (edu_lvl * 0.8 + health_lvl * 0.7 + police_lvl * 0.6 + welfare_lvl * 1.1)
         * (pop_sum / 100_000.0).max(0.5)
         * (0.6 + 0.4 * admin_scale)
-        * 0.55;
+        * 0.16;
     let admin_expense = civic_log_upkeep * FISCAL_SCALE * 1.65 * admin_scale;
     let military_expense = barracks_lvl
         * (10.0 + tech as f32 * 2.5)
         * FISCAL_SCALE
-        * 1.55
+        * 5.5
         * mil_scale
         * mil_factor_cost;
     let gdp_fiscal = state.country_gdp[country_id].max(100.0) * FISCAL_SCALE;
@@ -561,7 +561,7 @@ pub fn tick_budget_week(state: &mut SimState) {
             let inst_cost = (edu_lvl * 0.8 + health_lvl * 0.7 + police_lvl * 0.6 + welfare_lvl * 1.1)
                 * (pop_sum / 100_000.0).max(0.5)
                 * (0.6 + 0.4 * state.country_admin_scale[c].clamp(0.4, 1.8))
-                * 0.55;
+                * 0.16;
 
             let admin_expense = sc.civic_log_upkeep[c]
                 * FISCAL_SCALE
@@ -574,7 +574,7 @@ pub fn tick_budget_week(state: &mut SimState) {
             let military_expense = barracks_lvl
                 * (10.0 + tech as f32 * 2.5)
                 * FISCAL_SCALE
-                * 1.55
+                * 5.5
                 * state.country_military_scale[c].clamp(0.4, 1.8)
                 * mil_factor_cost;
             let welfare_expense = gdp_fiscal * law_fx.welfare_cost * 0.45;

@@ -160,12 +160,16 @@ function findCoastalAnchor(
       const cx = lon + dx * r;
       const cy = lat + dy * r;
       const hit = picker.pickLonLat(cx, cy);
-      const inWater = hit === null || rivers.isInsideLake(cx, cy);
-      if (!inWater && hit.stateId === stateId) {
+      // Never treat inland lakes (Lake Muritz, Onega, Garda, Balaton, etc.) or their carved border margins as ocean!
+      const farCx = lon + dx * (r + 0.09);
+      const farCy = lat + dy * (r + 0.09);
+      if (rivers.isInsideLake(cx, cy) || rivers.isInsideLake(farCx, farCy)) break;
+      const inOcean = hit === null;
+      if (!inOcean && hit.stateId === stateId) {
         sawOwnLand = true;
         lastLandLon = cx;
         lastLandLat = cy;
-      } else if (inWater && sawOwnLand) {
+      } else if (inOcean && sawOwnLand) {
         if (r < bestDist) {
           bestDist = r;
           // Keep anchor safely inland (~0.032 deg) so town blocks & avenues stay 100% on dry land
