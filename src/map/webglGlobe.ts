@@ -6457,6 +6457,7 @@ export class WebGLGlobe {
       img.src = url;
     };
 
+    const baseUrl = import.meta.env.BASE_URL || '/';
     const layers: readonly {
       layer: number;
       url: string;
@@ -6466,11 +6467,11 @@ export class WebGLGlobe {
       horizontalOnlyWrap?: boolean;
       lumaBoost?: number;
     }[] = [
-      { layer: 0, url: '/textures/terrain_meadow.jpg', normalStrength: 2.6, baseRough: 0.86, roughSpread: 0.14, lumaBoost: 1.18 },
-      { layer: 1, url: '/textures/terrain_woodland.jpg', normalStrength: 2.8, baseRough: 0.90, roughSpread: 0.14, lumaBoost: 1.24 },
-      { layer: 2, url: '/textures/terrain_farmland.jpg', normalStrength: 3.4, baseRough: 0.84, roughSpread: 0.18, horizontalOnlyWrap: true, lumaBoost: 1.14 },
-      { layer: 3, url: '/textures/terrain_mediterranean.jpg', normalStrength: 2.8, baseRough: 0.85, roughSpread: 0.16, lumaBoost: 1.06 },
-      { layer: 4, url: '/textures/terrain_alpine_rock.jpg', normalStrength: 5.4, baseRough: 0.72, roughSpread: 0.24, lumaBoost: 1.05 },
+      { layer: 0, url: `${baseUrl}textures/terrain_meadow.jpg`, normalStrength: 2.6, baseRough: 0.86, roughSpread: 0.14, lumaBoost: 1.18 },
+      { layer: 1, url: `${baseUrl}textures/terrain_woodland.jpg`, normalStrength: 2.8, baseRough: 0.90, roughSpread: 0.14, lumaBoost: 1.24 },
+      { layer: 2, url: `${baseUrl}textures/terrain_farmland.jpg`, normalStrength: 3.4, baseRough: 0.84, roughSpread: 0.18, horizontalOnlyWrap: true, lumaBoost: 1.14 },
+      { layer: 3, url: `${baseUrl}textures/terrain_mediterranean.jpg`, normalStrength: 2.8, baseRough: 0.85, roughSpread: 0.16, lumaBoost: 1.06 },
+      { layer: 4, url: `${baseUrl}textures/terrain_alpine_rock.jpg`, normalStrength: 5.4, baseRough: 0.72, roughSpread: 0.24, lumaBoost: 1.05 },
     ];
 
     for (const cfg of layers) {
@@ -6513,7 +6514,7 @@ export class WebGLGlobe {
       });
     }
 
-    loadImg('/textures/city_trim_sheet.jpg', (img) => {
+    loadImg(`${baseUrl}textures/city_trim_sheet.jpg`, (img) => {
       const trimData = bakeCityTrimSheetFromImage(img, 512);
       if (!trimData) return;
       gl.activeTexture(gl.TEXTURE3);
