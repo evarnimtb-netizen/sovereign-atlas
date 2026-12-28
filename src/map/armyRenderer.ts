@@ -40,7 +40,6 @@ export class ArmyRenderer {
   private bookmark: BookmarkId = '1667';
   private techLevel = 0;
   private warRoom: WarRoomView | null = null;
-  private powerByCountry: Map<number, number> = new Map();
   private govByCountry: Map<number, number> = new Map();
   private garrisons: GarrisonAnchor[] = [];
 
@@ -123,21 +122,9 @@ export class ArmyRenderer {
 
   setWarRoom(
     warRoom: WarRoomView | null,
-    countriesCompact?: readonly CompactCountryMilitary[] | null,
+    _countriesCompact?: readonly CompactCountryMilitary[] | null,
   ): void {
     this.warRoom = warRoom;
-    if (countriesCompact && countriesCompact.length > 0) {
-      const next = new Map<number, number>();
-      for (let i = 0; i < countriesCompact.length; i++) {
-        const c = countriesCompact[i];
-        const p =
-          typeof c.militaryPower === 'number' && c.militaryPower > 0
-            ? c.militaryPower
-            : Math.max(12, Math.sqrt((c.population ?? 1200000) / 1400));
-        next.set(c.countryId, p);
-      }
-      this.powerByCountry = next;
-    }
   }
 
   hasActiveWars(): boolean {
@@ -537,46 +524,29 @@ export class ArmyRenderer {
       }
     }
 
-    // 2. Peacetime Capital Garrisons & Coastal Naval Squadrons (cleanly scaled at regional/close zoom)
-    if (zoomRatio < 2.4 || this.garrisons.length === 0) return;
+    // 2. Offshore Coastal Naval Squadrons ONLY during peacetime (peacetime capital army badges & stick-figure
+    //    garrison clutter removed so cities stay clean; field armies appear dynamically on active wartime fronts!)
+    if (zoomRatio < 2.8 || this.garrisons.length === 0) return;
 
-    const garrisonAlpha = Math.min(0.96, (zoomRatio - 2.4) / 1.1);
-    const scale = Math.max(0.76, Math.min(1.12, 0.68 + zoomRatio * 0.045));
-    const showFleets = zoomRatio >= 2.8;
+    const fleetAlpha = Math.min(0.92, (zoomRatio - 2.8) / 1.1);
+    const scale = Math.max(0.76, Math.min(1.06, 0.68 + zoomRatio * 0.04));
 
     ctx.save();
-    ctx.globalAlpha = garrisonAlpha;
+    ctx.globalAlpha = fleetAlpha;
 
     for (let i = 0; i < this.garrisons.length; i++) {
       const g = this.garrisons[i];
-      if (activeTheaterStates.has(g.stateId)) continue;
+      if (!g.coastal || activeTheaterStates.has(g.stateId)) continue;
       const dot =
         g.centroid3d[0] * camVec[0] +
         g.centroid3d[1] * camVec[1] +
         g.centroid3d[2] * camVec[2];
       if (dot < cosCone) continue;
 
-      const pt = projectLonLat(g.lon, g.lat);
-      if (pt && pt[0] >= 12 && pt[0] <= width - 12 && pt[1] >= 12 && pt[1] <= height - 12) {
-        const power = this.powerByCountry.get(g.countryId) ?? 45;
+      const spt = projectLonLat(g.shipLon, g.shipLat);
+      if (spt && spt[0] >= 12 && spt[0] <= width - 12 && spt[1] >= 12 && spt[1] <= height - 12) {
         const spec = this.flagForCountry(g.countryId);
-        this.drawMiniatureBanner(
-          ctx,
-          pt[0],
-          pt[1],
-          spec,
-          fmtTroops(power),
-          timeSec + i * 0.43,
-          scale,
-        );
-      }
-
-      if (showFleets && g.coastal) {
-        const spt = projectLonLat(g.shipLon, g.shipLat);
-        if (spt && spt[0] >= 12 && spt[0] <= width - 12 && spt[1] >= 12 && spt[1] <= height - 12) {
-          const spec = this.flagForCountry(g.countryId);
-          this.drawNavalSquadron(ctx, spt[0], spt[1], spec, timeSec + i * 0.71, scale);
-        }
+        this.drawNavalSquadron(ctx, spt[0], spt[1], spec, timeSec + i * 0.71, scale);
       }
     }
 

@@ -200,23 +200,23 @@ export function buildRuinedAbbey3dMesh(): UnitMeshData {
   return b.finish();
 }
 
-/** 5. True 3D Sculpted Jagged Alpine Mountain Crag & Peak Cluster (Total War: Warhammer / Rome II Skyline!) */
+/** 5. Grounded Multi-Tiered Alpine Rock Ridge Outcrop (broad talus skirt blends seamlessly into terrain!) */
 export function buildAlpineCrag3dMesh(): UnitMeshData {
   const b = new PropMeshBuilder();
-  // Broad rooted granite apron plunging cleanly into terrain slope (zero floating mountain bottoms!)
-  b.frustum(0.00, 0.00, -0.55, 0.14, 0.98, 0.66, 6, 2);
-  // Central dramatic sharp knife-edge alpine spire (asymmetric tilted peak)
-  b.frustum(-0.06, 0.04, 0.10, 0.62, 0.62, 0.28, 5, 2);
-  b.frustum(-0.10, 0.06, 0.58, 1.24, 0.30, 0.0, 5, 1); // Snow-dusted sharp summit ridge (part=1)
-  // Secondary flanking serrated rock peak to the east-southeast
-  b.frustum(0.42, -0.18, -0.45, 0.34, 0.54, 0.28, 5, 2);
-  b.frustum(0.46, -0.22, 0.30, 0.88, 0.29, 0.0, 5, 1);
-  // Third lower jagged shoulder ridge to the west-northwest
-  b.frustum(-0.44, -0.14, -0.45, 0.26, 0.48, 0.24, 5, 2);
-  b.frustum(-0.48, -0.16, 0.24, 0.68, 0.25, 0.0, 5, 2);
-  // Sharp low foreground rock tooth
-  b.frustum(0.12, 0.44, -0.42, 0.22, 0.40, 0.16, 4, 2);
-  b.frustum(0.14, 0.46, 0.20, 0.50, 0.17, 0.0, 4, 2);
+  // Wide gently sloped basal talus apron (z = -0.52..0.18) so terrain-to-mesh blending hides base seam 100%!
+  b.frustum(0.00, 0.00, -0.52, 0.16, 1.18, 0.72, 7, 2);
+  // Central sculpted granite ridge crest (lower, broader silhouette — NEVER a giant sharp pyramid!)
+  b.frustum(-0.08, 0.04, 0.12, 0.56, 0.68, 0.30, 6, 2);
+  b.frustum(-0.12, 0.06, 0.52, 0.94, 0.31, 0.0, 6, 1);
+  // Secondary flanking stepped limestone shoulder
+  b.frustum(0.46, -0.18, -0.46, 0.28, 0.58, 0.28, 6, 2);
+  b.frustum(0.50, -0.22, 0.24, 0.68, 0.29, 0.0, 5, 1);
+  // Opposite broad rocky spur
+  b.frustum(-0.48, -0.16, -0.46, 0.22, 0.54, 0.26, 6, 2);
+  b.frustum(-0.52, -0.18, 0.20, 0.54, 0.27, 0.0, 5, 2);
+  // Foreground weathered talus shoulder
+  b.frustum(0.14, 0.44, -0.44, 0.18, 0.46, 0.20, 5, 2);
+  b.frustum(0.16, 0.46, 0.16, 0.40, 0.21, 0.0, 5, 2);
   return b.finish();
 }
 
@@ -342,15 +342,15 @@ export function buildMapProp3dInstances(
     }
   }
 
-  // Dedicated High-Resolution Alpine Ridge Crag Pass (Total War: Warhammer II / Rome II sculpted 3D mountain peaks!)
-  const cragStepLat = 0.175;
+  // Dedicated High-Resolution Alpine Ridge Crag Pass — STRICTLY clears every road pass & city valley!
+  const cragStepLat = 0.20;
   for (let baseLat = minLat + 0.22; baseLat < maxLat - 0.22; baseLat += cragStepLat) {
     const cosL = Math.max(0.28, Math.cos(baseLat * DEG2RAD));
     const cragStepLon = cragStepLat / cosL;
     for (let baseLon = minLon + 0.22; baseLon < maxLon - 0.22; baseLon += cragStepLon) {
-      if (alpineCrags.length >= 2100 * 14) break;
-      const lon = baseLon + (rand() - 0.5) * cragStepLon * 0.78;
-      const lat = baseLat + (rand() - 0.5) * cragStepLat * 0.78;
+      if (alpineCrags.length >= 1650 * 14) break;
+      const lon = baseLon + (rand() - 0.5) * cragStepLon * 0.76;
+      const lat = baseLat + (rand() - 0.5) * cragStepLat * 0.76;
       if (lon <= minLon || lon >= maxLon || lat <= minLat || lat >= maxLat) continue;
       if (isInsideLakeFn && isInsideLakeFn(lon, lat)) continue;
 
@@ -364,28 +364,28 @@ export function buildMapProp3dInstances(
       const ny = -(rgba[off + 2] / 127.5 - 1.0);
       const slope = Math.hypot(nx, ny);
 
-      // Strictly on true alpine & highland mountain ridges (Alps, Pyrenees, Carpathians, Apennines, Norway, Balkans, Caucasus)
-      if (landNorm < 0.23 || (slope < 0.13 && landNorm < 0.36)) continue;
+      // Strictly on true high mountain ridges (keeps lowland valleys & passes wide open!)
+      if (landNorm < 0.28 || (slope < 0.16 && landNorm < 0.42)) continue;
 
+      const elevGain = Math.min(1.32, 0.78 + (landNorm - 0.26) * 1.15);
+      const scW = (0.00145 + rand() * 0.00085) * elevGain;
+      const scD = scW * (0.80 + rand() * 0.34);
+      const scH = scW * (0.58 + rand() * 0.34) * (landNorm >= 0.42 ? 1.12 : 0.90);
+
+      // Full-footprint clearance: ZERO mountain crags can EVER cover, clip, or overhang a road pass, river, or city!
       const rdClear = roadSdf ? roadSdf.signedDistanceRad(lon, lat) : 1.0;
       const rvClear = riverSdf ? riverSdf.signedDistanceRad(lon, lat) : 1.0;
-      if (rdClear < 0.0028 || rvClear < 0.0020) continue;
-      if (occupancy && occupancy.clearanceFromUrbanRad(lon, lat) < 0.0036) continue;
+      if (rdClear < scW * 2.4 + 0.0034 || rvClear < scW * 1.8 + 0.0020) continue;
+      if (occupancy && occupancy.clearanceFromUrbanRad(lon, lat) < scW * 2.5 + 0.0055) continue;
 
-      // Higher peaks spawn denser, taller sculpted crag spires; lower mountain flanks keep dramatic outcrops
-      const keepP = landNorm >= 0.36 ? 0.68 : 0.42;
+      // Higher peaks spawn denser ridges; lower flanks stay uncluttered
+      const keepP = landNorm >= 0.40 ? 0.62 : 0.38;
       if (rand() > keepP) continue;
 
-      const elevGain = Math.min(1.55, 0.76 + (landNorm - 0.22) * 1.45);
-      const scW = (0.0020 + rand() * 0.0014) * elevGain;
-      const scD = scW * (0.78 + rand() * 0.36);
-      const scH = scW * (0.72 + rand() * 0.48) * (landNorm >= 0.38 ? 1.18 : 0.92);
       const yaw = rand() * Math.PI * 2;
       const latSnowT = Math.max(0, Math.min(1, (Math.abs(lat) - 37.0) / 29.0));
       const snowLine = 0.54 + (0.24 - 0.54) * (latSnowT * latSnowT * (3 - 2 * latSnowT));
-      // Pack snow-cap intensity into `phase` (aInstOrient.y -> vRoofMode) so CITY_FS dusts snowy peaks naturally!
       const snowAmt = Math.max(0, Math.min(1, (landNorm - (snowLine - 0.16)) / 0.22));
-      // Regional alpine rock tint: Mediterranean pale limestone vs Alpine blue-grey granite vs Nordic dark slate
       const rockCol: [number, number, number] =
         lat < 43.8
           ? [0.64, 0.59, 0.51]

@@ -465,10 +465,10 @@ export function solveCityFootprints<T extends RawCitySeedLike>(
     //    inland fortresses (Paris, Vienna, Berlin, Madrid, Moscow, Warsaw, Prague, Milan, Rome).
     const areaOk = areaKm2 === undefined || areaKm2 >= 5000;
     const hasWalls = !isCoastal && areaOk && (tier >= 3 || (isCapital && tier >= 2));
-    const ringMult = tier >= 3 ? 2.02 : 1.86;
+    const ringMult = tier >= 3 ? 2.48 : 2.22;
     const wallDiam = hasWalls ? clusterScale * ringMult : 0;
     const wallInnerRad = hasWalls ? wallDiam * 0.455 : clusterScale * 0.68;
-    const wallOuterRad = hasWalls ? wallDiam * 0.585 : clusterScale * 0.90;
+    const wallOuterRad = hasWalls ? wallDiam * 0.565 : clusterScale * 0.90;
     const haloRad = hasWalls ? wallOuterRad + clusterScale * 0.46 : clusterScale * 0.98;
     return { hasWalls, wallDiam, wallInnerRad, wallOuterRad, haloRad };
   };
