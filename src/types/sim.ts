@@ -1,0 +1,460 @@
+export type SimSpeed = 0 | 1 | 2 | 3 | 5;
+
+export type BookmarkId = '1667' | '1836';
+
+export type ParadoxMapMode =
+  | 'political'
+  | 'terrain'
+  | 'market'
+  | 'control'
+  | 'gdp'
+  | 'sol'
+  | 'ideology'
+  | 'resources'
+  | 'diplomatic'
+  | 'warfare';
+
+export const PARADOX_MAP_MODES: readonly ParadoxMapMode[] = [
+  'political',
+  'terrain',
+  'market',
+  'control',
+  'gdp',
+  'sol',
+  'ideology',
+  'resources',
+  'diplomatic',
+  'warfare',
+] as const;
+
+export type MapMode =
+  | 'political'
+  | 'market_access'
+  | 'wealth'
+  | 'trade_volume'
+  | 'literacy'
+  | 'unrest'
+  | 'control'
+  | 'terrain'
+  | 'war';
+
+export type LensKind =
+  | 'none'
+  | 'build'
+  | 'trade'
+  | 'politics'
+  | 'diplomacy'
+  | 'warfare';
+
+export interface TaxBreakdown {
+  baseTax: number;
+  taxWastePct: number;
+  adminEfficiency: number;
+  effectiveTax: number;
+  tariffIncome: number;
+  interestCost: number;
+}
+
+export interface CreditBreakdown {
+  debtToGdp: number;
+  baseRate: number;
+  bankReduction: number;
+  ministerReduction: number;
+  turmoilPremium: number;
+  effectiveApr: number;
+}
+
+export interface MarketBottleneck {
+  primaryIssue: string;
+  suggestedBuildingId: number;
+  marketAccess: number;
+  infraBalance: number;
+  qualRatio: number;
+}
+
+export interface RichnessFactor {
+  label: string;
+  value: number;
+  share: number;
+}
+
+export interface StateRichnessBreakdown {
+  gdpPerCapita: number;
+  factors: RichnessFactor[];
+}
+
+export interface BuildingOwnership {
+  aristocracy: number;
+  merchants: number;
+  capitalists: number;
+  state: number;
+  foreign: number;
+  foreignCountryId: number | null;
+}
+
+export interface StateBuildingSlot {
+  buildingId: number;
+  level: number;
+  activePm: 0 | 1 | 2;
+  employmentRatio: number;
+  profitWeekly: number;
+  occupancy: number;
+  ownership?: BuildingOwnership;
+}
+
+export type BuildingSnapshot = StateBuildingSlot;
+
+export interface StatePopSummary {
+  professionId: number;
+  population: number;
+  wage: number;
+  sol: number;
+  literacy: number;
+  unrest: number;
+}
+
+export interface StateInspectorData {
+  stateId: number;
+  name: string;
+  ownerId: number;
+  ownerKey: string;
+  ownerName: string;
+  terrain: string;
+  coastal: boolean;
+  harborQuality: number;
+  riverId: string | null;
+  population: number;
+  gdp: number;
+  gdpPerCapita: number;
+  sol: number;
+  literacy: number;
+  marketAccess: number;
+  infrastructure: number;
+  infrastructureUsed: number;
+  control: number;
+  proximity?: number;
+  unrest: number;
+  richness: StateRichnessBreakdown;
+  buildings: StateBuildingSlot[];
+  pops: StatePopSummary[];
+  constructionQueueLen: number;
+  marketBottleneck?: MarketBottleneck;
+}
+
+export interface CountrySnapshot {
+  countryId: number;
+  key: string;
+  name: string;
+  color: string;
+  treasury: number;
+  debt: number;
+  creditLimit: number;
+  interestRate: number;
+  weeklyIncome: number;
+  weeklyExpense: number;
+  weeklyBalance: number;
+  gdp: number;
+  population: number;
+  sol: number;
+  literacy: number;
+  avgMarketAccess: number;
+  legitimacy: number;
+  authority: number;
+  bureaucracy: number;
+  innovation: number;
+  techLevel: number;
+  techProgress: number;
+  prestige: number;
+  inflation: number;
+  investmentPool: number;
+  constructionPoints: number;
+  militaryPower: number;
+  laws: number[];
+  activeEnactment: {
+    category: number;
+    targetLaw: number;
+    progress: number;
+    chance: number;
+  } | null;
+  taxRate: number;
+  tariffLevel: number;
+  taxBreakdown?: TaxBreakdown;
+  creditBreakdown?: CreditBreakdown;
+}
+
+export interface MarketGoodRow {
+  goodId: number;
+  supply: number;
+  demand: number;
+  price: number;
+  basePrice: number;
+  balance: number;
+  stockpile: number;
+  tariff: number;
+  imported: number;
+  exported: number;
+}
+
+export interface TradeRouteView {
+  routeId: number;
+  fromCountryId: number;
+  toCountryId: number;
+  goodId: number;
+  volume: number;
+  profit: number;
+  tariffPaid: number;
+  active: boolean;
+  embargoed: boolean;
+}
+
+export interface MarketView {
+  countryId: number;
+  avgMarketAccess: number;
+  avgShipCost: number;
+  goods: MarketGoodRow[];
+  routes: TradeRouteView[];
+}
+
+export interface IgView {
+  igId: number;
+  clout: number;
+  approval: number;
+  inGovernment: boolean;
+  marginalized: boolean;
+  ideologyId: number;
+  leaderId: number;
+}
+
+export interface LeaderView {
+  leaderId: number;
+  name: string;
+  role: 'ruler' | 'chancellor' | 'treasurer' | 'marshal' | 'admiral' | 'ig_leader' | 'pool';
+  igId: number;
+  ideologyId: number;
+  age: number;
+  admin: number;
+  econ: number;
+  diplo: number;
+  military: number;
+  loyalty: number;
+  traitFlags: number;
+  assignedCountryId: number;
+}
+
+export interface PoliticsView {
+  countryId: number;
+  legitimacy: number;
+  laws: number[];
+  igs: IgView[];
+  activeEnactment: {
+    category: number;
+    targetLaw: number;
+    progress: number;
+    chance: number;
+  } | null;
+  pendingEvents: EventData[];
+}
+
+export interface TheaterView {
+  theaterId: number;
+  warId: number;
+  attackerId: number;
+  defenderId: number;
+  frontProgress: number;
+  attackerSupply: number;
+  defenderSupply: number;
+  attackerStrength: number;
+  defenderStrength: number;
+  casualtiesA: number;
+  casualtiesB: number;
+  focusStateId: number;
+  active: boolean;
+}
+
+export interface WarRoomView {
+  activeWars: Array<{
+    warId: number;
+    attackerId: number;
+    defenderId: number;
+    warSupportA: number;
+    warSupportB: number;
+    startYear: number;
+    goalKind: number;
+    goalStateId: number;
+  }>;
+  theaters: TheaterView[];
+}
+
+export interface EventChoice {
+  choiceIndex: number;
+  label: string;
+  effectHint: string;
+}
+
+export interface EventData {
+  eventId: number;
+  countryId: number;
+  kind: number;
+  titleKey: string;
+  lawCategory: number;
+  targetLaw: number;
+  igId: number;
+  choices: EventChoice[];
+  expiresWeek: number;
+}
+
+export interface SimClock {
+  totalWeeks: number;
+  year: number;
+  month: number;
+  day: number;
+  paused: boolean;
+  speed: SimSpeed;
+}
+
+export interface UiSnapshot {
+  clock: SimClock;
+  playerCountryId: number;
+  country: CountrySnapshot;
+  countriesCompact: Array<{
+    countryId: number;
+    gdp: number;
+    treasury: number;
+    population: number;
+    militaryPower: number;
+    prestige: number;
+  }>;
+  notifications: Array<{
+    id: number;
+    week: number;
+    severity: 'info' | 'warn' | 'alert';
+    code: number;
+    countryId: number;
+    stateId: number;
+  }>;
+}
+
+// ---- v5 Paradox Depth DTOs ----
+
+export interface TechNodeStatus {
+  techId: number;
+  unlocked: boolean;
+  available: boolean;
+  active: boolean;
+  progress: number;
+  cost: number;
+}
+
+export interface TechTreeView {
+  countryId: number;
+  activeTechId: number;
+  techLevel: number;
+  innovationWeekly: number;
+  currentPoints: number;
+  unlockedMask: number;
+  nodes: TechNodeStatus[];
+}
+
+export interface JournalEntryView {
+  templateId: number;
+  title: string;
+  description: string;
+  progress: number;
+  active: boolean;
+  completed: boolean;
+  triggeredWeek: number;
+  decisionLabel?: string;
+}
+
+export interface ChronicleItem {
+  week: number;
+  year: number;
+  kind: number;
+  countryA: number;
+  countryB: number;
+  value: number;
+  summary: string;
+}
+
+export interface JournalView {
+  countryId: number;
+  entries: JournalEntryView[];
+  chronicle: ChronicleItem[];
+}
+
+export interface CountryRelationRow {
+  countryId: number;
+  relation: number;
+  rival: boolean;
+  allied: boolean;
+  defensivePact: boolean;
+  tradePact: boolean;
+  customsUnion: boolean;
+  embargoed: boolean;
+  atWar: boolean;
+}
+
+export interface DiplomaticPlayView {
+  id: number;
+  initiator: number;
+  target: number;
+  goalKind: number;
+  goalStateId: number;
+  stage: number;
+  weeksLeft: number;
+  escalation: number;
+  backersInitMask: number;
+  backersTargMask: number;
+  active: boolean;
+}
+
+export interface DiplomacyView {
+  actorCountryId: number;
+  targetCountryId: number;
+  relations: CountryRelationRow[];
+  plays: DiplomaticPlayView[];
+}
+
+export interface GoodDetailView {
+  goodId: number;
+  countryId: number;
+  price: number;
+  basePrice: number;
+  supply: number;
+  demand: number;
+  stockpile: number;
+  tariff: number;
+  priceHistory: number[];
+  topProducers: Array<{ stateId: number; output: number }>;
+  topConsumers: Array<{ stateId: number; input: number }>;
+  activeRoutes: TradeRouteView[];
+}
+
+export interface HistorySeriesPoint {
+  year: number;
+  gdp: number;
+  population: number;
+  sol: number;
+  treasury: number;
+}
+
+export interface LedgerCountryRow {
+  countryId: number;
+  gdp: number;
+  gdpPerCapita: number;
+  population: number;
+  sol: number;
+  literacy: number;
+  treasury: number;
+  debt: number;
+  militaryPower: number;
+  prestige: number;
+  techLevel: number;
+  stateCount: number;
+}
+
+export interface LedgerView {
+  year: number;
+  countries: LedgerCountryRow[];
+  playerHistory: HistorySeriesPoint[];
+}

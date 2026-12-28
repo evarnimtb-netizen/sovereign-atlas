@@ -1,0 +1,558 @@
+//! Bilateral trade routes, customs unions, embargoes, tariffs, entrepôt re-export,
+//! and trade arc exports. 100% universal, zero hardcoded country bonuses.
+//! Zero per-tick heap allocations via reusable `TradeScratch` buffers (O(n_states + n_routes)).
+
+use std::cell::RefCell;
+
+use crate::catalog::{
+    get_law_effects, good_unlocked, BLD_BANK_EXCHANGE, BLD_PORT_DOCK, BLD_ROAD_DEPOT,
+    BLD_TRADE_COMPANY, BLD_WAREHOUSE, GOODS, GOOD_COUNT, LAW_CATEGORY_COUNT,
+};
+use crate::economy::{clamp_price, FISCAL_SCALE};
+use crate::logistics;
+use crate::state::{AgreementKind, SimState, TradeRoute};
+
+const MIN_ROUTE_VOLUME: f32 = 0.0;
+const BASE_CONVOY_CAP: f32 = 40.0;
+
+struct TradeScratch {
+    n_countries: usize,
+    convoy_cap: Vec<f32>,
+    fric_mult: Vec<f32>,
+    warehouse: Vec<f32>,
+    has_inbound: Vec<u8>,
+    blocked_pair: Vec<u8>,
+    waived_pair: Vec<u8>,
+    cu_pair: Vec<u8>,
+}
+
+impl TradeScratch {
+    const fn new() -> Self {
+        Self {
+            n_countries: 0,
+            convoy_cap: Vec::new(),
+            fric_mult: Vec::new(),
+            warehouse: Vec::new(),
+            has_inbound: Vec::new(),
+            blocked_pair: Vec::new(),
+            waived_pair: Vec::new(),
+            cu_pair: Vec::new(),
+        }
+    }
+
+    fn prepare(&mut self, nc: usize) {
+        let cc = nc.saturating_mul(nc);
+        let cg = nc.saturating_mul(GOOD_COUNT);
+        if self.n_countries != nc {
+            self.convoy_cap.resize(nc, BASE_CONVOY_CAP);
+            self.fric_mult.resize(nc, 1.0);
+            self.warehouse.resize(nc, 0.0);
+            self.has_inbound.resize(cg, 0);
+            self.blocked_pair.resize(cc, 0);
+            self.waived_pair.resize(cc, 0);
+            self.cu_pair.resize(cc, 0);
+            self.n_countries = nc;
+        }
+        self.convoy_cap.fill(BASE_CONVOY_CAP);
+        self.fric_mult.fill(0.0); // temporarily holds bourse score
+        self.warehouse.fill(0.0);
+        self.has_inbound.fill(0);
+        self.blocked_pair.fill(0);
+        self.waived_pair.fill(0);
+        self.cu_pair.fill(0);
+    }
+}
+
+thread_local! {
+    static TRADE_SCRATCH: RefCell<TradeScratch> = const { RefCell::new(TradeScratch::new()) };
+}
+
+#[inline]
+fn commerce_metrics(state: &SimState, country_id: usize) -> (f32, f32, f32) {
+    let mut convoy = BASE_CONVOY_CAP + state.country_tech_level[country_id] as f32 * 15.0;
+    let mut bourse = 0.0f32;
+    let mut warehouse = 0.0f32;
+    let cid = country_id as i32;
+
+    for s in 0..state.n_states {
+        if state.state_owner[s] != cid {
+            continue;
+        }
+        let port = state.bld_level[SimState::bld_idx(s, BLD_PORT_DOCK)].max(0.0);
+        let trade_co = state.bld_level[SimState::bld_idx(s, BLD_TRADE_COMPANY)].max(0.0);
+        let bank = state.bld_level[SimState::bld_idx(s, BLD_BANK_EXCHANGE)].max(0.0);
+        let road = state.bld_level[SimState::bld_idx(s, BLD_ROAD_DEPOT)].max(0.0);
+        let wh = state.bld_level[SimState::bld_idx(s, BLD_WAREHOUSE)].max(0.0);
+
+        convoy += port * 36.0 + trade_co * 24.0 + road * 6.0;
+        bourse += bank * 1.2 + trade_co * 1.5;
+        warehouse += wh * 1.0 + trade_co * 0.6;
+    }
+
+    let friction_mult = (1.0 / (1.0 + 0.08 * bourse)).clamp(0.25, 1.0);
+    (convoy.max(20.0), friction_mult, warehouse)
+}
+
+/// Returns true if an active agreement of `kind` exists between two countries.
+pub fn has_agreement(state: &SimState, a: u16, b: u16, kind: AgreementKind) -> bool {
+    state.agreements.iter().any(|ag| {
+        ag.active
+            && ag.kind == kind
+            && ((ag.country_a == a && ag.country_b == b)
+                || (ag.country_a == b && ag.country_b == a))
+    })
+}
+
+/// Opens a new bilateral trade route between two countries.
+pub fn open_trade_route(
+    state: &mut SimState,
+    from_country: u16,
+    to_country: u16,
+    good_id: u8,
+    initial_volume: f32,
+) -> Option<u32> {
+    if from_country == to_country
+        || from_country as usize >= state.n_countries
+        || to_country as usize >= state.n_countries
+        || good_id as usize >= GOOD_COUNT
+    {
+        return None;
+    }
+    if !good_unlocked(good_id as usize, state.country_tech_level[from_country as usize])
+        || !good_unlocked(good_id as usize, state.country_tech_level[to_country as usize])
+    {
+        return None;
+    }
+    let id = state.alloc_id();
+    let embargoed = has_agreement(state, from_country, to_country, AgreementKind::Embargo)
+        || logistics::are_at_war(state, from_country as i32, to_country as i32);
+    state.trade_routes.push(TradeRoute {
+        id,
+        from_country,
+        to_country,
+        good_id,
+        volume: if embargoed {
+            0.0
+        } else {
+            initial_volume.clamp(0.0, 200.0)
+        },
+        profit: 0.0,
+        tariff_paid: 0.0,
+        active: true,
+        embargoed,
+    });
+    Some(id)
+}
+
+/// Closes an active trade route cleanly.
+pub fn close_trade_route(state: &mut SimState, route_id: u32) -> bool {
+    if let Some(r) = state.trade_routes.iter_mut().find(|r| r.id == route_id) {
+        r.active = false;
+        r.volume = 0.0;
+        r.profit = 0.0;
+        r.tariff_paid = 0.0;
+        true
+    } else {
+        false
+    }
+}
+
+/// Sets per-good tariff stance (`0.0` acts as a Free Port Zone drawing higher trade volume).
+pub fn set_good_tariff(state: &mut SimState, country_id: usize, good_id: usize, tariff: f32) {
+    if country_id < state.n_countries && good_id < GOOD_COUNT {
+        state.mkt_tariff[SimState::mkt_idx(country_id, good_id)] = tariff.clamp(0.0, 0.75);
+    }
+}
+
+/// Bulk-sets tariff stance across a category (`0..=4`) or all goods (`category == 255`).
+pub fn set_bulk_tariff(state: &mut SimState, country_id: usize, category: u8, tariff: f32) {
+    if country_id >= state.n_countries {
+        return;
+    }
+    let clamped = tariff.clamp(0.0, 0.75);
+    for g in 0..GOOD_COUNT {
+        if category == 255 || GOODS[g].category == category {
+            state.mkt_tariff[SimState::mkt_idx(country_id, g)] = clamped;
+        }
+    }
+}
+
+#[inline]
+fn effective_country_tariff(state: &SimState, country_id: usize, good_id: usize) -> f32 {
+    let trade_law = state.country_laws[country_id * LAW_CATEGORY_COUNT + 3];
+    let law_rate = get_law_effects(3, trade_law).tariff_rate;
+    let good_tariff = state.mkt_tariff[SimState::mkt_idx(country_id, good_id)].clamp(0.0, 0.75);
+    let slider = state.country_tariff_level[country_id].clamp(0.0, 0.75);
+    let base = 0.5 * good_tariff + 0.5 * slider;
+    let eff = if trade_law == 3 {
+        base * 0.20
+    } else {
+        base + law_rate * 0.5
+    };
+    eff.clamp(0.0, 0.75)
+}
+
+/// Returns `(unit_margin, unit_transport_cost, unit_tariff)` for a route pair.
+pub fn trade_route_margin(
+    state: &SimState,
+    from_country: usize,
+    to_country: usize,
+    good_id: usize,
+) -> (f32, f32, f32) {
+    if from_country == to_country
+        || from_country >= state.n_countries
+        || to_country >= state.n_countries
+        || good_id >= GOOD_COUNT
+    {
+        return (0.0, 0.0, 0.0);
+    }
+    let fc = from_country as u16;
+    let tc = to_country as u16;
+    let (_, fric_a, _) = commerce_metrics(state, from_country);
+    let (_, fric_b, _) = commerce_metrics(state, to_country);
+    let avg_fric = 0.5 * (fric_a + fric_b);
+
+    let in_cu = has_agreement(state, fc, tc, AgreementKind::CustomsUnion);
+    let has_pact = has_agreement(state, fc, tc, AgreementKind::TradePact);
+
+    let pact_mult = if in_cu {
+        0.65
+    } else if has_pact {
+        0.72
+    } else {
+        1.0
+    };
+
+    let raw_ship = logistics::country_pair_ship_cost(state, from_country, to_country)
+        * GOODS[good_id].transport_weight
+        * 0.45;
+    let transport_cost = (raw_ship * avg_fric * pact_mult).max(0.05);
+
+    let p_src = clamp_price(state.mkt_price[SimState::mkt_idx(from_country, good_id)], good_id);
+    let p_dst = clamp_price(state.mkt_price[SimState::mkt_idx(to_country, good_id)], good_id);
+
+    let tariff_rate = if in_cu || has_pact {
+        0.0
+    } else {
+        let t_imp = effective_country_tariff(state, to_country, good_id);
+        let t_exp = effective_country_tariff(state, from_country, good_id);
+        0.65 * t_imp + 0.35 * t_exp
+    };
+    let unit_tariff = p_dst * tariff_rate;
+    let margin = p_dst - p_src - transport_cost - unit_tariff;
+    (margin, transport_cost, unit_tariff)
+}
+
+/// Resolves active trade routes in O(n_states + n_routes) with zero per-tick allocations.
+pub fn tick_trade_week(state: &mut SimState) {
+    for v in &mut state.state_trade_vol {
+        *v *= 0.25;
+    }
+
+    let nc = state.n_countries;
+    let ns = state.n_states;
+    if nc == 0 || state.trade_routes.is_empty() {
+        return;
+    }
+
+    TRADE_SCRATCH.with(|cell| {
+        let mut sc = cell.borrow_mut();
+        sc.prepare(nc);
+
+        // Single-pass national commerce metrics (replaces per-route O(n_states) scans).
+        for c in 0..nc {
+            sc.convoy_cap[c] += state.country_tech_level[c] as f32 * 15.0;
+        }
+        for s in 0..ns {
+            let owner = state.state_owner[s];
+            if owner < 0 || owner as usize >= nc {
+                continue;
+            }
+            let c = owner as usize;
+            let port = state.bld_level[SimState::bld_idx(s, BLD_PORT_DOCK)].max(0.0);
+            let trade_co = state.bld_level[SimState::bld_idx(s, BLD_TRADE_COMPANY)].max(0.0);
+            let bank = state.bld_level[SimState::bld_idx(s, BLD_BANK_EXCHANGE)].max(0.0);
+            let road = state.bld_level[SimState::bld_idx(s, BLD_ROAD_DEPOT)].max(0.0);
+            let wh = state.bld_level[SimState::bld_idx(s, BLD_WAREHOUSE)].max(0.0);
+
+            sc.convoy_cap[c] += port * 36.0 + trade_co * 24.0 + road * 6.0;
+            sc.fric_mult[c] += bank * 1.2 + trade_co * 1.5; // bourse score
+            sc.warehouse[c] += wh * 1.0 + trade_co * 0.6;
+        }
+        for c in 0..nc {
+            sc.convoy_cap[c] = sc.convoy_cap[c].max(20.0);
+            sc.fric_mult[c] = (1.0 / (1.0 + 0.08 * sc.fric_mult[c])).clamp(0.25, 1.0);
+        }
+
+        // Precompute war/embargo/trade-pact/CU lookup tables.
+        for w in &state.wars {
+            if !w.active {
+                continue;
+            }
+            let a = w.attacker_id as usize;
+            let b = w.defender_id as usize;
+            if a < nc && b < nc {
+                sc.blocked_pair[a * nc + b] = 1;
+                sc.blocked_pair[b * nc + a] = 1;
+            }
+        }
+        for ag in &state.agreements {
+            if !ag.active {
+                continue;
+            }
+            let a = ag.country_a as usize;
+            let b = ag.country_b as usize;
+            if a >= nc || b >= nc {
+                continue;
+            }
+            match ag.kind {
+                AgreementKind::Embargo => {
+                    sc.blocked_pair[a * nc + b] = 1;
+                    sc.blocked_pair[b * nc + a] = 1;
+                }
+                AgreementKind::CustomsUnion => {
+                    sc.cu_pair[a * nc + b] = 1;
+                    sc.cu_pair[b * nc + a] = 1;
+                    sc.waived_pair[a * nc + b] = 1;
+                    sc.waived_pair[b * nc + a] = 1;
+                }
+                AgreementKind::TradePact => {
+                    sc.waived_pair[a * nc + b] = 1;
+                    sc.waived_pair[b * nc + a] = 1;
+                }
+                _ => {}
+            }
+        }
+
+        // Precompute active inbound imports for entrepôt re-export detection.
+        for r in &state.trade_routes {
+            if r.active && !r.embargoed && r.volume > 0.25 {
+                let tc = r.to_country as usize;
+                let g = r.good_id as usize;
+                if tc < nc && g < GOOD_COUNT {
+                    sc.has_inbound[tc * GOOD_COUNT + g] = 1;
+                }
+            }
+        }
+
+        let n_routes = state.trade_routes.len();
+        for i in 0..n_routes {
+            if !state.trade_routes[i].active {
+                continue;
+            }
+            let fc = state.trade_routes[i].from_country as usize;
+            let tc = state.trade_routes[i].to_country as usize;
+            let g = state.trade_routes[i].good_id as usize;
+
+            if fc >= nc || tc >= nc || g >= GOOD_COUNT || fc == tc {
+                state.trade_routes[i].active = false;
+                continue;
+            }
+            let gbit = 1u64 << g;
+            if (state.country_good_mask[fc] & gbit) == 0 || (state.country_good_mask[tc] & gbit) == 0 {
+                state.trade_routes[i].volume = 0.0;
+                state.trade_routes[i].profit = 0.0;
+                state.trade_routes[i].tariff_paid = 0.0;
+                continue;
+            }
+
+            let pair_idx = fc * nc + tc;
+            let embargoed = sc.blocked_pair[pair_idx] != 0;
+            state.trade_routes[i].embargoed = embargoed;
+            if embargoed {
+                state.trade_routes[i].volume = 0.0;
+                state.trade_routes[i].profit = 0.0;
+                state.trade_routes[i].tariff_paid = 0.0;
+                continue;
+            }
+
+            let avg_fric = 0.5 * (sc.fric_mult[fc] + sc.fric_mult[tc]);
+            let pact_mult = if sc.cu_pair[pair_idx] != 0 {
+                0.65
+            } else if sc.waived_pair[pair_idx] != 0 {
+                0.72
+            } else {
+                1.0
+            };
+            let raw_ship = logistics::country_pair_ship_cost(state, fc, tc)
+                * GOODS[g].transport_weight
+                * 0.45;
+            let ship_cost = (raw_ship * avg_fric * pact_mult).max(0.05);
+
+            let p_src = clamp_price(state.mkt_price[SimState::mkt_idx(fc, g)], g);
+            let p_dst = clamp_price(state.mkt_price[SimState::mkt_idx(tc, g)], g);
+            let tariff_rate = if sc.waived_pair[pair_idx] != 0 {
+                0.0
+            } else {
+                0.65 * effective_country_tariff(state, tc, g)
+                    + 0.35 * effective_country_tariff(state, fc, g)
+            };
+            let unit_tariff = p_dst * tariff_rate;
+            let margin = p_dst - p_src - ship_cost - unit_tariff;
+
+            let max_convoy = sc.convoy_cap[fc].min(sc.convoy_cap[tc]);
+            let trade_law_from = state.country_laws[fc * LAW_CATEGORY_COUNT + 3];
+            let trade_law_to = state.country_laws[tc * LAW_CATEGORY_COUNT + 3];
+            let eff_tariff = effective_country_tariff(state, tc, g)
+                .max(effective_country_tariff(state, fc, g));
+            let policy_mult = if trade_law_from == 0 || trade_law_to == 0 {
+                0.35
+            } else if trade_law_to == 3 || trade_law_from == 3 || eff_tariff <= 0.03 {
+                1.45
+            } else {
+                (1.15 - eff_tariff * 0.8).clamp(0.55, 1.15)
+            };
+
+            let is_reexport = (sc.has_inbound[fc * GOOD_COUNT + g] != 0
+                || state.mkt_imported[SimState::mkt_idx(fc, g)] > 0.25)
+                && (sc.warehouse[fc] >= 1.5 || sc.warehouse[tc] >= 1.5);
+            let entrepot_mult = if is_reexport { 1.30 } else { 1.0 };
+
+            let target_vol = if margin > 0.0 {
+                let base = 4.0 + margin * 2.2;
+                (base * policy_mult * entrepot_mult).clamp(1.0, max_convoy)
+            } else {
+                (state.trade_routes[i].volume * 0.72).max(MIN_ROUTE_VOLUME)
+            };
+
+            let old_vol = state.trade_routes[i].volume;
+            let new_vol = (0.60 * old_vol + 0.40 * target_vol).clamp(0.0, max_convoy);
+            let profit = new_vol * margin * if is_reexport { 1.25 } else { 1.0 };
+            let tariff_paid = new_vol * unit_tariff * FISCAL_SCALE;
+
+            state.trade_routes[i].volume = new_vol;
+            state.trade_routes[i].profit = if profit.is_finite() { profit } else { 0.0 };
+            state.trade_routes[i].tariff_paid = if tariff_paid.is_finite() {
+                tariff_paid.max(0.0)
+            } else {
+                0.0
+            };
+
+            let fi = SimState::mkt_idx(fc, g);
+            let ti = SimState::mkt_idx(tc, g);
+            state.mkt_exported[fi] += new_vol;
+            state.mkt_imported[ti] += new_vol;
+            state.mkt_demand[fi] += new_vol;
+            state.mkt_supply[ti] += new_vol;
+            if new_vol > 0.25 {
+                sc.has_inbound[tc * GOOD_COUNT + g] = 1;
+            }
+
+            state.country_treasury[tc] += state.trade_routes[i].tariff_paid;
+
+            let cap_f = state.country_capital_state[fc] as usize;
+            let cap_t = state.country_capital_state[tc] as usize;
+            if profit > 0.0 {
+                let broker_cash = profit * 0.35 * FISCAL_SCALE;
+                state.country_investment_pool[fc] += broker_cash * 0.55;
+                state.country_investment_pool[tc] += broker_cash * 0.45;
+                if cap_f < ns {
+                    state.pop_wealth[SimState::pop_idx(cap_f, 2)] += broker_cash * 0.15;
+                    state.pop_wealth[SimState::pop_idx(cap_f, 8)] += broker_cash * 0.05;
+                }
+                if cap_t < ns {
+                    state.pop_wealth[SimState::pop_idx(cap_t, 2)] += broker_cash * 0.10;
+                }
+            }
+            if cap_f < ns {
+                state.state_trade_vol[cap_f] += new_vol;
+            }
+            if cap_t < ns {
+                state.state_trade_vol[cap_t] += new_vol;
+            }
+        }
+    });
+}
+
+/// Rebuilds `state.export_arcs` with `[from_state, to_state, volume]` triplets for rendering.
+pub fn rebuild_trade_arcs(state: &mut SimState) {
+    state.export_arcs.clear();
+    let nc = state.n_countries;
+    for r in &state.trade_routes {
+        if !r.active || r.embargoed || r.volume <= 0.1 {
+            continue;
+        }
+        if r.from_country as usize >= nc || r.to_country as usize >= nc {
+            continue;
+        }
+        let s_from = state.country_capital_state[r.from_country as usize];
+        let s_to = state.country_capital_state[r.to_country as usize];
+        state.export_arcs.push(s_from as f32);
+        state.export_arcs.push(s_to as f32);
+        state.export_arcs.push(r.volume);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::GOOD_CLOTHES;
+    use crate::state::{Agreement, EdgeKind, GraphEdge};
+
+    fn make_trade_state() -> SimState {
+        let mut st = SimState::new(2, 2, 55);
+        st.state_owner = vec![0, 1];
+        st.country_capital_state = vec![0, 1];
+        st.edges.push(GraphEdge {
+            from: 0,
+            to: 1,
+            distance_km: 120.0,
+            terrain_mult: 1.0,
+            kind: EdgeKind::Sea,
+        });
+        st.rebuild_adjacency();
+        logistics::recompute_logistics_if_dirty(&mut st);
+
+        st.mkt_price[SimState::mkt_idx(0, GOOD_CLOTHES)] = 20.0;
+        st.mkt_price[SimState::mkt_idx(1, GOOD_CLOTHES)] = 60.0;
+        st.mkt_tariff[SimState::mkt_idx(0, GOOD_CLOTHES)] = 0.0;
+        st.mkt_tariff[SimState::mkt_idx(1, GOOD_CLOTHES)] = 0.10;
+        st
+    }
+
+    #[test]
+    fn profitable_route_grows_and_embargo_halts() {
+        let mut st = make_trade_state();
+        let rid = open_trade_route(&mut st, 0, 1, GOOD_CLOTHES as u8, 5.0).unwrap();
+        let t_before = st.country_treasury[1];
+        tick_trade_week(&mut st);
+
+        assert!(st.trade_routes[0].volume > 5.0);
+        assert!(st.trade_routes[0].profit > 0.0);
+        assert!(st.country_treasury[1] > t_before);
+
+        rebuild_trade_arcs(&mut st);
+        assert_eq!(st.export_arcs.len(), 3);
+
+        st.agreements.push(Agreement {
+            country_a: 0,
+            country_b: 1,
+            kind: AgreementKind::Embargo,
+            active: true,
+            started_week: 1,
+        });
+        tick_trade_week(&mut st);
+        assert_eq!(st.trade_routes[0].volume, 0.0);
+        assert!(st.trade_routes[0].embargoed);
+
+        assert!(close_trade_route(&mut st, rid));
+        assert!(!st.trade_routes[0].active);
+    }
+
+    #[test]
+    fn customs_union_waives_tariff() {
+        let mut st = make_trade_state();
+        let (_, _, t_normal) = trade_route_margin(&st, 0, 1, GOOD_CLOTHES);
+        assert!(t_normal > 0.0);
+
+        st.agreements.push(Agreement {
+            country_a: 0,
+            country_b: 1,
+            kind: AgreementKind::CustomsUnion,
+            active: true,
+            started_week: 0,
+        });
+        let (_, _, t_union) = trade_route_margin(&st, 0, 1, GOOD_CLOTHES);
+        assert_eq!(t_union, 0.0);
+    }
+}

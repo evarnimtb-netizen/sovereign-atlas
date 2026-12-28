@@ -1,0 +1,1361 @@
+//! Zero-dependency `extern "C"` shared-linear-memory WASM ABI.
+//! Preserves all locked Phase 0 exports and provides fast zero-dep JSON view queries
+//! for all v1–v5 Paradox systems (Tech Tree, Journal, Diplomacy, Goods Detail, Ledger, Lenses, Railways).
+
+use std::alloc::{alloc, dealloc, Layout};
+use std::fmt::Write;
+use std::sync::Mutex;
+
+use crate::catalog::{
+    BUILDING_COUNT, GOODS, GOOD_COUNT, IG_COUNT, LAW_CATEGORY_COUNT, PROFESSION_COUNT, TECH_COUNT,
+    TECH_TREE,
+};
+use crate::engine;
+use crate::leaders;
+use crate::politics;
+use crate::state::{AgreementKind, SimState, MAX_CABINET_ROLES};
+use crate::trade;
+use crate::warfare;
+
+static SIM: Mutex<Option<SimState>> = Mutex::new(None);
+static LAST_SAVE: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+static LAST_JSON: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+static LAST_METRIC_MIN: Mutex<f32> = Mutex::new(0.0);
+static LAST_METRIC_MAX: Mutex<f32> = Mutex::new(1.0);
+static LAST_LENS_MIN: Mutex<f32> = Mutex::new(0.0);
+static LAST_LENS_MAX: Mutex<f32> = Mutex::new(1.0);
+static FOCUS_COUNTRY: Mutex<i32> = Mutex::new(-1);
+
+#[inline]
+fn f(v: f32) -> f32 {
+    if v.is_finite() { v } else { 0.0 }
+}
+
+fn push_json_str(out: &mut String, s: &str) {
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+fn role_key(role: u8) -> &'static str {
+    match role {
+        0 => "ruler",
+        1 => "chancellor",
+        2 => "treasurer",
+        3 => "marshal",
+        4 => "admiral",
+        5 => "ig_leader",
+        _ => "pool",
+    }
+}
+
+fn terrain_key(t: u8) -> &'static str {
+    match t {
+        1 => "hills",
+        2 => "mountains",
+        3 => "marsh",
+        4 => "forest",
+        5 => "steppe",
+        _ => "plains",
+    }
+}
+
+fn write_leader_json(out: &mut String, l: &crate::state::Leader) {
+    let name = leaders::leader_name_from_seed(l.name_seed);
+    let _ = write!(out, "{{\"leaderId\":{},\"name\":", l.id);
+    push_json_str(out, &name);
+    let _ = write!(
+        out,
+        ",\"nameSeed\":{},\"role\":\"{}\",\"igId\":{},\"ideologyId\":{},\"age\":{},\"admin\":{},\"econ\":{},\"diplo\":{},\"military\":{},\"loyalty\":{:.3},\"traitFlags\":{},\"assignedCountryId\":{}}}",
+        l.name_seed,
+        role_key(l.role),
+        l.ig_id,
+        l.ideology_id,
+        l.age,
+        l.admin,
+        l.econ,
+        l.diplo,
+        l.military,
+        f(l.loyalty),
+        l.trait_flags,
+        l.assigned_country
+    );
+}
+
+fn write_event_json(out: &mut String, e: &crate::state::PendingEvent) {
+    let (title, c0_l, c0_h, c1_l, c1_h) = match e.kind {
+        0 => (
+            "Chamber Debate on Reform",
+            "Force Through",
+            "+30% progress, -18 IG approval",
+            "Offer Compromise",
+            "+15% progress, -150 treasury, +14 approval",
+        ),
+        1 => (
+            "Tax Protest in the Provinces",
+            "Grant Relief",
+            "-220 treasury, -8% unrest",
+            "Enforce Collection",
+            "+5% unrest, -5 legitimacy",
+        ),
+        3 => (
+            "Industrial Labor Strike",
+            "Mediate & Pay Stipends",
+            "-220 treasury, -8% unrest",
+            "Break the Picket",
+            "-20 IG approval, +5% unrest",
+        ),
+        _ => (
+            "Merchant Guild Petition",
+            "Grant Charter Privileges",
+            "+180 investment pool, +15 approval",
+            "Levy Extraordinary Fee",
+            "+160 treasury, -8 approval",
+        ),
+    };
+    let _ = write!(
+        out,
+        "{{\"eventId\":{},\"countryId\":{},\"kind\":{},\"titleKey\":",
+        e.id, e.country_id, e.kind
+    );
+    push_json_str(out, title);
+    let _ = write!(
+        out,
+        ",\"lawCategory\":{},\"targetLaw\":{},\"igId\":{},\"expiresWeek\":{},\"choices\":[{{\"choiceIndex\":0,\"label\":",
+        e.law_category, e.target_law, e.ig_id, e.expires_week
+    );
+    push_json_str(out, c0_l);
+    out.push_str(",\"effectHint\":");
+    push_json_str(out, c0_h);
+    out.push_str("},{\"choiceIndex\":1,\"label\":");
+    push_json_str(out, c1_l);
+    out.push_str(",\"effectHint\":");
+    push_json_str(out, c1_h);
+    out.push_str("}]}");
+}
+
+fn store_json(s: String) -> u32 {
+    let bytes = s.into_bytes();
+    let len = bytes.len() as u32;
+    *LAST_JSON.lock().unwrap() = bytes;
+    len
+}
+
+// ---- Locked Phase 0 Core Exports ----
+
+#[no_mangle]
+pub extern "C" fn sim_alloc(len: usize) -> *mut u8 {
+    if len == 0 {
+        return std::ptr::null_mut();
+    }
+    let layout = Layout::from_size_align(len, 8).expect("valid alloc layout");
+    unsafe { alloc(layout) }
+}
+
+#[no_mangle]
+pub extern "C" fn sim_free(ptr: *mut u8, len: usize) {
+    if ptr.is_null() || len == 0 {
+        return;
+    }
+    let layout = Layout::from_size_align(len, 8).expect("valid free layout");
+    unsafe { dealloc(ptr, layout) }
+}
+
+#[no_mangle]
+pub extern "C" fn sim_init(n_states: u32, n_countries: u32, seed: u32) -> i32 {
+    let mut guard = SIM.lock().unwrap();
+    *guard = Some(SimState::new(n_states as usize, n_countries as usize, seed as u64));
+    1
+}
+
+#[no_mangle]
+pub extern "C" fn sim_init_binary(ptr: *const u8, len: usize) -> i32 {
+    if ptr.is_null() || len == 0 {
+        return 0;
+    }
+    let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
+    match engine::init_from_binary(slice) {
+        Ok(st) => {
+            *SIM.lock().unwrap() = Some(st);
+            *FOCUS_COUNTRY.lock().unwrap() = -1;
+            1
+        }
+        Err(_) => 0,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn sim_step_week() -> u32 {
+    let mut guard = SIM.lock().unwrap();
+    if let Some(state) = guard.as_mut() {
+        engine::step_week(state);
+        state.total_weeks
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn sim_apply_command(opcode: i32, arg1: i32, arg2: i32, val: f32) -> i32 {
+    let mut guard = SIM.lock().unwrap();
+    if let Some(state) = guard.as_mut() {
+        engine::apply_command(state, opcode, arg1, arg2, val);
+        1
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn sim_total_weeks() -> u32 {
+    let guard = SIM.lock().unwrap();
+    guard.as_ref().map_or(0, |s| s.total_weeks)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_state_count() -> u32 {
+    let guard = SIM.lock().unwrap();
+    guard.as_ref().map_or(0, |s| s.n_states as u32)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_country_count() -> u32 {
+    let guard = SIM.lock().unwrap();
+    guard.as_ref().map_or(0, |s| s.n_countries as u32)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_export_version() -> u32 {
+    let guard = SIM.lock().unwrap();
+    guard.as_ref().map_or(0, |s| s.export_version)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_set_focus_country(country_id: i32) {
+    *FOCUS_COUNTRY.lock().unwrap() = country_id;
+}
+
+#[no_mangle]
+pub extern "C" fn sim_fill_map_mode(mode: i32) -> u32 {
+    let mut guard = SIM.lock().unwrap();
+    if let Some(state) = guard.as_mut() {
+        let fc_raw = *FOCUS_COUNTRY.lock().unwrap();
+        let focus = if fc_raw >= 0 && (fc_raw as usize) < state.n_countries {
+            fc_raw as usize
+        } else {
+            state.player_country_id as usize
+        };
+        let (mn, mx) = engine::fill_map_mode_metric_for(state, mode, focus);
+        *LAST_METRIC_MIN.lock().unwrap() = mn;
+        *LAST_METRIC_MAX.lock().unwrap() = mx;
+        state.export_metric.len() as u32
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn sim_metric_min() -> f32 {
+    *LAST_METRIC_MIN.lock().unwrap()
+}
+
+#[no_mangle]
+pub extern "C" fn sim_metric_max() -> f32 {
+    *LAST_METRIC_MAX.lock().unwrap()
+}
+
+#[no_mangle]
+pub extern "C" fn sim_fill_lens(lens_kind: u32, param_id: u32, country_id: u32) -> i32 {
+    let mut guard = SIM.lock().unwrap();
+    if let Some(state) = guard.as_mut() {
+        let (mn, mx) = engine::fill_lens(state, lens_kind, param_id, country_id);
+        *LAST_LENS_MIN.lock().unwrap() = mn;
+        *LAST_LENS_MAX.lock().unwrap() = mx;
+        state.export_lens.len() as i32
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn sim_lens_ptr() -> *const f32 {
+    let guard = SIM.lock().unwrap();
+    guard
+        .as_ref()
+        .map_or(std::ptr::null(), |s| s.export_lens.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_lens_elig_ptr() -> *const u8 {
+    let guard = SIM.lock().unwrap();
+    guard
+        .as_ref()
+        .map_or(std::ptr::null(), |s| s.export_lens_elig.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_lens_min() -> f32 {
+    *LAST_LENS_MIN.lock().unwrap()
+}
+
+#[no_mangle]
+pub extern "C" fn sim_lens_max() -> f32 {
+    *LAST_LENS_MAX.lock().unwrap()
+}
+
+#[no_mangle]
+pub extern "C" fn sim_owners_ptr() -> *const i32 {
+    let guard = SIM.lock().unwrap();
+    guard
+        .as_ref()
+        .map_or(std::ptr::null(), |s| s.state_owner.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_metric_ptr() -> *const f32 {
+    let guard = SIM.lock().unwrap();
+    guard
+        .as_ref()
+        .map_or(std::ptr::null(), |s| s.export_metric.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_arcs_ptr() -> *const f32 {
+    let guard = SIM.lock().unwrap();
+    guard
+        .as_ref()
+        .map_or(std::ptr::null(), |s| s.export_arcs.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_arcs_len() -> u32 {
+    let guard = SIM.lock().unwrap();
+    guard.as_ref().map_or(0, |s| s.export_arcs.len() as u32)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_rail_edges_ptr() -> *const f32 {
+    let guard = SIM.lock().unwrap();
+    guard
+        .as_ref()
+        .map_or(std::ptr::null(), |s| s.export_rail_edges.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_rail_edges_len() -> u32 {
+    let guard = SIM.lock().unwrap();
+    guard
+        .as_ref()
+        .map_or(0, |s| s.export_rail_edges.len() as u32)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_save() -> u32 {
+    let guard = SIM.lock().unwrap();
+    let Some(state) = guard.as_ref() else {
+        return 0;
+    };
+    let bytes = engine::save_full_bytes(state);
+    let len = bytes.len() as u32;
+    *LAST_SAVE.lock().unwrap() = bytes;
+    len
+}
+
+#[no_mangle]
+pub extern "C" fn sim_last_save_ptr() -> *const u8 {
+    let guard = LAST_SAVE.lock().unwrap();
+    guard.as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn sim_load(ptr: *const u8, len: usize) -> i32 {
+    if ptr.is_null() || len == 0 {
+        return 0;
+    }
+    let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
+    let mut guard = SIM.lock().unwrap();
+    if let Some(state) = guard.as_mut() {
+        if engine::load_full_bytes(state, slice).is_ok() { 1 } else { 0 }
+    } else {
+        0
+    }
+}
+
+// ---- JSON Query Exports ----
+
+#[no_mangle]
+pub extern "C" fn sim_last_json_ptr() -> *const u8 {
+    let guard = LAST_JSON.lock().unwrap();
+    guard.as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_snapshot_json(country_id: u32) -> u32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let c = (country_id as usize).min(s.n_countries.saturating_sub(1));
+    let (year, month, day) = s.calendar_ymd();
+    let mut out = String::with_capacity(2560);
+
+    let income = f(s.country_income[c]);
+    let expense = f(s.country_expense[c]);
+    let _ = write!(
+        out,
+        "{{\"clock\":{{\"totalWeeks\":{},\"year\":{},\"month\":{},\"day\":{},\"paused\":false,\"speed\":1}},\"playerCountryId\":{},\"country\":{{\"countryId\":{},\"treasury\":{:.2},\"debt\":{:.2},\"creditLimit\":{:.2},\"interestRate\":{:.4},\"weeklyIncome\":{:.2},\"weeklyExpense\":{:.2},\"weeklyBalance\":{:.2},\"gdp\":{:.2},\"population\":{:.0},\"sol\":{:.2},\"literacy\":{:.4},\"avgMarketAccess\":{:.4},\"legitimacy\":{:.4},\"authority\":{:.1},\"bureaucracy\":{:.1},\"innovation\":{:.2},\"techLevel\":{},\"techProgress\":{:.2},\"prestige\":{:.1},\"inflation\":{:.4},\"investmentPool\":{:.2},\"constructionPoints\":{:.2},\"militaryPower\":{:.2},\"taxRate\":{:.3},\"tariffLevel\":{:.3},\"laws\":[",
+        s.total_weeks, year, month, day, s.player_country_id, c,
+        f(s.country_treasury[c]), f(s.country_debt[c]), f(s.country_credit_limit[c]),
+        f(s.country_interest_rate[c]), income, expense, income - expense,
+        f(s.country_gdp[c]), f(s.country_pop[c]), f(s.country_sol[c]),
+        f(s.country_literacy[c]), f(s.country_avg_access[c]),
+        f(s.country_legitimacy[c]), f(s.country_authority[c]),
+        f(s.country_bureaucracy[c]), f(s.country_innovation[c]),
+        s.country_tech_level[c], f(s.country_tech_progress[c]),
+        f(s.country_prestige[c]), f(s.country_inflation[c]),
+        f(s.country_investment_pool[c]), f(s.country_construction_pts[c]),
+        f(s.country_military_power[c]), f(s.country_tax_rate[c]),
+        f(s.country_tariff_level[c]),
+    );
+    for cat in 0..LAW_CATEGORY_COUNT {
+        if cat > 0 { out.push(','); }
+        let _ = write!(out, "{}", s.country_laws[SimState::law_idx(c, cat)]);
+    }
+    out.push_str("],\"activeEnactment\":");
+    let en = s.country_enactments[c];
+    if en.active {
+        let _ = write!(
+            out,
+            "{{\"category\":{},\"targetLaw\":{},\"progress\":{:.3},\"chance\":{:.3}}}",
+            en.category, en.target_law, f(en.progress), f(en.chance)
+        );
+    } else {
+        out.push_str("null");
+    }
+    let (base_tax, tax_waste_pct, admin_eff, eff_tax, tariff_inc, int_cost) =
+        crate::budget::tax_breakdown(s, c);
+    let (debt_gdp, base_rate, bank_red, min_red, turmoil_prem, eff_apr) =
+        crate::budget::credit_breakdown(s, c);
+    let _ = write!(
+        out,
+        ",\"taxBreakdown\":{{\"baseTax\":{:.2},\"taxWastePct\":{:.4},\"adminEfficiency\":{:.4},\"effectiveTax\":{:.2},\"tariffIncome\":{:.2},\"interestCost\":{:.2}}},\"creditBreakdown\":{{\"debtToGdp\":{:.4},\"baseRate\":{:.4},\"bankReduction\":{:.4},\"ministerReduction\":{:.4},\"turmoilPremium\":{:.4},\"effectiveApr\":{:.4}}}",
+        f(base_tax), f(tax_waste_pct), f(admin_eff), f(eff_tax), f(tariff_inc), f(int_cost),
+        f(debt_gdp), f(base_rate), f(bank_red), f(min_red), f(turmoil_prem), f(eff_apr)
+    );
+    out.push_str("},\"countriesCompact\":[");
+    for ci in 0..s.n_countries {
+        if ci > 0 { out.push(','); }
+        let _ = write!(
+            out,
+            "{{\"countryId\":{},\"gdp\":{:.1},\"treasury\":{:.1},\"population\":{:.0},\"militaryPower\":{:.1},\"prestige\":{:.1}}}",
+            ci, f(s.country_gdp[ci]), f(s.country_treasury[ci]),
+            f(s.country_pop[ci]), f(s.country_military_power[ci]), f(s.country_prestige[ci])
+        );
+    }
+    out.push_str("],\"notifications\":[");
+    let start = s.notifications.len().saturating_sub(12);
+    for (i, n) in s.notifications[start..].iter().enumerate() {
+        if i > 0 { out.push(','); }
+        let sev = match n.severity { 2 => "alert", 1 => "warn", _ => "info" };
+        let _ = write!(
+            out,
+            "{{\"id\":{},\"week\":{},\"severity\":\"{}\",\"code\":{},\"countryId\":{},\"stateId\":{}}}",
+            n.id, n.week, sev, n.code, n.country_id, n.state_id
+        );
+    }
+    out.push_str("]}");
+    store_json(out)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_state_inspector_json(state_id: u32) -> u32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let sid = (state_id as usize).min(s.n_states.saturating_sub(1));
+    let pop = f(s.state_pop_total[sid]).max(1.0);
+    let gdp = f(s.state_gdp[sid]);
+    let gdp_pc = crate::economy::state_gdp_per_capita(s, sid);
+    let factors = engine::compute_state_richness(s, sid);
+    let q_len = s.construction_queue.iter().filter(|q| q.state_id as usize == sid).count();
+
+    let mut out = String::with_capacity(4096);
+    let _ = write!(
+        out,
+        "{{\"stateId\":{},\"ownerId\":{},\"terrain\":\"{}\",\"coastal\":{},\"harborQuality\":{:.3},\"riverId\":{},\"population\":{:.0},\"gdp\":{:.2},\"gdpPerCapita\":{:.3},\"sol\":{:.2},\"literacy\":{:.4},\"marketAccess\":{:.4},\"infrastructure\":{:.2},\"infrastructureUsed\":{:.2},\"control\":{:.4},\"proximity\":{:.4},\"unrest\":{:.4},\"constructionQueueLen\":{},\"richness\":{{\"gdpPerCapita\":{:.3},\"factors\":[",
+        sid,
+        s.state_owner[sid],
+        terrain_key(s.state_terrain[sid]),
+        if s.state_coastal[sid] != 0 { "true" } else { "false" },
+        f(s.state_harbor[sid]),
+        if s.state_river[sid] != 0 { "true" } else { "false" },
+        pop, gdp, gdp_pc,
+        f(s.state_avg_sol[sid]), f(s.state_avg_lit[sid]),
+        f(s.state_market_access[sid]), f(s.state_infra[sid]),
+        f(s.state_infra_used[sid]), f(s.state_control[sid]),
+        f(s.state_proximity[sid]),
+        f(s.state_unrest[sid]), q_len, gdp_pc,
+    );
+    for (i, (label, val, share)) in factors.iter().enumerate() {
+        if i > 0 { out.push(','); }
+        out.push_str("{\"label\":");
+        push_json_str(&mut out, label);
+        let _ = write!(out, ",\"value\":{:.2},\"share\":{:.4}}}", f(*val), f(*share));
+    }
+    out.push_str("]},\"buildings\":[");
+    for b in 0..BUILDING_COUNT {
+        if b > 0 { out.push(','); }
+        let idx = SimState::bld_idx(sid, b);
+        let lvl = f(s.bld_level[idx]);
+        let emp = if lvl > 0.0 { f(s.bld_occupancy[idx]).clamp(0.0, 1.0) } else { 0.0 };
+        let own_a = f(s.bld_own_aristocracy[idx]);
+        let own_m = f(s.bld_own_merchants[idx]);
+        let own_c = f(s.bld_own_capitalists[idx]);
+        let own_s = f(s.bld_own_state[idx]);
+        let own_f = f(s.bld_own_foreign[idx]);
+        let fc = s.bld_foreign_country[idx];
+        let _ = write!(
+            out,
+            "{{\"buildingId\":{},\"level\":{:.2},\"activePm\":{},\"employmentRatio\":{:.3},\"profitWeekly\":{:.2},\"occupancy\":{:.3},\"locked\":{},\"ownership\":{{\"aristocracy\":{:.3},\"merchants\":{:.3},\"capitalists\":{:.3},\"state\":{:.3},\"foreign\":{:.3},\"foreignCountryId\":",
+            b, lvl, s.bld_pm[idx], emp, f(s.bld_profit[idx]), emp,
+            if s.bld_locked[idx] != 0 { "true" } else { "false" },
+            own_a, own_m, own_c, own_s, own_f
+        );
+        if fc != u16::MAX && (fc as usize) < s.n_countries && own_f > 0.002 {
+            let _ = write!(out, "{}}}}}", fc);
+        } else {
+            out.push_str("null}}");
+        }
+    }
+    out.push_str("],\"pops\":[");
+    for p in 0..PROFESSION_COUNT {
+        if p > 0 { out.push(','); }
+        let idx = SimState::pop_idx(sid, p);
+        let _ = write!(
+            out,
+            "{{\"professionId\":{},\"population\":{:.0},\"wage\":{:.2},\"sol\":{:.2},\"literacy\":{:.4},\"unrest\":{:.4}}}",
+            p, f(s.pop_count[idx]), f(s.pop_wage[idx]), f(s.pop_sol[idx]),
+            f(s.pop_literacy[idx]), f(s.pop_unrest[idx])
+        );
+    }
+    let (issue_code, sug_bld, mb_access, mb_infra, mb_qual) =
+        crate::economy::state_market_bottleneck(s, sid);
+    let issue_str = match issue_code {
+        1 => "low_infrastructure",
+        2 => "isolated_market",
+        3 => "low_qualifications",
+        4 => "input_shortage",
+        5 => "war_devastation",
+        _ => "balanced",
+    };
+    let _ = write!(
+        out,
+        "],\"marketBottleneck\":{{\"primaryIssue\":\"{}\",\"suggestedBuildingId\":{},\"marketAccess\":{:.4},\"infraBalance\":{:.2},\"qualRatio\":{:.4}}}}}",
+        issue_str, sug_bld, f(mb_access), f(mb_infra), f(mb_qual)
+    );
+    store_json(out)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_market_json(country_id: u32) -> u32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let c = (country_id as usize).min(s.n_countries.saturating_sub(1));
+    let mut out = String::with_capacity(2048);
+    let _ = write!(
+        out,
+        "{{\"countryId\":{},\"avgMarketAccess\":{:.4},\"avgShipCost\":{:.3},\"goods\":[",
+        c, f(s.country_avg_access[c]), f(s.country_ship_cost[c])
+    );
+    let gmask = s.country_good_mask[c];
+    for g in 0..GOOD_COUNT {
+        if g > 0 { out.push(','); }
+        let idx = SimState::mkt_idx(c, g);
+        let sup = f(s.mkt_supply[idx]);
+        let dem = f(s.mkt_demand[idx]);
+        let active = (gmask & (1u64 << g)) != 0;
+        let _ = write!(
+            out,
+            "{{\"goodId\":{},\"category\":{},\"basket\":{},\"active\":{},\"supply\":{:.2},\"demand\":{:.2},\"price\":{:.2},\"basePrice\":{:.2},\"balance\":{:.2},\"stockpile\":{:.2},\"tariff\":{:.3},\"consumptionTax\":{:.3},\"imported\":{:.2},\"exported\":{:.2}}}",
+            g, GOODS[g].category, GOODS[g].basket, if active { "true" } else { "false" },
+            sup, dem, f(s.mkt_price[idx]), GOODS[g].base_price,
+            sup - dem, f(s.mkt_stockpile[idx]), f(s.mkt_tariff[idx]),
+            f(s.mkt_consumption_tax[idx]), f(s.mkt_imported[idx]), f(s.mkt_exported[idx])
+        );
+    }
+    out.push_str("],\"routes\":[");
+    let mut first = true;
+    for r in &s.trade_routes {
+        if !r.active { continue; }
+        if !first { out.push(','); }
+        first = false;
+        let locked = s.locked_routes.contains(&r.id);
+        let _ = write!(
+            out,
+            "{{\"routeId\":{},\"fromCountryId\":{},\"toCountryId\":{},\"goodId\":{},\"volume\":{:.2},\"profit\":{:.2},\"tariffPaid\":{:.2},\"active\":true,\"embargoed\":{},\"locked\":{}}}",
+            r.id, r.from_country, r.to_country, r.good_id,
+            f(r.volume), f(r.profit), f(r.tariff_paid),
+            if r.embargoed { "true" } else { "false" },
+            if locked { "true" } else { "false" }
+        );
+    }
+    out.push_str("]}");
+    store_json(out)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_politics_json(country_id: u32) -> u32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let c = (country_id as usize).min(s.n_countries.saturating_sub(1));
+    let mut out = String::with_capacity(2048);
+    let _ = write!(
+        out,
+        "{{\"countryId\":{},\"legitimacy\":{:.4},\"laws\":[",
+        c, f(s.country_legitimacy[c])
+    );
+    for cat in 0..LAW_CATEGORY_COUNT {
+        if cat > 0 { out.push(','); }
+        let _ = write!(out, "{}", s.country_laws[SimState::law_idx(c, cat)]);
+    }
+    out.push_str("],\"igs\":[");
+    for ig in 0..IG_COUNT {
+        if ig > 0 { out.push(','); }
+        let idx = SimState::ig_idx(c, ig);
+        let _ = write!(
+            out,
+            "{{\"igId\":{},\"clout\":{:.4},\"approval\":{:.4},\"inGovernment\":{},\"marginalized\":{},\"ideologyId\":{},\"leaderId\":{}}}",
+            ig,
+            f(s.ig_clout[idx]),
+            f(s.ig_approval[idx]),
+            if s.ig_in_gov[idx] != 0 { "true" } else { "false" },
+            if s.ig_marginalized[idx] != 0 { "true" } else { "false" },
+            s.ig_ideology[idx],
+            s.ig_leader_id[idx]
+        );
+    }
+    out.push_str("],\"activeEnactment\":");
+    let en = s.country_enactments[c];
+    if en.active {
+        let _ = write!(
+            out,
+            "{{\"category\":{},\"targetLaw\":{},\"progress\":{:.3},\"chance\":{:.3}}}",
+            en.category, en.target_law, f(en.progress), f(en.chance)
+        );
+    } else {
+        out.push_str("null");
+    }
+    out.push_str(",\"pendingEvents\":[");
+    let mut first = true;
+    for ev in &s.pending_events {
+        if ev.resolved || ev.country_id as usize != c { continue; }
+        if !first { out.push(','); }
+        first = false;
+        write_event_json(&mut out, ev);
+    }
+    out.push_str("]}");
+    store_json(out)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_leaders_json(country_id: u32) -> u32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let c = (country_id as usize).min(s.n_countries.saturating_sub(1));
+    let mut out = String::with_capacity(2048);
+    let _ = write!(out, "{{\"countryId\":{},\"cabinet\":[", c);
+    let mut first = true;
+    for role in 0..MAX_CABINET_ROLES {
+        let lid = s.country_cabinet[c][role];
+        if lid < 0 { continue; }
+        if let Some(l) = s.leaders.iter().find(|x| x.id == lid as u32 && x.alive) {
+            if !first { out.push(','); }
+            first = false;
+            write_leader_json(&mut out, l);
+        }
+    }
+    out.push_str("],\"pool\":[");
+    let mut first_p = true;
+    for l in s.leaders.iter().filter(|x| x.alive && x.assigned_country == -1).take(18) {
+        if !first_p { out.push(','); }
+        first_p = false;
+        write_leader_json(&mut out, l);
+    }
+    out.push_str("]}");
+    store_json(out)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_war_room_json() -> u32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let mut out = String::with_capacity(2048);
+    out.push_str("{\"activeWars\":[");
+    let mut first = true;
+    for w in s.wars.iter().filter(|w| w.active) {
+        if !first { out.push(','); }
+        first = false;
+        let _ = write!(
+            out,
+            "{{\"warId\":{},\"attackerId\":{},\"defenderId\":{},\"warSupportA\":{:.1},\"warSupportB\":{:.1},\"startYear\":{},\"goalKind\":{},\"goalStateId\":{}}}",
+            w.id, w.attacker_id, w.defender_id, f(w.war_support_a), f(w.war_support_b),
+            w.start_year, w.goal_kind, w.goal_state_id
+        );
+    }
+    out.push_str("],\"theaters\":[");
+    let mut first_t = true;
+    for t in s.theaters.iter().filter(|t| t.active) {
+        if !first_t { out.push(','); }
+        first_t = false;
+        let _ = write!(
+            out,
+            "{{\"theaterId\":{},\"warId\":{},\"attackerId\":{},\"defenderId\":{},\"frontProgress\":{:.2},\"attackerSupply\":{:.3},\"defenderSupply\":{:.3},\"attackerStrength\":{:.1},\"defenderStrength\":{:.1},\"casualtiesA\":{:.0},\"casualtiesB\":{:.0},\"focusStateId\":{},\"active\":true}}",
+            t.id, t.war_id, t.attacker_id, t.defender_id, f(t.front_progress),
+            f(t.attacker_supply), f(t.defender_supply), f(t.attacker_strength),
+            f(t.defender_strength), f(t.casualties_a), f(t.casualties_b), t.focus_state_id
+        );
+    }
+    out.push_str("]}");
+    store_json(out)
+}
+
+// ---- v5 Paradox Depth JSON Exports ----
+
+#[no_mangle]
+pub extern "C" fn sim_get_tech_tree_json(country_id: u32) -> u32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let c = (country_id as usize).min(s.n_countries.saturating_sub(1));
+    let mask = s.country_tech_unlocked[c];
+    let active = s.country_active_tech[c];
+    let pts = f(s.country_tech_pts[c]);
+    let mut out = String::with_capacity(2560);
+    let _ = write!(
+        out,
+        "{{\"countryId\":{},\"activeTechId\":{},\"techLevel\":{},\"innovationWeekly\":{:.2},\"currentPoints\":{:.2},\"unlockedMask\":{},\"nodes\":[",
+        c,
+        active,
+        s.country_tech_level[c],
+        f(s.country_innovation[c]),
+        pts,
+        mask
+    );
+    for t in 0..TECH_COUNT {
+        if t > 0 { out.push(','); }
+        let unlocked = (mask & (1u32 << t)) != 0;
+        let is_active = active == t as i8;
+        let available = !unlocked && crate::budget::can_research_tech(mask, t);
+        let cost = TECH_TREE[t].cost;
+        let prog = if unlocked {
+            1.0
+        } else if is_active {
+            (pts / cost.max(1.0)).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let _ = write!(
+            out,
+            "{{\"techId\":{},\"unlocked\":{},\"available\":{},\"active\":{},\"progress\":{:.4},\"cost\":{:.1}}}",
+            t,
+            if unlocked { "true" } else { "false" },
+            if available { "true" } else { "false" },
+            if is_active { "true" } else { "false" },
+            f(prog),
+            cost
+        );
+    }
+    out.push_str("]}");
+    store_json(out)
+}
+
+fn chronicle_summary(ch: &crate::state::ChronicleEntry) -> String {
+    match ch.kind {
+        0 => format!("War erupted (goal #{})", ch.value),
+        1 => {
+            let tid = (ch.value as usize).min(TECH_COUNT - 1);
+            format!("Researched {}", TECH_TREE[tid].key.replace('_', " "))
+        }
+        2 => {
+            if ch.value == 0 {
+                "Signed White Peace".to_string()
+            } else {
+                "Enforced Peace Treaty".to_string()
+            }
+        }
+        3 => format!("Launched Diplomatic Play (goal #{})", ch.value),
+        4 => "Backed down peacefully in Diplomatic Play".to_string(),
+        5 => match ch.value {
+            0 => "Improved diplomatic relations".to_string(),
+            1 => "Worsened diplomatic relations".to_string(),
+            2 => "Declared strategic rivalry".to_string(),
+            3 => "Ended strategic rivalry".to_string(),
+            4 => "Forged formal Alliance".to_string(),
+            5 => "Signed Defensive Pact".to_string(),
+            _ => "Guaranteed Independence".to_string(),
+        },
+        6 => {
+            let (title, _, _) = politics::journal_template_meta(ch.value as u8);
+            format!("Completed: {}", title)
+        }
+        7 => format!("Enacted reform in law category #{}", ch.value),
+        _ => "Historic development recorded".to_string(),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_journal_json(country_id: u32) -> u32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let c = (country_id as usize).min(s.n_countries.saturating_sub(1));
+    let mut out = String::with_capacity(2560);
+    let _ = write!(out, "{{\"countryId\":{},\"entries\":[", c);
+    let mut first = true;
+    for j in s.journal_entries.iter().filter(|j| j.country_id as usize == c) {
+        if !first { out.push(','); }
+        first = false;
+        let (title, desc, dec) = politics::journal_template_meta(j.template_id);
+        let _ = write!(out, "{{\"templateId\":{},\"title\":", j.template_id);
+        push_json_str(&mut out, title);
+        out.push_str(",\"description\":");
+        push_json_str(&mut out, desc);
+        let _ = write!(
+            out,
+            ",\"progress\":{:.1},\"active\":{},\"completed\":{},\"triggeredWeek\":{},\"decisionLabel\":",
+            f(j.progress),
+            if j.active { "true" } else { "false" },
+            if j.completed { "true" } else { "false" },
+            j.triggered_week
+        );
+        push_json_str(&mut out, dec);
+        out.push('}');
+    }
+    out.push_str("],\"chronicle\":[");
+    for (i, ch) in s.chronicle.iter().rev().take(32).enumerate() {
+        if i > 0 { out.push(','); }
+        let yr = s.start_year + ((ch.week * 7) / 365) as u16;
+        let summary = chronicle_summary(ch);
+        let _ = write!(
+            out,
+            "{{\"week\":{},\"year\":{},\"kind\":{},\"countryA\":{},\"countryB\":{},\"value\":{},\"summary\":",
+            ch.week, yr, ch.kind, ch.country_a, ch.country_b, ch.value
+        );
+        push_json_str(&mut out, &summary);
+        out.push('}');
+    }
+    out.push_str("]}");
+    store_json(out)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_diplomacy_json(country_id: u32, target_country_id: i32) -> u32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let nc = s.n_countries;
+    let c = (country_id as usize).min(nc.saturating_sub(1));
+    let cu = c as u16;
+    let targ = if target_country_id >= 0 && (target_country_id as usize) < nc {
+        target_country_id
+    } else if c == 0 && nc > 1 {
+        1
+    } else {
+        0
+    };
+
+    let mut out = String::with_capacity(4096);
+    let _ = write!(
+        out,
+        "{{\"actorCountryId\":{},\"targetCountryId\":{},\"relations\":[",
+        c, targ
+    );
+    for other in 0..nc {
+        if other > 0 { out.push(','); }
+        let ou = other as u16;
+        let rel = warfare::get_relation(s, c, other);
+        let rival = warfare::is_rival(s, c, other);
+        let allied = trade::has_agreement(s, cu, ou, AgreementKind::Alliance);
+        let def = trade::has_agreement(s, cu, ou, AgreementKind::DefensivePact);
+        let tp = trade::has_agreement(s, cu, ou, AgreementKind::TradePact);
+        let cu_ag = trade::has_agreement(s, cu, ou, AgreementKind::CustomsUnion);
+        let emb = trade::has_agreement(s, cu, ou, AgreementKind::Embargo);
+        let war = warfare::are_countries_at_war(s, cu, ou);
+        let _ = write!(
+            out,
+            "{{\"countryId\":{},\"relation\":{:.1},\"rival\":{},\"allied\":{},\"defensivePact\":{},\"tradePact\":{},\"customsUnion\":{},\"embargoed\":{},\"atWar\":{}}}",
+            other,
+            f(rel),
+            if rival { "true" } else { "false" },
+            if allied { "true" } else { "false" },
+            if def { "true" } else { "false" },
+            if tp { "true" } else { "false" },
+            if cu_ag { "true" } else { "false" },
+            if emb { "true" } else { "false" },
+            if war { "true" } else { "false" }
+        );
+    }
+    out.push_str("],\"plays\":[");
+    let mut first = true;
+    for p in s.diplomatic_plays.iter().filter(|p| p.active) {
+        if !first { out.push(','); }
+        first = false;
+        let _ = write!(
+            out,
+            "{{\"id\":{},\"initiator\":{},\"target\":{},\"goalKind\":{},\"goalStateId\":{},\"stage\":{},\"weeksLeft\":{},\"escalation\":{:.1},\"backersInitMask\":{},\"backersTargMask\":{},\"active\":true}}",
+            p.id, p.initiator, p.target, p.goal_kind, p.goal_state_id, p.stage, p.weeks_left,
+            f(p.escalation), p.backers_init, p.backers_targ
+        );
+    }
+    out.push_str("]}");
+    store_json(out)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_good_detail_json(country_id: u32, good_id: u32) -> u32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let c = (country_id as usize).min(s.n_countries.saturating_sub(1));
+    let g = (good_id as usize).min(GOOD_COUNT - 1);
+    let (price, base_price, total_buy, total_sell, _imp, _exp, _avg_local, top_prod, top_cons) =
+        crate::economy::collect_good_detail(s, c, g);
+    let midx = SimState::mkt_idx(c, g);
+    let stockpile = f(s.mkt_stockpile[midx]);
+    let tariff = f(s.mkt_tariff[midx]);
+    let prev_p = f(s.mkt_prev_price[midx]);
+
+    let mut out = String::with_capacity(2048);
+    let _ = write!(
+        out,
+        "{{\"goodId\":{},\"countryId\":{},\"price\":{:.2},\"basePrice\":{:.2},\"supply\":{:.2},\"demand\":{:.2},\"stockpile\":{:.2},\"tariff\":{:.3},\"priceHistory\":[{:.2},{:.2}],\"topProducers\":[",
+        g, c, f(price), f(base_price), f(total_sell), f(total_buy), stockpile, tariff, prev_p, f(price)
+    );
+    for (i, row) in top_prod.iter().enumerate() {
+        if i > 0 { out.push(','); }
+        let _ = write!(
+            out,
+            "{{\"stateId\":{},\"output\":{:.2}}}",
+            row.state_id, f(row.amount)
+        );
+    }
+    out.push_str("],\"topConsumers\":[");
+    for (i, row) in top_cons.iter().enumerate() {
+        if i > 0 { out.push(','); }
+        let _ = write!(
+            out,
+            "{{\"stateId\":{},\"input\":{:.2}}}",
+            row.state_id, f(row.amount)
+        );
+    }
+    out.push_str("],\"activeRoutes\":[");
+    let mut first = true;
+    for r in s.trade_routes.iter().filter(|r| {
+        r.active
+            && r.good_id as usize == g
+            && (r.from_country as usize == c || r.to_country as usize == c)
+    }) {
+        if !first { out.push(','); }
+        first = false;
+        let _ = write!(
+            out,
+            "{{\"routeId\":{},\"fromCountryId\":{},\"toCountryId\":{},\"goodId\":{},\"volume\":{:.2},\"profit\":{:.2},\"tariffPaid\":{:.2},\"active\":true,\"embargoed\":{}}}",
+            r.id, r.from_country, r.to_country, r.good_id,
+            f(r.volume), f(r.profit), f(r.tariff_paid),
+            if r.embargoed { "true" } else { "false" }
+        );
+    }
+    out.push_str("]}");
+    store_json(out)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_ledger_json(country_id: u32) -> u32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let nc = s.n_countries;
+    let c = (country_id as usize).min(nc.saturating_sub(1));
+    let (year, _, _) = s.calendar_ymd();
+
+    let mut state_counts = vec![0u16; nc];
+    for &ow in &s.state_owner {
+        if ow >= 0 && (ow as usize) < nc {
+            state_counts[ow as usize] = state_counts[ow as usize].saturating_add(1);
+        }
+    }
+
+    let mut out = String::with_capacity(4096);
+    let _ = write!(out, "{{\"year\":{},\"countries\":[", year);
+    for ci in 0..nc {
+        if ci > 0 { out.push(','); }
+        let pop = f(s.country_pop[ci]).max(1.0);
+        let gdp = f(s.country_gdp[ci]);
+        let gdp_pc = (gdp / pop) * crate::economy::GDP_PER_CAP_ANNUAL_SCALE;
+        let _ = write!(
+            out,
+            "{{\"countryId\":{},\"gdp\":{:.1},\"gdpPerCapita\":{:.3},\"population\":{:.0},\"sol\":{:.2},\"literacy\":{:.4},\"treasury\":{:.1},\"debt\":{:.1},\"militaryPower\":{:.1},\"prestige\":{:.1},\"techLevel\":{},\"stateCount\":{}}}",
+            ci,
+            gdp,
+            f(gdp_pc),
+            f(s.country_pop[ci]),
+            f(s.country_sol[ci]),
+            f(s.country_literacy[ci]),
+            f(s.country_treasury[ci]),
+            f(s.country_debt[ci]),
+            f(s.country_military_power[ci]),
+            f(s.country_prestige[ci]),
+            s.country_tech_level[ci],
+            state_counts[ci]
+        );
+    }
+    out.push_str("],\"playerHistory\":[");
+    let hlen = s.history_len.min(s.history_year.len());
+    for t in 0..hlen {
+        if t > 0 { out.push(','); }
+        let idx = t * nc + c;
+        let _ = write!(
+            out,
+            "{{\"year\":{},\"gdp\":{:.1},\"population\":{:.0},\"sol\":{:.2},\"treasury\":{:.1}}}",
+            s.history_year[t],
+            f(s.history_gdp[idx]),
+            f(s.history_pop[idx]),
+            f(s.history_sol[idx]),
+            f(s.history_treasury[idx])
+        );
+    }
+    out.push_str("]}");
+    store_json(out)
+}
+
+// ---- v9 Fiscal, Automation & 3-Factor Military JSON Exports ----
+
+#[no_mangle]
+pub extern "C" fn sim_get_fiscal_json(country_id: u32) -> u32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let c = (country_id as usize).min(s.n_countries.saturating_sub(1));
+    let fd = crate::budget::fiscal_detail(s, c);
+    let inc = f(s.country_income[c]);
+    let exp = f(s.country_expense[c]);
+    let mut out = String::with_capacity(2048);
+    let _ = write!(
+        out,
+        "{{\"countryId\":{},\"weeklyIncome\":{:.2},\"weeklyExpense\":{:.2},\"weeklyBalance\":{:.2},\"taxIncome\":{:.2},\"consumptionIncome\":{:.2},\"tariffIncome\":{:.2},\"adminExpense\":{:.2},\"militaryExpense\":{:.2},\"instExpense\":{:.2},\"welfareExpense\":{:.2},\"interestExpense\":{:.2},\"taxWastePct\":{:.4},\"taxEfficiency\":{:.4},\"adminWageScale\":{:.3},\"milWageScale\":{:.3},\"debt\":{:.2},\"creditLimit\":{:.2},\"interestRate\":{:.4},\"bankruptcyCooldown\":{},\"canDeclareBankruptcy\":{},\"consumptionTaxes\":[",
+        c, inc, exp, inc - exp,
+        f(fd.tax_income), f(fd.consumption_income), f(fd.tariff_income),
+        f(fd.admin_expense), f(fd.military_expense), f(fd.inst_expense),
+        f(fd.welfare_expense), f(fd.interest_expense),
+        f(fd.tax_waste), f(fd.tax_efficiency),
+        f(fd.admin_wage_scale), f(fd.mil_wage_scale),
+        f(s.country_debt[c]), f(s.country_credit_limit[c]), f(s.country_interest_rate[c]),
+        fd.bankruptcy_cooldown,
+        if fd.can_declare_bankruptcy { "true" } else { "false" }
+    );
+    for g in 0..GOOD_COUNT {
+        if g > 0 { out.push(','); }
+        let _ = write!(out, "{:.3}", f(s.mkt_consumption_tax[SimState::mkt_idx(c, g)]));
+    }
+    out.push_str("]}");
+    store_json(out)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_automation_json(country_id: u32) -> u32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let c = (country_id as usize).min(s.n_countries.saturating_sub(1));
+    let mask = s.country_auto_mask[c];
+    let mut locked_blds = 0u32;
+    let cid = c as i32;
+    for st in 0..s.n_states {
+        if s.state_owner[st] != cid { continue; }
+        for b in 0..BUILDING_COUNT {
+            if s.bld_locked[SimState::bld_idx(st, b)] != 0 {
+                locked_blds += 1;
+            }
+        }
+    }
+    let mut out = String::with_capacity(1536);
+    let _ = write!(
+        out,
+        "{{\"countryId\":{},\"mask\":{},\"domains\":{{\"economy\":{},\"trade\":{},\"budget\":{},\"military\":{},\"diplomacy\":{},\"research\":{},\"politics\":{}}},\"guardrails\":{{\"noAutoDebt\":{},\"noAutoWar\":{}}},\"lockedBuildingCount\":{},\"lockedRouteIds\":[",
+        c, mask,
+        if (mask & (1 << 0)) != 0 { "true" } else { "false" },
+        if (mask & (1 << 1)) != 0 { "true" } else { "false" },
+        if (mask & (1 << 2)) != 0 { "true" } else { "false" },
+        if (mask & (1 << 3)) != 0 { "true" } else { "false" },
+        if (mask & (1 << 4)) != 0 { "true" } else { "false" },
+        if (mask & (1 << 5)) != 0 { "true" } else { "false" },
+        if (mask & (1 << 6)) != 0 { "true" } else { "false" },
+        if (mask & crate::state::AUTO_GUARD_NO_DEBT) != 0 { "true" } else { "false" },
+        if (mask & crate::state::AUTO_GUARD_NO_WAR) != 0 { "true" } else { "false" },
+        locked_blds
+    );
+    for (i, &rid) in s.locked_routes.iter().enumerate() {
+        if i > 0 { out.push(','); }
+        let _ = write!(out, "{}", rid);
+    }
+    out.push_str("],\"recentLog\":[");
+    let mut first = true;
+    for entry in s.ai_log.iter().rev().filter(|e| e.country_id as usize == c).take(24) {
+        if !first { out.push(','); }
+        first = false;
+        let _ = write!(
+            out,
+            "{{\"week\":{},\"domain\":{},\"code\":{},\"argA\":{},\"argB\":{}}}",
+            entry.week, entry.domain, entry.code, entry.arg_a, entry.arg_b
+        );
+    }
+    out.push_str("]}");
+    store_json(out)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_military_json(country_id: u32) -> u32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let c = (country_id as usize).min(s.n_countries.saturating_sub(1));
+    let (mp, qual, sup) = warfare::military_factors(s, c);
+    let fd = crate::budget::fiscal_detail(s, c);
+    let mut out = String::with_capacity(512);
+    let _ = write!(
+        out,
+        "{{\"countryId\":{},\"compositePower\":{:.2},\"manpowerSize\":{:.2},\"troopQuality\":{:.3},\"supplyLogistics\":{:.3},\"manpowerScale\":{:.3},\"qualityScale\":{:.3},\"supplyScale\":{:.3},\"militaryWageScale\":{:.3},\"weeklyMilitaryExpense\":{:.2}}}",
+        c,
+        f(mp * qual),
+        f(mp),
+        f(qual),
+        f(sup),
+        f(s.country_mil_manpower[c]),
+        f(s.country_mil_quality[c]),
+        f(s.country_mil_supply[c]),
+        f(s.country_military_scale[c]),
+        f(fd.military_expense)
+    );
+    store_json(out)
+}
+
+// ---- v9 Wave 2: Varn Political Engine JSON Export ----
+
+fn varn_axis_label(axis: usize) -> &'static str {
+    match axis {
+        0 => "Land & Estates",
+        1 => "Labor & Workday",
+        2 => "Church & State",
+        3 => "Army & Conscription",
+        4 => "Voting & Franchise",
+        5 => "Tariffs & Trade",
+        6 => "Bureaucracy & Rule",
+        7 => "Press & Speech",
+        8 => "Taxation Burden",
+        9 => "Guilds & Industry",
+        10 => "Serfdom & Freedom",
+        11 => "Education & Schools",
+        12 => "Overseas Policy",
+        13 => "Public Relief",
+        14 => "Crown & Charter",
+        _ => "Banking & Credit",
+    }
+}
+
+fn varn_flashpoint_cause(s: &SimState, c: usize, axis: usize) -> String {
+    let grain_ratio = s.mkt_price[SimState::mkt_idx(c, 0)] / GOODS[0].base_price.max(1.0);
+    let tax_pct = (s.country_tax_rate[c] * 100.0).round() as i32;
+    let tariff_pct = (s.country_tariff_level[c] * 100.0).round() as i32;
+    let lit_pct = (s.country_literacy[c] * 100.0).round() as i32;
+    let sol = f(s.country_sol[c]);
+    match axis {
+        0 => format!("Staple grain at {:.0}% of base -> rural land & rent pressure", grain_ratio * 100.0),
+        1 => format!("Avg SoL {:.1} with urban workshops -> workday & wage demands", sol),
+        2 => format!("Literacy at {}% -> secular vs clerical authority friction", lit_pct),
+        3 => format!("Military manpower {:.0}% -> garrison & levy strain", s.country_mil_manpower[c] * 100.0),
+        4 => format!("Literacy {}% & urban wealth -> suffrage expansion push", lit_pct),
+        5 => format!("Average tariffs at {}% -> merchant vs producer clash", tariff_pct),
+        6 => format!("Tax waste & provincial control -> civil service reform debate", ),
+        7 => format!("Literate urban public ({}%) -> press & pamphlet agitation", lit_pct),
+        8 => format!("Direct tax rate at {}% -> household fiscal pushback", tax_pct),
+        9 => format!("Capital investment vs guild privileges -> enterprise debate"),
+        10 => format!("Rural labor mobility & grain {:.0}% -> emancipation pressure", grain_ratio * 100.0),
+        11 => format!("Literacy at {}% -> demand for wider schooling", lit_pct),
+        12 => format!("Port trade & maritime reach -> overseas charter debate"),
+        13 => format!("Avg SoL {:.1} -> calls for municipal health & relief", sol),
+        14 => format!("Legitimacy {:.0}% -> crown vs charter power struggle", s.country_legitimacy[c] * 100.0),
+        _ => format!("Sovereign credit & debt {:.0} -> banking & credit reform", f(s.country_debt[c])),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_varn_json(country_id: u32) -> u32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let c = (country_id as usize).min(s.n_countries.saturating_sub(1));
+    let Some(vc) = s.varn.countries.get(c) else {
+        return 0;
+    };
+    let sum = vc.summary();
+    let press = vc.axis_pressure();
+    let ws = vc.ws();
+    let tier_str = match vc.tier {
+        crate::varn::Tier::Full => "full",
+        crate::varn::Tier::High => "high",
+        crate::varn::Tier::Standard => "standard",
+        crate::varn::Tier::Micro => "micro",
+    };
+    let regime_str = match vc.regime {
+        crate::varn::RegimeMode::Court => "court",
+        crate::varn::RegimeMode::Oligarchic => "oligarchic",
+        crate::varn::RegimeMode::Constitutional => "constitutional",
+        crate::varn::RegimeMode::Mass => "mass",
+    };
+    let regime_label = crate::varn::VarnCountry::regime_label(vc.regime);
+    let (noun_ch, noun_bl, noun_as) = crate::varn::VarnCountry::regime_nouns(vc.regime);
+    let gov_seats: u32 = vc
+        .parties
+        .iter()
+        .filter(|p| p.alive && p.in_gov)
+        .map(|p| p.seats as u32)
+        .sum();
+    let total_size: f32 = vc.parties.iter().filter(|p| p.alive).map(|p| p.size).sum::<f32>().max(1.0);
+
+    let mut out = String::with_capacity(4096);
+    let _ = write!(
+        out,
+        "{{\"countryId\":{},\"tier\":\"{}\",\"regimeMode\":\"{}\",\"regimeLabel\":",
+        c, tier_str, regime_str
+    );
+    push_json_str(&mut out, regime_label);
+    out.push_str(",\"regimeNouns\":{\"chamber\":");
+    push_json_str(&mut out, noun_ch);
+    out.push_str(",\"bloc\":");
+    push_json_str(&mut out, noun_bl);
+    out.push_str(",\"assembly\":");
+    push_json_str(&mut out, noun_as);
+    let _ = write!(
+        out,
+        "}},\"totalSeats\":{},\"govSeats\":{},\"govMinority\":{},\"coalitionStrain\":{:.3},\"polarization\":{:.3},\"nextCongressWeeks\":{},\"parties\":[",
+        crate::varn::SEATS,
+        gov_seats,
+        if sum.gov_minority { "true" } else { "false" },
+        f(sum.strain).clamp(0.0, 2.0),
+        f(sum.polarization).clamp(0.0, 1.0),
+        if sum.next_congress_in == u32::MAX { 78 } else { sum.next_congress_in }
+    );
+    let mut first = true;
+    for (pi, pa) in vc.parties.iter().enumerate() {
+        if !pa.alive {
+            continue;
+        }
+        if !first { out.push(','); }
+        first = false;
+        let self_n = pa.name.render(crate::varn::Register::SelfName, ws);
+        let press_n = pa.name.render(crate::varn::Register::Press, ws);
+        let slur_n = pa.name.render(crate::varn::Register::Rival, ws);
+        let state_n = pa.name.render(crate::varn::Register::State, ws);
+        let _ = write!(out, "{{\"id\":{},\"name\":", pi);
+        push_json_str(&mut out, &self_n);
+        out.push_str(",\"pressName\":");
+        push_json_str(&mut out, &press_n);
+        out.push_str(",\"slur\":");
+        push_json_str(&mut out, &slur_n);
+        out.push_str(",\"stateName\":");
+        push_json_str(&mut out, &state_n);
+        let _ = write!(
+            out,
+            ",\"seats\":{},\"inGov\":{},\"sizePct\":{:.1},\"nextCongressWeeks\":{}}}",
+            pa.seats,
+            if pa.in_gov { "true" } else { "false" },
+            f((pa.size / total_size) * 100.0),
+            pa.next_congress.saturating_sub(vc.week)
+        );
+    }
+    out.push_str("],\"activeWings\":[");
+    let mut wfirst = true;
+    for (wi, wg) in vc.wings.iter().enumerate() {
+        if !wg.alive {
+            continue;
+        }
+        if !wfirst { out.push(','); }
+        wfirst = false;
+        let p_id = wg.party as usize;
+        let p_size = vc.parties.get(p_id).map(|p| p.size).unwrap_or(1.0).max(1.0);
+        let p_cong = vc.parties.get(p_id).map(|p| p.next_congress.saturating_sub(vc.week)).unwrap_or(78);
+        let ax = wg.ax[0].0 as usize;
+        let law_cat = crate::catalog::VARN_AXIS_TO_LAW[ax % crate::varn::K];
+        let wn = wg.name.render(crate::varn::Register::SelfName, ws);
+        let slur = wg.name.render(crate::varn::Register::Rival, ws);
+        let pn = wg.name.render(crate::varn::Register::Press, ws);
+        let _ = write!(out, "{{\"id\":{},\"name\":", wi);
+        push_json_str(&mut out, &wn);
+        out.push_str(",\"slur\":");
+        push_json_str(&mut out, &slur);
+        out.push_str(",\"pressName\":");
+        push_json_str(&mut out, &pn);
+        let _ = write!(
+            out,
+            ",\"parentPartyId\":{},\"axis\":{},\"lawCategory\":{},\"anger\":{:.2},\"maxAnger\":{:.1},\"delegatesPct\":{:.1},\"congressWeeksLeft\":{}}}",
+            p_id,
+            ax,
+            law_cat,
+            f(wg.anger),
+            crate::varn::VarnCountry::max_anger(),
+            f((wg.size / p_size) * 100.0).clamp(0.0, 100.0),
+            p_cong
+        );
+    }
+    out.push_str("],\"topFlashpoints\":[");
+    for (fi, &(ax_u8, score)) in sum.top_flash.iter().enumerate() {
+        if fi > 0 { out.push(','); }
+        let ax = (ax_u8 as usize) % crate::varn::K;
+        let law_cat = crate::catalog::VARN_AXIS_TO_LAW[ax];
+        let cause = varn_flashpoint_cause(s, c, ax);
+        let _ = write!(
+            out,
+            "{{\"axis\":{},\"lawCategory\":{},\"label\":",
+            ax, law_cat
+        );
+        push_json_str(&mut out, varn_axis_label(ax));
+        let _ = write!(
+            out,
+            ",\"intensity\":{:.3},\"publicLean\":{:.3},\"cabinetLean\":{:.3},\"causeText\":",
+            f(score),
+            f(press.public[ax]),
+            f(press.cabinet[ax])
+        );
+        push_json_str(&mut out, &cause);
+        out.push('}');
+    }
+    out.push_str("]}");
+    store_json(out)
+}

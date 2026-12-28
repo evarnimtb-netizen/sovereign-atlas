@@ -1,0 +1,778 @@
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { BUILDINGS } from './data/buildings.ts';
+import { GlobeController } from './map/index.ts';
+import { CommandOpcode } from './types/commands.ts';
+import type { BookmarkId, ParadoxMapMode } from './types/sim.ts';
+import {
+  bootGameEngine,
+  clearLens,
+  closeGoodDetail,
+  disposeGameEngine,
+  getStoreSnapshot,
+  isFullScreenDrawer,
+  popEntityRef,
+  pushToast,
+  registerGlobeBookmarkListener,
+  registerGlobeBufferListener,
+  registerGlobeFlyListener,
+  registerGlobeLensListener,
+  registerGlobeModeListener,
+  registerGlobeRailListener,
+  resolveAtmosphere,
+  sendCommand,
+  setActiveDrawer,
+  setGlobeFps,
+  setGlobeMapMode,
+  setGlobeTelemetry,
+  setHoveredLocation,
+  setSelectedLocation,
+  setSpeed,
+  toggleDebugOverlay,
+  togglePause,
+  useStoreSlice,
+  type AtmosphereMode,
+  type DrawerTab,
+} from './store/gameStore.ts';
+import { AlertBar } from './ui/AlertBar.tsx';
+import { DebugOverlay } from './ui/DebugOverlay.tsx';
+import { DiplomacyPanel } from './ui/DiplomacyPanel.tsx';
+import { EconomyPanel } from './ui/EconomyPanel.tsx';
+import { EntityInspectorModal } from './ui/EntityInspectorModal.tsx';
+import { EventModal } from './ui/EventModal.tsx';
+import { GameMenuModal } from './ui/GameMenuModal.tsx';
+import { GoodsModal } from './ui/GoodsModal.tsx';
+import { JournalPanel } from './ui/JournalPanel.tsx';
+import { LedgerPanel } from './ui/LedgerPanel.tsx';
+import { LensBar } from './ui/LensBar.tsx';
+import { LobbyScreen } from './ui/LobbyScreen.tsx';
+import { MapHoverTooltip } from './ui/MapHoverTooltip.tsx';
+import { MinisterDelegationModal } from './ui/MinisterDelegationModal.tsx';
+import { TradePanel } from './ui/MarketPanel.tsx';
+import { Outliner } from './ui/Outliner.tsx';
+import { PoliticsPanel } from './ui/PoliticsPanel.tsx';
+import { StateInspector } from './ui/StateInspector.tsx';
+import { TechTreePanel } from './ui/TechTreePanel.tsx';
+import { TopBar } from './ui/TopBar.tsx';
+import { WarRoomPanel } from './ui/WarRoomPanel.tsx';
+import { resolveAtlasSkin, resolveFlagForm } from './ui/skinResolver.ts';
+
+const GlobeCanvasLayer = memo(function GlobeCanvasLayer({
+  canvasRef,
+}: {
+  canvasRef: React.RefObject<HTMLCanvasElement | null>;
+}) {
+  return (
+    <div className="globe-layer">
+      <canvas ref={canvasRef} className="globe-canvas" />
+    </div>
+  );
+});
+
+const SidePanelPodIcon = () => (
+  <svg width={10} height={10} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6}>
+    <rect x={1.5} y={2.5} width={13} height={11} rx={1} />
+    <line x1={6} y1={2.5} x2={6} y2={13.5} />
+  </svg>
+);
+
+const FullScreenPodIcon = () => (
+  <svg width={10} height={10} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.7}>
+    <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" />
+  </svg>
+);
+
+const CornerExpandPip = () => (
+  <span className="rail-expand-pip" aria-hidden="true">
+    <svg width={6} height={6} viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth={1.4}>
+      <path d="M3 1h4v4M7 1L3 5" />
+    </svg>
+  </span>
+);
+
+type SideTab = 'state' | 'war' | 'journal' | 'diplomacy';
+type RealmTab = 'market' | 'trade' | 'politics' | 'tech' | 'ledger';
+type RailTab = SideTab | RealmTab;
+
+const TradeRailGlyph = () => (
+  <svg width={30} height={30} viewBox="0 0 32 32" fill="none" aria-hidden="true">
+    <circle cx={16} cy={16} r={14} fill="#3b2a1b" stroke="#c9a252" strokeWidth={1.6} />
+    <path d="M7 20h18l-2 4H9z" fill="#c79e51" stroke="#1f140a" strokeWidth={1} />
+    <path d="M16 6v14" stroke="#f3e6c4" strokeWidth={1.6} />
+    <path d="M16 7l7 9h-7z" fill="#f3e6c4" stroke="#1f140a" strokeWidth={0.8} />
+    <path d="M16 10L10 17h6z" fill="#dcc79a" stroke="#1f140a" strokeWidth={0.8} />
+  </svg>
+);
+
+const BASE_URL = import.meta.env.BASE_URL;
+
+const DRAWER_META: Record<
+  RailTab,
+  { label: string; folioTab: string; short: string; hotkey: string; iconSrc: string | null; tier: 'side' | 'folio' }
+> = {
+  state: {
+    label: 'Province Inspector',
+    folioTab: 'Province',
+    short: 'State',
+    hotkey: 'F1',
+    tier: 'side',
+    iconSrc: `${BASE_URL}assets/ui/icons/icon-state.png`,
+  },
+  war: {
+    label: 'War Room & Theaters',
+    folioTab: 'War Room',
+    short: 'War',
+    hotkey: 'F2',
+    tier: 'side',
+    iconSrc: `${BASE_URL}assets/ui/icons/icon-war.png`,
+  },
+  journal: {
+    label: 'Journal & Chronicle',
+    folioTab: 'Journal',
+    short: 'Jrn',
+    hotkey: 'F3',
+    tier: 'side',
+    iconSrc: `${BASE_URL}assets/ui/icons/icon-journal.png`,
+  },
+  market: {
+    label: 'Economy & Treasury',
+    folioTab: 'Economy',
+    short: 'Econ',
+    hotkey: 'F5',
+    tier: 'folio',
+    iconSrc: `${BASE_URL}assets/ui/icons/icon-econ.png`,
+  },
+  trade: {
+    label: 'Trade & Markets',
+    folioTab: 'Trade',
+    short: 'Trade',
+    hotkey: 'F6',
+    tier: 'folio',
+    iconSrc: null,
+  },
+  politics: {
+    label: 'Politics & Cabinet',
+    folioTab: 'Politics',
+    short: 'Pol',
+    hotkey: 'F7',
+    tier: 'folio',
+    iconSrc: `${BASE_URL}assets/ui/icons/icon-pol.png`,
+  },
+  diplomacy: {
+    label: 'Diplomatic Chancery',
+    folioTab: 'Diplomacy',
+    short: 'Diplo',
+    hotkey: 'F4',
+    tier: 'side',
+    iconSrc: `${BASE_URL}assets/ui/icons/icon-diplo.png`,
+  },
+  tech: {
+    label: 'Technology Tree',
+    folioTab: 'Technology',
+    short: 'Tech',
+    hotkey: 'F8',
+    tier: 'folio',
+    iconSrc: `${BASE_URL}assets/ui/icons/icon-tech.png`,
+  },
+  ledger: {
+    label: 'Grand Atlas Ledger',
+    folioTab: 'Grand Ledger',
+    short: 'Ldgr',
+    hotkey: 'F9',
+    tier: 'folio',
+    iconSrc: `${BASE_URL}assets/ui/icons/icon-ledger.png`,
+  },
+};
+
+const SIDE_POD_ORDER: readonly SideTab[] = ['state', 'war', 'journal', 'diplomacy'];
+const REALM_POD_ORDER: readonly RealmTab[] = ['market', 'trade', 'politics', 'tech', 'ledger'];
+const FKEY_ORDER: readonly RailTab[] = [...SIDE_POD_ORDER, ...REALM_POD_ORDER];
+
+const HOTKEY_MAP_MODES: Readonly<Record<string, ParadoxMapMode>> = {
+  q: 'political',
+  w: 'terrain',
+  e: 'market',
+  r: 'control',
+  t: 'gdp',
+  y: 'sol',
+  u: 'ideology',
+  i: 'resources',
+  o: 'diplomatic',
+  p: 'warfare',
+};
+
+function ActiveDrawerContainer() {
+  const activeDrawer = useStoreSlice((s) => s.activeDrawer);
+  const stateName = useStoreSlice((s) => s.stateInspector?.name ?? null);
+  const stateOwner = useStoreSlice((s) => s.stateInspector?.ownerName ?? null);
+
+  if (!activeDrawer) return null;
+
+  const normalized: RailTab = activeDrawer === 'budget' ? 'market' : activeDrawer;
+  const meta = DRAWER_META[normalized];
+  let title = meta.label;
+  let subtitle = '';
+  let content: ReactNode = null;
+
+  switch (normalized) {
+    case 'state':
+      title = stateName ?? 'Select a Province';
+      subtitle = stateOwner ?? 'Click a province on the globe';
+      content = <StateInspector />;
+      break;
+    case 'war':
+      content = <WarRoomPanel />;
+      break;
+    case 'journal':
+      content = <JournalPanel />;
+      break;
+    case 'market':
+      content = <EconomyPanel />;
+      break;
+    case 'trade':
+      content = <TradePanel />;
+      break;
+    case 'politics':
+      content = <PoliticsPanel />;
+      break;
+    case 'diplomacy':
+      content = <DiplomacyPanel />;
+      break;
+    case 'tech':
+      content = <TechTreePanel />;
+      break;
+    case 'ledger':
+      content = <LedgerPanel />;
+      break;
+  }
+
+  // Tier 2: Full-Screen Realm Folio
+  if (isFullScreenDrawer(normalized)) {
+    return (
+      <section className="fullscreen-folio" aria-label={meta.folioTab}>
+        <header className="folio-header">
+          <div className="folio-header-left">
+            {meta.iconSrc ? (
+              <img
+                className="folio-header-icon"
+                src={meta.iconSrc}
+                alt=""
+                width={24}
+                height={24}
+                draggable={false}
+              />
+            ) : (
+              <span className="folio-header-icon"><TradeRailGlyph /></span>
+            )}
+            <h2 className="folio-title">{meta.folioTab}</h2>
+          </div>
+
+          <div className="folio-switcher" role="tablist" aria-label="Realm Folios">
+            {REALM_POD_ORDER.map((tab) => {
+              const m = DRAWER_META[tab];
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={normalized === tab}
+                  className={`folio-tab-btn ${normalized === tab ? 'active' : ''}`}
+                  onClick={() => setActiveDrawer(tab, true)}
+                >
+                  <span>{m.folioTab}</span>
+                  <span className="folio-tab-key">{m.hotkey}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            className="folio-return-btn folio-close-icon-btn"
+            onClick={() => setActiveDrawer(null)}
+            title="Close (Esc)"
+            aria-label="Close"
+          >
+            <svg
+              width={14}
+              height={14}
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2.2}
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+            </svg>
+          </button>
+        </header>
+
+        <div className="folio-body">{content}</div>
+      </section>
+    );
+  }
+
+  // Tier 1: Compact Side Panel (Globe stays open beside it)
+  const sideCls =
+    normalized === 'war'
+      ? 'side-war'
+        : normalized === 'diplomacy'
+          ? 'side-diplo'
+          : normalized === 'journal'
+            ? 'side-journal'
+            : '';
+
+  return (
+    <aside className={`drawer-panel ${sideCls}`}>
+      <div className="drawer-header">
+        <div>
+          <h2 className="drawer-title">{title}</h2>
+          {subtitle && <div className="drawer-subtitle">{subtitle}</div>}
+        </div>
+        <button
+          type="button"
+          className="drawer-close"
+          onClick={() => setActiveDrawer(null)}
+          title="Collapse side panel (Esc)"
+        >
+          ×
+        </button>
+      </div>
+      <div className="drawer-body">{content}</div>
+    </aside>
+  );
+}
+
+function LeftRail() {
+  const activeDrawer = useStoreSlice((s) => s.activeDrawer);
+  const warCount = useStoreSlice((s) => s.warRoomView?.activeWars.length ?? 0);
+  const playCount = useStoreSlice(
+    (s) => s.diplomacyView?.plays.filter((p) => p.active).length ?? 0,
+  );
+  const eventCount = useStoreSlice((s) => s.politicsView?.pendingEvents.length ?? 0);
+  const journalCount = useStoreSlice(
+    (s) => s.journalView?.entries.filter((e) => e.active && !e.completed).length ?? 0,
+  );
+
+  const badgeFor = (tab: RailTab): number => {
+    if (tab === 'war') return warCount;
+    if (tab === 'diplomacy') return playCount;
+    if (tab === 'politics') return eventCount;
+    if (tab === 'journal') return journalCount;
+    return 0;
+  };
+
+  const renderBtn = (tab: RailTab) => {
+    const meta = DRAWER_META[tab];
+    const badge = badgeFor(tab);
+    const isActive =
+      activeDrawer === tab || (tab === 'market' && activeDrawer === 'budget');
+    const tierHint = meta.tier === 'folio' ? 'Full Screen' : 'Side Panel';
+    return (
+      <button
+        key={tab}
+        type="button"
+        className={`rail-btn ${isActive ? 'active' : ''}`}
+        onClick={() => setActiveDrawer(tab)}
+        title={`${meta.label} (${meta.hotkey}) · ${tierHint}`}
+      >
+        {meta.tier === 'folio' && badge === 0 && <CornerExpandPip />}
+        <span className="rail-icon-socket">
+          {meta.iconSrc ? (
+            <img
+              className="rail-icon-img"
+              src={meta.iconSrc}
+              alt=""
+              draggable={false}
+              width={34}
+              height={34}
+            />
+          ) : (
+            <TradeRailGlyph />
+          )}
+        </span>
+        <span>{meta.short}</span>
+        {badge > 0 && <span className="rail-badge">{badge}</span>}
+      </button>
+    );
+  };
+
+  return (
+    <nav className="left-rail-stack" aria-label="Primary navigation">
+      {/* Pod 1: MAP (Side Panels alongside live globe) */}
+      <div className="rail-pod" aria-label="Map side panels">
+        <div className="rail-pod-head" title="Side Panels — globe stays visible">
+          <SidePanelPodIcon />
+          <span>MAP</span>
+        </div>
+        {SIDE_POD_ORDER.map(renderBtn)}
+      </div>
+
+      {/* Pod 2: REALM (Full-Screen Folios) */}
+      <div className="rail-pod rail-pod-realm" aria-label="Realm full-screen folios">
+        <div className="rail-pod-head" title="Full-Screen Realm Folios">
+          <FullScreenPodIcon />
+          <span>REALM</span>
+        </div>
+        {REALM_POD_ORDER.map(renderBtn)}
+      </div>
+    </nav>
+  );
+}
+
+function ToastStack() {
+  const toasts = useStoreSlice((s) => s.toasts);
+  if (toasts.length === 0) return null;
+  return (
+    <div className="toast-bar">
+      {toasts.map((t) => (
+        <div key={t.id} className={`toast-item ${t.severity}`}>
+          {t.text}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LoadingOverlay() {
+  const ready = useStoreSlice((s) => s.ready);
+  const status = useStoreSlice((s) => s.loadingStatus);
+  const error = useStoreSlice((s) => s.error);
+
+  if (ready) return null;
+
+  return (
+    <div className="atlas-loading">
+      <div className="atlas-loading-title">Sovereign Atlas</div>
+      {error ? (
+        <div className="neg" style={{ maxWidth: 420, textAlign: 'center', fontSize: 12 }}>
+          {error}
+        </div>
+      ) : (
+        <>
+          <div className="atlas-spinner" />
+          <div className="atlas-loading-sub">{status}</div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function App() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const globeRef = useRef<GlobeController | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [ministersOpen, setMinistersOpen] = useState(false);
+  const ministersOpenRef = useRef(false);
+  ministersOpenRef.current = ministersOpen;
+  const menuOpenRef = useRef(false);
+  menuOpenRef.current = menuOpen;
+
+  const selectedStateId = useStoreSlice((s) => s.selectedStateId);
+  const playerCountryId = useStoreSlice((s) => s.playerCountryId);
+  const inLobby = useStoreSlice((s) => s.inLobby);
+  const skinOverride = useStoreSlice((s) => s.skinOverride);
+  const atmosphereMode = useStoreSlice((s) => s.atmosphereMode);
+  const year = useStoreSlice((s) => s.clock.year);
+  const month = useStoreSlice((s) => s.clock.month);
+  const resolvedAtmo = resolveAtmosphere(atmosphereMode, month);
+  const country = useStoreSlice((s) => s.snapshot?.country ?? null);
+  const countriesCompact = useStoreSlice((s) => s.snapshot?.countriesCompact ?? null);
+  const warRoomView = useStoreSlice((s) => s.warRoomView);
+  const politicsIgs = useStoreSlice((s) => s.politicsView?.igs ?? null);
+
+  const openGameMenu = useCallback(() => {
+    const snap = getStoreSnapshot();
+    if (!snap.clock.paused) {
+      setSpeed(snap.clock.speed, true);
+    }
+    setMenuOpen(true);
+  }, []);
+
+  const closeGameMenu = useCallback(() => {
+    setMenuOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (inLobby) setMenuOpen(false);
+  }, [inLobby]);
+
+  const laws = country?.laws ?? [];
+  const tradeUnion = politicsIgs?.find((ig) => ig.igId === 2);
+  const activeSkin =
+    skinOverride === 'auto'
+      ? resolveAtlasSkin(
+          year,
+          country?.techLevel ?? 0,
+          laws,
+          !!tradeUnion?.inGovernment,
+          tradeUnion?.clout ?? 0,
+        )
+      : skinOverride;
+  const flagForm = resolveFlagForm(activeSkin, year, laws);
+
+  // Mount GlobeController once on the isolated canvas, immune to 10 Hz HUD ticks
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const controller = new GlobeController(canvas, {
+      mapBaseUrl: `${BASE_URL}maps`,
+      initialMode: 'political',
+      onSelectLocation: (locId, stateId) => {
+        const loc = locId !== null ? controller.getLocationMeta(locId) : null;
+        setSelectedLocation(loc, stateId);
+      },
+      onHoverLocation: (locId, stateId) => {
+        const loc = locId !== null ? controller.getLocationMeta(locId) : null;
+        setHoveredLocation(loc, stateId);
+      },
+      onFps: (fps) => {
+        setGlobeFps(fps);
+      },
+      ...({
+        onTelemetry: (info: { fps: number; zoomRatio: number; zoomStage: 1 | 2 | 3 }) => {
+          setGlobeTelemetry(info.fps, info.zoomRatio, info.zoomStage);
+        },
+      } as Record<string, unknown>),
+      onLensClickState: (stateId: number) => {
+        const snap = getStoreSnapshot();
+        if (snap.activeLens === 'build') {
+          sendCommand({
+            op: CommandOpcode.Build,
+            countryId: snap.playerCountryId,
+            stateId,
+            buildingId: snap.lensBuildingId,
+            levels: 1,
+          });
+          const bName = BUILDINGS[snap.lensBuildingId]?.name ?? 'Building';
+          const sName = snap.graph?.states[stateId]?.name ?? `State ${stateId}`;
+          pushToast(`Queued ${bName} in ${sName}`);
+        }
+      },
+    });
+    globeRef.current = controller;
+    controller.setPlayerCountry(getStoreSnapshot().playerCountryId);
+    (
+      controller as unknown as { setAtmosphereMode?: (m: AtmosphereMode) => void }
+    ).setAtmosphereMode?.(getStoreSnapshot().atmosphereMode);
+
+    registerGlobeBufferListener((buffers) => {
+      const dev = (buffers as { stateDevelopment?: Float32Array }).stateDevelopment;
+      (
+        controller.setData as (
+          o: Int32Array,
+          m: Float32Array,
+          a?: Float32Array | null,
+          c?: number,
+          d?: Float32Array | null,
+        ) => void
+      )(
+        buffers.stateOwners,
+        buffers.stateMetric,
+        buffers.activeArcs,
+        buffers.activeArcs ? Math.floor(buffers.activeArcs.length / 3) : 0,
+        dev ?? null,
+      );
+    });
+
+    registerGlobeModeListener((mode) => {
+      controller.setMapMode(mode);
+    });
+
+    registerGlobeLensListener((scores, eligible, active, label) => {
+      controller.setLensOverlay(scores, eligible, active, label);
+    });
+
+    registerGlobeFlyListener((stateId, zoomScale) => {
+      controller.flyToState(stateId, zoomScale);
+    });
+
+    registerGlobeRailListener((edges) => {
+      controller.setRailEdges(edges);
+    });
+
+    registerGlobeBookmarkListener((bm: BookmarkId) => {
+      controller.setBookmark(bm);
+    });
+
+    void controller.init();
+
+    return () => {
+      registerGlobeBufferListener(null);
+      registerGlobeModeListener(null);
+      registerGlobeLensListener(null);
+      registerGlobeFlyListener(null);
+      registerGlobeRailListener(null);
+      registerGlobeBookmarkListener(null);
+      controller.destroy();
+      globeRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    globeRef.current?.setSelectedState(selectedStateId);
+  }, [selectedStateId]);
+
+  useEffect(() => {
+    globeRef.current?.setPlayerCountry(playerCountryId);
+  }, [playerCountryId]);
+
+  const techLevel = country?.techLevel ?? 0;
+  useEffect(() => {
+    const c = globeRef.current as unknown as {
+      setEraContext?: (tech: number, yr: number) => void;
+    } | null;
+    c?.setEraContext?.(techLevel, year);
+  }, [techLevel, year]);
+
+  useEffect(() => {
+    const c = globeRef.current as unknown as {
+      setAtmosphereMode?: (m: AtmosphereMode) => void;
+    } | null;
+    c?.setAtmosphereMode?.(atmosphereMode);
+  }, [atmosphereMode]);
+
+  useEffect(() => {
+    globeRef.current?.setWarRoom(warRoomView, countriesCompact);
+  }, [warRoomView, countriesCompact]);
+
+  useEffect(() => {
+    void bootGameEngine();
+    return () => {
+      disposeGameEngine();
+    };
+  }, []);
+
+  // Full Paradox Keyboard Shortcuts: Space, 1-5, F1-F8 (exact Pod order), Q..P, Esc
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')
+      ) {
+        return;
+      }
+      if (e.key === '`' || (e.shiftKey && (e.key === 'D' || e.key === 'd'))) {
+        e.preventDefault();
+        toggleDebugOverlay();
+        return;
+      }
+      const snap = getStoreSnapshot();
+      if (snap.inLobby) return;
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (ministersOpenRef.current) {
+          setMinistersOpen(false);
+        } else if (menuOpenRef.current) {
+          setMenuOpen(false);
+        } else if (snap.activeGoodModalId !== null) {
+          closeGoodDetail();
+        } else if (snap.entityRefStack.length > 0) {
+          popEntityRef();
+        } else if (snap.activeLens !== 'none') {
+          clearLens();
+        } else if (snap.activeDrawer !== null) {
+          setActiveDrawer(null);
+        } else {
+          openGameMenu();
+        }
+        return;
+      }
+
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        if (menuOpenRef.current) {
+          setMenuOpen(false);
+        } else {
+          openGameMenu();
+        }
+        return;
+      }
+
+      if (menuOpenRef.current || ministersOpenRef.current) return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        togglePause();
+      } else if (e.key === '1') {
+        setSpeed(1, false);
+      } else if (e.key === '2') {
+        setSpeed(2, false);
+      } else if (e.key === '3') {
+        setSpeed(3, false);
+      } else if (e.key === '4' || e.key === '5') {
+        setSpeed(5, false);
+      } else if (e.key.startsWith('F') && e.key.length === 2) {
+        const idx = Number(e.key[1]) - 1;
+        if (idx >= 0 && idx < FKEY_ORDER.length) {
+          e.preventDefault();
+          const targetTab: DrawerTab = FKEY_ORDER[idx];
+          setActiveDrawer(targetTab);
+        }
+      } else {
+        const lower = e.key.toLowerCase();
+        const mode = HOTKEY_MAP_MODES[lower];
+        if (mode && !e.metaKey && !e.ctrlKey && !e.altKey) {
+          if (snap.activeLens !== 'none') clearLens();
+          if (isFullScreenDrawer(snap.activeDrawer)) setActiveDrawer(null);
+          setGlobeMapMode(mode);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openGameMenu]);
+
+  return (
+    <div
+      className="atlas-shell"
+      data-skin={activeSkin}
+      data-flag-form={flagForm}
+      data-atmo={resolvedAtmo}
+    >
+      <GlobeCanvasLayer canvasRef={canvasRef} />
+      {inLobby ? (
+        <LobbyScreen />
+      ) : (
+        <>
+          <TopBar
+            activeSkin={activeSkin}
+            flagForm={flagForm}
+            onOpenMenu={openGameMenu}
+            onOpenMinisters={() => setMinistersOpen(true)}
+          />
+          <AlertBar />
+          <LeftRail />
+          <ActiveDrawerContainer />
+          <Outliner />
+          <ToastStack />
+          <LensBar
+            onFocusEurope={() => globeRef.current?.focusEurope()}
+            onFocusGlobe={() => globeRef.current?.focusGlobe()}
+          />
+          <EventModal />
+          <EntityInspectorModal />
+          <GoodsModal />
+          <GameMenuModal open={menuOpen} onClose={closeGameMenu} activeSkin={activeSkin} />
+          <MinisterDelegationModal
+            open={ministersOpen}
+            onClose={() => setMinistersOpen(false)}
+            onMaskChange={(mask) => {
+              sendCommand({
+                op: 36 as CommandOpcode,
+                countryId: getStoreSnapshot().playerCountryId,
+                mask,
+              } as unknown as Parameters<typeof sendCommand>[0]);
+            }}
+          />
+        </>
+      )}
+      <MapHoverTooltip />
+      <DebugOverlay activeSkin={activeSkin} flagForm={flagForm} />
+      <LoadingOverlay />
+    </div>
+  );
+}

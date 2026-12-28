@@ -1,0 +1,12 @@
+# Dependencies & build output
+node_modules/
+dist/
+
+# Rust build cache (precompiled public/wasm/sim_core.wasm is tracked for fast GitHub Pages deploys)
+crates/sim-core/target/
+
+# OS & editor files
+.DS_Store
+*.log
+.env
+.env.*

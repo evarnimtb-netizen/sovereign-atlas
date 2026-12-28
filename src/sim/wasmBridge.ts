@@ -1,0 +1,851 @@
+import {
+  getBookmarkCountries,
+  getBookmarkEndowments,
+  getBookmarkStartYear,
+  resolveStateOwnerKey,
+  type CountrySeed1836,
+} from '../data/scenario1836.ts';
+import { CommandOpcode, type SimCommand } from '../types/commands.ts';
+import type { EdgeKind, EuropeGraphData, RiverName, TerrainKind } from '../types/map.ts';
+import type {
+  BookmarkId,
+  DiplomacyView,
+  GoodDetailView,
+  JournalView,
+  LeaderView,
+  LedgerView,
+  LensKind,
+  MapMode,
+  MarketView,
+  ParadoxMapMode,
+  PoliticsView,
+  SimClock,
+  SimSpeed,
+  StateInspectorData,
+  TechTreeView,
+  UiSnapshot,
+  WarRoomView,
+} from '../types/sim.ts';
+import type { AutomationView, FiscalView, MilitaryView, VarnView } from '../types/simV9.ts';
+import type { MapModeBuffers } from '../types/worker.ts';
+
+interface WasmExports {
+  memory: WebAssembly.Memory;
+  sim_alloc(len: number): number;
+  sim_free(ptr: number, len: number): void;
+  sim_init(nStates: number, nCountries: number, seed: number): number;
+  sim_init_binary(ptr: number, len: number): number;
+  sim_step_week(): number;
+  sim_apply_command(opcode: number, arg1: number, arg2: number, val: number): number;
+  sim_total_weeks(): number;
+  sim_state_count(): number;
+  sim_country_count(): number;
+  sim_export_version(): number;
+  sim_set_focus_country(countryId: number): void;
+  sim_fill_map_mode(mode: number): number;
+  sim_metric_min(): number;
+  sim_metric_max(): number;
+  sim_fill_lens(lensKind: number, paramId: number, countryId: number): number;
+  sim_lens_ptr(): number;
+  sim_lens_elig_ptr(): number;
+  sim_lens_min(): number;
+  sim_lens_max(): number;
+  sim_owners_ptr(): number;
+  sim_metric_ptr(): number;
+  sim_arcs_ptr(): number;
+  sim_arcs_len(): number;
+  sim_rail_edges_ptr(): number;
+  sim_rail_edges_len(): number;
+  sim_save(): number;
+  sim_last_save_ptr(): number;
+  sim_load(ptr: number, len: number): number;
+  sim_last_json_ptr(): number;
+  sim_get_snapshot_json(countryId: number): number;
+  sim_get_state_inspector_json(stateId: number): number;
+  sim_get_market_json(countryId: number): number;
+  sim_get_politics_json(countryId: number): number;
+  sim_get_leaders_json(countryId: number): number;
+  sim_get_war_room_json(): number;
+  sim_get_tech_tree_json(countryId: number): number;
+  sim_get_journal_json(countryId: number): number;
+  sim_get_diplomacy_json(countryId: number, targetCountryId: number): number;
+  sim_get_good_detail_json(countryId: number, goodId: number): number;
+  sim_get_ledger_json(countryId: number): number;
+  sim_get_fiscal_json(countryId: number): number;
+  sim_get_automation_json(countryId: number): number;
+  sim_get_military_json(countryId: number): number;
+  sim_get_varn_json(countryId: number): number;
+}
+
+const TERRAIN_MAP: Record<TerrainKind, number> = {
+  plains: 0,
+  hills: 1,
+  mountains: 2,
+  marsh: 3,
+  forest: 4,
+  steppe: 5,
+};
+
+const EDGE_KIND_MAP: Record<EdgeKind, number> = {
+  land: 0,
+  river: 1,
+  sea: 2,
+  strait: 3,
+};
+
+const RIVER_MAP: Record<RiverName, number> = {
+  Rhine: 1,
+  Danube: 2,
+  Po: 3,
+  Rhone: 4,
+  Seine: 5,
+  Thames: 6,
+  Elbe: 7,
+  Vistula: 8,
+  Volga: 9,
+};
+
+const ROLE_TO_NUM: Record<string, number> = {
+  ruler: 0,
+  chancellor: 1,
+  treasurer: 2,
+  marshal: 3,
+  admiral: 4,
+};
+
+/** Unified 10 Paradox Map Modes (0..9) + legacy MapMode aliases. */
+export const MAP_MODE_TO_NUM: Record<MapMode | ParadoxMapMode, number> = {
+  political: 0,
+  terrain: 1,
+  market: 2,
+  market_access: 2,
+  trade_volume: 2,
+  control: 3,
+  gdp: 4,
+  wealth: 4,
+  sol: 5,
+  literacy: 5,
+  ideology: 6,
+  unrest: 6,
+  resources: 7,
+  diplomatic: 8,
+  warfare: 9,
+  war: 9,
+};
+
+export const LENS_KIND_TO_NUM: Record<LensKind, number> = {
+  none: 0,
+  build: 1,
+  trade: 2,
+  politics: 3,
+  diplomacy: 4,
+  warfare: 5,
+};
+
+const textDecoder = new TextDecoder();
+
+/**
+ * Encodes `EuropeGraphData` + selected bookmark (`1667` or `1836`) into the `"SINI"` v2
+ * little-endian binary buffer consumed by Rust `engine::init_from_binary`.
+ */
+export function encodeScenarioInitBuffer(
+  graph: EuropeGraphData,
+  playerCountryId: number,
+  seed: number,
+  bookmark: BookmarkId = '1667',
+): Uint8Array {
+  const countries = getBookmarkCountries(bookmark);
+  const endowments = getBookmarkEndowments(bookmark);
+  const startYear = getBookmarkStartYear(bookmark);
+  const countryByKey = new Map(countries.map((c) => [c.key, c]));
+
+  const nStates = graph.states.length;
+  const nCountries = countries.length;
+  const nEdges = graph.edges.length;
+
+  const stateIdByName = new Map<string, number>();
+  for (const s of graph.states) {
+    stateIdByName.set(s.name, s.id);
+  }
+
+  const buildingSeeds: Array<{ stateId: number; buildingId: number; pm: number; level: number }> = [];
+  for (const s of graph.states) {
+    const end = endowments[s.name];
+    if (!end) continue;
+    for (const b of end.buildings) {
+      buildingSeeds.push({
+        stateId: s.id,
+        buildingId: b.buildingId,
+        pm: b.pm ?? 0,
+        level: b.level,
+      });
+    }
+  }
+
+  const leaderSeeds: Array<{
+    countryId: number;
+    role: number;
+    igId: number;
+    ideologyId: number;
+    age: number;
+    admin: number;
+    econ: number;
+    diplo: number;
+    military: number;
+    nameSeed: number;
+  }> = [];
+  for (const c of countries) {
+    for (const m of c.cabinet) {
+      const role = ROLE_TO_NUM[m.role] ?? 0;
+      const nameSeed = (0x8000_0000 | (c.id << 4) | role) >>> 0;
+      leaderSeeds.push({
+        countryId: c.id,
+        role,
+        igId: m.igId,
+        ideologyId: m.ideologyId,
+        age: m.age,
+        admin: m.admin,
+        econ: m.econ,
+        diplo: m.diplo,
+        military: m.military,
+        nameSeed,
+      });
+    }
+  }
+
+  const totalBytes =
+    36 +
+    nStates * 48 +
+    nEdges * 16 +
+    nCountries * 36 +
+    4 +
+    buildingSeeds.length * 8 +
+    leaderSeeds.length * 16;
+
+  const buf = new ArrayBuffer(totalBytes);
+  const view = new DataView(buf);
+  let off = 0;
+
+  // Header: "SINI" v2 (36 bytes)
+  view.setUint8(off++, 0x53); // S
+  view.setUint8(off++, 0x49); // I
+  view.setUint8(off++, 0x4e); // N
+  view.setUint8(off++, 0x49); // I
+  view.setUint32(off, 2, true); off += 4;
+  view.setUint32(off, nStates, true); off += 4;
+  view.setUint32(off, nCountries, true); off += 4;
+  view.setUint32(off, nEdges, true); off += 4;
+  view.setUint32(off, seed >>> 0, true); off += 4;
+  view.setUint32(off, playerCountryId >>> 0, true); off += 4;
+  view.setUint32(off, leaderSeeds.length, true); off += 4;
+  view.setUint32(off, startYear >>> 0, true); off += 4;
+
+  // States (48 bytes each)
+  for (const s of graph.states) {
+    const resolvedOwnerKey = resolveStateOwnerKey(s.name, s.initialCountryId, bookmark);
+    const ownerSeed = countryByKey.get(resolvedOwnerKey) ?? countries[0];
+    const end = endowments[s.name];
+    const popMult = end?.popMult ?? 1.0;
+    const basePop =
+      140_000 *
+      ownerSeed.popScale *
+      popMult *
+      (0.75 + Math.sqrt(Math.max(s.areaKm2, 5000) / 30_000) * 0.45);
+    const lit = end?.literacy ?? ownerSeed.baseLiteracy;
+
+    view.setInt32(off, ownerSeed.id, true); off += 4;
+    view.setUint8(off++, TERRAIN_MAP[s.terrain] ?? 0);
+    view.setUint8(off++, s.coastal ? 1 : 0);
+    view.setUint8(off++, s.riverId ? (RIVER_MAP[s.riverId] ?? 0) : 0);
+    view.setUint8(off++, 0);
+    view.setFloat32(off, s.harborQuality, true); off += 4;
+    view.setFloat32(off, s.areaKm2, true); off += 4;
+    view.setFloat32(off, s.resources.grainCap, true); off += 4;
+    view.setFloat32(off, s.resources.woodCap, true); off += 4;
+    view.setFloat32(off, s.resources.coalCap, true); off += 4;
+    view.setFloat32(off, s.resources.ironCap, true); off += 4;
+    view.setFloat32(off, s.resources.fiberCap, true); off += 4;
+    view.setFloat32(off, s.resources.oilCap, true); off += 4;
+    view.setFloat32(off, basePop, true); off += 4;
+    view.setFloat32(off, lit, true); off += 4;
+  }
+
+  // Edges (16 bytes each)
+  for (const e of graph.edges) {
+    view.setUint16(off, e.from, true); off += 2;
+    view.setUint16(off, e.to, true); off += 2;
+    view.setUint8(off++, EDGE_KIND_MAP[e.kind] ?? 0);
+    view.setUint8(off++, 0);
+    view.setUint8(off++, 0);
+    view.setUint8(off++, 0);
+    view.setFloat32(off, e.distanceKm, true); off += 4;
+    view.setFloat32(off, e.terrainMultiplier, true); off += 4;
+  }
+
+  // Countries (36 bytes each; last 4 bytes = u32 startingTechMask in v2)
+  for (const c of countries) {
+    const capId = stateIdByName.get(c.capitalHubName) ?? 0;
+    const mask = 'startingTechMask' in c ? (c as CountrySeed1836).startingTechMask : 0;
+    view.setUint16(off, capId, true); off += 2;
+    view.setUint8(off++, c.techLevel);
+    for (let cat = 0; cat < 7; cat++) {
+      view.setUint8(off++, c.laws[cat]);
+    }
+    view.setUint8(off++, 0);
+    view.setUint8(off++, 0);
+    view.setFloat32(off, c.treasury, true); off += 4;
+    view.setFloat32(off, c.taxRate, true); off += 4;
+    view.setFloat32(off, c.tariffLevel, true); off += 4;
+    view.setFloat32(off, c.baseLiteracy, true); off += 4;
+    view.setFloat32(off, c.popScale, true); off += 4;
+    view.setUint32(off, mask >>> 0, true); off += 4;
+  }
+
+  // Buildings
+  view.setUint32(off, buildingSeeds.length, true); off += 4;
+  for (const b of buildingSeeds) {
+    view.setUint16(off, b.stateId, true); off += 2;
+    view.setUint8(off++, b.buildingId);
+    view.setUint8(off++, b.pm);
+    view.setFloat32(off, b.level, true); off += 4;
+  }
+
+  // Leaders (16 bytes each)
+  for (const l of leaderSeeds) {
+    view.setUint16(off, l.countryId, true); off += 2;
+    view.setUint8(off++, l.role);
+    view.setUint8(off++, l.igId);
+    view.setUint8(off++, l.ideologyId);
+    view.setUint8(off++, l.age);
+    view.setUint8(off++, l.admin);
+    view.setUint8(off++, l.econ);
+    view.setUint8(off++, l.diplo);
+    view.setUint8(off++, l.military);
+    view.setUint16(off, 0, true); off += 2;
+    view.setUint32(off, l.nameSeed, true); off += 4;
+  }
+
+  return new Uint8Array(buf);
+}
+
+/**
+ * Clean reusable wrapper around the zero-dependency Rust/WASM simulation kernel.
+ * Works identically in browser Web Workers and Node/Vitest integration tests.
+ */
+export class SimWasmBridge {
+  private exports!: WasmExports;
+  private graph!: EuropeGraphData;
+  private playerCountryId = 0;
+  private bookmark: BookmarkId = '1667';
+  private scenarioLeaderNames = new Map<number, string>();
+
+  static async loadFromUrl(wasmUrl: string): Promise<SimWasmBridge> {
+    const resp = await fetch(wasmUrl);
+    if (!resp.ok) {
+      throw new Error(`Failed to fetch WASM (${resp.status}): ${wasmUrl}`);
+    }
+    const bytes = await resp.arrayBuffer();
+    return SimWasmBridge.loadFromBytes(bytes);
+  }
+
+  static async loadFromBytes(bytes: ArrayBuffer | Uint8Array): Promise<SimWasmBridge> {
+    const ab: ArrayBuffer =
+      bytes instanceof Uint8Array ? (bytes.slice().buffer as ArrayBuffer) : bytes;
+    const { instance } = await WebAssembly.instantiate(ab, {});
+    const bridge = new SimWasmBridge();
+    bridge.exports = instance.exports as unknown as WasmExports;
+    bridge.rebuildLeaderNameTable('1667');
+    return bridge;
+  }
+
+  private rebuildLeaderNameTable(bookmark: BookmarkId): void {
+    this.scenarioLeaderNames.clear();
+    for (const c of getBookmarkCountries(bookmark)) {
+      for (const m of c.cabinet) {
+        const role = ROLE_TO_NUM[m.role] ?? 0;
+        const key = (0x8000_0000 | (c.id << 4) | role) >>> 0;
+        this.scenarioLeaderNames.set(key, m.name);
+      }
+    }
+  }
+
+  initScenario(
+    graph: EuropeGraphData,
+    playerCountryId: number,
+    seed: number,
+    bookmark: BookmarkId = '1667',
+  ): void {
+    this.graph = graph;
+    this.playerCountryId = playerCountryId;
+    this.bookmark = bookmark;
+    this.rebuildLeaderNameTable(bookmark);
+
+    const initBuf = encodeScenarioInitBuffer(graph, playerCountryId, seed, bookmark);
+    const ptr = this.exports.sim_alloc(initBuf.byteLength);
+    if (!ptr) {
+      throw new Error('sim_alloc returned null during init');
+    }
+    try {
+      new Uint8Array(this.exports.memory.buffer, ptr, initBuf.byteLength).set(initBuf);
+      const ok = this.exports.sim_init_binary(ptr, initBuf.byteLength);
+      if (!ok) {
+        throw new Error('sim_init_binary failed');
+      }
+    } finally {
+      this.exports.sim_free(ptr, initBuf.byteLength);
+    }
+  }
+
+  get stateCount(): number {
+    return this.exports.sim_state_count();
+  }
+
+  get countryCount(): number {
+    return this.exports.sim_country_count();
+  }
+
+  get totalWeeks(): number {
+    return this.exports.sim_total_weeks();
+  }
+
+  getPlayerCountryId(): number {
+    return this.playerCountryId;
+  }
+
+  getBookmark(): BookmarkId {
+    return this.bookmark;
+  }
+
+  stepWeek(): number {
+    return this.exports.sim_step_week();
+  }
+
+  dispatchCommand(cmd: SimCommand): void {
+    let arg1 = 0;
+    let arg2 = 0;
+    let val = 0;
+    switch (cmd.op) {
+      case CommandOpcode.Build:
+      case CommandOpcode.Demolish:
+        arg1 = (cmd.stateId & 0xffff) | ((cmd.buildingId & 0xffff) << 16);
+        arg2 = cmd.countryId;
+        val = cmd.levels;
+        break;
+      case CommandOpcode.SetPM:
+        arg1 = (cmd.stateId & 0xffff) | ((cmd.buildingId & 0xffff) << 16);
+        arg2 = cmd.countryId;
+        val = cmd.pmIndex;
+        break;
+      case CommandOpcode.SetTaxRate:
+        arg1 = cmd.countryId;
+        val = cmd.rate;
+        break;
+      case CommandOpcode.SetTariff:
+        arg1 = cmd.countryId;
+        arg2 = cmd.goodId;
+        val = cmd.level;
+        break;
+      case CommandOpcode.AddTradeRoute:
+        arg1 = cmd.fromCountryId;
+        arg2 = (cmd.toCountryId & 0xffff) | ((cmd.goodId & 0xffff) << 16);
+        val = cmd.volume;
+        break;
+      case CommandOpcode.CancelTradeRoute:
+        arg1 = cmd.routeId;
+        break;
+      case CommandOpcode.StartLawEnactment:
+        arg1 = cmd.countryId;
+        arg2 = (cmd.category & 0xff) | ((cmd.targetLaw & 0xff) << 8);
+        break;
+      case CommandOpcode.CancelLawEnactment:
+        arg1 = cmd.countryId;
+        break;
+      case CommandOpcode.SetIgGovernment:
+        arg1 = cmd.countryId;
+        arg2 = cmd.igId;
+        val = cmd.inGovernment ? 1 : 0;
+        break;
+      case CommandOpcode.AppointLeader:
+        arg1 = (cmd.countryId & 0xffff) | ((cmd.role & 0xff) << 16);
+        arg2 = cmd.leaderId;
+        break;
+      case CommandOpcode.HirePoolLeader:
+        arg1 = cmd.countryId;
+        arg2 = cmd.leaderId;
+        break;
+      case CommandOpcode.ResolveEvent:
+        arg1 = (cmd.countryId & 0xffff) | ((cmd.choiceIndex & 0xff) << 16);
+        arg2 = cmd.eventId;
+        break;
+      case CommandOpcode.CreateAgreement:
+      case CommandOpcode.BreakAgreement:
+        arg1 = cmd.countryA;
+        arg2 = (cmd.countryB & 0xffff) | ((cmd.kind & 0xff) << 16);
+        break;
+      case CommandOpcode.DeclareWar:
+        arg1 = (cmd.attackerId & 0xffff) | ((cmd.defenderId & 0xffff) << 16);
+        arg2 = (cmd.goalKind & 0xff) | ((cmd.goalStateId & 0xffff) << 8);
+        break;
+      case CommandOpcode.OfferPeace:
+        arg1 = cmd.warId;
+        arg2 = cmd.fromCountryId;
+        val = cmd.whitePeace ? 1 : 0;
+        break;
+      case CommandOpcode.SetTheaterPosture:
+        arg1 = cmd.theaterId;
+        arg2 = cmd.countryId;
+        val = cmd.posture;
+        break;
+      case CommandOpcode.SetSubsidy:
+        arg1 = (cmd.stateId & 0xffff) | ((cmd.buildingId & 0xffff) << 16);
+        arg2 = cmd.countryId;
+        val = cmd.enabled ? 1 : 0;
+        break;
+      case CommandOpcode.SetBudgetSliders: {
+        arg1 = cmd.countryId;
+        const a = Math.round(Math.min(Math.max(cmd.adminScale, 0), 10) * 100) & 0x3ff;
+        const m = Math.round(Math.min(Math.max(cmd.militaryScale, 0), 10) * 100) & 0x3ff;
+        const inf = Math.round(Math.min(Math.max(cmd.infraScale, 0), 10) * 100) & 0x3ff;
+        arg2 = a | (m << 10) | (inf << 20);
+        break;
+      }
+      case CommandOpcode.SetPlayerCountry:
+        arg1 = cmd.countryId;
+        this.playerCountryId = cmd.countryId;
+        break;
+      case CommandOpcode.BatchSetBuildingPm:
+        arg1 = cmd.countryId;
+        arg2 = cmd.buildingId;
+        val = cmd.pm;
+        break;
+      case CommandOpcode.SelectTech:
+        arg1 = cmd.countryId;
+        arg2 = cmd.techId;
+        break;
+      case CommandOpcode.DiplomaticAction:
+        arg1 = cmd.actorCountryId;
+        arg2 = (cmd.targetCountryId & 0xffff) | ((cmd.actionKind & 0xff) << 16);
+        break;
+      case CommandOpcode.StartDiplomaticPlay:
+        arg1 = (cmd.initiator & 0xffff) | ((cmd.target & 0xffff) << 16);
+        arg2 = (cmd.goalKind & 0xff) | ((cmd.goalStateId & 0xffff) << 8);
+        break;
+      case CommandOpcode.BackDownPlay:
+        arg1 = cmd.playId;
+        arg2 = cmd.countryId;
+        break;
+      case CommandOpcode.SupportPlaySide:
+        arg1 = cmd.playId;
+        arg2 = cmd.countryId;
+        val = cmd.side;
+        break;
+      case CommandOpcode.TriggerJournalDecision:
+        arg1 = cmd.countryId;
+        arg2 = (cmd.templateId & 0xff) | ((cmd.choiceIdx & 0xff) << 8);
+        break;
+      case CommandOpcode.NationalizeBuilding:
+      case CommandOpcode.PrivatizeBuilding:
+        arg1 = (cmd.stateId & 0xffff) | ((cmd.buildingId & 0xffff) << 16);
+        arg2 = cmd.countryId;
+        val = 0;
+        break;
+      case CommandOpcode.ForeignInvestBuilding:
+        arg1 = (cmd.stateId & 0xffff) | ((cmd.buildingId & 0xffff) << 16);
+        arg2 = cmd.countryId;
+        val = cmd.levels ?? 1;
+        break;
+      case CommandOpcode.SetConsumptionTax:
+        arg1 = cmd.countryId;
+        arg2 = cmd.goodId;
+        val = cmd.rate;
+        break;
+      case CommandOpcode.SetBulkTariff:
+        arg1 = cmd.countryId;
+        arg2 = cmd.category & 0xff;
+        val = cmd.level;
+        break;
+      case CommandOpcode.DeclareBankruptcy:
+        arg1 = cmd.countryId;
+        break;
+      case CommandOpcode.SetMilitaryFactors: {
+        arg1 = cmd.countryId;
+        const mp = Math.round(Math.min(Math.max(cmd.manpower, 0.4), 2.0) * 100) & 0x3ff;
+        const q = Math.round(Math.min(Math.max(cmd.quality, 0.4), 2.0) * 100) & 0x3ff;
+        const s = Math.round(Math.min(Math.max(cmd.supply, 0.4), 2.0) * 100) & 0x3ff;
+        arg2 = mp | (q << 10) | (s << 20);
+        break;
+      }
+      case CommandOpcode.SetAiAutomation:
+        arg1 = cmd.countryId;
+        arg2 = cmd.mask & 0xffff;
+        break;
+      case CommandOpcode.SetBuildingLock:
+        arg1 = (cmd.stateId & 0xffff) | ((cmd.buildingId & 0xffff) << 16);
+        arg2 = cmd.countryId;
+        val = cmd.locked ? 1 : 0;
+        break;
+      case CommandOpcode.SetRouteLock:
+        arg1 = cmd.routeId;
+        arg2 = cmd.countryId;
+        val = cmd.locked ? 1 : 0;
+        break;
+      case CommandOpcode.FundRivalWing:
+        arg1 = cmd.countryId;
+        arg2 = cmd.wingId;
+        val = cmd.amount;
+        break;
+      case CommandOpcode.SponsorPressOnIssue:
+        arg1 = cmd.countryId;
+        arg2 = cmd.axis;
+        val = cmd.pole;
+        break;
+      case CommandOpcode.CallEarlyAssembly:
+        arg1 = cmd.countryId;
+        arg2 = cmd.partyId;
+        break;
+      case CommandOpcode.EnforceDisciplinePurge:
+        arg1 = cmd.countryId;
+        arg2 = cmd.wingId;
+        break;
+    }
+    this.exports.sim_apply_command(cmd.op, arg1, arg2, val);
+  }
+
+  private readJson(len: number): string {
+    if (len === 0) {
+      throw new Error('WASM JSON query returned length 0');
+    }
+    const ptr = this.exports.sim_last_json_ptr();
+    const view = new Uint8Array(this.exports.memory.buffer, ptr, len);
+    return textDecoder.decode(view);
+  }
+
+  getSnapshot(speed: SimSpeed = 1, paused = true): UiSnapshot {
+    const raw = JSON.parse(this.readJson(this.exports.sim_get_snapshot_json(this.playerCountryId))) as UiSnapshot;
+    const countries = getBookmarkCountries(this.bookmark);
+    const cMeta = countries[raw.country.countryId] ?? countries[0];
+    raw.clock.speed = speed;
+    raw.clock.paused = paused;
+    raw.country.key = cMeta.key;
+    raw.country.name = cMeta.name;
+    raw.country.color = cMeta.color;
+    return raw;
+  }
+
+  getClock(speed: SimSpeed = 1, paused = true): SimClock {
+    return this.getSnapshot(speed, paused).clock;
+  }
+
+  getStateInspector(stateId: number): StateInspectorData {
+    const raw = JSON.parse(this.readJson(this.exports.sim_get_state_inspector_json(stateId))) as Omit<
+      StateInspectorData,
+      'name' | 'ownerKey' | 'ownerName' | 'riverId'
+    > & { riverId: boolean };
+    const countries = getBookmarkCountries(this.bookmark);
+    const stMeta = this.graph.states[stateId] ?? this.graph.states[0];
+    const ownerMeta = countries[raw.ownerId] ?? countries[0];
+    return {
+      ...raw,
+      name: stMeta.name,
+      ownerKey: ownerMeta.key,
+      ownerName: ownerMeta.name,
+      riverId: stMeta.riverId,
+    };
+  }
+
+  getMarket(countryId: number): MarketView {
+    return JSON.parse(this.readJson(this.exports.sim_get_market_json(countryId))) as MarketView;
+  }
+
+  getPolitics(countryId: number): PoliticsView {
+    return JSON.parse(this.readJson(this.exports.sim_get_politics_json(countryId))) as PoliticsView;
+  }
+
+  getLeaders(countryId: number): { countryId: number; cabinet: LeaderView[]; pool: LeaderView[] } {
+    type RawLeader = LeaderView & { nameSeed?: number };
+    const parsed = JSON.parse(this.readJson(this.exports.sim_get_leaders_json(countryId))) as {
+      countryId: number;
+      cabinet: RawLeader[];
+      pool: RawLeader[];
+    };
+    const applyName = (l: RawLeader): LeaderView => {
+      const overlay = l.nameSeed !== undefined ? this.scenarioLeaderNames.get(l.nameSeed >>> 0) : undefined;
+      return {
+        leaderId: l.leaderId,
+        name: overlay ?? l.name,
+        role: l.role,
+        igId: l.igId,
+        ideologyId: l.ideologyId,
+        age: l.age,
+        admin: l.admin,
+        econ: l.econ,
+        diplo: l.diplo,
+        military: l.military,
+        loyalty: l.loyalty,
+        traitFlags: l.traitFlags,
+        assignedCountryId: l.assignedCountryId,
+      };
+    };
+    return {
+      countryId: parsed.countryId,
+      cabinet: parsed.cabinet.map(applyName),
+      pool: parsed.pool.map(applyName),
+    };
+  }
+
+  getWarRoom(): WarRoomView {
+    return JSON.parse(this.readJson(this.exports.sim_get_war_room_json())) as WarRoomView;
+  }
+
+  getTechTree(countryId: number): TechTreeView {
+    return JSON.parse(this.readJson(this.exports.sim_get_tech_tree_json(countryId))) as TechTreeView;
+  }
+
+  getJournal(countryId: number): JournalView {
+    return JSON.parse(this.readJson(this.exports.sim_get_journal_json(countryId))) as JournalView;
+  }
+
+  getDiplomacy(actorCountryId: number, targetCountryId = -1): DiplomacyView {
+    return JSON.parse(
+      this.readJson(this.exports.sim_get_diplomacy_json(actorCountryId, targetCountryId)),
+    ) as DiplomacyView;
+  }
+
+  getGoodDetail(countryId: number, goodId: number): GoodDetailView {
+    return JSON.parse(
+      this.readJson(this.exports.sim_get_good_detail_json(countryId, goodId)),
+    ) as GoodDetailView;
+  }
+
+  getLedger(countryId: number = this.playerCountryId): LedgerView {
+    return JSON.parse(this.readJson(this.exports.sim_get_ledger_json(countryId))) as LedgerView;
+  }
+
+  getFiscalJson(countryId: number = this.playerCountryId): FiscalView {
+    return JSON.parse(this.readJson(this.exports.sim_get_fiscal_json(countryId))) as FiscalView;
+  }
+
+  getAutomationJson(countryId: number = this.playerCountryId): AutomationView {
+    return JSON.parse(
+      this.readJson(this.exports.sim_get_automation_json(countryId)),
+    ) as AutomationView;
+  }
+
+  getMilitaryJson(countryId: number = this.playerCountryId): MilitaryView {
+    return JSON.parse(this.readJson(this.exports.sim_get_military_json(countryId))) as MilitaryView;
+  }
+
+  getVarnJson(countryId: number = this.playerCountryId): VarnView {
+    return JSON.parse(this.readJson(this.exports.sim_get_varn_json(countryId))) as VarnView;
+  }
+
+  getRailEdges(): Float32Array {
+    const len = this.exports.sim_rail_edges_len();
+    if (len === 0) return new Float32Array(0);
+    const ptr = this.exports.sim_rail_edges_ptr();
+    return new Float32Array(this.exports.memory.buffer, ptr, len).slice();
+  }
+
+  buildMapModeBuffers(mode: MapMode | ParadoxMapMode): MapModeBuffers {
+    const modeIdx = MAP_MODE_TO_NUM[mode] ?? 0;
+    this.exports.sim_set_focus_country(this.playerCountryId);
+
+    // Snapshot live per-state GDP/wealth development (mode 4) before filling active mode
+    // so procedural cities reflect live economic development regardless of active map mode.
+    const devLen = this.exports.sim_fill_map_mode(4);
+    const devPtr = this.exports.sim_metric_ptr();
+    const stateDevelopment =
+      devLen > 0
+        ? new Float32Array(this.exports.memory.buffer, devPtr, devLen).slice()
+        : new Float32Array(0);
+
+    const len = this.exports.sim_fill_map_mode(modeIdx);
+    const nStates = this.exports.sim_state_count();
+    const ownersPtr = this.exports.sim_owners_ptr();
+    const metricPtr = this.exports.sim_metric_ptr();
+    const arcsPtr = this.exports.sim_arcs_ptr();
+    const arcsLen = this.exports.sim_arcs_len();
+
+    const stateOwners = new Int32Array(this.exports.memory.buffer, ownersPtr, nStates).slice();
+    const stateMetric = new Float32Array(this.exports.memory.buffer, metricPtr, len).slice();
+    const activeArcs =
+      arcsLen > 0
+        ? new Float32Array(this.exports.memory.buffer, arcsPtr, arcsLen).slice()
+        : new Float32Array(0);
+    const railEdges = this.getRailEdges();
+
+    return {
+      mode: mode as MapMode,
+      stateOwners,
+      stateMetric,
+      stateMetricMin: this.exports.sim_metric_min(),
+      stateMetricMax: this.exports.sim_metric_max(),
+      activeArcs,
+      railEdges,
+      stateDevelopment,
+      version: this.exports.sim_export_version(),
+    };
+  }
+
+  buildLensData(
+    lensKind: LensKind,
+    buildingId?: number,
+    goodId?: number,
+  ): {
+    lensKind: LensKind;
+    buildingId?: number;
+    goodId?: number;
+    scores: Float32Array;
+    eligible: Uint8Array;
+    min: number;
+    max: number;
+  } {
+    const kindNum = LENS_KIND_TO_NUM[lensKind] ?? 0;
+    const paramId = lensKind === 'build' ? (buildingId ?? 0) : (goodId ?? 0);
+    const nStates = this.exports.sim_state_count();
+    if (kindNum === 0) {
+      return {
+        lensKind,
+        buildingId,
+        goodId,
+        scores: new Float32Array(nStates),
+        eligible: new Uint8Array(nStates),
+        min: 0,
+        max: 1,
+      };
+    }
+    this.exports.sim_fill_lens(kindNum, paramId, this.playerCountryId);
+    const scoresPtr = this.exports.sim_lens_ptr();
+    const eligPtr = this.exports.sim_lens_elig_ptr();
+    const scores = new Float32Array(this.exports.memory.buffer, scoresPtr, nStates).slice();
+    const eligible = new Uint8Array(this.exports.memory.buffer, eligPtr, nStates).slice();
+    return {
+      lensKind,
+      buildingId,
+      goodId,
+      scores,
+      eligible,
+      min: this.exports.sim_lens_min(),
+      max: this.exports.sim_lens_max(),
+    };
+  }
+
+  save(): Uint8Array {
+    const len = this.exports.sim_save();
+    if (len === 0) return new Uint8Array(0);
+    const ptr = this.exports.sim_last_save_ptr();
+    return new Uint8Array(this.exports.memory.buffer, ptr, len).slice();
+  }
+
+  load(bytes: Uint8Array): boolean {
+    if (bytes.byteLength === 0) return false;
+    const ptr = this.exports.sim_alloc(bytes.byteLength);
+    if (!ptr) return false;
+    try {
+      new Uint8Array(this.exports.memory.buffer, ptr, bytes.byteLength).set(bytes);
+      return this.exports.sim_load(ptr, bytes.byteLength) === 1;
+    } finally {
+      this.exports.sim_free(ptr, bytes.byteLength);
+    }
+  }
+}

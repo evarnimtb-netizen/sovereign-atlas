@@ -1,0 +1,666 @@
+import { memo, useEffect, useRef, useState } from 'react';
+import { realmTitleFor } from './realmTitle.ts';
+import { TECH_ERAS } from '../data/politics.ts';
+import { getBookmarkCountries } from '../data/scenario1836.ts';
+import {
+  fmtCompact,
+  fmtMoney,
+  fmtPct,
+  setActiveDrawer,
+  useStoreSlice,
+} from '../store/gameStore.ts';
+import { CountryFlag } from './CountryFlag.tsx';
+import { NestedTooltip } from './NestedTooltip.tsx';
+import { TimeTelegraph } from './TimeTelegraph.tsx';
+import type { AtlasSkinId } from './skinResolver.ts';
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+interface TopBarHistory {
+  lastWeek: number;
+  treasury: number[];
+  gdp: number[];
+  bureaucracy: number[];
+  population: number[];
+  sol: number[];
+  literacy: number[];
+  authority: number[];
+}
+
+const MAX_HIST_POINTS = 36;
+
+function pushSeries(arr: number[], value: number) {
+  arr.push(value);
+  if (arr.length > MAX_HIST_POINTS) arr.shift();
+}
+
+/* Crisp engraved inline SVG pictograms */
+const CoinIcon = () => (
+  <svg width={14} height={14} viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <ellipse cx={10} cy={6.5} rx={6} ry={2.8} fill="#dfb862" stroke="#5b3e12" strokeWidth={1.2} />
+    <path d="M4 6.5v4c0 1.5 2.7 2.8 6 2.8s6-1.3 6-2.8v-4" fill="#c2953b" stroke="#5b3e12" strokeWidth={1.2} />
+    <path d="M4 10.5v3.5c0 1.5 2.7 2.8 6 2.8s6-1.3 6-2.8v-3.5" fill="#a87c2a" stroke="#5b3e12" strokeWidth={1.2} />
+  </svg>
+);
+
+const GdpBarIcon = () => (
+  <svg width={14} height={14} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M3 16.5h14M5 16.5V11M10 16.5V7.5M15 16.5V4.5" />
+    <path d="M4.5 9.5l5-3.8 5.5-2.2" />
+  </svg>
+);
+
+const QuillIcon = () => (
+  <svg width={14} height={14} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M16.5 3.5c-4 .5-7.5 3.3-9 7.2l-1.3 3.6-2.2 2.2 2.2-1 3.6-1.3c3.9-1.5 6.7-5 7.2-9z" />
+    <path d="M7.5 12.5L13 7" />
+  </svg>
+);
+
+const PeopleMiniIcon = () => (
+  <svg width={12} height={12} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.65} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx={8} cy={6.5} r={2.6} />
+    <path d="M3.5 16a4.5 4.5 0 0 1 9 0" />
+    <circle cx={14.2} cy={7.5} r={2} />
+    <path d="M12.6 15.6a3.4 3.4 0 0 1 4.4-2" />
+  </svg>
+);
+
+const HearthMiniIcon = () => (
+  <svg width={12} height={12} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx={10} cy={10} r={3.4} />
+    <path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4" />
+  </svg>
+);
+
+const BookMiniIcon = () => (
+  <svg width={12} height={12} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M2.5 4.5h5a2.5 2.5 0 0 1 2.5 2.5v9.5a2 2 0 0 0-2-2H2.5V4.5zM17.5 4.5h-5A2.5 2.5 0 0 0 10 7v9.5a2 2 0 0 1 2-2h5.5V4.5z" />
+  </svg>
+);
+
+const CrownMiniIcon = () => (
+  <svg width={12} height={12} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.65} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M3 14.5h14l1-7.5-4.2 3L10 4.5 6.2 10 2 7l1 7.5zM3.5 17h13" />
+  </svg>
+);
+
+const OrnateMenuEmblem = ({ activeSkin }: { activeSkin: AtlasSkinId }) => (
+  <svg width={34} height={34} viewBox="0 0 36 36" fill="none" aria-hidden="true">
+    {/* Sculpted Outer Bezel & Corner Rivets */}
+    <circle
+      cx={18}
+      cy={18}
+      r={16}
+      fill="var(--mm-body)"
+      stroke="var(--mm-rim-hi)"
+      strokeWidth={1.6}
+    />
+    <circle
+      cx={18}
+      cy={18}
+      r={12.8}
+      fill="none"
+      stroke="var(--mm-fillet)"
+      strokeWidth={0.9}
+      strokeDasharray={activeSkin === 'vanguard-steel' ? '3 1.5' : '2 2'}
+    />
+    {/* 4 Cardinal Brass/Steel Rivet Studs */}
+    <g fill="var(--mm-rivet)">
+      <circle cx={18} cy={3.4} r={1.15} />
+      <circle cx={18} cy={32.6} r={1.15} />
+      <circle cx={3.4} cy={18} r={1.15} />
+      <circle cx={32.6} cy={18} r={1.15} />
+    </g>
+    {/* Inner Engraved Gear-Crown Settings Emblem */}
+    <g
+      stroke="var(--mm-icon)"
+      strokeWidth={1.45}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <circle cx={18} cy={18} r={4.2} />
+      <circle cx={18} cy={18} r={1.3} fill="var(--mm-icon)" stroke="none" />
+      <path d="M18 10.6v2.2M18 23.2v2.2M10.6 18h2.2M23.2 18h2.2M12.8 12.8l1.6 1.6M21.6 21.6l1.6 1.6M23.2 12.8l-1.6 1.6M14.4 21.6l-1.6 1.6" />
+    </g>
+  </svg>
+);
+
+const MinisterIcon = () => (
+  <svg width={13} height={13} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx={10} cy={6.5} r={3} />
+    <path d="M4 17c.6-3.3 3-5 6-5s5.400 1.700 6 5M8 12.500l2 2 2-2" />
+  </svg>
+);
+
+const HINT_KEY = 'sa_inspect_hint_seen';
+
+interface TopBarProps {
+  activeSkin: AtlasSkinId;
+  flagForm: 'banner' | 'flag';
+  onOpenMenu: () => void;
+  onOpenMinisters: () => void;
+}
+
+export const TopBar = memo(function TopBar({
+  activeSkin,
+  flagForm,
+  onOpenMenu,
+  onOpenMinisters,
+}: TopBarProps) {
+  const [showHint, setShowHint] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(HINT_KEY) !== '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    if (!showHint) return;
+    const dismiss = () => {
+      setShowHint(false);
+      try {
+        localStorage.setItem(HINT_KEY, '1');
+      } catch {
+        /* ignore */
+      }
+    };
+    const t = window.setTimeout(dismiss, 14000);
+    const onAux = (e: MouseEvent) => {
+      if (e.button === 1 || e.button === 2) dismiss();
+    };
+    window.addEventListener('mousedown', onAux);
+    window.addEventListener('contextmenu', dismiss);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('mousedown', onAux);
+      window.removeEventListener('contextmenu', dismiss);
+    };
+  }, [showHint]);
+  const autoMask = useStoreSlice((s) => s.aiAutoMask);
+  const autoCount = [0, 1, 2, 3, 4, 5, 6].filter((i) => (autoMask & (1 << i)) !== 0).length;
+  const historyMapRef = useRef<Map<string, TopBarHistory>>(new Map());
+
+  const clock = useStoreSlice((s) => s.clock);
+  const country = useStoreSlice((s) => s.snapshot?.country ?? null);
+  const ledgerHistory = useStoreSlice((s) => s.ledgerView?.playerHistory ?? null);
+  const playerCountryId = useStoreSlice((s) => s.playerCountryId);
+  const bookmark = useStoreSlice((s) => s.bookmark);
+
+  const countries = getBookmarkCountries(bookmark);
+  const seed = countries[playerCountryId] ?? countries[0];
+  const govLaw = country?.laws[0] ?? seed.laws[0];
+  const econLaw = country?.laws[2] ?? seed.laws[2];
+  const isRepublic = govLaw >= 3;
+  const realmTitle = realmTitleFor(
+    seed.name,
+    govLaw,
+    false,
+    govLaw === 3,
+    econLaw === 4,
+  );
+
+  // Maintain rolling live history series per (bookmark, countryId) for pinnable sparkline charts
+  const histKey = `${bookmark}:${playerCountryId}`;
+  let hist = historyMapRef.current.get(histKey);
+  if (country) {
+    if (!hist) {
+      hist = {
+        lastWeek: clock.totalWeeks,
+        treasury: [seed.treasury, country.treasury],
+        gdp: [country.gdp, country.gdp],
+        bureaucracy: [country.bureaucracy, country.bureaucracy],
+        population: [country.population, country.population],
+        sol: [country.sol, country.sol],
+        literacy: [country.literacy * 100, country.literacy * 100],
+        authority: [country.authority, country.authority],
+      };
+      historyMapRef.current.set(histKey, hist);
+    } else if (clock.totalWeeks !== hist.lastWeek) {
+      hist.lastWeek = clock.totalWeeks;
+      pushSeries(hist.treasury, country.treasury);
+      pushSeries(hist.gdp, country.gdp);
+      pushSeries(hist.bureaucracy, country.bureaucracy);
+      pushSeries(hist.population, country.population);
+      pushSeries(hist.sol, country.sol);
+      pushSeries(hist.literacy, country.literacy * 100);
+      pushSeries(hist.authority, country.authority);
+    }
+  }
+
+  const treasurySeries =
+    hist && hist.treasury.length >= 2
+      ? hist.treasury
+      : ledgerHistory && ledgerHistory.length >= 2
+        ? ledgerHistory.map((p) => p.treasury)
+        : [seed.treasury, country?.treasury ?? seed.treasury];
+
+  const gdpSeries =
+    hist && hist.gdp.length >= 2
+      ? hist.gdp
+      : ledgerHistory && ledgerHistory.length >= 2
+        ? ledgerHistory.map((p) => p.gdp)
+        : [country?.gdp ?? 1000, country?.gdp ?? 1000];
+
+  const popSeries =
+    hist && hist.population.length >= 2
+      ? hist.population
+      : ledgerHistory && ledgerHistory.length >= 2
+        ? ledgerHistory.map((p) => p.population)
+        : [country?.population ?? 1000, country?.population ?? 1000];
+
+  const solSeries =
+    hist && hist.sol.length >= 2
+      ? hist.sol
+      : ledgerHistory && ledgerHistory.length >= 2
+        ? ledgerHistory.map((p) => p.sol)
+        : [country?.sol ?? 10, country?.sol ?? 10];
+
+  const burSeries = hist?.bureaucracy ?? [country?.bureaucracy ?? 0, country?.bureaucracy ?? 0];
+  const litSeries = hist?.literacy ?? [(country?.literacy ?? 0.2) * 100, (country?.literacy ?? 0.2) * 100];
+  const authSeries = hist?.authority ?? [country?.authority ?? 100, country?.authority ?? 100];
+
+  const debtPct = country ? Math.min(1, country.debt / Math.max(1, country.creditLimit)) : 0;
+  const reserveCap = Math.max(600, (country?.creditLimit ?? 1000) * 0.6);
+  const reservePct = country ? Math.min(1, Math.max(0, country.treasury) / reserveCap) : 0;
+  const techEra = TECH_ERAS[country?.techLevel ?? 0] ?? TECH_ERAS[0];
+  const dateLabel = `${String(clock.day).padStart(2, '0')} ${MONTHS[(clock.month - 1) % 12] ?? 'Jan'} ${clock.year}`;
+
+  const weeklyColor = !country
+    ? 'var(--cream)'
+    : country.weeklyBalance >= 0
+      ? '#9de3b0'
+      : '#f29a8f';
+
+  const burBal = country?.bureaucracy ?? 0;
+
+  const tb = country?.taxBreakdown;
+  const effectiveTax = tb?.effectiveTax ?? country?.weeklyIncome ?? 0;
+  const tariffInc = tb?.tariffIncome ?? 0;
+  const otherInc = Math.max(0, (country?.weeklyIncome ?? 0) - effectiveTax - tariffInc);
+  const interestWk = tb?.interestCost ?? ((country?.debt ?? 0) * (country?.interestRate ?? 0)) / 52;
+  const stateAndMilExp = Math.max(0, (country?.weeklyExpense ?? 0) - interestWk);
+
+  return (
+    <header className="topbar">
+      {showHint && (
+        <div className="topbar-hint" role="note">
+          Tip: right-click or middle-click any stat to inspect &amp; pin it
+        </div>
+      )}
+      {/* Left-Anchored Deck: Dynamic Flag + Dynamic Realm Title + Two-Tier Victoria 3 Stat Block */}
+      <div className="topbar-group topbar-left-deck">
+        <div className={`topbar-flag-slot ${flagForm}`}>
+          <CountryFlag
+            countryId={seed.id}
+            bookmark={bookmark}
+            skin={activeSkin}
+            flagForm={flagForm}
+            governanceLaw={govLaw}
+            econLaw={econLaw}
+            isRepublic={isRepublic}
+            size="topbar"
+            onClick={() => setActiveDrawer('politics')}
+            title={`${realmTitle.fullTitle} (${realmTitle.governmentLabel}) · Open Politics (F7)`}
+          />
+        </div>
+
+        <button
+          type="button"
+          className="realm-title-btn"
+          onClick={() => setActiveDrawer('politics')}
+          title={`${realmTitle.fullTitle} · ${realmTitle.governmentLabel} — Click to inspect Politics & Laws (F7)`}
+        >
+          <span className="realm-title-main">{realmTitle.fullTitle}</span>
+          <span className="realm-title-sub">{realmTitle.governmentLabel}</span>
+        </button>
+
+        {country && (
+          <div className="topbar-stat-deck" aria-label="Realm vital statistics">
+            {/* Upper Tier: Primary Economic & State Capacity */}
+            <div className="topbar-tier-primary">
+              {/* Treasury & Weekly Net Balance */}
+              <NestedTooltip
+                content={{
+                  title: 'Royal Treasury & Weekly Balance',
+                  value: `£${fmtMoney(country.treasury)}`,
+                  category: 'economy',
+                  description:
+                    'Liquid sovereign bullion reserve. Surpluses build gold reserves; deficits draw credit against national GDP.',
+                  chart: {
+                    label: 'Treasury Reserve Trend',
+                    values: treasurySeries,
+                    color: country.weeklyBalance >= 0 ? '#2f7a4a' : '#a83127',
+                    latest: `${country.weeklyBalance >= 0 ? '+' : ''}£${fmtMoney(country.weeklyBalance)}/w`,
+                    zeroLine: true,
+                  },
+                  extraContent: (
+                    <div className="nt-credit-meter">
+                      <div className="nt-credit-meter-head">
+                        <span>
+                          {country.debt > 0
+                            ? `Sovereign Debt (${Math.round(debtPct * 100)}% of limit)`
+                            : `Gold Reserve (${Math.round(reservePct * 100)}% full)`}
+                        </span>
+                        <strong className="num">
+                          {(country.interestRate * 100).toFixed(1)}% APR
+                        </strong>
+                      </div>
+                      <div className="nt-credit-bar">
+                        <div
+                          className="nt-credit-gold"
+                          style={{ width: `${Math.round(reservePct * 50)}%` }}
+                        />
+                        <div
+                          className="nt-credit-debt"
+                          style={{ width: `${Math.round(debtPct * 50)}%` }}
+                        />
+                      </div>
+                    </div>
+                  ),
+                  rows: [
+                    {
+                      label: 'Weekly Net Balance',
+                      value: `${country.weeklyBalance >= 0 ? '+' : ''}£${fmtMoney(country.weeklyBalance)}/w`,
+                      tone: country.weeklyBalance >= 0 ? 'pos' : 'neg',
+                    },
+                    { label: 'Taxes Collected', value: `+£${fmtMoney(effectiveTax)}`, tone: 'pos' },
+                    { label: 'Customs Tariffs', value: `+£${fmtMoney(tariffInc)}`, tone: 'pos' },
+                    ...(otherInc > 0.5
+                      ? [{ label: 'Minting & Other', value: `+£${fmtMoney(otherInc)}`, tone: 'pos' as const }]
+                      : []),
+                    { label: 'Administration & Military', value: `-£${fmtMoney(stateAndMilExp)}`, tone: 'neg' },
+                    { label: 'Debt Interest', value: `-£${fmtMoney(interestWk)}`, tone: interestWk > 0.1 ? 'warn' : 'muted' },
+                    {
+                      label: 'Credit Limit',
+                      value: `£${fmtMoney(country.debt)} / £${fmtMoney(country.creditLimit)}`,
+                      tone: debtPct > 0.5 ? 'neg' : 'muted',
+                    },
+                  ],
+                  termKeys: ['credit_limit', 'interest_rate'],
+                }}
+              >
+                <button
+                  type="button"
+                  className="topbar-stat topbar-stat-btn"
+                  onClick={() => setActiveDrawer('market', true)}
+                >
+                  <span className="topbar-stat-icon">
+                    <CoinIcon />
+                  </span>
+                  <span className="topbar-stat-val">£{fmtMoney(country.treasury)}</span>
+                  <span className="topbar-stat-delta" style={{ color: weeklyColor }}>
+                    {country.weeklyBalance >= 0 ? '+' : ''}
+                    {fmtMoney(country.weeklyBalance)} £/wk
+                  </span>
+                  {country.debt > 1 && <span className="topbar-debt-tag">Debt</span>}
+                </button>
+              </NestedTooltip>
+
+              <span className="topbar-mini-sep" aria-hidden="true" />
+
+              {/* Gross Domestic Product */}
+              <NestedTooltip
+                content={{
+                  title: 'Gross Domestic Product',
+                  value: `£${fmtCompact(country.gdp)}`,
+                  category: 'economy',
+                  description:
+                    'Annualized value added across every farm, mine, workshop, factory, and port in your realm.',
+                  chart: {
+                    label: 'Gross Output Growth',
+                    values: gdpSeries,
+                    color: '#9d7738',
+                    latest: `£${fmtCompact(country.gdp)}`,
+                  },
+                  rows: [
+                    {
+                      label: 'Output per Capita',
+                      value: `£${(country.gdp / Math.max(1, country.population / 1000)).toFixed(1)}`,
+                      tone: 'pos',
+                    },
+                    { label: 'Investment Pool', value: `£${fmtMoney(country.investmentPool)}`, tone: 'pos' },
+                    { label: 'Construction Points', value: `${country.constructionPoints.toFixed(1)}`, tone: 'muted' },
+                    { label: 'Avg Market Access', value: fmtPct(country.avgMarketAccess), tone: country.avgMarketAccess >= 0.75 ? 'pos' : 'warn' },
+                  ],
+                  termKeys: ['gdp', 'throughput'],
+                }}
+              >
+                <button
+                  type="button"
+                  className="topbar-stat topbar-stat-btn"
+                  onClick={() => setActiveDrawer('ledger', true)}
+                >
+                  <span className="topbar-stat-icon">
+                    <GdpBarIcon />
+                  </span>
+                  <span className="topbar-stat-val">£{fmtCompact(country.gdp)}</span>
+                </button>
+              </NestedTooltip>
+
+              <span className="topbar-mini-sep" aria-hidden="true" />
+
+              {/* Bureaucracy Balance */}
+              <NestedTooltip
+                content={{
+                  title: 'Administrative Bureaucracy',
+                  value: `${burBal >= 0 ? '+' : ''}${Math.round(burBal)}`,
+                  category: 'politics',
+                  description:
+                    'Capacity produced by Government Administrations and Universities. Negative bureaucracy causes tax waste and slows institutions.',
+                  chart: {
+                    label: 'Bureaucracy Balance Trend',
+                    values: burSeries,
+                    color: burBal >= 0 ? '#2f7a4a' : '#a83127',
+                    latest: `${burBal >= 0 ? '+' : ''}${Math.round(burBal)}`,
+                    zeroLine: true,
+                  },
+                  rows: [
+                    {
+                      label: 'Admin Efficiency',
+                      value: fmtPct(tb?.adminEfficiency ?? (burBal >= 0 ? 1 : 0.75)),
+                      tone: burBal >= 0 ? 'pos' : 'warn',
+                    },
+                    {
+                      label: 'Tax Waste',
+                      value: fmtPct(tb?.taxWastePct ?? 0),
+                      tone: (tb?.taxWastePct ?? 0) > 0.01 ? 'neg' : 'pos',
+                    },
+                    { label: 'Legitimacy', value: `${Math.round(country.legitimacy)} / 100`, tone: country.legitimacy >= 50 ? 'pos' : 'warn' },
+                  ],
+                  termKeys: ['bureaucracy'],
+                }}
+              >
+                <button
+                  type="button"
+                  className="topbar-stat topbar-stat-btn"
+                  onClick={() => setActiveDrawer('politics', true)}
+                >
+                  <span className="topbar-stat-icon">
+                    <QuillIcon />
+                  </span>
+                  <span
+                    className="topbar-stat-val"
+                    style={{ color: burBal >= 0 ? '#9de3b0' : '#f29a8f' }}
+                  >
+                    {burBal >= 0 ? '+' : ''}
+                    {Math.round(burBal)}
+                  </span>
+                </button>
+              </NestedTooltip>
+            </div>
+
+            {/* Lower Tier: Compact Secondary Realm Indicators */}
+            <div className="topbar-tier-secondary">
+              <NestedTooltip
+                content={{
+                  title: 'National Population',
+                  value: fmtCompact(country.population),
+                  category: 'society',
+                  description:
+                    'Total inhabitants across all owned provinces. Determines available labor, soldiers, and domestic market demand.',
+                  chart: {
+                    label: 'Population Trajectory',
+                    values: popSeries,
+                    color: '#3b70a3',
+                    latest: fmtCompact(country.population),
+                  },
+                  rows: [
+                    { label: 'Standard of Living', value: country.sol.toFixed(1), tone: 'pos' },
+                    { label: 'Literacy', value: fmtPct(country.literacy), tone: 'muted' },
+                  ],
+                }}
+              >
+                <span className="topbar-mini-stat">
+                  <PeopleMiniIcon />
+                  <span className="num">{fmtCompact(country.population)}</span>
+                </span>
+              </NestedTooltip>
+
+              <NestedTooltip
+                content={{
+                  title: 'Standard of Living',
+                  value: country.sol.toFixed(1),
+                  category: 'society',
+                  description:
+                    'Composite material wellbeing across social strata from real wages versus local commodity prices.',
+                  chart: {
+                    label: 'Standard of Living Trend',
+                    values: solSeries,
+                    color: '#599869',
+                    latest: country.sol.toFixed(1),
+                  },
+                  rows: [
+                    { label: 'Avg Market Access', value: fmtPct(country.avgMarketAccess), tone: country.avgMarketAccess >= 0.75 ? 'pos' : 'warn' },
+                    { label: 'Inflation', value: fmtPct(country.inflation), tone: country.inflation > 0.05 ? 'neg' : 'muted' },
+                  ],
+                  termKeys: ['sol', 'radicals'],
+                }}
+              >
+                <span className="topbar-mini-stat">
+                  <HearthMiniIcon />
+                  <span className="num">{country.sol.toFixed(1)}</span>
+                </span>
+              </NestedTooltip>
+
+              <NestedTooltip
+                content={{
+                  title: 'National Literacy',
+                  value: fmtPct(country.literacy),
+                  category: 'science',
+                  description:
+                    'Share of literate citizens able to staff skilled workshops, universities, and meritocratic ministries.',
+                  chart: {
+                    label: 'Literacy Progress (%)',
+                    values: litSeries,
+                    color: '#3f8f96',
+                    latest: fmtPct(country.literacy),
+                  },
+                  rows: [
+                    { label: 'Innovation / mo', value: `+${country.innovation.toFixed(2)}`, tone: 'pos' },
+                  ],
+                  termKeys: ['literacy', 'qual_ratio'],
+                }}
+              >
+                <span className="topbar-mini-stat">
+                  <BookMiniIcon />
+                  <span className="num">{fmtPct(country.literacy)}</span>
+                </span>
+              </NestedTooltip>
+
+              <NestedTooltip
+                content={{
+                  title: 'Sovereign Authority & Prestige',
+                  value: String(Math.round(country.authority)),
+                  category: 'politics',
+                  description:
+                    'Authority empowers provincial decrees and consumption taxes; Prestige determines your diplomatic rank in Europe.',
+                  chart: {
+                    label: 'Authority Trend',
+                    values: authSeries,
+                    color: '#8a639d',
+                    latest: String(Math.round(country.authority)),
+                  },
+                  rows: [
+                    { label: 'Realm Prestige', value: `${Math.round(country.prestige)}`, tone: 'pos' },
+                    { label: 'Legitimacy', value: `${Math.round(country.legitimacy)} / 100`, tone: country.legitimacy >= 50 ? 'pos' : 'warn' },
+                  ],
+                  termKeys: ['legitimacy'],
+                }}
+              >
+                <span className="topbar-mini-stat kpi-hide-sm">
+                  <CrownMiniIcon />
+                  <span className="num">{Math.round(country.authority)}</span>
+                </span>
+              </NestedTooltip>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Far-Right: Clean Era Pill, Ornate Sculpted Menu Medallion & Curved Time Telegraph */}
+      <div className="topbar-group topbar-right-cluster">
+        {country && (
+          <NestedTooltip
+            content={{
+              title: `Technology Era ${techEra.level}`,
+              value:
+                techEra.level < TECH_ERAS.length - 1
+                  ? `${Math.round(Math.max(0, Math.min(1, country.techProgress)) * 100)}%`
+                  : 'MAX',
+              category: 'science',
+              description:
+                techEra.level < TECH_ERAS.length - 1
+                  ? 'Progress toward the next technology era. Click to open the Technology Tree (F8).'
+                  : 'Highest era unlocked. Click to open the Technology Tree (F8).',
+              rows: [
+                { label: 'Innovation / mo', value: `+${country.innovation.toFixed(2)}`, tone: 'pos' },
+                { label: 'Historical Year', value: String(techEra.yearHint), tone: 'muted' },
+              ],
+            }}
+          >
+            <button
+              type="button"
+              className="era-badge kpi-hide-md"
+              onClick={() => setActiveDrawer('tech', true)}
+            >
+              <span>Era {techEra.level}</span>
+              <span className="era-year-hint">· {techEra.yearHint}</span>
+            </button>
+          </NestedTooltip>
+        )}
+
+        <button
+          type="button"
+          className={`topbar-minister-btn ${autoCount > 0 ? 'is-on' : ''}`}
+          onClick={onOpenMinisters}
+          title="Ministers (AI Auto) — delegate domains to your cabinet"
+          aria-label="Open Minister Delegation"
+        >
+          <MinisterIcon />
+          <span>Ministers</span>
+          <span className="topbar-minister-state">{autoCount > 0 ? `AI ×${autoCount}` : 'Manual'}</span>
+        </button>
+
+        <button
+          type="button"
+          className="topbar-menu-medallion"
+          data-skin={activeSkin}
+          onClick={onOpenMenu}
+          title="Campaign Menu — Save, Load, Sound, Era Craft Skin & Tag Switch (Esc / Tab)"
+          aria-label="Open Campaign Menu"
+        >
+          <OrnateMenuEmblem activeSkin={activeSkin} />
+        </button>
+
+        <TimeTelegraph
+          dateLabel={dateLabel}
+          eraLevel={techEra.level}
+          paused={clock.paused}
+          speed={clock.speed}
+          activeSkin={activeSkin}
+        />
+      </div>
+    </header>
+  );
+});

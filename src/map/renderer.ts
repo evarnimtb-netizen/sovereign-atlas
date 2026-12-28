@@ -1,0 +1,2164 @@
+import { geoInterpolate, type GeoProjection } from 'd3-geo';
+import type { LineString } from 'geojson';
+import type {
+  EuropeGraphData,
+  EuropeLocationsData,
+  GraphEdge,
+  LocationNode,
+  StateNode,
+} from '../types/map.ts';
+import type { BookmarkId, MapMode, WarRoomView } from '../types/sim.ts';
+import { ArmyRenderer, type CompactCountryMilitary } from './armyRenderer.ts';
+import {
+  getBookmarkCountries,
+  getBookmarkEndowments,
+  resolveStateOwnerKey,
+} from '../data/scenario1836.ts';
+import {
+  buildCurvedRealmLabels,
+  drawCurvedRealmLabels,
+  type CurvedRealmLabel,
+} from './curvedLabels.ts';
+import { CityRenderer } from './cityRenderer.ts';
+import { CountrysideRenderer } from './countrysideRenderer.ts';
+import { GlobeCamera } from './globeCamera.ts';
+import { RiverRenderer } from './riverRenderer.ts';
+import { TransportRenderer, type BakedRoadCorridor } from './transportRenderer.ts';
+import {
+  computeInitialMetric,
+  getCountryById,
+  getCountryIdByKey,
+  getCountryRgbTuple,
+  getStateFillRgb,
+  normalizeMapMode,
+  sampleLensRoiColor,
+  setActiveBookmarkCountries,
+  type GlobeMapMode,
+} from './mapModes.ts';
+import {
+  LocationPickBuffer,
+  parseEgmMesh,
+  parseTerrainPack,
+  parseWcmMesh,
+  type TerrainPackData,
+} from './pickBuffer.ts';
+import { WebGLGlobe } from './webglGlobe.ts';
+
+interface PrecomputedArc {
+  fromId: number;
+  toId: number;
+  volume: number;
+  kind: number; // 0 = trade route, 1 = re-export, 2 = blockade / theater
+  line: LineString;
+}
+
+interface LabelCandidate {
+  text: string;
+  subText?: string;
+  x: number;
+  y: number;
+  priority: number;
+  kind: 'capital' | 'majorCity' | 'selected' | 'subLoc';
+  alpha: number;
+  color?: string;
+  isCityState?: boolean;
+}
+
+const DEG2RAD = Math.PI / 180;
+
+function hexToRgbTuple(hex: string): [number, number, number] {
+  const n = parseInt(hex.replace('#', ''), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/** Raw normalized land elevation `elev = max(0, h - seaNorm)` in [0..1] from ETM1. */
+function sampleTerrainRawElevFromPack(
+  terrain: TerrainPackData,
+  lon: number,
+  lat: number,
+): number {
+  const lonSpan = terrain.maxLon - terrain.minLon;
+  const latSpan = terrain.maxLat - terrain.minLat;
+  if (lonSpan <= 0 || latSpan <= 0) return 0;
+  if (
+    lon < terrain.minLon ||
+    lon > terrain.maxLon ||
+    lat < terrain.minLat ||
+    lat > terrain.maxLat
+  ) {
+    return 0;
+  }
+  const u = Math.max(0, Math.min(1, (lon - terrain.minLon) / lonSpan));
+  const v = Math.max(0, Math.min(1, (terrain.maxLat - lat) / latSpan));
+  const px = Math.min(terrain.width - 1, Math.max(0, Math.floor(u * (terrain.width - 1))));
+  const py = Math.min(terrain.height - 1, Math.max(0, Math.floor(v * (terrain.height - 1))));
+  const h = terrain.rgba[(py * terrain.width + px) * 4] / 255;
+  return Math.max(0, h - terrain.seaLevel / 255);
+}
+
+/** Exact CPU bilinear mirror of LOCATIONS_VS elevation factor: pow(elev, 0.92) * coastGate. */
+function sampleTerrainElevFactorFromPack(
+  terrain: TerrainPackData,
+  lon: number,
+  lat: number,
+): number {
+  const lonSpan = terrain.maxLon - terrain.minLon;
+  const latSpan = terrain.maxLat - terrain.minLat;
+  if (lonSpan <= 0 || latSpan <= 0) return 0;
+  if (
+    lon < terrain.minLon ||
+    lon > terrain.maxLon ||
+    lat < terrain.minLat ||
+    lat > terrain.maxLat
+  ) {
+    return 0;
+  }
+
+  const u = Math.max(0, Math.min(1, (lon - terrain.minLon) / lonSpan));
+  const v = Math.max(0, Math.min(1, (terrain.maxLat - lat) / latSpan));
+  const fx = u * (terrain.width - 1);
+  const fy = v * (terrain.height - 1);
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const x1 = Math.min(terrain.width - 1, x0 + 1);
+  const y1 = Math.min(terrain.height - 1, y0 + 1);
+  const tx = fx - x0;
+  const ty = fy - y0;
+
+  const rgba = terrain.rgba;
+  const w = terrain.width;
+  const h00 = rgba[(y0 * w + x0) * 4];
+  const h10 = rgba[(y0 * w + x1) * 4];
+  const h01 = rgba[(y1 * w + x0) * 4];
+  const h11 = rgba[(y1 * w + x1) * 4];
+  const h0 = h00 + (h10 - h00) * tx;
+  const h1 = h01 + (h11 - h01) * tx;
+  const h = (h0 + (h1 - h0) * ty) / 255;
+  const seaNorm = terrain.seaLevel / 255;
+  const elev = Math.max(0, h - seaNorm);
+  if (elev <= 0.02) return 0;
+  const coastGate = smoothstep(0.02, 0.14, elev);
+  return Math.pow(Math.min(elev, 0.88), 0.86) * coastGate;
+}
+
+function sampleTerrainIsOcean(
+  terrain: TerrainPackData,
+  lon: number,
+  lat: number,
+): boolean | null {
+  if (
+    lon < terrain.minLon ||
+    lon > terrain.maxLon ||
+    lat < terrain.minLat ||
+    lat > terrain.maxLat
+  ) {
+    return null;
+  }
+  const lonSpan = terrain.maxLon - terrain.minLon;
+  const latSpan = terrain.maxLat - terrain.minLat;
+  if (lonSpan <= 0 || latSpan <= 0) return null;
+  const px = Math.min(
+    terrain.width - 1,
+    Math.max(0, Math.floor(((lon - terrain.minLon) / lonSpan) * terrain.width)),
+  );
+  const py = Math.min(
+    terrain.height - 1,
+    Math.max(0, Math.floor(((terrain.maxLat - lat) / latSpan) * terrain.height)),
+  );
+  const idx = (py * terrain.width + px) * 4;
+  return terrain.rgba[idx] <= terrain.seaLevel;
+}
+
+function buildArcLine(
+  from: StateNode,
+  to: StateNode,
+  fromAnchor?: { lon: number; lat: number } | null,
+  toAnchor?: { lon: number; lat: number } | null,
+): LineString {
+  const fromLon = fromAnchor ? fromAnchor.lon : from.lon;
+  const fromLat = fromAnchor ? fromAnchor.lat : from.lat;
+  const toLon = toAnchor ? toAnchor.lon : to.lon;
+  const toLat = toAnchor ? toAnchor.lat : to.lat;
+  const interp = geoInterpolate([fromLon, fromLat], [toLon, toLat]);
+  const coords: Array<[number, number]> = [];
+  const dx = from.centroid3d[0] - to.centroid3d[0];
+  const dy = from.centroid3d[1] - to.centroid3d[1];
+  const dz = from.centroid3d[2] - to.centroid3d[2];
+  const chord = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  const steps = Math.max(6, Math.min(24, Math.round(chord * 34)));
+  for (let i = 0; i <= steps; i++) {
+    const pt = interp(i / steps);
+    coords.push([pt[0], pt[1]]);
+  }
+  return { type: 'LineString', coordinates: coords };
+}
+
+function drawGoldStar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outerR: number,
+  innerR: number,
+): void {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const angle = -Math.PI * 0.5 + (i * Math.PI) / 5;
+    const x = cx + Math.cos(angle) * r;
+    const y = cy + Math.sin(angle) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#f2c96b';
+  ctx.fill();
+  ctx.strokeStyle = '#1c140e';
+  ctx.lineWidth = 1.25;
+  ctx.stroke();
+}
+
+export interface GlobeTelemetry {
+  fps: number;
+  zoomRatio: number;
+  zoomStage: 1 | 2 | 3;
+}
+
+export type AtmosphereMode = 'auto' | 'day' | 'dusk' | 'night';
+
+export interface GlobeRendererCallbacks {
+  onSelectState?: (stateId: number | null) => void;
+  onHoverState?: (stateId: number | null) => void;
+  onSelectLocation?: (locId: number | null, stateId: number | null) => void;
+  onHoverLocation?: (locId: number | null, stateId: number | null) => void;
+  onLensClickState?: (stateId: number) => void;
+  onFps?: (fps: number) => void;
+  onTelemetry?: (info: GlobeTelemetry) => void;
+  onReady?: () => void;
+}
+
+export interface GlobeRendererOptions extends GlobeRendererCallbacks {
+  mapBaseUrl?: string;
+  initialMode?: GlobeMapMode | MapMode;
+  initialBookmark?: BookmarkId;
+}
+
+/**
+ * v5 Hybrid WebGL2 + Living World Transparent Canvas 2D Overlay Globe Renderer:
+ *  - Bottom WebGL2 `<canvas>`: Imperator: Rome / Victoria 3 dual-zoom Float64 relief globe
+ *    (`europe-terrain.bin` ETM1 + `world-terrain.bin` WTM1 + `europe-globe-mesh.bin` EGM3)
+ *    with colored inner-border ribbons & crisp espresso frontiers.
+ *  - Top transparent Canvas 2D overlay: navigable rivers, built railway tracks,
+ *    player top-10 trade/war arcs (strictly gated to Market/War), Gold Capital Stars,
+ *    City-State harbor diamonds, HUGE curved Paradox serif country names, and crisp labels.
+ */
+export class GlobeRenderer {
+  private readonly overlayCanvas: HTMLCanvasElement;
+  private readonly ctx: CanvasRenderingContext2D;
+  private glCanvas: HTMLCanvasElement | null = null;
+  private glGlobe: WebGLGlobe | null = null;
+  private readonly camera: GlobeCamera;
+  private readonly dioramaProjection: GeoProjection;
+  private readonly projectLonLatFn: (lon: number, lat: number) => [number, number] | null;
+  private readonly elevationBoostFn: (lon: number, lat: number) => number;
+  private readonly callbacks: GlobeRendererCallbacks;
+  private readonly mapBaseUrl: string;
+
+  private europeTerrain: TerrainPackData | null = null;
+  private lastUploadedCityVersion = -1;
+  private lastUploadedRoadVersion = -1;
+  private countryGovernanceOverrides: Map<number, number> = new Map();
+
+  private dpr = 1;
+  private cssWidth = 1280;
+  private cssHeight = 720;
+
+  // Map data
+  private stateNodes: StateNode[] = [];
+  private graphEdges: GraphEdge[] = [];
+  private stateCentroids: Array<[number, number, number]> = [];
+  private stateById: Map<number, StateNode> = new Map();
+  private locations: LocationNode[] = [];
+  private locationById: Map<number, LocationNode> = new Map();
+  private riverRenderer: RiverRenderer | null = null;
+  private countrysideRenderer: CountrysideRenderer | null = null;
+  private transportRenderer: TransportRenderer | null = null;
+  private cityRenderer: CityRenderer | null = null;
+  private armyRenderer: ArmyRenderer | null = null;
+  private pendingWarRoom: WarRoomView | null = null;
+  private pendingCountriesMilitary: readonly CompactCountryMilitary[] | null = null;
+  private cityStateIds: number[] = [];
+  private capitalStateIds: Set<number> = new Set();
+  private curvedRealmLabels: CurvedRealmLabel[] = [];
+
+  // Era & development context for Victoria 3 procedural cities
+  private activeBookmark: BookmarkId = '1667';
+  private lastStateDevelopment: Float32Array | null = null;
+  private techLevel = 0;
+  private simYear = 1667;
+  private atmosphereMode: AtmosphereMode = 'day';
+  private currentAtmoPhase = 0;
+  private targetAtmoPhase = 0;
+  private lastEmittedZoomStage: 1 | 2 | 3 = 1;
+  private lastMeasuredFps = 60;
+  private startTimeMs = performance.now();
+
+  // Static Europe-cropped 2048×2048 Location picker
+  private picker: LocationPickBuffer | null = null;
+
+  // Simulation state fed by worker
+  private mode: GlobeMapMode = 'political';
+  private playerCountryId: number | null = null;
+  private owners: Int32Array = new Int32Array(0);
+  private ownersKeyHash = 0;
+  private metrics: Float32Array = new Float32Array(0);
+  private metricMin = 0;
+  private metricMax = 1;
+  private modeMetricsCache: Map<
+    GlobeMapMode,
+    { values: Float32Array; min: number; max: number }
+  > = new Map();
+  private paletteRgb: Uint8Array = new Uint8Array(0);
+
+  // Great-circle animated arcs & built railway tracks
+  private activeArcs: PrecomputedArc[] = [];
+  private railLines: LineString[] = [];
+  private arcGeomCache: Map<number, LineString> = new Map();
+  private arcPhase = 0;
+
+  // Live Action Lens overlay
+  private lensActive = false;
+  private lensScores: Float32Array | null = null;
+  private lensEligible: Uint8Array | null = null;
+  private lensLabel = '';
+  private lensMin = 0;
+  private lensMax = 1;
+
+  // Interaction state
+  private hoveredLocId: number | null = null;
+  private selectedLocId: number | null = null;
+  private hoveredStateId: number | null = null;
+  private selectedStateId: number | null = null;
+  private activePointerId: number | null = null;
+  private dragMode: 'none' | 'pan' | 'orbit' = 'none';
+  private lastRightUpMs = 0;
+  private suppressNextContextMenu = false;
+  private pointerDownX = 0;
+  private pointerDownY = 0;
+  private pointerLastX = 0;
+  private pointerLastY = 0;
+  private pointerLastTime = 0;
+  private pointerMovedDist = 0;
+  private hoverRafPending = false;
+  private lastHoverX = -1;
+  private lastHoverY = -1;
+
+  // Render loop & FPS tracking
+  private rafId: number | null = null;
+  private lastFrameTime = 0;
+  private lastIdleDrawMs = 0;
+  private fpsFrames = 0;
+  private fpsAccumMs = 0;
+  private lastFpsEmitMs = 0;
+  private sceneDirty = true;
+  private destroyed = false;
+  private ready = false;
+  private resizeObserver: ResizeObserver | null = null;
+
+  constructor(canvas: HTMLCanvasElement, options: GlobeRendererOptions = {}) {
+    this.overlayCanvas = canvas;
+    const ctx = canvas.getContext('2d', { alpha: true });
+    if (!ctx) {
+      throw new Error('Could not acquire 2D overlay context for GlobeRenderer');
+    }
+    this.ctx = ctx;
+    this.callbacks = options;
+    this.mapBaseUrl = (options.mapBaseUrl ?? '/maps').replace(/\/+$/, '');
+    this.mode = options.initialMode ? normalizeMapMode(options.initialMode) : 'political';
+    if (options.initialBookmark) {
+      this.activeBookmark = options.initialBookmark;
+      this.simYear = options.initialBookmark === '1836' ? 1836 : 1667;
+      this.techLevel = options.initialBookmark === '1836' ? 2 : 0;
+      setActiveBookmarkCountries(options.initialBookmark);
+    }
+
+    this.mountWebGLSibling();
+
+    this.camera = new GlobeCamera(1280, 720);
+    this.elevationBoostFn = (lon: number, lat: number) => this.sampleTerrainRadialBoost(lon, lat);
+    this.projectLonLatFn = (lon: number, lat: number) =>
+      this.camera.projectLonLat(lon, lat, this.sampleTerrainRadialBoost(lon, lat));
+    // Reusable zero-GC elevation-locked tilted diorama GeoProjection adapter
+    const adapter = ((pt: [number, number]) =>
+      this.projectLonLatFn(pt[0], pt[1])) as unknown as GeoProjection;
+    adapter.scale = (() => this.camera.getScale()) as unknown as GeoProjection['scale'];
+    adapter.translate = (() => [this.cssWidth * 0.5, this.cssHeight * 0.5] as [number, number]) as unknown as GeoProjection['translate'];
+    this.dioramaProjection = adapter;
+    this.measureCanvas(true);
+    this.attachEvents();
+  }
+
+  private mountWebGLSibling(): void {
+    const parent = this.overlayCanvas.parentElement;
+    if (!parent) return;
+
+    if (typeof getComputedStyle === 'function' && getComputedStyle(parent).position === 'static') {
+      parent.style.position = 'relative';
+    }
+
+    const glCanvas = document.createElement('canvas');
+    glCanvas.setAttribute('aria-hidden', 'true');
+    glCanvas.style.position = 'absolute';
+    glCanvas.style.inset = '0';
+    glCanvas.style.width = '100%';
+    glCanvas.style.height = '100%';
+    glCanvas.style.pointerEvents = 'none';
+    glCanvas.style.display = 'block';
+    glCanvas.style.zIndex = '0';
+
+    this.overlayCanvas.style.position = 'relative';
+    this.overlayCanvas.style.zIndex = '1';
+    this.overlayCanvas.style.background = 'transparent';
+
+    parent.insertBefore(glCanvas, this.overlayCanvas);
+    this.glCanvas = glCanvas;
+  }
+
+  async init(): Promise<void> {
+    if (this.destroyed) return;
+
+    const [egmRes, wcmRes, euTerRes, wdTerRes, graphRes, locsRes, roadsRes] = await Promise.all([
+      fetch(`${this.mapBaseUrl}/europe-globe-mesh.bin`),
+      fetch(`${this.mapBaseUrl}/world-context-mesh.bin`),
+      fetch(`${this.mapBaseUrl}/europe-terrain.bin`),
+      fetch(`${this.mapBaseUrl}/world-terrain.bin`),
+      fetch(`${this.mapBaseUrl}/europe-graph.json`),
+      fetch(`${this.mapBaseUrl}/europe-locations.json`),
+      fetch(`${this.mapBaseUrl}/europe-roads.json`).catch(() => null),
+    ]);
+
+    if (!egmRes.ok || !wcmRes.ok || !graphRes.ok || !locsRes.ok) {
+      throw new Error('Failed to load v5 WebGL2 globe assets from ' + this.mapBaseUrl);
+    }
+
+    const [egmBuf, wcmBuf, euTerBuf, wdTerBuf, graph, locsData, roadsData] = await Promise.all([
+      egmRes.arrayBuffer(),
+      wcmRes.arrayBuffer(),
+      euTerRes.ok ? euTerRes.arrayBuffer() : Promise.resolve(null),
+      wdTerRes.ok ? wdTerRes.arrayBuffer() : Promise.resolve(null),
+      graphRes.json() as Promise<EuropeGraphData>,
+      locsRes.json() as Promise<EuropeLocationsData>,
+      roadsRes && roadsRes.ok
+        ? (roadsRes.json() as Promise<{ version: number; corridors: BakedRoadCorridor[] }>).catch(
+            () => null,
+          )
+        : Promise.resolve(null),
+    ]);
+
+    if (this.destroyed) return;
+
+    const egm = parseEgmMesh(egmBuf);
+    const wcm = parseWcmMesh(wcmBuf);
+    const europeTerrain = euTerBuf ? parseTerrainPack(euTerBuf, 'ETM1') : null;
+    const worldTerrain = wdTerBuf ? parseTerrainPack(wdTerBuf, 'WTM1') : null;
+    this.europeTerrain = europeTerrain;
+
+    this.stateNodes = graph.states;
+    this.graphEdges = graph.edges;
+    this.stateCentroids = graph.states.map((s) => s.centroid3d);
+    this.stateById = new Map(graph.states.map((s) => [s.id, s]));
+    this.locations = locsData.locations;
+    this.locationById = new Map(locsData.locations.map((l) => [l.id, l]));
+    this.cityStateIds = graph.states.filter((s) => s.isCityState).map((s) => s.id);
+    this.paletteRgb = new Uint8Array(this.stateNodes.length * 3);
+
+    this.riverRenderer = new RiverRenderer(graph.rivers);
+    const oceanProbe: ((lon: number, lat: number) => boolean) | null =
+      europeTerrain || worldTerrain
+        ? (lon: number, lat: number): boolean => {
+            if (europeTerrain) {
+              const hit = sampleTerrainIsOcean(europeTerrain, lon, lat);
+              if (hit !== null) return hit;
+            }
+            if (worldTerrain) {
+              const hit = sampleTerrainIsOcean(worldTerrain, lon, lat);
+              if (hit !== null) return hit;
+            }
+            return false;
+          }
+        : null;
+    if (oceanProbe) {
+      this.riverRenderer.setOceanProbe(oceanProbe);
+    }
+
+    this.countrysideRenderer = new CountrysideRenderer(
+      this.stateNodes,
+      this.locations,
+      (lon: number, lat: number) =>
+        this.riverRenderer ? this.riverRenderer.isInsideLake(lon, lat) : false,
+    );
+    if (oceanProbe) {
+      this.countrysideRenderer.setOceanProbe(oceanProbe);
+    }
+
+    this.transportRenderer = new TransportRenderer(
+      this.stateNodes,
+      this.graphEdges,
+      this.riverRenderer,
+    );
+    if (oceanProbe) {
+      this.transportRenderer.setOceanProbe(oceanProbe);
+    }
+    if (europeTerrain) {
+      const euTer = europeTerrain;
+      const elevFactorProbe = (lon: number, lat: number): number =>
+        sampleTerrainElevFactorFromPack(euTer, lon, lat);
+      this.transportRenderer.setElevationFactorProbe(elevFactorProbe);
+      this.countrysideRenderer.setElevationFactorProbe(elevFactorProbe);
+    }
+    this.transportRenderer.setEra(this.techLevel, this.simYear);
+    if (this.railLines.length > 0) {
+      this.transportRenderer.setRailLines(this.railLines);
+    }
+
+    if (this.owners.length !== this.stateNodes.length) {
+      const initOwners = new Int32Array(this.stateNodes.length);
+      for (const s of this.stateNodes) {
+        const key = resolveStateOwnerKey(s.name, s.initialCountryId, this.activeBookmark);
+        initOwners[s.id] = getCountryIdByKey(key);
+      }
+      this.owners = initOwners;
+      this.ownersKeyHash = this.computeOwnersHash(initOwners);
+    }
+    if (!this.lastStateDevelopment || this.lastStateDevelopment.length !== this.stateNodes.length) {
+      this.lastStateDevelopment = this.computeBookmarkDevelopment(this.activeBookmark);
+    }
+
+    const cached = this.modeMetricsCache.get(this.mode);
+    if (cached && cached.values.length === this.stateNodes.length) {
+      this.metrics = cached.values.slice();
+      this.metricMin = cached.min;
+      this.metricMax = cached.max;
+    } else {
+      this.metrics = new Float32Array(this.stateNodes.length);
+      this.applyInitialMetricsForMode();
+    }
+
+    this.picker = new LocationPickBuffer(
+      egm,
+      europeTerrain
+        ? {
+            minLon: europeTerrain.minLon,
+            maxLon: europeTerrain.maxLon,
+            minLat: europeTerrain.minLat,
+            maxLat: europeTerrain.maxLat,
+          }
+        : undefined,
+    );
+
+    this.cityRenderer = new CityRenderer(
+      this.stateNodes,
+      this.locations,
+      this.picker,
+      this.riverRenderer,
+    );
+    if (oceanProbe) {
+      this.cityRenderer.setOceanProbe(oceanProbe);
+    }
+    if (europeTerrain) {
+      const euTer = europeTerrain;
+      this.cityRenderer.setElevationProbe((lon: number, lat: number) =>
+        sampleTerrainRawElevFromPack(euTer, lon, lat),
+      );
+    }
+
+    this.transportRenderer.setSettlementAnchors((stateId: number) =>
+      this.cityRenderer ? this.cityRenderer.getSettlementAnchor(stateId) : null,
+    );
+    if (roadsData && Array.isArray(roadsData.corridors) && roadsData.corridors.length > 0) {
+      this.transportRenderer.setBakedRoadCorridors(roadsData.corridors);
+      this.countrysideRenderer.setRoadCorridors(roadsData.corridors);
+    }
+
+    if (this.glCanvas) {
+      try {
+        const isLake = (lon: number, lat: number): boolean =>
+          this.riverRenderer ? this.riverRenderer.isInsideLake(lon, lat) : false;
+        this.glGlobe = new WebGLGlobe(
+          this.glCanvas,
+          egm,
+          wcm,
+          europeTerrain,
+          worldTerrain,
+          isLake,
+        );
+        this.glGlobe.resize(this.cssWidth, this.cssHeight, this.dpr);
+        this.glGlobe.updateOwnershipBorders(
+          this.owners,
+          this.stateCentroids,
+          getCountryRgbTuple,
+          this.picker,
+        );
+        if (this.riverRenderer) {
+          this.glGlobe.setRiverNetwork(this.riverRenderer.getGroundRiverPolylines());
+        }
+      } catch (err) {
+        console.warn('WebGL2 globe init failed; overlay-only fallback active:', err);
+        this.glGlobe = null;
+      }
+    }
+
+    this.recomputeCapitalStars();
+    this.cityRenderer.setCapitals(this.capitalStateIds);
+    this.armyRenderer = new ArmyRenderer(this.stateNodes, oceanProbe);
+    this.armyRenderer.setBookmark(this.activeBookmark);
+    this.armyRenderer.setEra(this.techLevel);
+    this.armyRenderer.setCapitals(this.capitalStateIds, this.owners);
+    if (this.pendingWarRoom || this.pendingCountriesMilitary) {
+      this.armyRenderer.setWarRoom(this.pendingWarRoom, this.pendingCountriesMilitary);
+    }
+    this.syncPoliticalFlags();
+    if (this.lastStateDevelopment) {
+      this.cityRenderer.setDevelopment(this.lastStateDevelopment, this.techLevel, this.simYear);
+      this.transportRenderer.setDevelopment(this.lastStateDevelopment);
+      this.countrysideRenderer.setDevelopment(this.lastStateDevelopment);
+    }
+    this.syncCityMeshes(true);
+    this.glGlobe?.setLocationProps(
+      this.locations.map((l) => ({
+        lon: l.lon,
+        lat: l.lat,
+        rgoGoodId: l.rgoGoodId,
+        coastal: l.coastal,
+        terrain: l.terrain,
+        seed: l.id,
+      })),
+    );
+    this.syncRoadMeshes(true);
+    this.curvedRealmLabels = buildCurvedRealmLabels(this.stateNodes, this.owners, this.graphEdges);
+    this.uploadPalette();
+
+    this.ready = true;
+    this.measureCanvas(false);
+    this.sceneDirty = true;
+    this.requestRender();
+    this.callbacks.onReady?.();
+  }
+
+  getLocationMeta(locId: number): LocationNode | null {
+    return this.locationById.get(locId) ?? null;
+  }
+
+  /** Computes immediate universal initial development per state from bookmark endowments & country seeds. */
+  private computeBookmarkDevelopment(bookmark: BookmarkId): Float32Array {
+    const n = this.stateNodes.length;
+    const dev = new Float32Array(n);
+    const countries = getBookmarkCountries(bookmark);
+    const endowments = getBookmarkEndowments(bookmark);
+
+    for (let i = 0; i < n; i++) {
+      const s = this.stateNodes[i];
+      const ownerId = this.owners[s.id] ?? getCountryIdByKey(resolveStateOwnerKey(s.name, s.initialCountryId, bookmark));
+      const cSeed = countries[ownerId];
+      const end = endowments[s.name];
+
+      let score = 0.6;
+      if (cSeed) {
+        score += cSeed.baseLiteracy * 1.6 + cSeed.techLevel * 0.55 + (cSeed.popScale - 1.0) * 0.7;
+      }
+      if (end) {
+        let totalLevels = 0;
+        for (let b = 0; b < end.buildings.length; b++) {
+          totalLevels += end.buildings[b].level * (1 + (end.buildings[b].pm ?? 0) * 0.35);
+        }
+        score +=
+          (end.literacy ?? 0.35) * 1.4 +
+          ((end.popMult ?? 1.0) - 1.0) * 0.9 +
+          totalLevels * 0.14;
+      }
+      if (s.isCityState) score += 1.5;
+      if (s.coastal) score += s.harborQuality * 0.75;
+      if (s.riverId) score += 0.35;
+      dev[s.id] = Math.max(0.2, score);
+    }
+    return dev;
+  }
+
+  /**
+   * Switches active bookmark (`1667` / `1836`) live on the globe:
+   * immediately updates 283 state owners, borders, country labels, development-scaled 3D cities,
+   * road tiers, and fluttering regime flags in < 10 ms even before WASM finishes re-init.
+   */
+  setBookmark(bookmark: BookmarkId): void {
+    this.activeBookmark = bookmark;
+    setActiveBookmarkCountries(bookmark);
+    this.simYear = bookmark === '1836' ? 1836 : 1667;
+    this.techLevel = bookmark === '1836' ? 2 : 0;
+    if (this.ready && this.stateNodes.length > 0) {
+      const nextOwners = new Int32Array(this.stateNodes.length);
+      for (let i = 0; i < this.stateNodes.length; i++) {
+        const s = this.stateNodes[i];
+        const key = resolveStateOwnerKey(s.name, s.initialCountryId, bookmark);
+        nextOwners[s.id] = getCountryIdByKey(key);
+      }
+      this.owners = nextOwners;
+      this.ownersKeyHash = this.computeOwnersHash(nextOwners);
+      this.lastStateDevelopment = this.computeBookmarkDevelopment(bookmark);
+      this.modeMetricsCache.clear();
+      this.applyInitialMetricsForMode();
+
+      this.recomputeCapitalStars();
+      this.cityRenderer?.setCapitals(this.capitalStateIds);
+      this.armyRenderer?.setBookmark(bookmark);
+      this.armyRenderer?.setEra(this.techLevel);
+      this.armyRenderer?.setCapitals(this.capitalStateIds, this.owners);
+      this.countryGovernanceOverrides.clear();
+      this.syncPoliticalFlags();
+      this.cityRenderer?.setDevelopment(this.lastStateDevelopment, this.techLevel, this.simYear);
+      this.transportRenderer?.setEra(this.techLevel, this.simYear);
+      this.transportRenderer?.setDevelopment(this.lastStateDevelopment);
+      this.countrysideRenderer?.setDevelopment(this.lastStateDevelopment);
+      this.syncCityMeshes(true);
+      this.syncRoadMeshes(true);
+      this.curvedRealmLabels = buildCurvedRealmLabels(this.stateNodes, this.owners, this.graphEdges);
+      this.glGlobe?.updateOwnershipBorders(
+        this.owners,
+        this.stateCentroids,
+        getCountryRgbTuple,
+        this.picker,
+      );
+      this.uploadPalette();
+    }
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  /** Updates era & calendar year so procedural Victoria 3 cities, bridges & locomotives evolve. */
+  setEraContext(techLevel: number, year: number): void {
+    if (techLevel === this.techLevel && year === this.simYear) return;
+    this.techLevel = techLevel;
+    this.simYear = year;
+    this.cityRenderer?.setDevelopment(this.lastStateDevelopment, this.techLevel, this.simYear);
+    this.transportRenderer?.setEra(this.techLevel, this.simYear);
+    this.armyRenderer?.setEra(this.techLevel);
+    this.syncCityMeshes(false);
+    this.syncRoadMeshes(false);
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  /** Updates visible built railway tracks `[fromStateId, toStateId, ...]` rendered on the globe. */
+  setRailEdges(edges: Float32Array | null): void {
+    this.railLines = [];
+    if (edges && edges.length >= 2 && this.stateById.size > 0) {
+      const count = Math.floor(edges.length / 2);
+      const seen = new Set<number>();
+      for (let i = 0; i < count; i++) {
+        const a = Math.round(edges[i * 2]);
+        const b = Math.round(edges[i * 2 + 1]);
+        if (a === b) continue;
+        const lo = a < b ? a : b;
+        const hi = a < b ? b : a;
+        const key = (lo << 10) | hi;
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        const sA = this.stateById.get(lo);
+        const sB = this.stateById.get(hi);
+        if (!sA || !sB) continue;
+
+        const railKey = key | (1 << 21);
+        let line = this.arcGeomCache.get(railKey);
+        if (!line) {
+          const ancA = this.cityRenderer?.getSettlementAnchor(lo) ?? null;
+          const ancB = this.cityRenderer?.getSettlementAnchor(hi) ?? null;
+          line = buildArcLine(sA, sB, ancA, ancB);
+          this.arcGeomCache.set(railKey, line);
+        }
+        this.railLines.push(line);
+      }
+    }
+    this.transportRenderer?.setRailLines(this.railLines);
+    this.syncRoadMeshes(false);
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  setMapMode(mode: GlobeMapMode | MapMode | number): void {
+    const next = normalizeMapMode(mode);
+    if (next === this.mode) return;
+    this.mode = next;
+    const cached = this.modeMetricsCache.get(next);
+    if (cached && cached.values.length === this.stateNodes.length) {
+      this.metrics = cached.values.slice();
+      this.metricMin = cached.min;
+      this.metricMax = cached.max;
+    } else if (this.stateNodes.length > 0) {
+      if (this.metrics.length !== this.stateNodes.length) {
+        this.metrics = new Float32Array(this.stateNodes.length);
+      }
+      this.applyInitialMetricsForMode();
+    }
+    if (this.ready) this.uploadPalette();
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  getMapMode(): GlobeMapMode {
+    return this.mode;
+  }
+
+  /** Sets optional Day / Dusk / Night atmospheric color-grading mode (0=day, 0.5=dusk, 1=night). */
+  setAtmosphereMode(mode: AtmosphereMode, autoPhase?: number): void {
+    this.atmosphereMode = mode;
+    if (mode === 'day') {
+      this.targetAtmoPhase = 0;
+    } else if (mode === 'dusk') {
+      this.targetAtmoPhase = 0.5;
+    } else if (mode === 'night') {
+      this.targetAtmoPhase = 1.0;
+    } else {
+      this.targetAtmoPhase =
+        autoPhase !== undefined && Number.isFinite(autoPhase)
+          ? Math.max(0, Math.min(1, autoPhase))
+          : 0;
+    }
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  getAtmosphereMode(): AtmosphereMode {
+    return this.atmosphereMode;
+  }
+
+  setPlayerCountry(countryId: number | null): void {
+    const next = countryId !== null && countryId >= 0 ? countryId : null;
+    if (next === this.playerCountryId) return;
+    this.playerCountryId = next;
+    if (this.mode === 'diplomatic' && this.ready && !this.modeMetricsCache.has('diplomatic')) {
+      this.applyInitialMetricsForMode();
+      this.uploadPalette();
+    }
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  setData(
+    owners: Int32Array | ArrayLike<number>,
+    metrics: Float32Array | ArrayLike<number> | null,
+    arcs?: Float32Array | null,
+    arcCount?: number,
+    stateDevelopment?: Float32Array | null,
+  ): void {
+    const n = this.stateNodes.length || owners.length;
+    if (n > 0 && owners.length >= n) {
+      if (this.owners.length !== n) {
+        this.owners = new Int32Array(n);
+      }
+      let nextHash = 2166136261 >>> 0;
+      for (let i = 0; i < n; i++) {
+        const v = owners[i] | 0;
+        this.owners[i] = v;
+        nextHash = Math.imul(nextHash ^ v, 16777619) >>> 0;
+      }
+      if (nextHash !== this.ownersKeyHash) {
+        this.ownersKeyHash = nextHash;
+        if (this.ready) {
+          this.glGlobe?.updateOwnershipBorders(
+            this.owners,
+            this.stateCentroids,
+            getCountryRgbTuple,
+            this.picker,
+          );
+          this.recomputeCapitalStars();
+          this.cityRenderer?.setCapitals(this.capitalStateIds);
+          this.armyRenderer?.setCapitals(this.capitalStateIds, this.owners);
+          this.syncPoliticalFlags();
+          this.curvedRealmLabels = buildCurvedRealmLabels(this.stateNodes, this.owners, this.graphEdges);
+        }
+      }
+    }
+
+    if (stateDevelopment && stateDevelopment.length > 0) {
+      this.lastStateDevelopment = stateDevelopment.slice();
+      this.cityRenderer?.setDevelopment(this.lastStateDevelopment, this.techLevel, this.simYear);
+      this.transportRenderer?.setDevelopment(this.lastStateDevelopment);
+      this.countrysideRenderer?.setDevelopment(this.lastStateDevelopment);
+    }
+    this.syncCityMeshes(false);
+    this.syncRoadMeshes(false);
+
+    if (metrics && metrics.length >= n && n > 0) {
+      if (this.metrics.length !== n) {
+        this.metrics = new Float32Array(n);
+      }
+      let minV = Infinity;
+      let maxV = -Infinity;
+      let anyFinite = false;
+      for (let i = 0; i < n; i++) {
+        const val = Number(metrics[i]);
+        if (Number.isFinite(val)) {
+          this.metrics[i] = val;
+          if (val < minV) minV = val;
+          if (val > maxV) maxV = val;
+          anyFinite = true;
+        } else {
+          this.metrics[i] = 0;
+        }
+      }
+      if (anyFinite) {
+        this.metricMin = minV;
+        this.metricMax = maxV;
+        this.modeMetricsCache.set(this.mode, {
+          values: this.metrics.slice(),
+          min: minV,
+          max: maxV,
+        });
+      }
+    }
+
+    if (arcs !== undefined) {
+      this.updateArcs(arcs, arcCount);
+    }
+
+    if (this.ready) this.uploadPalette();
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  setSelectedState(stateId: number | null): void {
+    const normalized = stateId !== null && stateId >= 0 ? stateId : null;
+    if (normalized === this.selectedStateId) return;
+    this.selectedStateId = normalized;
+    if (normalized === null) {
+      this.selectedLocId = null;
+    } else if (this.selectedLocId !== null) {
+      const loc = this.locationById.get(this.selectedLocId);
+      if (!loc || loc.stateId !== normalized) {
+        this.selectedLocId = null;
+      }
+    }
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  setLensOverlay(
+    scores: Float32Array | null,
+    eligible: Uint8Array | null,
+    active: boolean,
+    label?: string,
+  ): void {
+    this.lensActive = Boolean(active);
+    this.lensScores = scores ? scores.slice() : null;
+    this.lensEligible = eligible ? eligible.slice() : null;
+    this.lensLabel = label ?? '';
+
+    let minV = Infinity;
+    let maxV = -Infinity;
+    if (this.lensScores && this.lensEligible) {
+      const len = Math.min(this.lensScores.length, this.lensEligible.length);
+      for (let i = 0; i < len; i++) {
+        if (this.lensEligible[i] !== 1) continue;
+        const v = this.lensScores[i];
+        if (!Number.isFinite(v)) continue;
+        if (v < minV) minV = v;
+        if (v > maxV) maxV = v;
+      }
+    }
+    this.lensMin = Number.isFinite(minV) ? minV : 0;
+    this.lensMax = Number.isFinite(maxV) ? maxV : 1;
+
+    if (this.ready) this.uploadPalette();
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  focusEurope(): void {
+    this.camera.focusEurope(false);
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  focusGlobe(): void {
+    this.camera.focusGlobe(false);
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  flyTo(lon: number, lat: number, scale?: number): void {
+    this.camera.flyTo(lon, lat, scale, 700);
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  flyToState(stateId: number, zoomScale?: number): void {
+    const state = this.stateById.get(stateId);
+    if (!state) return;
+    const targetScale =
+      zoomScale ?? Math.max(this.camera.getEuropeScale() * 1.45, this.camera.getScale());
+    this.camera.flyTo(state.lon, state.lat, targetScale, 680);
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  resize(): void {
+    this.measureCanvas(false);
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    this.detachEvents();
+    this.glGlobe?.dispose();
+    this.glGlobe = null;
+    if (this.glCanvas?.parentElement) {
+      this.glCanvas.parentElement.removeChild(this.glCanvas);
+    }
+    this.glCanvas = null;
+    this.arcGeomCache.clear();
+  }
+
+  // ---- Internal helpers ----
+
+  private applyInitialMetricsForMode(): void {
+    let minV = Infinity;
+    let maxV = -Infinity;
+    for (let i = 0; i < this.stateNodes.length; i++) {
+      const v = computeInitialMetric(this.mode, this.stateNodes[i], this.playerCountryId);
+      this.metrics[i] = v;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+    this.metricMin = Number.isFinite(minV) ? minV : 0;
+    this.metricMax = Number.isFinite(maxV) ? maxV : 1;
+  }
+
+  private computeOwnersHash(owners: Int32Array): number {
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < owners.length; i++) {
+      h = Math.imul(h ^ (owners[i] | 0), 16777619) >>> 0;
+    }
+    return h;
+  }
+
+  private recomputeCapitalStars(): void {
+    const caps = new Set<number>();
+    const ownedFirst = new Map<number, number>();
+    for (let i = 0; i < this.stateNodes.length; i++) {
+      const s = this.stateNodes[i];
+      const ownerId = this.owners[i] ?? 0;
+      const seed = getCountryById(ownerId);
+      if (seed && s.name === seed.capitalHubName) {
+        caps.add(s.id);
+      }
+      if (!ownedFirst.has(ownerId)) {
+        ownedFirst.set(ownerId, s.id);
+      }
+    }
+    // Fallback if a country's historic capital was annexed: pick its first owned state
+    for (const [ownerId, firstId] of ownedFirst.entries()) {
+      let hasCap = false;
+      for (const cid of caps) {
+        if ((this.owners[cid] ?? -1) === ownerId) {
+          hasCap = true;
+          break;
+        }
+      }
+      if (!hasCap) caps.add(firstId);
+    }
+    this.capitalStateIds = caps;
+  }
+
+  private uploadPalette(): void {
+    const n = this.stateNodes.length;
+    if (n === 0) return;
+    if (this.paletteRgb.length !== n * 3) {
+      this.paletteRgb = new Uint8Array(n * 3);
+    }
+    const lensSpan = Math.max(1e-4, this.lensMax - this.lensMin);
+
+    for (let i = 0; i < n; i++) {
+      let rgb: [number, number, number];
+      if (this.lensActive && this.lensEligible) {
+        if (this.lensEligible[i] === 1) {
+          const rawScore = this.lensScores ? this.lensScores[i] ?? 0 : 0.5;
+          const norm =
+            this.lensMin >= 0 && this.lensMax <= 1.05
+              ? rawScore
+              : (rawScore - this.lensMin) / lensSpan;
+          rgb = hexToRgbTuple(sampleLensRoiColor(norm));
+        } else {
+          rgb = [33, 40, 50];
+        }
+      } else {
+        rgb = getStateFillRgb({
+          mode: this.mode,
+          stateId: i,
+          ownerId: this.owners[i] ?? 0,
+          metric: this.metrics[i] ?? 0,
+          metricMin: this.metricMin,
+          metricMax: this.metricMax,
+          state: this.stateNodes[i],
+        });
+      }
+      const o = i * 3;
+      this.paletteRgb[o] = rgb[0];
+      this.paletteRgb[o + 1] = rgb[1];
+      this.paletteRgb[o + 2] = rgb[2];
+    }
+
+    this.glGlobe?.updateStatePalette(this.paletteRgb);
+  }
+
+  private updateArcs(arcs: Float32Array | null, arcCount?: number): void {
+    this.activeArcs = [];
+    if (!arcs || arcs.length < 3 || this.stateById.size === 0) return;
+
+    const stride =
+      arcCount !== undefined && arcCount > 0 && arcs.length >= arcCount * 4 ? 4 : 3;
+    const count =
+      arcCount !== undefined && arcCount > 0
+        ? Math.min(arcCount, Math.floor(arcs.length / stride))
+        : Math.floor(arcs.length / stride);
+
+    const maxRenderArcs = 96;
+    const limit = Math.min(count, maxRenderArcs);
+
+    for (let i = 0; i < limit; i++) {
+      const base = i * stride;
+      const fromId = Math.round(arcs[base]);
+      const toId = Math.round(arcs[base + 1]);
+      const volume = arcs[base + 2];
+      const kind = stride === 4 ? Math.round(arcs[base + 3]) : 0;
+
+      if (fromId === toId || !Number.isFinite(volume) || volume <= 0.01) continue;
+      const fromState = this.stateById.get(fromId);
+      const toState = this.stateById.get(toId);
+      if (!fromState || !toState) continue;
+
+      const cacheKey = (fromId << 10) | toId;
+      let line = this.arcGeomCache.get(cacheKey);
+      if (!line) {
+        line = buildArcLine(fromState, toState);
+        this.arcGeomCache.set(cacheKey, line);
+      }
+      this.activeArcs.push({ fromId, toId, volume, kind, line });
+    }
+  }
+
+  private measureCanvas(resetToEurope: boolean): void {
+    const parent = this.overlayCanvas.parentElement;
+    const rect = parent
+      ? parent.getBoundingClientRect()
+      : this.overlayCanvas.getBoundingClientRect();
+    const w = Math.max(120, Math.round(rect.width || window.innerWidth));
+    const h = Math.max(120, Math.round(rect.height || window.innerHeight));
+    const nextDpr = Math.min(1.5, window.devicePixelRatio || 1);
+
+    if (w !== this.cssWidth || h !== this.cssHeight || nextDpr !== this.dpr || resetToEurope) {
+      this.cssWidth = w;
+      this.cssHeight = h;
+      this.dpr = nextDpr;
+      this.overlayCanvas.width = Math.max(1, Math.round(w * nextDpr));
+      this.overlayCanvas.height = Math.max(1, Math.round(h * nextDpr));
+      this.overlayCanvas.style.width = '100%';
+      this.overlayCanvas.style.height = '100%';
+      this.glGlobe?.resize(w, h, nextDpr);
+      if (!this.glGlobe && this.glCanvas) {
+        this.glCanvas.width = Math.max(1, Math.round(w * nextDpr));
+        this.glCanvas.height = Math.max(1, Math.round(h * nextDpr));
+      }
+      this.camera.setViewport(w, h, resetToEurope);
+    }
+  }
+
+  private pointerToLocal(e: { clientX: number; clientY: number }): [number, number] {
+    const rect = this.overlayCanvas.getBoundingClientRect();
+    const rw = rect.width;
+    const rh = rect.height;
+    if (rw > 0 && rh > 0) {
+      const nextDpr = Math.min(1.5, window.devicePixelRatio || 1);
+      if (
+        Math.round(rw) !== this.cssWidth ||
+        Math.round(rh) !== this.cssHeight ||
+        nextDpr !== this.dpr
+      ) {
+        this.measureCanvas(false);
+      }
+      return [
+        ((e.clientX - rect.left) / rw) * this.cssWidth,
+        ((e.clientY - rect.top) / rh) * this.cssHeight,
+      ];
+    }
+    return [e.clientX - rect.left, e.clientY - rect.top];
+  }
+
+  private readonly onWindowResize = (): void => {
+    if (!this.destroyed) this.resize();
+  };
+
+  // ---- Input event wiring ----
+
+  private readonly onPointerDown = (e: PointerEvent): void => {
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
+    const isOrbit = e.button === 2 || (e.button === 0 && e.shiftKey);
+    this.activePointerId = e.pointerId;
+    this.dragMode = isOrbit ? 'orbit' : 'pan';
+    this.overlayCanvas.setPointerCapture(e.pointerId);
+    const [x, y] = this.pointerToLocal(e);
+    this.pointerDownX = x;
+    this.pointerDownY = y;
+    this.pointerLastX = x;
+    this.pointerLastY = y;
+    this.pointerLastTime = performance.now();
+    this.pointerMovedDist = 0;
+    if (isOrbit) {
+      this.camera.beginOrbit();
+      this.overlayCanvas.style.cursor = 'move';
+    } else {
+      this.camera.beginDrag();
+      this.overlayCanvas.style.cursor = 'grabbing';
+    }
+  };
+
+  private readonly onPointerMove = (e: PointerEvent): void => {
+    const [x, y] = this.pointerToLocal(e);
+
+    if (this.activePointerId === e.pointerId) {
+      const now = performance.now();
+      const dt = (now - this.pointerLastTime) / 1000;
+      const dx = x - this.pointerLastX;
+      const dy = y - this.pointerLastY;
+      this.pointerMovedDist += Math.hypot(dx, dy);
+      this.pointerLastX = x;
+      this.pointerLastY = y;
+      this.pointerLastTime = now;
+
+      if (this.dragMode === 'orbit') {
+        this.camera.orbitBy(dx, dy, dt);
+      } else {
+        this.camera.dragBy(dx, dy, dt);
+      }
+      this.sceneDirty = true;
+      this.requestRender();
+      return;
+    }
+
+    this.lastHoverX = x;
+    this.lastHoverY = y;
+    if (!this.hoverRafPending) {
+      this.hoverRafPending = true;
+      requestAnimationFrame(() => {
+        this.hoverRafPending = false;
+        if (this.destroyed || this.activePointerId !== null) return;
+        this.updateHover(this.lastHoverX, this.lastHoverY);
+      });
+    }
+  };
+
+  private readonly onPointerUp = (e: PointerEvent): void => {
+    if (this.activePointerId !== e.pointerId) return;
+    const [x, y] = this.pointerToLocal(e);
+    const mode = this.dragMode;
+
+    if (this.overlayCanvas.hasPointerCapture(e.pointerId)) {
+      this.overlayCanvas.releasePointerCapture(e.pointerId);
+    }
+    this.activePointerId = null;
+    this.dragMode = 'none';
+    this.overlayCanvas.style.cursor = 'grab';
+
+    if (mode === 'orbit') {
+      this.camera.endOrbit();
+      if (this.pointerMovedDist > 4) {
+        this.suppressNextContextMenu = true;
+      } else if (e.button === 2) {
+        const now = performance.now();
+        if (now - this.lastRightUpMs < 360) {
+          this.suppressNextContextMenu = true;
+          this.camera.resetOrientation();
+          this.sceneDirty = true;
+        }
+        this.lastRightUpMs = now;
+      }
+      this.requestRender();
+      return;
+    }
+
+    this.camera.endDrag();
+
+    if (this.pointerMovedDist < 5 && Math.hypot(x - this.pointerDownX, y - this.pointerDownY) < 6) {
+      const picked = this.pickAt(x, y);
+      const locId = picked?.locationId ?? null;
+      const stateId = picked?.stateId ?? null;
+
+      if (
+        this.lensActive &&
+        stateId !== null &&
+        this.lensEligible &&
+        this.lensEligible[stateId] === 1 &&
+        this.callbacks.onLensClickState
+      ) {
+        this.callbacks.onLensClickState(stateId);
+        this.sceneDirty = true;
+        this.requestRender();
+      } else {
+        this.selectedLocId = locId;
+        this.setSelectedState(stateId);
+        this.callbacks.onSelectLocation?.(locId, stateId);
+        this.callbacks.onSelectState?.(stateId);
+      }
+    } else {
+      this.requestRender();
+    }
+  };
+
+  private readonly onContextMenu = (e: MouseEvent): void => {
+    if (this.suppressNextContextMenu || this.dragMode === 'orbit') {
+      e.preventDefault();
+      this.suppressNextContextMenu = false;
+    }
+  };
+
+  private readonly onKeyDown = (e: KeyboardEvent): void => {
+    if (e.key !== 'Home') return;
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')
+    ) {
+      return;
+    }
+    this.camera.resetOrientation();
+    this.sceneDirty = true;
+    this.requestRender();
+  };
+
+  private readonly onPointerLeave = (): void => {
+    if (
+      this.activePointerId === null &&
+      (this.hoveredStateId !== null || this.hoveredLocId !== null)
+    ) {
+      this.hoveredStateId = null;
+      this.hoveredLocId = null;
+      this.callbacks.onHoverLocation?.(null, null);
+      this.callbacks.onHoverState?.(null);
+      this.sceneDirty = true;
+      this.requestRender();
+    }
+  };
+
+  private readonly onWheel = (e: WheelEvent): void => {
+    e.preventDefault();
+    const [x, y] = this.pointerToLocal(e);
+    let dy = e.deltaY;
+    if (e.deltaMode === 1) dy *= 28;
+    else if (e.deltaMode === 2) dy *= 280;
+    this.camera.zoomAt(x, y, dy);
+    this.sceneDirty = true;
+    this.requestRender();
+  };
+
+  private readonly onDoubleClick = (e: MouseEvent): void => {
+    const [x, y] = this.pointerToLocal(e);
+    const picked = this.pickAt(x, y);
+    if (picked !== null) {
+      const loc = this.locationById.get(picked.locationId);
+      if (loc) {
+        this.flyTo(
+          loc.lon,
+          loc.lat,
+          Math.max(this.camera.getEuropeScale() * 1.9, this.camera.getScale()),
+        );
+      } else {
+        this.flyToState(picked.stateId);
+      }
+      this.selectedLocId = picked.locationId;
+      this.setSelectedState(picked.stateId);
+      this.callbacks.onSelectLocation?.(picked.locationId, picked.stateId);
+      this.callbacks.onSelectState?.(picked.stateId);
+    }
+  };
+
+  private attachEvents(): void {
+    this.overlayCanvas.style.cursor = 'grab';
+    this.overlayCanvas.style.touchAction = 'none';
+    this.overlayCanvas.addEventListener('pointerdown', this.onPointerDown);
+    window.addEventListener('pointermove', this.onPointerMove);
+    window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('pointercancel', this.onPointerUp);
+    this.overlayCanvas.addEventListener('pointerleave', this.onPointerLeave);
+    this.overlayCanvas.addEventListener('wheel', this.onWheel, { passive: false });
+    this.overlayCanvas.addEventListener('dblclick', this.onDoubleClick);
+    this.overlayCanvas.addEventListener('contextmenu', this.onContextMenu);
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('resize', this.onWindowResize);
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => {
+        if (!this.destroyed) this.resize();
+      });
+      this.resizeObserver.observe(this.overlayCanvas.parentElement ?? this.overlayCanvas);
+    }
+  }
+
+  private detachEvents(): void {
+    this.overlayCanvas.removeEventListener('pointerdown', this.onPointerDown);
+    window.removeEventListener('pointermove', this.onPointerMove);
+    window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('pointercancel', this.onPointerUp);
+    this.overlayCanvas.removeEventListener('pointerleave', this.onPointerLeave);
+    this.overlayCanvas.removeEventListener('wheel', this.onWheel);
+    this.overlayCanvas.removeEventListener('dblclick', this.onDoubleClick);
+    this.overlayCanvas.removeEventListener('contextmenu', this.onContextMenu);
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('resize', this.onWindowResize);
+  }
+
+  private pickAt(x: number, y: number): { locationId: number; stateId: number } | null {
+    if (!this.picker) return null;
+    const ll = this.camera.safeInvert(x, y);
+    if (!ll) return null;
+    return this.picker.pickLonLat(ll[0], ll[1]);
+  }
+
+  private updateHover(x: number, y: number): void {
+    const picked = this.pickAt(x, y);
+    const locId = picked?.locationId ?? null;
+    const stateId = picked?.stateId ?? null;
+
+    if (locId !== this.hoveredLocId || stateId !== this.hoveredStateId) {
+      this.hoveredLocId = locId;
+      this.hoveredStateId = stateId;
+      this.overlayCanvas.style.cursor = stateId !== null ? 'pointer' : 'grab';
+      this.callbacks.onHoverLocation?.(locId, stateId);
+      this.callbacks.onHoverState?.(stateId);
+      this.sceneDirty = true;
+      this.requestRender();
+    }
+  }
+
+  // ---- Smart RAF loop ----
+
+  private requestRender(): void {
+    if (this.destroyed || this.rafId !== null) return;
+    this.lastFrameTime = performance.now();
+    this.rafId = requestAnimationFrame(this.frame);
+  }
+
+  /** Show only the player's (or selected state's) top 10 primary arcs on matching Trade/War modes. */
+  private getVisibleArcs(): PrecomputedArc[] {
+    if (this.activeArcs.length === 0) return [];
+    const showTrade =
+      this.mode === 'market' || (this.lensActive && /trade/i.test(this.lensLabel));
+    const showWar =
+      this.mode === 'warfare' || (this.lensActive && /war/i.test(this.lensLabel));
+    if (!showTrade && !showWar) return [];
+
+    const player = this.playerCountryId;
+    const sel = this.selectedStateId;
+    if (player === null && sel === null) return [];
+
+    const filtered: PrecomputedArc[] = [];
+    for (let i = 0; i < this.activeArcs.length; i++) {
+      const arc = this.activeArcs[i];
+      const matchesMode = arc.kind === 2 ? showWar : showTrade;
+      if (!matchesMode) continue;
+      const touchesPlayer =
+        player !== null &&
+        (this.owners[arc.fromId] === player || this.owners[arc.toId] === player);
+      const touchesSelected =
+        sel !== null && (arc.fromId === sel || arc.toId === sel);
+      if (touchesPlayer || touchesSelected) {
+        filtered.push(arc);
+      }
+    }
+    if (filtered.length > 1) {
+      filtered.sort((a, b) => b.volume - a.volume);
+    }
+    return filtered.length > 10 ? filtered.slice(0, 10) : filtered;
+  }
+
+  private readonly frame = (now: number): void => {
+    this.rafId = null;
+    if (this.destroyed) return;
+
+    const dtMs = Math.min(50, Math.max(0, now - this.lastFrameTime));
+    const dtSec = dtMs / 1000;
+    this.lastFrameTime = now;
+
+    const cameraMoved = this.camera.update(dtSec);
+    // Smoothly ease Day/Dusk/Night atmospheric color-grading when toggled (~0.55s transition, zero idle cost once settled)
+    let atmoMoving = false;
+    const atmoDiff = this.targetAtmoPhase - this.currentAtmoPhase;
+    if (Math.abs(atmoDiff) > 0.002) {
+      const step = Math.min(1, dtSec * 3.8);
+      this.currentAtmoPhase += atmoDiff * step;
+      if (Math.abs(this.targetAtmoPhase - this.currentAtmoPhase) <= 0.002) {
+        this.currentAtmoPhase = this.targetAtmoPhase;
+      } else {
+        atmoMoving = true;
+      }
+    }
+    const zoomRatio = this.camera.getZoomRatio();
+    const zoomStage: 1 | 2 | 3 = zoomRatio < 2.3 ? 1 : zoomRatio < 5.8 ? 2 : 3;
+    const hasArcs = this.getVisibleArcs().length > 0;
+    const hasTrains =
+      !this.lensActive &&
+      zoomRatio >= 2.2 &&
+      Boolean(this.transportRenderer?.hasAnimatedTrains());
+    const hasActiveWars = !this.lensActive && Boolean(this.armyRenderer?.hasActiveWars());
+    const hasLivingAnim = hasTrains || hasActiveWars || (!this.lensActive && zoomRatio >= 3.6);
+    if (hasArcs) {
+      this.arcPhase += dtSec * 34;
+    }
+
+    const camBusy = cameraMoved || this.camera.isAnimating() || atmoMoving;
+    const needsImmediate =
+      this.sceneDirty || camBusy || this.camera.isDirty() || hasArcs;
+    // Idle Stage-3 ambient micro-animations (windmills, wagons, boats, flags, trains) throttle to ~20 FPS
+    let shouldDraw = needsImmediate;
+    if (!shouldDraw && hasLivingAnim && now - this.lastIdleDrawMs >= 48) {
+      shouldDraw = true;
+    }
+    if (shouldDraw) {
+      this.lastIdleDrawMs = now;
+      this.drawFrame((now - this.startTimeMs) / 1000);
+      this.sceneDirty = false;
+      this.camera.markClean();
+
+      this.fpsFrames += 1;
+      this.fpsAccumMs += dtMs;
+      const stageChanged = zoomStage !== this.lastEmittedZoomStage;
+      if ((now - this.lastFpsEmitMs >= 250 && this.fpsAccumMs > 0) || stageChanged) {
+        if (this.fpsAccumMs > 0) {
+          this.lastMeasuredFps = Math.min(240, Math.max(0, Math.round((this.fpsFrames * 1000) / this.fpsAccumMs)));
+          this.fpsFrames = 0;
+          this.fpsAccumMs = 0;
+        }
+        this.lastEmittedZoomStage = zoomStage;
+        this.lastFpsEmitMs = now;
+        this.callbacks.onFps?.(this.lastMeasuredFps);
+        this.callbacks.onTelemetry?.({
+          fps: this.lastMeasuredFps,
+          zoomRatio,
+          zoomStage,
+        });
+      }
+    }
+
+    if (this.camera.isAnimating() || atmoMoving || hasArcs || hasLivingAnim) {
+      this.rafId = requestAnimationFrame(this.frame);
+    }
+  };
+
+  /** Exact CPU elevation radial boost matching WebGLGlobe squeezed LOCATIONS_VS formula. */
+  private sampleTerrainRadialBoost(lon: number, lat: number): number {
+    if (!this.europeTerrain) return 0;
+    const elevFactor = sampleTerrainElevFactorFromPack(this.europeTerrain, lon, lat);
+    if (elevFactor <= 0) return 0;
+    const tiltT = smoothstep(0.04, 0.48, this.camera.getTiltRad());
+    const reliefAmp = 0.0055 + tiltT * 0.0060;
+    return elevFactor * reliefAmp;
+  }
+
+  /** Updates active wars, strategic theaters, and national military power for 3D map armies & fleets. */
+  setWarRoom(
+    warRoom: WarRoomView | null,
+    countriesCompact?: readonly CompactCountryMilitary[] | null,
+  ): void {
+    this.pendingWarRoom = warRoom;
+    if (countriesCompact !== undefined) {
+      this.pendingCountriesMilitary = countriesCompact;
+    }
+    this.armyRenderer?.setWarRoom(warRoom, countriesCompact);
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  /** Updates a country's live governance law so fluttering on-map flags reflect regime changes. */
+  setCountryGovernance(countryId: number, governanceLaw: number): void {
+    if (this.countryGovernanceOverrides.get(countryId) === governanceLaw) return;
+    this.countryGovernanceOverrides.set(countryId, governanceLaw);
+    this.armyRenderer?.setGovernanceOverrides(this.countryGovernanceOverrides);
+    this.syncPoliticalFlags();
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  /** Forwards live state ownership & per-country governance laws to CityRenderer for fluttering flags. */
+  private syncPoliticalFlags(): void {
+    if (!this.cityRenderer || this.owners.length === 0) return;
+    const countryKeys: string[] = [];
+    const govByCountry: Record<number, number> = {};
+    for (let cid = 0; cid < 64; cid++) {
+      const seed = getCountryById(cid);
+      if (!seed) break;
+      countryKeys[cid] = seed.key;
+      govByCountry[cid] = this.countryGovernanceOverrides.get(cid) ?? seed.laws[0] ?? 0;
+    }
+    this.cityRenderer.setPoliticalOwners(this.owners, govByCountry, countryKeys);
+  }
+
+  /** Uploads 3D WebGL miniature city instances ONLY when settlement tiers/capitals/era change. */
+  private syncCityMeshes(force: boolean): void {
+    if (!this.glGlobe || !this.cityRenderer) return;
+    const ver = this.cityRenderer.getCityMeshVersion();
+    if (!force && ver === this.lastUploadedCityVersion) return;
+    this.lastUploadedCityVersion = ver;
+    this.glGlobe.setCitySettlements(this.cityRenderer.getCityMeshSeeds(), this.simYear);
+  }
+
+  /** Uploads 3D WebGL terrain-draped road/rail ribbons ONLY when geometry, tiers, or built rails change. */
+  private syncRoadMeshes(force: boolean): void {
+    if (!this.glGlobe || !this.transportRenderer) return;
+    const ver = this.transportRenderer.getRoadMeshVersion();
+    if (!force && ver === this.lastUploadedRoadVersion) return;
+    this.lastUploadedRoadVersion = ver;
+    this.glGlobe.setRoadNetwork(this.transportRenderer.getGroundRoadPolylines());
+  }
+
+  // ---- Frame render: WebGL2 base + Living World transparent Canvas 2D overlay ----
+
+  private drawFrame(timeSec = 0): void {
+    const w = this.cssWidth;
+    const h = this.cssHeight;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const r = this.camera.getSphereRadiusPx();
+    const zoomRatio = this.camera.getZoomRatio();
+    const [camLon, camLat] = this.camera.getLonLat();
+    const camVec = this.camera.getCenter3d();
+    const cosCone = this.camera.getCosCone();
+
+    const mapStyle: 0 | 1 | 2 | 3 = this.lensActive
+      ? 3
+      : this.mode === 'political'
+        ? 0
+        : this.mode === 'terrain'
+          ? 1
+          : 2;
+
+    const tiltRad = this.camera.getTiltRad();
+    const yawRad = this.camera.getYawRad();
+    const perspFocalPx = this.camera.getPerspFocalPx();
+
+    const hoveredCountryId =
+      this.hoveredStateId !== null ? (this.owners[this.hoveredStateId] ?? -1) : -1;
+
+    // 1. WebGL2 Sphere Globe (global relief, European Float64 relief, 1,780 Locations, colored ribbons, diorama tilt & yaw)
+    this.glGlobe?.render({
+      width: w,
+      height: h,
+      dpr: this.dpr,
+      lonDeg: camLon,
+      latDeg: camLat,
+      scale: this.camera.getScale(),
+      zoomRatio,
+      hoveredLocId: this.hoveredLocId,
+      selectedLocId: this.selectedLocId,
+      hoveredStateId: this.hoveredStateId,
+      selectedStateId: this.selectedStateId,
+      hoveredCountryId,
+      mapStyle,
+      tiltRad,
+      yawRad,
+      perspFocalPx,
+      animTimeSec: timeSec,
+      dayNightPhase: this.currentAtmoPhase,
+    });
+
+    // 2. Transparent Living World Canvas 2D Overlay
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.save();
+    if (tiltRad <= 1e-4) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.clip();
+    }
+
+    const fastSpin = this.camera.isFastSpinning();
+
+    // 2a. Curved Cartographic River Labels & Uncarved Minor Lakes (3D animated river water renders natively in WebGL2 Pass 2.2!)
+    this.riverRenderer?.draw(
+      ctx,
+      this.dioramaProjection,
+      camVec,
+      zoomRatio,
+      this.lensActive,
+      timeSec,
+      this.projectLonLatFn,
+      fastSpin,
+      this.glGlobe !== null,
+    );
+
+    // 2a-bis. Living Provincial Countryside Diorama (fields, windmills, herds, mines, wagons, coastal boats)
+    if (!this.lensActive) {
+      this.countrysideRenderer?.draw(
+        ctx,
+        this.camera,
+        mapStyle,
+        timeSec,
+        this.elevationBoostFn,
+        fastSpin,
+      );
+    }
+
+    // 2b. Subtle Stone/Iron Bridges & Animated Trains (3D ground roads/rails rendered in WebGL2 Pass 2.5)
+    this.transportRenderer?.draw(
+      ctx,
+      this.dioramaProjection,
+      camVec,
+      zoomRatio,
+      timeSec,
+      this.lensActive,
+      this.camera,
+      this.elevationBoostFn,
+      this.glGlobe !== null,
+    );
+
+    // 2c. Player top-10 Trade / Warfare arcs (strictly gated to Market/Warfare modes or matching Lens)
+    const visibleArcs = this.getVisibleArcs();
+    if (visibleArcs.length > 0) {
+      ctx.lineCap = 'round';
+      for (let i = 0; i < visibleArcs.length; i++) {
+        const arc = visibleArcs[i];
+        const coords = arc.line.coordinates;
+        if (coords.length < 2) continue;
+        const width = Math.max(1.2, Math.min(3.4, 0.95 + Math.log10(arc.volume + 1) * 1.15));
+        const baseColor =
+          arc.kind === 2 ? '#d94f47' : arc.kind === 1 ? '#4bb8b0' : '#efbf6d';
+
+        ctx.beginPath();
+        let drawingSeg = false;
+        let segCount = 0;
+        for (let k = 0; k < coords.length; k++) {
+          const p = this.projectLonLatFn(coords[k][0], coords[k][1]);
+          if (!p) {
+            drawingSeg = false;
+            continue;
+          }
+          if (!drawingSeg) {
+            ctx.moveTo(p[0], p[1]);
+            drawingSeg = true;
+          } else {
+            ctx.lineTo(p[0], p[1]);
+            segCount++;
+          }
+        }
+        if (segCount === 0) continue;
+
+        ctx.setLineDash([]);
+        ctx.strokeStyle =
+          arc.kind === 2
+            ? 'rgba(217, 79, 71, 0.22)'
+            : arc.kind === 1
+              ? 'rgba(75, 184, 176, 0.22)'
+              : 'rgba(239, 191, 109, 0.20)';
+        ctx.lineWidth = width + 0.8;
+        ctx.stroke();
+
+        ctx.setLineDash([7, 11]);
+        ctx.lineDashOffset = -this.arcPhase * (arc.kind === 2 ? 0.75 : 1.0);
+        ctx.strokeStyle = baseColor;
+        ctx.lineWidth = width;
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
+      const drawnHubs = new Set<number>();
+      for (let i = 0; i < visibleArcs.length; i++) {
+        const arc = visibleArcs[i];
+        const hubColor =
+          arc.kind === 2 ? '#d94f47' : arc.kind === 1 ? '#4bb8b0' : '#f2c86b';
+        for (const sid of [arc.fromId, arc.toId]) {
+          if (drawnHubs.has(sid)) continue;
+          drawnHubs.add(sid);
+          const s = this.stateById.get(sid);
+          if (!s) continue;
+          const dot =
+            s.centroid3d[0] * camVec[0] +
+            s.centroid3d[1] * camVec[1] +
+            s.centroid3d[2] * camVec[2];
+          if (dot < 0.05) continue;
+          const pt = this.projectLonLatFn(s.lon, s.lat);
+          if (!pt) continue;
+          ctx.beginPath();
+          ctx.arc(pt[0], pt[1], 2.6, 0, Math.PI * 2);
+          ctx.fillStyle = hubColor;
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(20, 14, 9, 0.9)';
+          ctx.lineWidth = 0.95;
+          ctx.stroke();
+        }
+      }
+    }
+
+    // 2c-bis. Foreshortened City Ground Plazas, Moored Harbor Boats & Smoke under WebGL2 3D Cities
+    this.cityRenderer?.draw(
+      ctx,
+      this.dioramaProjection,
+      camVec,
+      cosCone,
+      zoomRatio,
+      w,
+      h,
+      timeSec,
+      this.lensActive,
+      this.projectLonLatFn,
+      tiltRad,
+      this.glGlobe !== null,
+      fastSpin,
+    );
+
+    // 2c-ter. Living 3D-Projected Peacetime Garrisons, Naval Squadrons & Wartime Field Armies + Battle FX
+    this.armyRenderer?.draw(
+      ctx,
+      camVec,
+      cosCone,
+      zoomRatio,
+      w,
+      h,
+      timeSec,
+      this.lensActive,
+      this.projectLonLatFn,
+      fastSpin,
+    );
+
+    // 2d. Gold Capital Stars & City-State Harbor Diamonds
+    if (zoomRatio >= 1.8 && !this.lensActive) {
+      const starScale = Math.max(3.6, Math.min(6.4, 2.8 + zoomRatio * 0.45));
+      for (const sid of this.capitalStateIds) {
+        const s = this.stateById.get(sid);
+        if (!s) continue;
+        const dot =
+          s.centroid3d[0] * camVec[0] +
+          s.centroid3d[1] * camVec[1] +
+          s.centroid3d[2] * camVec[2];
+        if (dot < cosCone) continue;
+        const pt = this.projectLonLatFn(s.lon, s.lat);
+        if (!pt) continue;
+        if (pt[0] < 8 || pt[0] > w - 8 || pt[1] < 8 || pt[1] > h - 8) continue;
+        drawGoldStar(ctx, pt[0], pt[1] - (zoomRatio >= 2.6 ? 9 : 0), starScale, starScale * 0.46);
+      }
+    }
+
+    const showDeepDetails = zoomRatio >= 3.0;
+    if (showDeepDetails && this.cityStateIds.length > 0) {
+      const dSize = Math.max(3.6, Math.min(5.4, 2.8 + zoomRatio * 0.25));
+      for (let i = 0; i < this.cityStateIds.length; i++) {
+        const sid = this.cityStateIds[i];
+        if (this.capitalStateIds.has(sid)) continue; // already adorned with Gold Capital Star
+        const s = this.stateNodes[sid];
+        if (!s) continue;
+        const dot =
+          s.centroid3d[0] * camVec[0] +
+          s.centroid3d[1] * camVec[1] +
+          s.centroid3d[2] * camVec[2];
+        if (dot < cosCone) continue;
+        const pt = this.projectLonLatFn(s.lon, s.lat);
+        if (!pt) continue;
+        const mx = pt[0];
+        const my = pt[1] - 10;
+        ctx.beginPath();
+        ctx.moveTo(mx, my - dSize);
+        ctx.lineTo(mx + dSize, my);
+        ctx.lineTo(mx, my + dSize);
+        ctx.lineTo(mx - dSize, my);
+        ctx.closePath();
+        ctx.fillStyle = s.coastal ? '#88d7a5' : '#efbf6d';
+        ctx.fill();
+        ctx.strokeStyle = '#1c140e';
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+      }
+    }
+
+    // 2e. Target reticle ring on selected/hovered Location centroid
+    const ringLocId =
+      this.lensActive && this.hoveredLocId !== null ? this.hoveredLocId : this.selectedLocId;
+    if (ringLocId !== null) {
+      const loc = this.locationById.get(ringLocId);
+      if (loc) {
+        const dot =
+          loc.centroid3d[0] * camVec[0] +
+          loc.centroid3d[1] * camVec[1] +
+          loc.centroid3d[2] * camVec[2];
+        if (dot > 0.05) {
+          const pt = this.projectLonLatFn(loc.lon, loc.lat);
+          if (pt) {
+            const isLensTarget =
+              this.lensActive &&
+              this.lensEligible !== null &&
+              this.lensEligible[loc.stateId] === 1;
+            ctx.beginPath();
+            ctx.arc(pt[0], pt[1], isLensTarget ? 7.5 : 5.5, 0, Math.PI * 2);
+            ctx.strokeStyle = isLensTarget ? '#88d7a5' : '#f2c96b';
+            ctx.lineWidth = isLensTarget ? 2.0 : 1.65;
+            if (isLensTarget) ctx.setLineDash([3, 3]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        }
+      }
+    }
+
+    ctx.restore(); // end sphere clip
+
+    // 2f. HUGE Curved Paradox Serif Country Names (sweeping across realms, fading smoothly on deep zoom)
+    if (!this.lensActive && zoomRatio < 5.6) {
+      const curvedAlpha =
+        zoomRatio <= 3.6
+          ? 0.94
+          : Math.max(0, 1 - (zoomRatio - 3.6) / 2.0);
+      drawCurvedRealmLabels(
+        ctx,
+        this.curvedRealmLabels,
+        this.dioramaProjection,
+        camVec,
+        cosCone,
+        zoomRatio,
+        w,
+        h,
+        this.mode === 'terrain' ? curvedAlpha * 0.72 : curvedAlpha,
+        this.projectLonLatFn,
+      );
+    }
+
+    // 2g. Collision-culled Capitals, City-States & close-zoom Administrative Center labels
+    this.drawLabels(ctx, zoomRatio, camVec, cosCone);
+
+    ctx.restore();
+  }
+
+  private drawLabels(
+    ctx: CanvasRenderingContext2D,
+    zoomRatio: number,
+    camVec: [number, number, number],
+    cosCone: number,
+  ): void {
+    const candidates: LabelCandidate[] = [];
+
+    // Determine dynamic development threshold (top ~35% developed urban hubs) so only real major cities get permanent text!
+    let devThreshold = 2.6;
+    if (this.lastStateDevelopment && this.lastStateDevelopment.length > 0) {
+      const sorted = Array.from(this.lastStateDevelopment).sort((a, b) => a - b);
+      devThreshold = sorted[Math.floor(sorted.length * 0.65)] ?? 2.6;
+    }
+
+    // 1. At zoomRatio < 5.5 show ONLY Capitals & Sovereign City-States (keep country selection crystal clear!).
+    //    Reveal regional major hubs smoothly only at deep Stage 3 close diorama (zoomRatio >= 5.5).
+    if ((zoomRatio >= 2.3 && zoomRatio < 18.0) || this.lensActive) {
+      const capAlpha = this.lensActive ? 0.94 : Math.min(0.96, (zoomRatio - 2.3) / 1.0);
+      const cityStateAlpha = this.lensActive ? 0.90 : Math.min(0.92, (zoomRatio - 3.2) / 1.4);
+      const regionalCityAlpha = this.lensActive ? 0.90 : Math.min(0.90, (zoomRatio - 5.5) / 1.5);
+      const cityOffsetY = zoomRatio >= 4.8 ? -16 : -2;
+
+      for (let i = 0; i < this.stateNodes.length; i++) {
+        const s = this.stateNodes[i];
+        const dot =
+          s.centroid3d[0] * camVec[0] +
+          s.centroid3d[1] * camVec[1] +
+          s.centroid3d[2] * camVec[2];
+        if (dot < cosCone) continue;
+
+        const isSel = s.id === this.selectedStateId;
+        const isHov = s.id === this.hoveredStateId;
+        const isElig =
+          this.lensActive &&
+          this.lensEligible !== null &&
+          this.lensEligible[s.id] === 1;
+        const isCap = this.capitalStateIds.has(s.id);
+        const isCS = Boolean(s.isCityState);
+        const dev = this.lastStateDevelopment?.[s.id] ?? 0;
+        const isRegionalHub =
+          s.harborQuality >= 0.80 ||
+          (this.lastStateDevelopment !== null && dev >= devThreshold && dev > 0.5);
+
+        if (this.lensActive && !isHov && !isElig) continue;
+        if (!this.lensActive && !isCap && !isSel) {
+          if (zoomRatio < 5.5) {
+            if (!isCS || zoomRatio < 3.2) continue;
+          } else {
+            if (!isCS && !isRegionalHub && !isHov) continue;
+          }
+        }
+
+        const pt = this.projectLonLatFn(s.lon, s.lat);
+        if (!pt) continue;
+
+        const kind: LabelCandidate['kind'] =
+          isSel || (isHov && zoomRatio >= 5.5) ? 'selected' : isCap ? 'capital' : 'majorCity';
+        const alpha =
+          isSel || (isHov && zoomRatio >= 5.5)
+            ? 1
+            : isCap
+              ? capAlpha
+              : isCS
+                ? Math.max(0, cityStateAlpha)
+                : Math.max(0, regionalCityAlpha);
+        if (alpha <= 0.05) continue;
+
+        const priority =
+          (isSel ? 600 : 0) +
+          (isHov && zoomRatio >= 5.5 ? 540 : 0) +
+          (isCap ? 260 : 0) +
+          (isElig ? 120 : 0) +
+          (isCS ? 95 : 0) +
+          dev * 6 +
+          s.harborQuality * 25;
+
+        candidates.push({
+          text: s.name,
+          subText: isHov && isElig && this.lensLabel ? this.lensLabel : undefined,
+          x: pt[0],
+          y: pt[1] + cityOffsetY,
+          priority,
+          kind,
+          alpha,
+          isCityState: isCS,
+          color: isSel
+            ? '#f5d27a'
+            : isHov
+              ? isElig
+                ? '#88d7a5'
+                : '#fff9ec'
+              : isCap
+                ? '#f9edd0'
+                : '#ece2cb',
+        });
+      }
+    }
+
+    // 2. Show selected/hovered sub-location label ONLY at deep Stage 3 close zoom (>= 5.5) so country picking stays spotless!
+    if (!this.lensActive && zoomRatio >= 5.5 && (this.hoveredLocId !== null || this.selectedLocId !== null)) {
+      for (const lid of [this.selectedLocId, this.hoveredLocId]) {
+        if (lid === null) continue;
+        const loc = this.locationById.get(lid);
+        if (!loc) continue;
+        // Skip duplicate if Location has the exact same name as its parent State already queued above
+        const parentState = this.stateById.get(loc.stateId);
+        if (parentState && parentState.name === loc.name && (loc.stateId === this.selectedStateId || loc.stateId === this.hoveredStateId)) {
+          continue;
+        }
+        const dot =
+          loc.centroid3d[0] * camVec[0] +
+          loc.centroid3d[1] * camVec[1] +
+          loc.centroid3d[2] * camVec[2];
+        if (dot < 0.05) continue;
+        const pt = this.projectLonLatFn(loc.lon, loc.lat);
+        if (!pt) continue;
+        candidates.push({
+          text: loc.name,
+          x: pt[0],
+          y: pt[1] - (zoomRatio >= 4.8 ? 22 : 4),
+          priority: lid === this.selectedLocId ? 620 : 560,
+          kind: 'subLoc',
+          alpha: 0.92,
+          color: lid === this.selectedLocId ? '#f7dfa0' : '#f4eedd',
+        });
+      }
+    }
+
+    candidates.sort((a, b) => b.priority - a.priority);
+
+    const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      if (c.x < 24 || c.x > this.cssWidth - 24 || c.y < 64 || c.y > this.cssHeight - 64) continue;
+
+      if (c.kind === 'capital') {
+        ctx.font = '700 12px "Crimson Pro", "Georgia", serif';
+      } else if (c.kind === 'selected') {
+        ctx.font = '600 12px "Commissioner", system-ui, sans-serif';
+      } else if (c.kind === 'subLoc') {
+        ctx.font = 'italic 600 11px "Crimson Pro", "Georgia", serif';
+      } else {
+        ctx.font = '600 10.5px "Crimson Pro", "Georgia", serif';
+      }
+
+      // Generous ~140x70 screen breathing clearance for non-selected major hubs so 3D forests, lakes, rivers & cities shine!
+      const rawW = ctx.measureText(c.text).width;
+      const boxW = c.kind === 'capital' ? Math.max(rawW + 40, 110) : Math.max(rawW + 52, 136);
+      const boxH = c.kind === 'capital' ? 46 : 64;
+      const x1 = c.x - boxW * 0.5;
+      const y1 = c.y - boxH * 0.5;
+      const x2 = c.x + boxW * 0.5;
+      const y2 = c.y + boxH * 0.5;
+
+      if (c.kind !== 'selected') {
+        let collides = false;
+        for (let j = 0; j < placed.length; j++) {
+          const p = placed[j];
+          if (x1 < p.x2 && x2 > p.x1 && y1 < p.y2 && y2 > p.y1) {
+            collides = true;
+            break;
+          }
+        }
+        if (collides) continue;
+      }
+      placed.push({ x1, y1, x2, y2 });
+
+      ctx.globalAlpha = c.alpha;
+
+      // Clear typographic & visual hierarchy: Capitals get gilded framed banner pill; Major Cities get small brass dot
+      if (c.kind === 'capital') {
+        const pillW = rawW + 14;
+        const pillH = 16;
+        ctx.fillStyle = 'rgba(28, 20, 14, 0.72)';
+        ctx.fillRect(c.x - pillW * 0.5, c.y - pillH * 0.5, pillW, pillH);
+        ctx.strokeStyle = 'rgba(218, 179, 96, 0.85)';
+        ctx.lineWidth = 1.0;
+        ctx.strokeRect(c.x - pillW * 0.5, c.y - pillH * 0.5, pillW, pillH);
+      } else if (c.kind === 'majorCity') {
+        // Small antique brass dot beside major urban hub
+        ctx.beginPath();
+        ctx.arc(c.x - rawW * 0.5 - 6, c.y, 2.3, 0, Math.PI * 2);
+        ctx.fillStyle = c.isCityState ? '#88d7a5' : '#dfb660';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(20, 14, 9, 0.9)';
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = c.kind === 'subLoc' ? 'rgba(20, 16, 12, 0.72)' : 'rgba(20, 14, 9, 0.92)';
+      ctx.lineWidth = c.kind === 'capital' ? 2.4 : c.kind === 'subLoc' ? 2.2 : 2.8;
+      ctx.strokeText(c.text, c.x, c.y);
+
+      ctx.fillStyle = c.color ?? 'rgba(244, 236, 218, 0.94)';
+      ctx.fillText(c.text, c.x, c.y);
+
+      if (c.subText) {
+        ctx.font = '600 10px "Source Code Pro", monospace';
+        ctx.strokeStyle = 'rgba(20, 14, 9, 0.92)';
+        ctx.lineWidth = 2.6;
+        ctx.strokeText(c.subText, c.x, c.y + 14);
+        ctx.fillStyle = '#f2c96b';
+        ctx.fillText(c.subText, c.x, c.y + 14);
+      }
+    }
+
+    ctx.globalAlpha = 1;
+  }
+}
+
+export { DEG2RAD };

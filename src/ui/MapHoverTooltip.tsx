@@ -1,0 +1,463 @@
+import { memo, useEffect, useRef } from 'react';
+import { BUILDINGS } from '../data/buildings.ts';
+import { getRegimeFlagSpec, type FlagSpec } from '../data/flags.ts';
+import { GOODS } from '../data/goods.ts';
+import { getBookmarkCountries } from '../data/scenario1836.ts';
+import { isFullScreenDrawer, useStoreSlice } from '../store/gameStore.ts';
+
+function capFirst(s: string): string {
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+}
+
+function diplomaticLabel(val: number): { text: string; tone: string } {
+  if (val >= 0.95) return { text: 'Your Realm', tone: 'pos' };
+  if (val >= 0.72) return { text: 'Ally / Customs Union', tone: 'pos' };
+  if (val >= 0.52) return { text: 'Trade Partner / Cordial', tone: 'pos' };
+  if (val >= 0.32) return { text: 'Neutral', tone: 'muted' };
+  if (val >= 0.12) return { text: 'Rival / Embargoed', tone: 'warn-txt' };
+  return { text: 'At War / Hostile Play', tone: 'neg' };
+}
+
+function MiniHoverFlag({ spec, width = 22, height = 15 }: { spec: FlagSpec; width?: number; height?: number }) {
+  const [c0, c1, c2] = spec.colors;
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox="0 0 30 20"
+      style={{
+        display: 'block',
+        flexShrink: 0,
+        borderRadius: 1.5,
+        boxShadow: '0 1px 2px rgba(20, 12, 6, 0.35)',
+      }}
+      aria-hidden="true"
+    >
+      {spec.pattern === 'h-bicolor' ? (
+        <>
+          <rect x={0} y={0} width={30} height={10} fill={c0} />
+          <rect x={0} y={10} width={30} height={10} fill={c1} />
+        </>
+      ) : spec.pattern === 'v-bicolor' ? (
+        <>
+          <rect x={0} y={0} width={15} height={20} fill={c0} />
+          <rect x={15} y={0} width={15} height={20} fill={c1} />
+        </>
+      ) : spec.pattern === 'h-tricolor' || spec.pattern === 'fess' ? (
+        <>
+          <rect x={0} y={0} width={30} height={6.7} fill={c0} />
+          <rect x={0} y={6.7} width={30} height={6.7} fill={c1} />
+          <rect x={0} y={13.3} width={30} height={6.7} fill={c2} />
+        </>
+      ) : spec.pattern === 'v-tricolor' ? (
+        <>
+          <rect x={0} y={0} width={10} height={20} fill={c0} />
+          <rect x={10} y={0} width={10} height={20} fill={c1} />
+          <rect x={20} y={0} width={10} height={20} fill={c2} />
+        </>
+      ) : spec.pattern === 'cross' || spec.pattern === 'greek-cross' ? (
+        <>
+          <rect x={0} y={0} width={30} height={20} fill={c0} />
+          <rect x={12.5} y={0} width={5} height={20} fill={c1} />
+          <rect x={0} y={7.5} width={30} height={5} fill={c1} />
+        </>
+      ) : spec.pattern === 'nordic-cross' ? (
+        <>
+          <rect x={0} y={0} width={30} height={20} fill={c0} />
+          <rect x={9} y={0} width={4.2} height={20} fill={c1} />
+          <rect x={0} y={7.9} width={30} height={4.2} fill={c1} />
+        </>
+      ) : spec.pattern === 'saltire' || spec.pattern === 'union-jack' ? (
+        <>
+          <rect x={0} y={0} width={30} height={20} fill={c0} />
+          <path d="M0,0 L30,20 M30,0 L0,20" stroke={c1} strokeWidth={3.6} />
+          {spec.pattern === 'union-jack' && (
+            <>
+              <rect x={12.5} y={0} width={5} height={20} fill="#f4efe4" />
+              <rect x={0} y={7.5} width={30} height={5} fill="#f4efe4" />
+              <rect x={13.5} y={0} width={3} height={20} fill={c2} />
+              <rect x={0} y={8.5} width={30} height={3} fill={c2} />
+            </>
+          )}
+        </>
+      ) : (
+        <rect x={0} y={0} width={30} height={20} fill={c0} />
+      )}
+
+      {spec.emblem === 'fleur_de_lis_field' ? (
+        <g fill={spec.emblemColor}>
+          <circle cx={9} cy={6.5} r={1.8} />
+          <circle cx={21} cy={6.5} r={1.8} />
+          <circle cx={15} cy={13.5} r={1.8} />
+        </g>
+      ) : spec.emblem !== 'none' ? (
+        <circle cx={15} cy={10} r={3.1} fill={spec.emblemColor} opacity={0.92} />
+      ) : null}
+
+      <rect
+        x={0.5}
+        y={0.5}
+        width={29}
+        height={19}
+        fill="none"
+        stroke="rgba(34, 22, 12, 0.55)"
+        strokeWidth={1}
+      />
+    </svg>
+  );
+}
+
+/**
+ * Snappy, zero-bloat cursor-following parchment tooltip for hovered provinces & realms.
+ * - In Lobby Globe-Pick mode: leads with Country Flag + Bold Realm Name (never random villages).
+ * - In Active Gameplay: leads with State / Administrative Center + Regime Flag & Country Name.
+ * Uses direct DOM translate3d positioning on mousemove (zero React re-renders per pixel).
+ */
+export const MapHoverTooltip = memo(function MapHoverTooltip() {
+  const elRef = useRef<HTMLDivElement | null>(null);
+  const posRef = useRef({ x: -9999, y: -9999, onGlobe: false });
+
+  const hoveredLoc = useStoreSlice((s) => s.hoveredLocation);
+  const hoveredStateId = useStoreSlice((s) => s.hoveredStateId);
+  const graph = useStoreSlice((s) => s.graph);
+  const mapBuffers = useStoreSlice((s) => s.mapBuffers);
+  const globeMode = useStoreSlice((s) => s.globeMode);
+  const globeZoomRatio = useStoreSlice((s) => s.globeZoomRatio);
+  const activeLens = useStoreSlice((s) => s.activeLens);
+  const lensBuildingId = useStoreSlice((s) => s.lensBuildingId);
+  const lensScores = useStoreSlice((s) => s.lensScores);
+  const lensEligible = useStoreSlice((s) => s.lensEligible);
+  const bookmark = useStoreSlice((s) => s.bookmark);
+  const inLobby = useStoreSlice((s) => s.inLobby);
+  const activeDrawer = useStoreSlice((s) => s.activeDrawer);
+
+  const visible =
+    (inLobby || !isFullScreenDrawer(activeDrawer)) &&
+    hoveredStateId !== null &&
+    !!graph?.states[hoveredStateId];
+
+  useEffect(() => {
+    const syncPos = () => {
+      const el = elRef.current;
+      if (!el) return;
+      const { x, y, onGlobe } = posRef.current;
+      if (!onGlobe || x < 0) {
+        el.style.opacity = '0';
+        return;
+      }
+      const w = el.offsetWidth || 236;
+      const h = el.offsetHeight || 52;
+      let left = x + 16;
+      let top = y + 14;
+      if (left + w > window.innerWidth - 10) left = Math.max(10, x - w - 14);
+      if (top + h > window.innerHeight - 10) top = Math.max(10, y - h - 12);
+      el.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
+      el.style.opacity = '1';
+    };
+
+    const onMove = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      const onGlobe = !!target && target.classList.contains('globe-canvas');
+      posRef.current = { x: e.clientX, y: e.clientY, onGlobe };
+      syncPos();
+    };
+
+    const onLeave = () => {
+      posRef.current.onGlobe = false;
+      syncPos();
+    };
+
+    window.addEventListener('mousemove', onMove, { passive: true });
+    window.addEventListener('mouseleave', onLeave);
+    syncPos();
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseleave', onLeave);
+    };
+  }, [visible, hoveredStateId, hoveredLoc?.id, inLobby]);
+
+  if (!visible || hoveredStateId === null || !graph) return null;
+
+  const st = graph.states[hoveredStateId];
+  const countries = getBookmarkCountries(bookmark);
+  const ownerId = mapBuffers?.stateOwners[hoveredStateId];
+  const owner =
+    ownerId !== undefined && countries[ownerId]
+      ? countries[ownerId]
+      : countries.find((c) => c.key === st.initialCountryId) ?? null;
+
+  const ownerFlagSpec = owner
+    ? getRegimeFlagSpec(owner.key, owner.laws[0], bookmark, owner.laws[2])
+    : null;
+
+  // LOBBY GLOBE-PICK MODE: Country Flag + Bold Realm Name FIRST (never random villages!)
+  if (inLobby) {
+    const realmName = owner?.name ?? st.name;
+    const regionSubtitle = owner
+      ? st.name === owner.capitalHubName
+        ? `Capital: ${owner.capitalHubName}`
+        : `${st.name} · Capital: ${owner.capitalHubName}`
+      : st.name;
+
+    return (
+      <div
+        ref={elRef}
+        className="map-hover-tooltip"
+        style={{
+          maxWidth: 276,
+          padding: '7px 10px',
+          opacity: posRef.current.onGlobe ? 1 : 0,
+        }}
+        role="status"
+        aria-live="off"
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            minWidth: 0,
+          }}
+        >
+          {ownerFlagSpec && <MiniHoverFlag spec={ownerFlagSpec} width={24} height={16} />}
+          <span
+            style={{
+              fontFamily: 'var(--font-display)',
+              fontSize: 13.5,
+              fontWeight: 700,
+              letterSpacing: '0.02em',
+              lineHeight: 1.15,
+              color: 'var(--ink)',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {realmName}
+          </span>
+        </div>
+        <div className="map-hover-line2" style={{ marginTop: 4, paddingTop: 3 }}>
+          <span className="muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {regionSubtitle}
+          </span>
+          <span style={{ color: 'var(--brass-dark)', fontWeight: 700, fontSize: 10 }}>
+            Click to select realm
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  // ACTIVE GAMEPLAY MODE: State / Administrative Center + Regime Flag & Country Name
+  const showSubLocation =
+    globeZoomRatio >= 6.0 &&
+    hoveredLoc !== null &&
+    !hoveredLoc.isCityState &&
+    hoveredLoc.name !== st.name;
+
+  const primaryTitle = showSubLocation ? `${st.name} (${hoveredLoc!.name})` : st.name;
+
+  const metric = mapBuffers?.stateMetric[hoveredStateId] ?? 0;
+  const rgoName =
+    hoveredLoc !== null
+      ? GOODS[hoveredLoc.rgoGoodId]?.name ?? 'Grain'
+      : 'Grain';
+
+  let line2Label = '';
+  let line2Val = '';
+  let line2Tone = 'muted';
+
+  if (activeLens === 'build') {
+    const elig = lensEligible ? lensEligible[hoveredStateId] === 1 : false;
+    const score = lensScores ? lensScores[hoveredStateId] : 0;
+    const bName = BUILDINGS[lensBuildingId]?.name ?? 'Building';
+    line2Label = `Build ${bName}:`;
+    if (elig) {
+      line2Val = `ROI ${Math.round(score * 100)}% · Click to queue`;
+      line2Tone = 'pos';
+    } else {
+      line2Val = 'Not eligible';
+      line2Tone = 'neg';
+    }
+  } else {
+    switch (globeMode) {
+      case 'political': {
+        const terrain = capFirst(hoveredLoc?.terrain ?? st.terrain);
+        if (st.coastal && st.harborQuality >= 0.45) {
+          line2Label = `${terrain} · Coastal`;
+          line2Val = `Harbor ${Math.round(st.harborQuality * 100)}%`;
+        } else {
+          line2Label = terrain;
+          line2Val = rgoName;
+        }
+        break;
+      }
+      case 'terrain': {
+        line2Label = capFirst(hoveredLoc?.terrain ?? st.terrain);
+        line2Val = st.riverId
+          ? `River ${st.riverId}`
+          : st.coastal
+            ? `Harbor ${Math.round(st.harborQuality * 100)}%`
+            : 'Inland';
+        break;
+      }
+      case 'gdp': {
+        line2Label = 'Development / GDP:';
+        line2Val = `£${metric.toFixed(1)} / cap`;
+        line2Tone = metric >= 4.0 ? 'pos' : metric >= 1.5 ? 'warn-txt' : 'muted';
+        break;
+      }
+      case 'market': {
+        line2Label = 'Market Access:';
+        line2Val = `${Math.round(metric * 100)}%`;
+        line2Tone = metric >= 0.8 ? 'pos' : metric >= 0.55 ? 'warn-txt' : 'neg';
+        break;
+      }
+      case 'control': {
+        line2Label = 'State Control:';
+        line2Val = `${Math.round(metric * 100)}%`;
+        line2Tone = metric >= 0.78 ? 'pos' : metric >= 0.5 ? 'warn-txt' : 'neg';
+        break;
+      }
+      case 'sol': {
+        line2Label = 'Standard of Living:';
+        line2Val = metric.toFixed(1);
+        line2Tone = metric >= 8 ? 'pos' : metric >= 4 ? 'muted' : 'neg';
+        break;
+      }
+      case 'ideology': {
+        line2Label = 'Unrest / Tension:';
+        line2Val = `${Math.round(Math.min(1, Math.max(0, metric)) * 100)}%`;
+        line2Tone = metric > 0.3 ? 'neg' : metric > 0.14 ? 'warn-txt' : 'pos';
+        break;
+      }
+      case 'resources': {
+        line2Label = `RGO: ${rgoName}`;
+        line2Val = metric > 0.1 ? `Trade ${metric.toFixed(1)}` : capFirst(st.terrain);
+        break;
+      }
+      case 'diplomatic': {
+        const d = diplomaticLabel(metric);
+        line2Label = 'Standing:';
+        line2Val = d.text;
+        line2Tone = d.tone;
+        break;
+      }
+      case 'warfare': {
+        line2Label = 'Front / Devastation:';
+        line2Val = metric > 0.02 ? `${Math.round(metric * 100)}%` : 'At Peace';
+        line2Tone = metric > 0.25 ? 'neg' : metric > 0.02 ? 'warn-txt' : 'pos';
+        break;
+      }
+    }
+  }
+
+  const isMinimalMode = activeLens !== 'build' && (globeMode === 'political' || globeMode === 'terrain');
+
+  if (isMinimalMode) {
+    const terrainTxt = capFirst(hoveredLoc?.terrain ?? st.terrain);
+    const metaTxt =
+      globeMode === 'terrain'
+        ? st.riverId
+          ? `${terrainTxt} · ${st.riverId}`
+          : st.coastal
+            ? `${terrainTxt} · Harbor ${Math.round(st.harborQuality * 100)}%`
+            : terrainTxt
+        : `${terrainTxt} · ${rgoName}`;
+
+    return (
+      <div
+        ref={elRef}
+        style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          zIndex: 90,
+          pointerEvents: 'none',
+          maxWidth: 260,
+          padding: '3px 7px',
+          borderRadius: 4,
+          background: 'rgba(12, 16, 22, 0.34)',
+          backdropFilter: 'blur(2px)',
+          WebkitBackdropFilter: 'blur(2px)',
+          color: '#f5efe2',
+          textShadow: '0 1px 3px rgba(0, 0, 0, 0.92), 0 0 6px rgba(0, 0, 0, 0.65)',
+          opacity: posRef.current.onGlobe ? 1 : 0,
+          transition: 'opacity 90ms ease-out',
+          willChange: 'transform',
+        }}
+        role="status"
+        aria-live="off"
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 5,
+            fontSize: 11.5,
+            fontWeight: 700,
+            lineHeight: 1.2,
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {ownerFlagSpec && <MiniHoverFlag spec={ownerFlagSpec} width={14} height={9} />}
+          <span>{primaryTitle}</span>
+          {owner && (
+            <span style={{ fontWeight: 500, opacity: 0.82, fontSize: 10.5 }}>
+              · {owner.shortName}
+            </span>
+          )}
+        </div>
+        <div
+          style={{
+            fontSize: 9.8,
+            opacity: 0.78,
+            lineHeight: 1.2,
+            marginTop: 1,
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {metaTxt}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={elRef}
+      className="map-hover-tooltip"
+      style={{
+        maxWidth: 248,
+        padding: '5px 8px',
+        background: 'rgba(20, 23, 29, 0.62)',
+        backdropFilter: 'blur(4px)',
+        WebkitBackdropFilter: 'blur(4px)',
+        border: '1px solid rgba(212, 184, 128, 0.32)',
+        color: '#f5efe2',
+        textShadow: '0 1px 2px rgba(0, 0, 0, 0.75)',
+        opacity: posRef.current.onGlobe ? 1 : 0,
+      }}
+      role="status"
+      aria-live="off"
+    >
+      <div className="map-hover-line1">
+        <span className="map-hover-loc" style={{ color: '#f8f2e4' }}>{primaryTitle}</span>
+        {owner && (
+          <span className="map-hover-owner" style={{ gap: 4, color: '#dfd6c2' }}>
+            {ownerFlagSpec ? (
+              <MiniHoverFlag spec={ownerFlagSpec} width={15} height={10} />
+            ) : (
+              <span className="map-hover-dot" style={{ background: owner.color }} />
+            )}
+            <span>{owner.shortName}</span>
+          </span>
+        )}
+      </div>
+      <div className="map-hover-line2" style={{ borderTopColor: 'rgba(255,255,255,0.12)' }}>
+        <span style={{ color: '#d4cbb8' }}>{line2Label}</span>
+        <span className={`num ${line2Tone}`}>{line2Val}</span>
+      </div>
+    </div>
+  );
+});

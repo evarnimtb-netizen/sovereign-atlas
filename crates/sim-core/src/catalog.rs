@@ -1,0 +1,984 @@
+//! Universal data catalogs (1667–1936).
+//! Strictly mirrors `src/data/*.ts`. Zero country IDs, zero national spirits.
+
+pub const GOOD_COUNT: usize = 36;
+pub const BASKET_COUNT: usize = 6;
+pub const GOOD_CATEGORY_COUNT: usize = 5;
+pub const BUILDING_COUNT: usize = 27;
+pub const PM_COUNT: usize = 3;
+pub const PROFESSION_COUNT: usize = 12;
+pub const IG_COUNT: usize = 8;
+pub const LEGACY_LAW_CATEGORY_COUNT: usize = 7;
+pub const LAW_CATEGORY_COUNT: usize = 16;
+pub const IDEOLOGY_COUNT: usize = 12;
+
+/// 1:1 bijection mapping LawCategory (0..15) -> Varn issue axis (0..15).
+pub const LAW_TO_VARN_AXIS: [usize; LAW_CATEGORY_COUNT] = [
+    14, 4, 9, 5, 8, 6, 1, 0, 2, 3, 7, 10, 11, 12, 13, 15,
+];
+
+/// 1:1 bijection mapping Varn issue axis (0..15) -> LawCategory (0..15).
+pub const VARN_AXIS_TO_LAW: [usize; LAW_CATEGORY_COUNT] = [
+    7, 6, 8, 9, 1, 3, 5, 10, 4, 2, 11, 12, 13, 14, 0, 15,
+];
+pub const TECH_ERA_COUNT: usize = 7;
+pub const TECH_COUNT: usize = 30;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum TechBranch {
+    Production = 0,
+    Logistics = 1,
+    Statecraft = 2,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct TechNodeDef {
+    pub id: u8,
+    pub key: &'static str,
+    pub branch: TechBranch,
+    pub era: u8,
+    pub cost: f32,
+    pub prereqs: [i8; 2],
+    pub unlock_summary: &'static str,
+}
+
+pub const TECH_TREE: [TechNodeDef; TECH_COUNT] = [
+    // Production (0..9)
+    TechNodeDef { id: 0,  key: "guild_standardization",      branch: TechBranch::Production, era: 0, cost: 260.0,  prereqs: [-1, -1], unlock_summary: "Baseline craft standards; +5% workshop throughput." },
+    TechNodeDef { id: 1,  key: "four_field_rotation",        branch: TechBranch::Production, era: 0, cost: 340.0,  prereqs: [0, -1],  unlock_summary: "Norfolk Rotation (Grain/Fiber PM1) & Iron-Saw Logging." },
+    TechNodeDef { id: 2,  key: "coke_blast_furnaces",        branch: TechBranch::Production, era: 1, cost: 520.0,  prereqs: [1, -1],  unlock_summary: "Coal-smelted Iron & Steam-Pumped Deep Shafts." },
+    TechNodeDef { id: 3,  key: "atmospheric_steam",          branch: TechBranch::Production, era: 2, cost: 740.0,  prereqs: [2, -1],  unlock_summary: "Steam-Hoist Mining, Steam Sawmills & early Steam Power." },
+    TechNodeDef { id: 4,  key: "mechanical_power_looms",     branch: TechBranch::Production, era: 2, cost: 780.0,  prereqs: [3, -1],  unlock_summary: "Steam Power Looms (Textiles PM1) & Lathe Joinery." },
+    TechNodeDef { id: 5,  key: "puddling_rolling_mills",     branch: TechBranch::Production, era: 3, cost: 1080.0, prereqs: [3, -1],  unlock_summary: "Precision Machine Tools, Breech-Loaders & Timber Oil Derricks." },
+    TechNodeDef { id: 6,  key: "bessemer_steelworks",        branch: TechBranch::Production, era: 4, cost: 1450.0, prereqs: [5, -1],  unlock_summary: "Coke/Bessemer Steel Foundries & Steam Threshers." },
+    TechNodeDef { id: 7,  key: "industrial_chemistry",       branch: TechBranch::Production, era: 4, cost: 1520.0, prereqs: [4, 5],   unlock_summary: "Chemical Rotary Paper Mills & Steam Oil Rotary Rigs." },
+    TechNodeDef { id: 8,  key: "polyphase_electrification",  branch: TechBranch::Production, era: 5, cost: 1960.0, prereqs: [6, 7],   unlock_summary: "Power Plants, Electric Arc Steel & Electric Winding Mines." },
+    TechNodeDef { id: 9,  key: "automated_assembly",         branch: TechBranch::Production, era: 6, cost: 2480.0, prereqs: [8, -1],  unlock_summary: "Era 3 Automated Mills, Oil/Hydro Grids & Modern Artillery." },
+    // Logistics & Commerce (10..19)
+    TechNodeDef { id: 10, key: "double_entry_bookkeeping",   branch: TechBranch::Logistics,  era: 0, cost: 260.0,  prereqs: [-1, -1], unlock_summary: "Giro accounting standards; reduces commercial friction." },
+    TechNodeDef { id: 11, key: "turnpike_trusts",            branch: TechBranch::Logistics,  era: 0, cost: 340.0,  prereqs: [10, -1], unlock_summary: "Macadam Turnpikes (Road Depot PM1) & Bonded Warehouses." },
+    TechNodeDef { id: 12, key: "lock_summit_canals",         branch: TechBranch::Logistics,  era: 1, cost: 520.0,  prereqs: [11, -1], unlock_summary: "Masonry Locks & Steam Tugs (Canal PM1)." },
+    TechNodeDef { id: 13, key: "chartered_bourses",          branch: TechBranch::Logistics,  era: 1, cost: 560.0,  prereqs: [10, -1], unlock_summary: "Covered Arcades & Lloyd-Style Marine Underwriting." },
+    TechNodeDef { id: 14, key: "joint_stock_banking",        branch: TechBranch::Logistics,  era: 2, cost: 760.0,  prereqs: [13, -1], unlock_summary: "Joint-Stock Clearing Houses (Bank PM1); deepens credit." },
+    TechNodeDef { id: 15, key: "steam_navigation_docks",     branch: TechBranch::Logistics,  era: 3, cost: 1050.0, prereqs: [12, 3],  unlock_summary: "Iron Docks & Paddle Steamers (Port PM1)." },
+    TechNodeDef { id: 16, key: "trunk_railways",             branch: TechBranch::Logistics,  era: 3, cost: 1120.0, prereqs: [12, 5],  unlock_summary: "Railway Depots & Steel Trunk Lines." },
+    TechNodeDef { id: 17, key: "telegraph_clearing",         branch: TechBranch::Logistics,  era: 4, cost: 1480.0, prereqs: [14, 16], unlock_summary: "Telegraph Finance Bourses & Mechanized Cold Silos." },
+    TechNodeDef { id: 18, key: "central_reserve_banking",    branch: TechBranch::Logistics,  era: 5, cost: 1920.0, prereqs: [17, -1], unlock_summary: "Cable Commodity Brokerages & Electrified Express Rail." },
+    TechNodeDef { id: 19, key: "oil_tankers_grid",           branch: TechBranch::Logistics,  era: 6, cost: 2450.0, prereqs: [18, 8],  unlock_summary: "Modern Freight Terminals & Paved Motor Highways." },
+    // Statecraft & Society (20..29)
+    TechNodeDef { id: 20, key: "cadastral_surveys",          branch: TechBranch::Statecraft, era: 0, cost: 260.0,  prereqs: [-1, -1], unlock_summary: "Standard land assessment; reduces tax collection waste." },
+    TechNodeDef { id: 21, key: "printing_political_press",   branch: TechBranch::Statecraft, era: 0, cost: 340.0,  prereqs: [20, -1], unlock_summary: "Boosts literacy growth & civic gazette reach." },
+    TechNodeDef { id: 22, key: "statistical_bureaus",        branch: TechBranch::Statecraft, era: 1, cost: 520.0,  prereqs: [20, -1], unlock_summary: "Filing Bureaus & Cadastre (Admin Center PM1)." },
+    TechNodeDef { id: 23, key: "public_primary_schooling",   branch: TechBranch::Statecraft, era: 2, cost: 740.0,  prereqs: [21, -1], unlock_summary: "Empirical Science Academies & Rotary Press/Wards." },
+    TechNodeDef { id: 24, key: "constitutional_charters",    branch: TechBranch::Statecraft, era: 2, cost: 780.0,  prereqs: [21, 22], unlock_summary: "Stabilizes Parliamentary & Constitutional coalitions." },
+    TechNodeDef { id: 25, key: "meritocratic_civil_service", branch: TechBranch::Statecraft, era: 3, cost: 1080.0, prereqs: [22, 24], unlock_summary: "Raises talent pool skill ceiling & state control reach." },
+    TechNodeDef { id: 26, key: "trade_union_recognition",    branch: TechBranch::Statecraft, era: 4, cost: 1460.0, prereqs: [24, -1], unlock_summary: "Channels industrial unrest into parliamentary bargaining." },
+    TechNodeDef { id: 27, key: "polytechnic_universities",   branch: TechBranch::Statecraft, era: 4, cost: 1520.0, prereqs: [23, 25], unlock_summary: "Research Polytechnics (University PM2) & Statistical Ministries." },
+    TechNodeDef { id: 28, key: "mass_franchise_parties",     branch: TechBranch::Statecraft, era: 5, cost: 1940.0, prereqs: [26, 27], unlock_summary: "Mass Press & Clinics; elevates Universal Suffrage legitimacy." },
+    TechNodeDef { id: 29, key: "social_insurance_state",     branch: TechBranch::Statecraft, era: 6, cost: 2480.0, prereqs: [28, -1], unlock_summary: "Peak Public Welfare efficiency & modern civic stability." },
+];
+
+// ---- GOODS ----
+
+pub const GOOD_GRAIN: usize = 0;
+pub const GOOD_WOOD: usize = 1;
+pub const GOOD_COAL: usize = 2;
+pub const GOOD_IRON: usize = 3;
+pub const GOOD_FIBER: usize = 4;
+pub const GOOD_OIL: usize = 5;
+pub const GOOD_TOOLS: usize = 6;
+pub const GOOD_STEEL: usize = 7;
+pub const GOOD_PAPER: usize = 8;
+pub const GOOD_ELECTRICITY: usize = 9;
+pub const GOOD_CLOTHES: usize = 10;
+pub const GOOD_FURNITURE: usize = 11;
+pub const GOOD_LUXURY: usize = 12;
+pub const GOOD_ARMS: usize = 13;
+pub const GOOD_FISH: usize = 14;
+pub const GOOD_MEAT: usize = 15;
+pub const GOOD_SALT: usize = 16;
+pub const GOOD_SUGAR: usize = 17;
+pub const GOOD_WINE: usize = 18;
+pub const GOOD_TOBACCO: usize = 19;
+pub const GOOD_COFFEE: usize = 20;
+pub const GOOD_TEA: usize = 21;
+pub const GOOD_SPICES: usize = 22;
+pub const GOOD_WOOL: usize = 23;
+pub const GOOD_SILK: usize = 24;
+pub const GOOD_DYES: usize = 25;
+pub const GOOD_RUBBER: usize = 26;
+pub const GOOD_STONE: usize = 27;
+pub const GOOD_COPPER: usize = 28;
+pub const GOOD_GLASS: usize = 29;
+pub const GOOD_CERAMICS: usize = 30;
+pub const GOOD_FURS: usize = 31;
+pub const GOOD_SILVER: usize = 32;
+pub const GOOD_NAVAL_STORES: usize = 33;
+pub const GOOD_GUNPOWDER: usize = 34;
+pub const GOOD_ENGINES: usize = 35;
+
+/// `0=Staples, 1=Agrarian & Colonial, 2=Industrial Materials, 3=Manufactured & Luxury, 4=Military & Maritime`.
+/// `basket`: `0=Basic Food, 1=Heating, 2=Apparel, 3=Household, 4=Table/Luxury, 5=Civic`, `255` = none.
+#[derive(Clone, Copy, Debug)]
+pub struct GoodDef {
+    pub id: u8,
+    pub key: &'static str,
+    pub base_price: f32,
+    pub transport_weight: f32,
+    /// Legacy display-only relative demand weights for [lower, middle, upper] strata
+    /// (live demand is driven by the 6 Pop Need Baskets).
+    pub consumer_weights: [f32; 3],
+    pub storable: bool,
+    pub category: u8,
+    pub basket: u8,
+    /// Minimum country tech level at which this good becomes active (era gating).
+    pub unlock_tech: u8,
+}
+
+const fn gd(
+    id: u8,
+    key: &'static str,
+    base_price: f32,
+    transport_weight: f32,
+    consumer_weights: [f32; 3],
+    storable: bool,
+    category: u8,
+    basket: u8,
+    unlock_tech: u8,
+) -> GoodDef {
+    GoodDef { id, key, base_price, transport_weight, consumer_weights, storable, category, basket, unlock_tech }
+}
+
+pub const GOODS: [GoodDef; GOOD_COUNT] = [
+    gd(0,  "grain",       20.0, 1.0, [0.55, 0.25, 0.08], true,  0, 0,   0),
+    gd(1,  "wood",        20.0, 1.2, [0.12, 0.08, 0.03], true,  2, 1,   0),
+    gd(2,  "coal",        30.0, 1.5, [0.05, 0.07, 0.04], true,  2, 1,   0),
+    gd(3,  "iron",        36.0, 1.8, [0.00, 0.00, 0.00], true,  2, 255, 0),
+    gd(4,  "fiber",       28.0, 0.9, [0.00, 0.00, 0.00], true,  1, 255, 0),
+    gd(5,  "oil",         45.0, 1.4, [0.00, 0.02, 0.03], true,  2, 1,   4),
+    gd(6,  "tools",       48.0, 1.0, [0.00, 0.03, 0.02], true,  2, 3,   0),
+    gd(7,  "steel",       56.0, 1.6, [0.00, 0.00, 0.00], true,  2, 255, 0),
+    gd(8,  "paper",       34.0, 0.7, [0.01, 0.08, 0.12], true,  3, 5,   0),
+    gd(9,  "electricity", 40.0, 0.1, [0.01, 0.06, 0.08], false, 2, 1,   5),
+    gd(10, "clothes",     38.0, 0.6, [0.20, 0.22, 0.12], true,  3, 2,   0),
+    gd(11, "furniture",   42.0, 1.1, [0.06, 0.16, 0.14], true,  3, 3,   0),
+    gd(12, "luxury",      72.0, 0.5, [0.00, 0.03, 0.24], true,  3, 4,   0),
+    gd(13, "arms",        64.0, 1.3, [0.00, 0.00, 0.00], true,  4, 255, 0),
+    gd(14, "fish",        22.0, 0.9, [0.00, 0.00, 0.00], true,  0, 0,   0),
+    gd(15, "meat",        34.0, 0.9, [0.00, 0.00, 0.00], true,  0, 0,   0),
+    gd(16, "salt",        26.0, 1.0, [0.00, 0.00, 0.00], true,  0, 0,   0),
+    gd(17, "sugar",       42.0, 0.7, [0.00, 0.00, 0.00], true,  1, 4,   0),
+    gd(18, "wine",        46.0, 0.9, [0.00, 0.00, 0.00], true,  1, 4,   0),
+    gd(19, "tobacco",     44.0, 0.6, [0.00, 0.00, 0.00], true,  1, 4,   0),
+    gd(20, "coffee",      50.0, 0.6, [0.00, 0.00, 0.00], true,  1, 4,   2),
+    gd(21, "tea",         54.0, 0.4, [0.00, 0.00, 0.00], true,  1, 4,   2),
+    gd(22, "spices",      78.0, 0.25, [0.00, 0.00, 0.00], true, 1, 4,   0),
+    gd(23, "wool",        26.0, 0.8, [0.00, 0.00, 0.00], true,  1, 255, 0),
+    gd(24, "silk",        80.0, 0.25, [0.00, 0.00, 0.00], true, 1, 2,   0),
+    gd(25, "dyes",        52.0, 0.5, [0.00, 0.00, 0.00], true,  1, 255, 0),
+    gd(26, "rubber",      48.0, 1.0, [0.00, 0.00, 0.00], true,  1, 255, 5),
+    gd(27, "stone",       18.0, 2.0, [0.00, 0.00, 0.00], true,  2, 5,   0),
+    gd(28, "copper",      40.0, 1.6, [0.00, 0.00, 0.00], true,  2, 255, 0),
+    gd(29, "glass",       38.0, 1.0, [0.00, 0.00, 0.00], true,  3, 3,   0),
+    gd(30, "ceramics",    36.0, 1.2, [0.00, 0.00, 0.00], true,  3, 3,   0),
+    gd(31, "furs",        66.0, 0.4, [0.00, 0.00, 0.00], true,  3, 2,   0),
+    gd(32, "silver",      90.0, 0.15, [0.00, 0.00, 0.00], true, 3, 4,   0),
+    gd(33, "naval_stores", 30.0, 1.2, [0.00, 0.00, 0.00], true, 4, 255, 0),
+    gd(34, "gunpowder",   46.0, 1.2, [0.00, 0.00, 0.00], true,  4, 255, 0),
+    gd(35, "engines",     88.0, 1.8, [0.00, 0.00, 0.00], true,  3, 255, 2),
+];
+
+/// `true` when `good_id` is unlocked for a country at `tech` level (era gating).
+#[inline]
+pub fn good_unlocked(good_id: usize, tech: u8) -> bool {
+    tech >= GOODS[good_id].unlock_tech
+}
+
+/// Bitmask of goods unlocked at `tech` (bit `g` set when active).
+#[inline]
+pub fn good_mask_for_tech(tech: u8) -> u64 {
+    let mut m = 0u64;
+    for g in 0..GOOD_COUNT {
+        if tech >= GOODS[g].unlock_tech {
+            m |= 1u64 << g;
+        }
+    }
+    m
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct BasketMember {
+    pub good_id: u8,
+    pub weight: f32,
+}
+
+const fn bm(good_id: u8, weight: f32) -> BasketMember {
+    BasketMember { good_id, weight }
+}
+
+/// 6 Pop Need Baskets with automatic local-abundance substitution among members.
+pub const BASKET_MEMBERS: [&[BasketMember]; BASKET_COUNT] = [
+    // 0 Basic Food
+    &[bm(0, 1.00), bm(14, 0.65), bm(15, 0.55), bm(16, 0.10)],
+    // 1 Heating
+    &[bm(1, 1.00), bm(2, 0.90), bm(5, 0.45), bm(9, 0.70)],
+    // 2 Apparel
+    &[bm(10, 1.00), bm(31, 0.30), bm(24, 0.25)],
+    // 3 Household
+    &[bm(11, 1.00), bm(29, 0.55), bm(30, 0.55), bm(6, 0.20)],
+    // 4 Table / Luxury
+    &[bm(12, 0.90), bm(18, 0.85), bm(17, 0.55), bm(19, 0.50), bm(20, 0.50), bm(21, 0.45), bm(22, 0.35), bm(32, 0.15)],
+    // 5 Civic
+    &[bm(8, 1.00), bm(27, 0.35), bm(29, 0.15)],
+];
+
+/// Share of each stratum's spending going to each basket (`[basket][stratum]`, columns sum to 1).
+pub const BASKET_STRATUM_SHARE: [[f32; 3]; BASKET_COUNT] = [
+    [0.52, 0.30, 0.12],
+    [0.14, 0.10, 0.06],
+    [0.18, 0.20, 0.18],
+    [0.08, 0.18, 0.20],
+    [0.02, 0.14, 0.34],
+    [0.06, 0.08, 0.10],
+];
+
+/// Regional specialization families: extraction building output is split among member goods
+/// proportional to the state's per-good deposit endowment (primary good first).
+pub const EXTRACTION_FAMILY: [&[u8]; BUILDING_COUNT] = [
+    &[0, 15, 18, 19],      // 0 Grain Farm: grain, meat, wine, tobacco
+    &[1, 31, 33],          // 1 Timber: wood, furs, naval stores
+    &[2, 16],              // 2 Coal Mine: coal, rock salt
+    &[3, 28, 32, 27],      // 3 Iron Mine: iron, copper, silver, stone
+    &[4, 23, 24, 25],      // 4 Fiber Estate: fiber, wool, silk, dyes
+    &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[],
+];
+
+// ---- BUILDINGS ----
+
+pub const BLD_GRAIN_FARM: usize = 0;
+pub const BLD_TIMBER_CAMP: usize = 1;
+pub const BLD_COAL_MINE: usize = 2;
+pub const BLD_IRON_MINE: usize = 3;
+pub const BLD_FIBER_ESTATE: usize = 4;
+pub const BLD_OIL_WELL: usize = 5;
+pub const BLD_SAWMILL: usize = 6;
+pub const BLD_TEXTILE_MILL: usize = 7;
+pub const BLD_FURNITURE: usize = 8;
+pub const BLD_TOOL_WORKS: usize = 9;
+pub const BLD_STEEL_FOUNDRY: usize = 10;
+pub const BLD_PAPER_MILL: usize = 11;
+pub const BLD_PRECISION_GUILD: usize = 12;
+pub const BLD_ARMS_FOUNDRY: usize = 13;
+pub const BLD_POWER_PLANT: usize = 14;
+pub const BLD_ROAD_DEPOT: usize = 15;
+pub const BLD_PORT_DOCK: usize = 16;
+pub const BLD_CANAL_LOCK: usize = 17;
+pub const BLD_RAIL_DEPOT: usize = 18;
+pub const BLD_URBAN_MARKET: usize = 19;
+pub const BLD_WAREHOUSE: usize = 20;
+pub const BLD_BANK_EXCHANGE: usize = 21;
+pub const BLD_TRADE_COMPANY: usize = 22;
+pub const BLD_ADMIN_CENTER: usize = 23;
+pub const BLD_UNIVERSITY: usize = 24;
+pub const BLD_BARRACKS: usize = 25;
+pub const BLD_PRESS_HOSPITAL: usize = 26;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum BuildingPillar {
+    Extraction = 0,
+    Industry = 1,
+    Logistics = 2,
+    Commerce = 3,
+    Civic = 4,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum EffectKind {
+    None = 0,
+    Infrastructure = 1,
+    PortCapacity = 2,
+    CanalBonus = 3,
+    RailThroughput = 4,
+    MarketDepth = 5,
+    StorageCap = 6,
+    CreditLiquidity = 7,
+    TradeEfficiency = 8,
+    AdminCapacity = 9,
+    InnovationLiteracy = 10,
+    MilitarySupply = 11,
+    PublicHealthPress = 12,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct GoodFlow {
+    pub good_id: u8,
+    pub amount: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct WorkforceSlot {
+    pub profession_id: u8,
+    pub workers: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct PmDef {
+    pub era: u8,
+    pub tech_req: u8,
+    pub inputs: &'static [GoodFlow],
+    pub outputs: &'static [GoodFlow],
+    pub workforce: &'static [WorkforceSlot],
+    pub effect_value: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct BuildingDef {
+    pub id: u8,
+    pub key: &'static str,
+    pub pillar: BuildingPillar,
+    pub construction_cost: f32,
+    pub base_upkeep: f32,
+    pub requires_coastal: bool,
+    pub requires_river: bool,
+    /// 0..=5 -> grain, wood, coal, iron, fiber, oil cap; 255 = uncapped.
+    pub resource_cap_idx: u8,
+    pub effect_kind: EffectKind,
+    pub pms: [PmDef; PM_COUNT],
+}
+
+const fn gf(good_id: u8, amount: f32) -> GoodFlow {
+    GoodFlow { good_id, amount }
+}
+
+const fn wf(profession_id: u8, workers: f32) -> WorkforceSlot {
+    WorkforceSlot { profession_id, workers }
+}
+
+pub const BUILDINGS: [BuildingDef; BUILDING_COUNT] = [
+    // 0: Grain Farm
+    BuildingDef {
+        id: 0, key: "grain_farm", pillar: BuildingPillar::Extraction,
+        construction_cost: 120.0, base_upkeep: 2.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 0, effect_kind: EffectKind::None,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[], outputs: &[gf(0, 18.0)], workforce: &[wf(0, 20.0), wf(10, 680.0), wf(11, 300.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 1, inputs: &[gf(6, 3.0)], outputs: &[gf(0, 30.0)], workforce: &[wf(0, 15.0), wf(10, 620.0), wf(11, 265.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 4, inputs: &[gf(6, 7.0), gf(2, 4.0)], outputs: &[gf(0, 48.0)], workforce: &[wf(1, 10.0), wf(9, 80.0), wf(10, 460.0), wf(11, 150.0)], effect_value: 0.0 },
+        ],
+    },
+    // 1: Logging Camp
+    BuildingDef {
+        id: 1, key: "timber_camp", pillar: BuildingPillar::Extraction,
+        construction_cost: 110.0, base_upkeep: 2.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 1, effect_kind: EffectKind::None,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[], outputs: &[gf(1, 18.0)], workforce: &[wf(0, 10.0), wf(11, 790.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 1, inputs: &[gf(6, 3.0)], outputs: &[gf(1, 30.0)], workforce: &[wf(1, 10.0), wf(9, 40.0), wf(11, 650.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 4, inputs: &[gf(6, 6.0), gf(2, 4.0)], outputs: &[gf(1, 46.0)], workforce: &[wf(1, 15.0), wf(9, 110.0), wf(11, 475.0)], effect_value: 0.0 },
+        ],
+    },
+    // 2: Coal Mine
+    BuildingDef {
+        id: 2, key: "coal_mine", pillar: BuildingPillar::Extraction,
+        construction_cost: 180.0, base_upkeep: 4.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 2, effect_kind: EffectKind::None,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 4.0)], outputs: &[gf(2, 14.0)], workforce: &[wf(0, 15.0), wf(11, 785.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(6, 5.0), gf(1, 5.0)], outputs: &[gf(2, 30.0)], workforce: &[wf(1, 20.0), wf(9, 120.0), wf(11, 660.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(6, 8.0), gf(9, 5.0)], outputs: &[gf(2, 52.0)], workforce: &[wf(1, 25.0), wf(4, 25.0), wf(9, 220.0), wf(11, 480.0)], effect_value: 0.0 },
+        ],
+    },
+    // 3: Iron Mine
+    BuildingDef {
+        id: 3, key: "iron_mine", pillar: BuildingPillar::Extraction,
+        construction_cost: 190.0, base_upkeep: 4.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 3, effect_kind: EffectKind::None,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 4.0)], outputs: &[gf(3, 13.0)], workforce: &[wf(0, 15.0), wf(11, 785.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(6, 5.0), gf(2, 4.0)], outputs: &[gf(3, 28.0)], workforce: &[wf(1, 20.0), wf(9, 120.0), wf(11, 660.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(6, 8.0), gf(9, 6.0)], outputs: &[gf(3, 48.0)], workforce: &[wf(1, 25.0), wf(4, 25.0), wf(9, 220.0), wf(11, 460.0)], effect_value: 0.0 },
+        ],
+    },
+    // 4: Fiber Estate
+    BuildingDef {
+        id: 4, key: "fiber_estate", pillar: BuildingPillar::Extraction,
+        construction_cost: 130.0, base_upkeep: 2.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 4, effect_kind: EffectKind::None,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[], outputs: &[gf(4, 16.0)], workforce: &[wf(0, 20.0), wf(10, 640.0), wf(11, 240.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 1, inputs: &[gf(6, 3.0)], outputs: &[gf(4, 28.0)], workforce: &[wf(0, 15.0), wf(10, 580.0), wf(11, 205.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 4, inputs: &[gf(6, 6.0), gf(2, 3.0)], outputs: &[gf(4, 44.0)], workforce: &[wf(1, 15.0), wf(9, 90.0), wf(10, 420.0), wf(11, 175.0)], effect_value: 0.0 },
+        ],
+    },
+    // 5: Oil Well
+    BuildingDef {
+        id: 5, key: "oil_well", pillar: BuildingPillar::Extraction,
+        construction_cost: 260.0, base_upkeep: 8.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 5, effect_kind: EffectKind::None,
+        pms: [
+            PmDef { era: 2, tech_req: 3, inputs: &[gf(6, 4.0), gf(1, 4.0)], outputs: &[gf(5, 16.0)], workforce: &[wf(1, 20.0), wf(9, 80.0), wf(11, 400.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 4, inputs: &[gf(6, 6.0), gf(7, 4.0)], outputs: &[gf(5, 30.0)], workforce: &[wf(1, 25.0), wf(4, 25.0), wf(9, 160.0), wf(11, 340.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(6, 8.0), gf(9, 8.0)], outputs: &[gf(5, 48.0)], workforce: &[wf(1, 30.0), wf(4, 40.0), wf(9, 210.0), wf(11, 260.0)], effect_value: 0.0 },
+        ],
+    },
+    // 6: Sawmill
+    BuildingDef {
+        id: 6, key: "sawmill", pillar: BuildingPillar::Industry,
+        construction_cost: 150.0, base_upkeep: 3.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 255, effect_kind: EffectKind::None,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 10.0)], outputs: &[gf(1, 16.0), gf(6, 4.0)], workforce: &[wf(7, 160.0), wf(11, 440.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(1, 14.0), gf(2, 4.0)], outputs: &[gf(1, 24.0), gf(6, 8.0)], workforce: &[wf(1, 15.0), wf(9, 140.0), wf(11, 420.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(1, 18.0), gf(9, 5.0)], outputs: &[gf(1, 34.0), gf(6, 12.0)], workforce: &[wf(1, 20.0), wf(4, 20.0), wf(9, 200.0), wf(11, 300.0)], effect_value: 0.0 },
+        ],
+    },
+    // 7: Textile Mill
+    BuildingDef {
+        id: 7, key: "textile_mill", pillar: BuildingPillar::Industry,
+        construction_cost: 200.0, base_upkeep: 5.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 255, effect_kind: EffectKind::None,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(4, 8.0), gf(23, 4.0), gf(25, 1.0)], outputs: &[gf(10, 16.0)], workforce: &[wf(2, 20.0), wf(7, 340.0), wf(11, 340.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 1, inputs: &[gf(4, 14.0), gf(23, 7.0), gf(25, 2.0), gf(2, 5.0), gf(6, 3.0)], outputs: &[gf(10, 34.0)], workforce: &[wf(1, 20.0), wf(8, 40.0), wf(9, 160.0), wf(11, 480.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 4, inputs: &[gf(4, 20.0), gf(23, 8.0), gf(25, 4.0), gf(9, 6.0), gf(6, 5.0), gf(35, 3.0)], outputs: &[gf(10, 52.0)], workforce: &[wf(1, 25.0), wf(4, 20.0), wf(8, 50.0), wf(9, 260.0), wf(11, 345.0)], effect_value: 0.0 },
+        ],
+    },
+    // 8: Furniture Workshop
+    BuildingDef {
+        id: 8, key: "furniture_workshop", pillar: BuildingPillar::Industry,
+        construction_cost: 180.0, base_upkeep: 4.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 255, effect_kind: EffectKind::None,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 12.0), gf(4, 3.0), gf(27, 2.0)], outputs: &[gf(11, 14.0), gf(30, 4.0), gf(29, 2.0)], workforce: &[wf(7, 400.0), wf(11, 250.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(1, 18.0), gf(6, 4.0), gf(2, 3.0), gf(27, 3.0)], outputs: &[gf(11, 26.0), gf(30, 6.0), gf(29, 5.0)], workforce: &[wf(1, 20.0), wf(7, 140.0), wf(9, 180.0), wf(11, 310.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(1, 24.0), gf(7, 5.0), gf(9, 5.0), gf(27, 4.0)], outputs: &[gf(11, 42.0), gf(30, 8.0), gf(29, 8.0)], workforce: &[wf(1, 25.0), wf(8, 50.0), wf(9, 260.0), wf(11, 280.0)], effect_value: 0.0 },
+        ],
+    },
+    // 9: Tool Workshop
+    BuildingDef {
+        id: 9, key: "tool_workshop", pillar: BuildingPillar::Industry,
+        construction_cost: 230.0, base_upkeep: 6.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 255, effect_kind: EffectKind::None,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 8.0), gf(3, 8.0), gf(28, 1.5)], outputs: &[gf(6, 14.0)], workforce: &[wf(7, 350.0), wf(11, 300.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(3, 12.0), gf(2, 6.0), gf(7, 6.0)], outputs: &[gf(6, 28.0), gf(35, 4.0)], workforce: &[wf(1, 25.0), wf(4, 40.0), wf(9, 260.0), wf(11, 325.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(7, 16.0), gf(9, 8.0), gf(28, 3.0), gf(26, 2.0)], outputs: &[gf(6, 46.0), gf(35, 10.0)], workforce: &[wf(1, 30.0), wf(4, 90.0), wf(9, 310.0), wf(11, 240.0)], effect_value: 0.0 },
+        ],
+    },
+    // 10: Steel Foundry
+    BuildingDef {
+        id: 10, key: "steel_foundry", pillar: BuildingPillar::Industry,
+        construction_cost: 260.0, base_upkeep: 7.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 255, effect_kind: EffectKind::None,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(3, 10.0), gf(1, 10.0)], outputs: &[gf(7, 10.0)], workforce: &[wf(7, 220.0), wf(11, 480.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(3, 18.0), gf(2, 12.0)], outputs: &[gf(7, 26.0)], workforce: &[wf(1, 25.0), wf(4, 35.0), wf(9, 200.0), wf(11, 490.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(3, 24.0), gf(2, 10.0), gf(9, 10.0)], outputs: &[gf(7, 44.0)], workforce: &[wf(1, 30.0), wf(4, 70.0), wf(9, 280.0), wf(11, 360.0)], effect_value: 0.0 },
+        ],
+    },
+    // 11: Paper Mill
+    BuildingDef {
+        id: 11, key: "paper_mill", pillar: BuildingPillar::Industry,
+        construction_cost: 170.0, base_upkeep: 4.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 255, effect_kind: EffectKind::None,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(4, 6.0), gf(1, 6.0)], outputs: &[gf(8, 14.0)], workforce: &[wf(7, 260.0), wf(8, 60.0), wf(11, 330.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(1, 14.0), gf(2, 4.0), gf(6, 2.0)], outputs: &[gf(8, 28.0)], workforce: &[wf(1, 20.0), wf(8, 80.0), wf(9, 160.0), wf(11, 340.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 4, inputs: &[gf(1, 20.0), gf(9, 5.0)], outputs: &[gf(8, 44.0)], workforce: &[wf(1, 25.0), wf(4, 30.0), wf(8, 90.0), wf(9, 220.0), wf(11, 250.0)], effect_value: 0.0 },
+        ],
+    },
+    // 12: Precision & Luxury Guild
+    BuildingDef {
+        id: 12, key: "precision_guild", pillar: BuildingPillar::Industry,
+        construction_cost: 240.0, base_upkeep: 6.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 255, effect_kind: EffectKind::None,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(4, 6.0), gf(1, 6.0), gf(3, 4.0), gf(32, 1.5)], outputs: &[gf(12, 12.0)], workforce: &[wf(2, 30.0), wf(7, 440.0), wf(11, 180.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(7, 6.0), gf(6, 4.0), gf(4, 8.0), gf(32, 2.0)], outputs: &[gf(12, 24.0)], workforce: &[wf(1, 30.0), wf(4, 60.0), wf(7, 220.0), wf(9, 160.0), wf(11, 180.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(7, 10.0), gf(6, 6.0), gf(9, 6.0), gf(28, 4.0)], outputs: &[gf(12, 38.0)], workforce: &[wf(1, 35.0), wf(4, 100.0), wf(9, 280.0), wf(11, 200.0)], effect_value: 0.0 },
+        ],
+    },
+    // 13: Arms Foundry
+    BuildingDef {
+        id: 13, key: "arms_foundry", pillar: BuildingPillar::Industry,
+        construction_cost: 250.0, base_upkeep: 7.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 255, effect_kind: EffectKind::None,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(3, 8.0), gf(1, 8.0), gf(16, 2.0), gf(28, 2.0)], outputs: &[gf(13, 12.0), gf(34, 8.0)], workforce: &[wf(6, 40.0), wf(7, 300.0), wf(11, 360.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(7, 10.0), gf(2, 6.0), gf(6, 4.0), gf(16, 3.0), gf(28, 3.0)], outputs: &[gf(13, 26.0), gf(34, 12.0)], workforce: &[wf(1, 20.0), wf(4, 40.0), wf(9, 240.0), wf(11, 360.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(7, 18.0), gf(5, 6.0), gf(9, 6.0), gf(16, 3.0)], outputs: &[gf(13, 44.0), gf(34, 16.0)], workforce: &[wf(1, 30.0), wf(4, 70.0), wf(9, 300.0), wf(11, 300.0)], effect_value: 0.0 },
+        ],
+    },
+    // 14: Power Plant
+    BuildingDef {
+        id: 14, key: "power_plant", pillar: BuildingPillar::Industry,
+        construction_cost: 300.0, base_upkeep: 10.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 255, effect_kind: EffectKind::None,
+        pms: [
+            PmDef { era: 3, tech_req: 4, inputs: &[gf(2, 12.0), gf(6, 3.0), gf(28, 1.5)], outputs: &[gf(9, 24.0)], workforce: &[wf(1, 20.0), wf(4, 40.0), wf(9, 180.0), wf(11, 200.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(2, 16.0), gf(6, 5.0), gf(28, 2.0)], outputs: &[gf(9, 40.0)], workforce: &[wf(1, 25.0), wf(4, 60.0), wf(9, 240.0), wf(11, 180.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 6, inputs: &[gf(5, 14.0), gf(6, 6.0), gf(26, 2.0)], outputs: &[gf(9, 62.0)], workforce: &[wf(1, 30.0), wf(4, 90.0), wf(9, 260.0), wf(11, 140.0)], effect_value: 0.0 },
+        ],
+    },
+    // 15: Road Depot
+    BuildingDef {
+        id: 15, key: "road_depot", pillar: BuildingPillar::Logistics,
+        construction_cost: 140.0, base_upkeep: 5.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 255, effect_kind: EffectKind::Infrastructure,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 3.0), gf(0, 2.0), gf(27, 2.0)], outputs: &[], workforce: &[wf(8, 60.0), wf(11, 340.0)], effect_value: 6.0 },
+            PmDef { era: 2, tech_req: 1, inputs: &[gf(6, 3.0), gf(1, 4.0), gf(27, 3.0)], outputs: &[], workforce: &[wf(8, 80.0), wf(9, 60.0), wf(11, 300.0)], effect_value: 12.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(5, 6.0), gf(6, 4.0)], outputs: &[], workforce: &[wf(8, 90.0), wf(9, 160.0), wf(11, 200.0)], effect_value: 22.0 },
+        ],
+    },
+    // 16: Port & Shipyards
+    BuildingDef {
+        id: 16, key: "port_dock", pillar: BuildingPillar::Logistics,
+        construction_cost: 220.0, base_upkeep: 8.0, requires_coastal: true, requires_river: false,
+        resource_cap_idx: 255, effect_kind: EffectKind::PortCapacity,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 8.0), gf(4, 4.0), gf(33, 3.0)], outputs: &[gf(14, 10.0), gf(16, 3.0)], workforce: &[wf(2, 40.0), wf(7, 120.0), wf(11, 390.0)], effect_value: 12.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(2, 8.0), gf(7, 4.0), gf(33, 4.0)], outputs: &[gf(14, 16.0), gf(16, 5.0)], workforce: &[wf(2, 50.0), wf(9, 180.0), wf(11, 370.0)], effect_value: 24.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(5, 8.0), gf(7, 8.0), gf(9, 4.0)], outputs: &[gf(14, 22.0), gf(16, 6.0)], workforce: &[wf(1, 25.0), wf(8, 80.0), wf(9, 240.0), wf(11, 280.0)], effect_value: 40.0 },
+        ],
+    },
+    // 17: Canal & River Locks
+    BuildingDef {
+        id: 17, key: "canal_lock", pillar: BuildingPillar::Logistics,
+        construction_cost: 240.0, base_upkeep: 6.0, requires_coastal: false, requires_river: true,
+        resource_cap_idx: 255, effect_kind: EffectKind::CanalBonus,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 5.0)], outputs: &[], workforce: &[wf(8, 40.0), wf(11, 360.0)], effect_value: 10.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(2, 5.0), gf(6, 3.0)], outputs: &[], workforce: &[wf(8, 50.0), wf(9, 120.0), wf(11, 280.0)], effect_value: 18.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(9, 6.0), gf(7, 4.0)], outputs: &[], workforce: &[wf(4, 30.0), wf(8, 60.0), wf(9, 180.0), wf(11, 180.0)], effect_value: 28.0 },
+        ],
+    },
+    // 18: Railway Depot
+    BuildingDef {
+        id: 18, key: "rail_depot", pillar: BuildingPillar::Logistics,
+        construction_cost: 300.0, base_upkeep: 11.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 255, effect_kind: EffectKind::RailThroughput,
+        pms: [
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(2, 10.0), gf(7, 5.0), gf(35, 1.5)], outputs: &[], workforce: &[wf(1, 20.0), wf(8, 60.0), wf(9, 180.0), wf(11, 340.0)], effect_value: 22.0 },
+            PmDef { era: 2, tech_req: 3, inputs: &[gf(2, 14.0), gf(7, 8.0), gf(6, 3.0), gf(35, 2.5)], outputs: &[], workforce: &[wf(1, 25.0), wf(8, 80.0), wf(9, 240.0), wf(11, 300.0)], effect_value: 36.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(9, 10.0), gf(7, 10.0), gf(35, 3.0)], outputs: &[], workforce: &[wf(1, 25.0), wf(4, 40.0), wf(8, 90.0), wf(9, 280.0), wf(11, 210.0)], effect_value: 55.0 },
+        ],
+    },
+    // 19: Urban Market & Guildhall
+    BuildingDef {
+        id: 19, key: "urban_market", pillar: BuildingPillar::Commerce,
+        construction_cost: 160.0, base_upkeep: 4.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 255, effect_kind: EffectKind::MarketDepth,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(8, 2.0)], outputs: &[], workforce: &[wf(2, 140.0), wf(7, 180.0), wf(8, 80.0)], effect_value: 8.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(8, 4.0), gf(6, 2.0)], outputs: &[], workforce: &[wf(2, 180.0), wf(8, 180.0), wf(11, 100.0)], effect_value: 16.0 },
+            PmDef { era: 3, tech_req: 4, inputs: &[gf(8, 6.0), gf(9, 4.0)], outputs: &[], workforce: &[wf(1, 20.0), wf(2, 200.0), wf(8, 240.0)], effect_value: 26.0 },
+        ],
+    },
+    // 20: Warehouse & Entrepôt
+    BuildingDef {
+        id: 20, key: "warehouse", pillar: BuildingPillar::Commerce,
+        construction_cost: 150.0, base_upkeep: 4.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 255, effect_kind: EffectKind::StorageCap,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 3.0)], outputs: &[], workforce: &[wf(2, 60.0), wf(8, 80.0), wf(11, 260.0)], effect_value: 10.0 },
+            PmDef { era: 2, tech_req: 1, inputs: &[gf(6, 2.0), gf(8, 2.0)], outputs: &[], workforce: &[wf(2, 80.0), wf(8, 120.0), wf(11, 240.0)], effect_value: 20.0 },
+            PmDef { era: 3, tech_req: 4, inputs: &[gf(9, 5.0), gf(7, 3.0)], outputs: &[], workforce: &[wf(2, 90.0), wf(8, 130.0), wf(9, 120.0), wf(11, 140.0)], effect_value: 34.0 },
+        ],
+    },
+    // 21: Bank & Exchange
+    BuildingDef {
+        id: 21, key: "bank_exchange", pillar: BuildingPillar::Commerce,
+        construction_cost: 260.0, base_upkeep: 8.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 255, effect_kind: EffectKind::CreditLiquidity,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(8, 5.0)], outputs: &[], workforce: &[wf(1, 20.0), wf(2, 120.0), wf(8, 180.0)], effect_value: 10.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(8, 10.0), gf(11, 3.0)], outputs: &[], workforce: &[wf(1, 45.0), wf(2, 130.0), wf(8, 240.0)], effect_value: 22.0 },
+            PmDef { era: 3, tech_req: 4, inputs: &[gf(8, 14.0), gf(9, 4.0)], outputs: &[], workforce: &[wf(1, 70.0), wf(4, 40.0), wf(8, 300.0)], effect_value: 36.0 },
+        ],
+    },
+    // 22: Trading House & Insurance
+    BuildingDef {
+        id: 22, key: "trade_company", pillar: BuildingPillar::Commerce,
+        construction_cost: 220.0, base_upkeep: 6.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 255, effect_kind: EffectKind::TradeEfficiency,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(8, 4.0), gf(32, 2.0)], outputs: &[gf(22, 3.0), gf(17, 4.0), gf(19, 3.0)], workforce: &[wf(2, 140.0), wf(8, 140.0)], effect_value: 8.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(8, 8.0), gf(12, 2.0), gf(32, 3.0)], outputs: &[gf(22, 5.0), gf(17, 6.0), gf(19, 5.0), gf(20, 4.0), gf(21, 4.0), gf(24, 2.0), gf(25, 2.0)], workforce: &[wf(1, 25.0), wf(2, 160.0), wf(8, 195.0)], effect_value: 16.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(8, 12.0), gf(9, 4.0), gf(32, 3.0)], outputs: &[gf(22, 6.0), gf(17, 8.0), gf(19, 6.0), gf(20, 6.0), gf(21, 6.0), gf(24, 3.0), gf(25, 3.0), gf(26, 3.0)], workforce: &[wf(1, 40.0), wf(2, 180.0), wf(8, 220.0)], effect_value: 28.0 },
+        ],
+    },
+    // 23: Chancery & Administration
+    BuildingDef {
+        id: 23, key: "admin_center", pillar: BuildingPillar::Civic,
+        construction_cost: 190.0, base_upkeep: 10.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 255, effect_kind: EffectKind::AdminCapacity,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(8, 6.0)], outputs: &[], workforce: &[wf(3, 140.0), wf(8, 220.0)], effect_value: 12.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(8, 12.0), gf(11, 3.0)], outputs: &[], workforce: &[wf(3, 200.0), wf(8, 280.0)], effect_value: 24.0 },
+            PmDef { era: 3, tech_req: 4, inputs: &[gf(8, 18.0), gf(9, 5.0)], outputs: &[], workforce: &[wf(3, 260.0), wf(4, 40.0), wf(8, 280.0)], effect_value: 40.0 },
+        ],
+    },
+    // 24: University & Academy
+    BuildingDef {
+        id: 24, key: "university", pillar: BuildingPillar::Civic,
+        construction_cost: 230.0, base_upkeep: 12.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 255, effect_kind: EffectKind::InnovationLiteracy,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(8, 6.0)], outputs: &[], workforce: &[wf(4, 120.0), wf(5, 120.0), wf(8, 100.0)], effect_value: 8.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(8, 12.0), gf(6, 3.0)], outputs: &[], workforce: &[wf(4, 260.0), wf(5, 40.0), wf(8, 120.0)], effect_value: 16.0 },
+            PmDef { era: 3, tech_req: 4, inputs: &[gf(8, 18.0), gf(9, 6.0), gf(6, 4.0)], outputs: &[], workforce: &[wf(4, 340.0), wf(8, 140.0)], effect_value: 28.0 },
+        ],
+    },
+    // 25: Barracks & Garrison
+    BuildingDef {
+        id: 25, key: "barracks", pillar: BuildingPillar::Civic,
+        construction_cost: 180.0, base_upkeep: 12.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 255, effect_kind: EffectKind::MilitarySupply,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(0, 6.0), gf(13, 4.0), gf(10, 3.0), gf(34, 2.0)], outputs: &[], workforce: &[wf(6, 800.0)], effect_value: 10.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(0, 8.0), gf(13, 10.0), gf(10, 4.0), gf(34, 4.0)], outputs: &[], workforce: &[wf(6, 800.0)], effect_value: 20.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(0, 10.0), gf(13, 18.0), gf(5, 4.0), gf(34, 6.0)], outputs: &[], workforce: &[wf(6, 800.0)], effect_value: 34.0 },
+        ],
+    },
+    // 26: Printing Press & Infirmary
+    BuildingDef {
+        id: 26, key: "press_hospital", pillar: BuildingPillar::Civic,
+        construction_cost: 180.0, base_upkeep: 9.0, requires_coastal: false, requires_river: false,
+        resource_cap_idx: 255, effect_kind: EffectKind::PublicHealthPress,
+        pms: [
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(8, 6.0)], outputs: &[], workforce: &[wf(4, 80.0), wf(5, 60.0), wf(8, 160.0)], effect_value: 8.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(8, 12.0), gf(10, 4.0)], outputs: &[], workforce: &[wf(4, 150.0), wf(8, 210.0)], effect_value: 16.0 },
+            PmDef { era: 3, tech_req: 4, inputs: &[gf(8, 18.0), gf(9, 5.0)], outputs: &[], workforce: &[wf(4, 220.0), wf(8, 240.0)], effect_value: 26.0 },
+        ],
+    },
+];
+
+// ---- PROFESSIONS (12 fixed slots) ----
+
+#[derive(Clone, Copy, Debug)]
+pub struct ProfessionDef {
+    pub id: u8,
+    pub stratum: u8, // 0=lower, 1=middle, 2=upper
+    pub base_wage: f32,
+    pub literacy_drift: f32,
+    pub primary_ig: u8,
+    pub secondary_ig: u8,
+    pub secondary_share: f32,
+}
+
+pub const PROFESSIONS: [ProfessionDef; PROFESSION_COUNT] = [
+    ProfessionDef { id: 0,  stratum: 2, base_wage: 4.50, literacy_drift: 0.72, primary_ig: 0, secondary_ig: 6, secondary_share: 0.15 }, // Aristocrats
+    ProfessionDef { id: 1,  stratum: 2, base_wage: 5.50, literacy_drift: 0.85, primary_ig: 1, secondary_ig: 4, secondary_share: 0.10 }, // Capitalists
+    ProfessionDef { id: 2,  stratum: 1, base_wage: 2.80, literacy_drift: 0.70, primary_ig: 4, secondary_ig: 1, secondary_share: 0.30 }, // Merchants
+    ProfessionDef { id: 3,  stratum: 1, base_wage: 2.40, literacy_drift: 0.82, primary_ig: 3, secondary_ig: 0, secondary_share: 0.20 }, // Bureaucrats
+    ProfessionDef { id: 4,  stratum: 1, base_wage: 3.10, literacy_drift: 0.96, primary_ig: 3, secondary_ig: 1, secondary_share: 0.25 }, // Academics & Engineers
+    ProfessionDef { id: 5,  stratum: 1, base_wage: 2.10, literacy_drift: 0.76, primary_ig: 7, secondary_ig: 0, secondary_share: 0.15 }, // Clergy
+    ProfessionDef { id: 6,  stratum: 1, base_wage: 1.90, literacy_drift: 0.45, primary_ig: 6, secondary_ig: 0, secondary_share: 0.10 }, // Officers & Soldiers
+    ProfessionDef { id: 7,  stratum: 1, base_wage: 1.80, literacy_drift: 0.48, primary_ig: 4, secondary_ig: 2, secondary_share: 0.20 }, // Artisans
+    ProfessionDef { id: 8,  stratum: 1, base_wage: 1.60, literacy_drift: 0.78, primary_ig: 4, secondary_ig: 3, secondary_share: 0.35 }, // Clerks
+    ProfessionDef { id: 9,  stratum: 0, base_wage: 1.40, literacy_drift: 0.56, primary_ig: 2, secondary_ig: 4, secondary_share: 0.15 }, // Machinists
+    ProfessionDef { id: 10, stratum: 0, base_wage: 0.90, literacy_drift: 0.20, primary_ig: 5, secondary_ig: 7, secondary_share: 0.20 }, // Farmers & Peasants
+    ProfessionDef { id: 11, stratum: 0, base_wage: 0.75, literacy_drift: 0.16, primary_ig: 2, secondary_ig: 5, secondary_share: 0.30 }, // Laborers
+];
+
+// ---- IDEOLOGIES (12) ----
+
+#[derive(Clone, Copy, Debug)]
+pub struct IdeologyDef {
+    pub id: u8,
+    pub preferred: [i8; LAW_CATEGORY_COUNT],
+    pub opposed: [i8; LAW_CATEGORY_COUNT],
+}
+
+pub const IDEOLOGIES: [IdeologyDef; IDEOLOGY_COUNT] = [
+    // Categories: [0 Gov, 1 Vote, 2 Econ, 3 Trade, 4 Tax, 5 Bur, 6 Labor, 7 Land, 8 Church, 9 Army, 10 Press, 11 Serf, 12 Edu, 13 Col, 14 Relief, 15 Bank]
+    IdeologyDef { id: 0,  preferred: [1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0], opposed: [4, 4, 4, 3, 4, 3, 4, 3, 3, 3, 3, 3, 3, 0, 3, 3] }, // Aristocratic
+    IdeologyDef { id: 1,  preferred: [3, 2, 1, 2, 2, 2, 1, 1, 2, 1, 2, 2, 2, 2, 1, 2], opposed: [0, 0, 4, 0, 4, 0, 0, 3, 0, 3, 0, 0, 0, 0, 3, 0] }, // Mercantile
+    IdeologyDef { id: 2,  preferred: [2, 2, 3, 3, 2, 3, 1, 1, 2, 1, 2, 2, 2, 2, 1, 2], opposed: [1, 0, 0, 0, 4, 0, 4, 0, 0, 0, 0, 0, 0, 0, 3, 0] }, // Industrialist
+    IdeologyDef { id: 3,  preferred: [4, 4, 4, 1, 4, 3, 4, 3, 3, 2, 3, 3, 3, 0, 3, 3], opposed: [0, 0, 3, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0] }, // Laborist
+    IdeologyDef { id: 4,  preferred: [2, 3, 3, 3, 3, 3, 3, 2, 3, 2, 3, 3, 3, 1, 2, 2], opposed: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0] }, // Liberal
+    IdeologyDef { id: 5,  preferred: [4, 4, 2, 2, 3, 3, 3, 3, 3, 2, 3, 3, 3, 1, 2, 3], opposed: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0] }, // Republican
+    IdeologyDef { id: 6,  preferred: [0, 0, 0, 1, 1, 0, 2, 0, 0, 1, 0, 0, 1, 1, 1, 0], opposed: [4, 4, 3, 3, 4, 2, 1, 3, 3, 2, 3, 3, 3, 0, 3, 2] }, // Traditionalist
+    IdeologyDef { id: 7,  preferred: [0, 0, 1, 1, 2, 3, 1, 0, 1, 3, 1, 1, 2, 3, 2, 1], opposed: [4, 4, 3, 3, -1, 2, 4, 3, 3, 0, 3, 0, 0, 0, 0, 0] }, // Militarist
+    IdeologyDef { id: 8,  preferred: [2, 3, 0, 1, 3, 2, 2, 3, 1, 2, 2, 2, 2, 0, 2, 1], opposed: [0, 1, 3, 3, 0, 1, 0, 0, 3, 3, 0, 0, 0, 3, 0, 2] }, // Agrarian
+    IdeologyDef { id: 9,  preferred: [0, 0, 4, 1, 3, 3, 3, 2, 2, 3, 1, 2, 3, 2, 3, 3], opposed: [3, 2, 3, 3, 0, 1, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0] }, // Statist
+    IdeologyDef { id: 10, preferred: [2, 3, 2, 2, 4, 3, 4, 3, 2, 2, 3, 3, 3, 1, 3, 3], opposed: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0] }, // Reformist
+    IdeologyDef { id: 11, preferred: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], opposed: [4, 4, 4, 3, 4, 3, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3] }, // Reactionary
+];
+
+/// Default primary ideology ID for each of the 8 Interest Groups.
+pub const IG_DEFAULT_IDEOLOGY: [u8; IG_COUNT] = [0, 2, 3, 4, 1, 8, 7, 6];
+
+// ---- LAWS (7 categories) ----
+
+#[derive(Clone, Copy, Debug)]
+pub struct LawEffects {
+    pub legitimacy_bonus: f32,
+    pub authority_mod: f32,
+    pub tax_efficiency: f32,
+    pub tariff_rate: f32,
+    pub investment_pool_rate: f32,
+    pub state_construction_share: f32,
+    pub literacy_mod: f32,
+    pub welfare_cost: f32,
+    pub mobility_mod: f32,
+}
+
+const fn law(
+    legitimacy_bonus: f32,
+    authority_mod: f32,
+    tax_efficiency: f32,
+    tariff_rate: f32,
+    investment_pool_rate: f32,
+    state_construction_share: f32,
+    literacy_mod: f32,
+    welfare_cost: f32,
+    mobility_mod: f32,
+) -> LawEffects {
+    LawEffects {
+        legitimacy_bonus,
+        authority_mod,
+        tax_efficiency,
+        tariff_rate,
+        investment_pool_rate,
+        state_construction_share,
+        literacy_mod,
+        welfare_cost,
+        mobility_mod,
+    }
+}
+
+pub const LAW_GOVERNANCE: [LawEffects; 5] = [
+    law(0.08,  30.0,  0.05,  0.00, 0.00, 0.15, -0.02, 0.00, -0.05),
+    law(0.05,  10.0, -0.08,  0.00, 0.00, 0.00, -0.03, 0.00, -0.10),
+    law(0.10,   0.0,  0.06,  0.00, 0.03, 0.00,  0.03, 0.00,  0.04),
+    law(0.08,   5.0,  0.08, -0.04, 0.08, 0.00,  0.05, 0.00,  0.08),
+    law(0.06, -15.0,  0.10,  0.00, 0.04, 0.00,  0.08, 0.02,  0.14),
+];
+
+pub const LAW_VOTING: [LawEffects; 5] = [
+    law(0.04,  25.0, 0.00, 0.0, 0.00, 0.0, 0.00, 0.00, -0.06),
+    law(0.05,  10.0, 0.02, 0.0, 0.02, 0.0, 0.01, 0.00,  0.00),
+    law(0.06,   0.0, 0.05, 0.0, 0.06, 0.0, 0.04, 0.00,  0.05),
+    law(0.08, -10.0, 0.06, 0.0, 0.02, 0.0, 0.06, 0.02,  0.08),
+    law(0.12, -15.0, 0.08, 0.0, 0.01, 0.0, 0.09, 0.03,  0.12),
+];
+
+pub const LAW_ECONOMIC: [LawEffects; 5] = [
+    law(0.02,   5.0, -0.10,  0.05, 0.08, 0.15, -0.02, 0.00, -0.15),
+    law(0.03,  10.0,  0.02,  0.10, 0.18, 0.25,  0.00, 0.00,  0.00),
+    law(0.04,   0.0,  0.06,  0.05, 0.25, 0.35,  0.02, 0.01,  0.06),
+    law(0.02, -10.0,  0.08, -0.05, 0.38, 0.05,  0.03, 0.00,  0.14),
+    law(0.02,  20.0,  0.12,  0.08, 0.12, 0.75,  0.02, 0.04,  0.04),
+];
+
+pub const LAW_TRADE: [LawEffects; 4] = [
+    law(0.02,  10.0, 0.00, 0.45, -0.05, 0.0, -0.04, 0.0, -0.08),
+    law(0.02,   5.0, 0.00, 0.22,  0.00, 0.0,  0.00, 0.0,  0.00),
+    law(0.03,   0.0, 0.00, 0.10,  0.02, 0.0,  0.01, 0.0,  0.02),
+    law(0.02,  -5.0, 0.02, 0.00,  0.06, 0.0,  0.03, 0.0,  0.06),
+];
+
+pub const LAW_TAXATION: [LawEffects; 5] = [
+    law(0.00,   5.0, -0.05, 0.0,  0.05, 0.0, -0.01, 0.00, -0.02),
+    law(0.01,   0.0,  0.00, 0.0,  0.02, 0.0,  0.00, 0.00, -0.03),
+    law(0.02,   0.0,  0.06, 0.0,  0.02, 0.0,  0.01, 0.00,  0.02),
+    law(0.04,  -5.0,  0.14, 0.0,  0.00, 0.0,  0.02, 0.00,  0.04),
+    law(0.06, -10.0,  0.22, 0.0, -0.06, 0.0,  0.04, 0.02,  0.08),
+];
+
+pub const LAW_BUREAUCRACY: [LawEffects; 4] = [
+    law(0.02,  5.0, -0.14, 0.0, 0.00, 0.0, -0.03, 0.00, -0.10),
+    law(0.00,  0.0, -0.06, 0.0, 0.04, 0.0, -0.01, 0.00, -0.02),
+    law(0.05, -8.0,  0.04, 0.0, 0.03, 0.0,  0.04, 0.01,  0.06),
+    law(0.06,  5.0,  0.16, 0.0, 0.02, 0.0,  0.06, 0.01,  0.10),
+];
+
+pub const LAW_LABOR: [LawEffects; 5] = [
+    law(-0.04,  10.0, -0.06, 0.0,  0.02, 0.0, -0.08, 0.00, -0.35),
+    law( 0.00,   0.0,  0.00, 0.0,  0.05, 0.0,  0.00, 0.00,  0.02),
+    law( 0.03,   0.0,  0.00, 0.0,  0.00, 0.0,  0.02, 0.03,  0.02),
+    law( 0.05,  -5.0,  0.02, 0.0, -0.02, 0.0,  0.05, 0.05,  0.06),
+    law( 0.08, -10.0,  0.04, 0.0, -0.05, 0.0,  0.08, 0.09,  0.10),
+];
+
+// ---- NEW v9.0 LAW CATEGORIES (7..15, 4 options each) ----
+
+pub const LAW_LAND: [LawEffects; 4] = [
+    law( 0.02,  5.0, -0.02, 0.0,  0.00, 0.0, -0.01, 0.00, -0.06),
+    law( 0.01,  0.0,  0.02, 0.0,  0.03, 0.0,  0.00, 0.00,  0.02),
+    law( 0.02,  0.0,  0.02, 0.0,  0.01, 0.0,  0.01, 0.00,  0.04),
+    law( 0.04, -5.0,  0.03, 0.0,  0.02, 0.0,  0.02, 0.00,  0.08),
+];
+
+pub const LAW_CHURCH: [LawEffects; 4] = [
+    law( 0.03, 10.0,  0.00, 0.0,  0.00, 0.0, -0.03, 0.00, -0.04),
+    law( 0.02,  5.0,  0.00, 0.0,  0.00, 0.0, -0.01, 0.00,  0.00),
+    law( 0.02,  0.0,  0.01, 0.0,  0.01, 0.0,  0.02, 0.00,  0.04),
+    law( 0.01, -5.0,  0.02, 0.0,  0.02, 0.0,  0.04, 0.00,  0.06),
+];
+
+pub const LAW_ARMY: [LawEffects; 4] = [
+    law( 0.01,  5.0, -0.01, 0.0,  0.00, 0.0,  0.00, 0.00, -0.02),
+    law( 0.02,  0.0,  0.00, 0.0,  0.00, 0.0,  0.01, 0.01,  0.00),
+    law( 0.02, -5.0,  0.01, 0.0,  0.01, 0.0,  0.01, 0.00,  0.02),
+    law(-0.01,  5.0,  0.00, 0.0, -0.01, 0.0,  0.00, 0.02, -0.02),
+];
+
+pub const LAW_SPEECH: [LawEffects; 4] = [
+    law( 0.01, 10.0,  0.00, 0.0,  0.00, 0.0, -0.03, 0.00, -0.03),
+    law( 0.01,  4.0,  0.00, 0.0,  0.00, 0.0,  0.00, 0.00,  0.00),
+    law( 0.02, -3.0,  0.01, 0.0,  0.01, 0.0,  0.02, 0.00,  0.03),
+    law( 0.03, -6.0,  0.02, 0.0,  0.02, 0.0,  0.04, 0.00,  0.05),
+];
+
+pub const LAW_SERFDOM: [LawEffects; 4] = [
+    law(-0.02,  8.0, -0.04, 0.0,  0.00, 0.0, -0.05, 0.00, -0.25),
+    law( 0.00,  2.0, -0.01, 0.0,  0.01, 0.0, -0.02, 0.00, -0.08),
+    law( 0.02,  0.0,  0.02, 0.0,  0.02, 0.0,  0.02, 0.00,  0.06),
+    law( 0.04, -4.0,  0.04, 0.0,  0.03, 0.0,  0.04, 0.00,  0.10),
+];
+
+pub const LAW_EDUCATION: [LawEffects; 4] = [
+    law( 0.00,  0.0,  0.00, 0.0,  0.00, 0.0, -0.03, 0.00,  0.00),
+    law( 0.01,  2.0,  0.00, 0.0,  0.00, 0.0,  0.01, 0.01,  0.00),
+    law( 0.01,  0.0,  0.01, 0.0,  0.01, 0.0,  0.04, 0.01,  0.03),
+    law( 0.03, -2.0,  0.02, 0.0,  0.01, 0.0,  0.08, 0.03,  0.06),
+];
+
+pub const LAW_COLONIAL: [LawEffects; 4] = [
+    law( 0.01,  0.0,  0.00, 0.00, 0.00, 0.0,  0.00, 0.00,  0.00),
+    law( 0.01,  2.0,  0.01, 0.02, 0.02, 0.0,  0.00, 0.00,  0.01),
+    law( 0.01,  0.0,  0.01, 0.00, 0.02, 0.0,  0.01, 0.01,  0.03),
+    law( 0.00,  4.0,  0.00, 0.02, 0.01, 0.0,  0.00, 0.02,  0.02),
+];
+
+pub const LAW_RELIEF: [LawEffects; 4] = [
+    law( 0.00,  0.0,  0.00, 0.0,  0.01, 0.0,  0.00, 0.00,  0.00),
+    law( 0.01,  0.0,  0.00, 0.0,  0.00, 0.0,  0.00, 0.01,  0.01),
+    law( 0.02,  0.0,  0.01, 0.0,  0.00, 0.0,  0.01, 0.02,  0.03),
+    law( 0.04, -2.0,  0.01, 0.0, -0.01, 0.0,  0.02, 0.04,  0.05),
+];
+
+pub const LAW_BANKING: [LawEffects; 4] = [
+    law( 0.00,  2.0, -0.01, 0.0,  0.00, 0.0,  0.00, 0.00, -0.02),
+    law( 0.01,  0.0,  0.02, 0.0,  0.03, 0.0,  0.00, 0.00,  0.02),
+    law( 0.01, -2.0,  0.03, 0.0,  0.06, 0.0,  0.01, 0.00,  0.04),
+    law( 0.02,  0.0,  0.04, 0.0,  0.05, 0.0,  0.01, 0.00,  0.05),
+];
+
+pub const LAW_OPTION_COUNTS: [usize; LAW_CATEGORY_COUNT] = [
+    5, 5, 5, 4, 5, 4, 5,
+    4, 4, 4, 4, 4, 4, 4, 4, 4,
+];
+
+pub fn get_law_effects(category: usize, option: u8) -> LawEffects {
+    match category {
+        0 => LAW_GOVERNANCE[(option as usize).min(4)],
+        1 => LAW_VOTING[(option as usize).min(4)],
+        2 => LAW_ECONOMIC[(option as usize).min(4)],
+        3 => LAW_TRADE[(option as usize).min(3)],
+        4 => LAW_TAXATION[(option as usize).min(4)],
+        5 => LAW_BUREAUCRACY[(option as usize).min(3)],
+        6 => LAW_LABOR[(option as usize).min(4)],
+        7 => LAW_LAND[(option as usize).min(3)],
+        8 => LAW_CHURCH[(option as usize).min(3)],
+        9 => LAW_ARMY[(option as usize).min(3)],
+        10 => LAW_SPEECH[(option as usize).min(3)],
+        11 => LAW_SERFDOM[(option as usize).min(3)],
+        12 => LAW_EDUCATION[(option as usize).min(3)],
+        13 => LAW_COLONIAL[(option as usize).min(3)],
+        14 => LAW_RELIEF[(option as usize).min(3)],
+        15 => LAW_BANKING[(option as usize).min(3)],
+        _ => LAW_GOVERNANCE[0],
+    }
+}
+
+/// Derives sensible universal defaults for the 9 new law categories (7..15) from legacy laws (0..6) & tech level.
+pub fn default_extended_laws(legacy: &[u8; LEGACY_LAW_CATEGORY_COUNT], tech: u8) -> [u8; 9] {
+    let gov = legacy[0];
+    let econ = legacy[2];
+    let labor = legacy[6];
+    let land = if gov >= 2 || econ >= 2 { 1 } else { 0 };
+    let church = if gov >= 3 { 2 } else if tech >= 2 { 1 } else { 0 };
+    let army = if tech >= 2 { 1 } else { 0 };
+    let speech = if gov >= 3 { 2 } else if gov == 2 { 1 } else { 0 };
+    let serfdom = if labor >= 1 || gov >= 2 { 2 } else if econ >= 1 { 1 } else { 0 };
+    let edu = if tech >= 3 { 2 } else if tech >= 1 { 1 } else { 0 };
+    let colonial = if econ >= 1 { 1 } else { 0 };
+    let relief = if labor >= 2 { 2 } else if labor >= 1 { 1 } else { 0 };
+    let banking = if econ >= 2 || gov == 3 { 2 } else if econ >= 1 { 1 } else { 0 };
+    [land, church, army, speech, serfdom, edu, colonial, relief, banking]
+}
+
+pub fn aggregate_law_effects(laws: &[u8; LAW_CATEGORY_COUNT]) -> LawEffects {
+    let mut acc = law(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    for cat in 0..LAW_CATEGORY_COUNT {
+        let e = get_law_effects(cat, laws[cat]);
+        acc.legitimacy_bonus += e.legitimacy_bonus;
+        acc.authority_mod += e.authority_mod;
+        acc.tax_efficiency += e.tax_efficiency;
+        acc.tariff_rate += e.tariff_rate;
+        acc.investment_pool_rate += e.investment_pool_rate;
+        acc.state_construction_share += e.state_construction_share;
+        acc.literacy_mod += e.literacy_mod;
+        acc.welfare_cost += e.welfare_cost;
+        acc.mobility_mod += e.mobility_mod;
+    }
+    acc
+}
+
+pub const TECH_ERA_COSTS: [f32; TECH_ERA_COUNT] = [0.0, 900.0, 2100.0, 3700.0, 5800.0, 8600.0, 12200.0];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_indices_match_positions() {
+        for (i, g) in GOODS.iter().enumerate() {
+            assert_eq!(g.id as usize, i);
+            assert!(g.base_price > 0.0);
+            assert!(g.transport_weight > 0.0);
+        }
+        for (i, b) in BUILDINGS.iter().enumerate() {
+            assert_eq!(b.id as usize, i);
+            assert!(b.construction_cost > 0.0);
+            for pm in &b.pms {
+                assert!(pm.era >= 1 && pm.era <= 3);
+                for inp in pm.inputs {
+                    assert!((inp.good_id as usize) < GOOD_COUNT);
+                    assert!(inp.amount > 0.0);
+                }
+                for out in pm.outputs {
+                    assert!((out.good_id as usize) < GOOD_COUNT);
+                    assert!(out.amount > 0.0);
+                }
+                for w in pm.workforce {
+                    assert!((w.profession_id as usize) < PROFESSION_COUNT);
+                    assert!(w.workers > 0.0);
+                }
+            }
+        }
+        for (i, p) in PROFESSIONS.iter().enumerate() {
+            assert_eq!(p.id as usize, i);
+            assert!((p.primary_ig as usize) < IG_COUNT);
+            assert!((p.secondary_ig as usize) < IG_COUNT);
+        }
+        for (i, idg) in IDEOLOGIES.iter().enumerate() {
+            assert_eq!(idg.id as usize, i);
+        }
+        for (i, tech) in TECH_TREE.iter().enumerate() {
+            assert_eq!(tech.id as usize, i);
+            assert!(tech.cost > 0.0);
+            assert!(tech.era <= 6);
+            for &pr in &tech.prereqs {
+                assert!(pr == -1 || (pr >= 0 && (pr as usize) < TECH_COUNT && (pr as usize) != i));
+            }
+        }
+    }
+}

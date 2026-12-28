@@ -1,0 +1,688 @@
+import { memo, useEffect, useId, useRef, useState } from 'react';
+import { GOODS } from '../data/goods.ts';
+import {
+  fmtCompact,
+  fmtMoney,
+  fmtPct,
+  isFullScreenDrawer,
+  openGoodDetail,
+  setActiveDrawer,
+  setLens,
+  useStoreSlice,
+} from '../store/gameStore.ts';
+import { NestedTooltip } from './NestedTooltip.tsx';
+
+type AlertSeverity = 'critical' | 'warning' | 'info';
+type AlertIconKind = 'shortage' | 'access' | 'waste' | 'debt' | 'politics' | 'war' | 'tech' | 'legitimacy';
+
+interface AlertDetailLine {
+  label: string;
+  value: string;
+  tone?: 'pos' | 'neg' | 'warn' | 'muted';
+  onClick?: () => void;
+}
+
+interface AlertFlagData {
+  key: string;
+  title: string;
+  summary: string;
+  impact: string;
+  severity: AlertSeverity;
+  icon: AlertIconKind;
+  count?: number;
+  details: AlertDetailLine[];
+  actionLabel: string;
+  onAction: () => void;
+}
+
+const SEVERITY_PALETTE: Readonly<
+  Record<
+    AlertSeverity,
+    { top: string; bot: string; trim: string; border: string; badgeCls: string; label: string }
+  >
+> = {
+  critical: {
+    top: '#a92522',
+    bot: '#6b1212',
+    trim: '#e4bd5d',
+    border: '#3e0c0c',
+    badgeCls: 'badge-terracotta',
+    label: 'Critical',
+  },
+  warning: {
+    top: '#c89228',
+    bot: '#865b12',
+    trim: '#f4d98c',
+    border: '#473009',
+    badgeCls: 'badge-ochre',
+    label: 'Warning',
+  },
+  info: {
+    top: '#266b5e',
+    bot: '#16453d',
+    trim: '#e2c276',
+    border: '#0d2b26',
+    badgeCls: 'badge-sage',
+    label: 'Notice',
+  },
+};
+
+function AlertGlyph({ kind }: { kind: AlertIconKind }) {
+  switch (kind) {
+    case 'shortage': // Trade crate + price spike arrow
+      return (
+        <g fill="#fcf6e8">
+          <rect x="4" y="9" width="10" height="8" rx="1" fill="none" stroke="#fcf6e8" strokeWidth="1.5" />
+          <path d="M4 13h10M9 9v8" stroke="#fcf6e8" strokeWidth="1.1" />
+          <path d="M13.5 8.5L16.5 3.5L19 7H16.8V10H15.2V7z" fill="#f7de90" />
+        </g>
+      );
+    case 'access': // Compass / broken road link
+      return (
+        <g fill="none" stroke="#fcf6e8" strokeWidth="1.5" strokeLinecap="round">
+          <circle cx="10" cy="10" r="6.5" />
+          <polygon points="10,5.2 11.7,10 10,14.8 8.3,10" fill="#f7de90" stroke="none" />
+        </g>
+      );
+    case 'waste': // Cracked coin / leaking treasury
+      return (
+        <g fill="none" stroke="#fcf6e8" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="10" cy="10" r="6.5" />
+          <path d="M11 4.2L8.6 9.6L11.4 10.6L9 15.8" stroke="#f7de90" strokeWidth="1.6" />
+        </g>
+      );
+    case 'debt': // Sovereign vault / debt alert
+      return (
+        <g fill="#fcf6e8">
+          <circle cx="10" cy="10" r="6.8" fill="none" stroke="#fcf6e8" strokeWidth="1.5" />
+          <rect x="9.1" y="5.6" width="1.8" height="5.4" rx="0.8" />
+          <circle cx="10" cy="13.4" r="1.1" />
+        </g>
+      );
+    case 'politics': // Law scroll & gavel
+      return (
+        <g fill="#fcf6e8">
+          <path d="M5 4.5h8.5a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5H5.5A1.5 1.5 0 0 1 4 14.5V6a1.5 1.5 0 0 1 1-1.5z" fill="none" stroke="#fcf6e8" strokeWidth="1.4" />
+          <path d="M6.8 8h5.4M6.8 10.8h5.4M6.8 13.5h3.2" stroke="#f7de90" strokeWidth="1.2" strokeLinecap="round" />
+        </g>
+      );
+    case 'legitimacy': // Tilted crown
+      return (
+        <path
+          d="M4.5 14.5h11v1.8h-11v-1.8zm0-1.5L3.2 7.5l3.8 2.6L10 5.4l3 4.7 3.8-2.6L15.5 13h-11z"
+          fill="#fcf6e8"
+        />
+      );
+    case 'tech': // Gear & spark
+      return (
+        <g fill="#fcf6e8">
+          <circle cx="10" cy="10" r="3.4" fill="none" stroke="#fcf6e8" strokeWidth="2.1" />
+          <path d="M9.1 3.5h1.8v2.2H9.1zM9.1 14.3h1.8v2.2H9.1zM3.5 9.1h2.2v1.8H3.5zM14.3 9.1h2.2v1.8h-2.2z" />
+        </g>
+      );
+    case 'war': // Crossed sabers
+    default:
+      return (
+        <path
+          d="M4.6 5.8L5.8 4.6 10.8 9.6l4.6-4.6 1.2 1.2-4.6 4.6 2.7 2.7-1.2 1.2-2.7-2.7-2.7 2.7-1.2-1.2 2.7-2.7-5-5zm-.4 8.2l2.1-2.1 1.2 1.2-2.1 2.1-1.2-1.2z"
+          fill="#fcf6e8"
+        />
+      );
+  }
+}
+
+function HangingPennant({
+  alert,
+  isOpen,
+  onToggle,
+}: {
+  alert: AlertFlagData;
+  isOpen: boolean;
+  onToggle: () => void;
+}) {
+  const uid = useId().replace(/:/g, '');
+  const pal = SEVERITY_PALETTE[alert.severity];
+  const clipPath = 'M4,5 H34 V43 L19,34 L4,43 Z';
+
+  return (
+    <NestedTooltip
+      content={{
+        title: alert.title,
+        value: pal.label,
+        description: `${alert.summary} Click flag for details.`,
+        rows: alert.details.slice(0, 4).map((d) => ({
+          label: d.label,
+          value: d.value,
+          tone: d.tone ?? 'neutral',
+        })),
+      }}
+    >
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={isOpen}
+        aria-label={`${alert.title}: ${alert.summary}`}
+        style={{
+          position: 'relative',
+          width: 36,
+          height: 46,
+          padding: 0,
+          border: 'none',
+          background: 'transparent',
+          cursor: 'pointer',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          transform: isOpen ? 'translateY(3px)' : 'translateY(0)',
+          transition: 'transform 140ms ease, filter 140ms ease',
+          filter: isOpen
+            ? 'drop-shadow(0 5px 7px rgba(12, 8, 4, 0.65)) brightness(1.08)'
+            : 'drop-shadow(0 3px 4px rgba(12, 8, 4, 0.52))',
+        }}
+      >
+        <svg viewBox="0 0 38 48" width={36} height={46} aria-hidden="true">
+          <defs>
+            <clipPath id={`ap-${uid}`}>
+              <path d={clipPath} />
+            </clipPath>
+            <linearGradient id={`abg-${uid}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={pal.top} />
+              <stop offset="100%" stopColor={pal.bot} />
+            </linearGradient>
+            <linearGradient id={`adr-${uid}`} x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#000000" stopOpacity="0.28" />
+              <stop offset="22%" stopColor="#ffffff" stopOpacity="0.12" />
+              <stop offset="50%" stopColor="#000000" stopOpacity="0.10" />
+              <stop offset="78%" stopColor="#ffffff" stopOpacity="0.11" />
+              <stop offset="100%" stopColor="#000000" stopOpacity="0.30" />
+            </linearGradient>
+          </defs>
+
+          {/* Top Brass Rod & Finials */}
+          <rect x="2" y="1.6" width="34" height="3.2" rx="1.4" fill="#c79e51" stroke="#3c2612" strokeWidth="0.7" />
+          <circle cx="2.2" cy="3.2" r="1.7" fill="#ebd084" stroke="#3c2612" strokeWidth="0.55" />
+          <circle cx="35.8" cy="3.2" r="1.7" fill="#ebd084" stroke="#3c2612" strokeWidth="0.55" />
+
+          {/* Swallowtail Heraldic Pennant Cloth */}
+          <g clipPath={`url(#ap-${uid})`}>
+            <rect x="4" y="5" width="30" height="39" fill={`url(#abg-${uid})`} />
+            <rect x="4" y="5" width="30" height="39" fill={`url(#adr-${uid})`} />
+            {/* Inner Gold Filigree Rule */}
+            <path
+              d="M6.4,7.2 H31.6 V39.2 L19,31.6 L6.4,39.2 Z"
+              fill="none"
+              stroke={pal.trim}
+              strokeWidth="0.85"
+              opacity="0.78"
+            />
+            {/* Centered Crisp Emblem */}
+            <g transform="translate(10.5, 10.5) scale(0.85)">
+              <AlertGlyph kind={alert.icon} />
+            </g>
+          </g>
+
+          {/* Outer Double Border & Fringe */}
+          <path d={clipPath} fill="none" stroke={pal.border} strokeWidth="1.5" strokeLinejoin="miter" />
+          <path d={clipPath} fill="none" stroke={pal.trim} strokeWidth="0.8" strokeLinejoin="miter" />
+        </svg>
+
+        {alert.count !== undefined && alert.count > 1 && (
+          <span
+            className="num"
+            style={{
+              position: 'absolute',
+              right: -2,
+              bottom: 5,
+              minWidth: 16,
+              height: 16,
+              padding: '0 3px',
+              borderRadius: 8,
+              background: '#241a12',
+              border: `1.2px solid ${pal.trim}`,
+              color: '#f8eed8',
+              fontSize: 9.5,
+              fontWeight: 700,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              lineHeight: 1,
+              boxShadow: '0 1px 3px rgba(0,0,0,0.55)',
+            }}
+          >
+            {alert.count}
+          </span>
+        )}
+      </button>
+    </NestedTooltip>
+  );
+}
+
+export const AlertBar = memo(function AlertBar() {
+  const activeDrawer = useStoreSlice((s) => s.activeDrawer);
+  const country = useStoreSlice((s) => s.snapshot?.country ?? null);
+  const market = useStoreSlice((s) => s.marketView);
+  const politics = useStoreSlice((s) => s.politicsView);
+  const techView = useStoreSlice((s) => s.techTreeView);
+  const warCount = useStoreSlice((s) => s.warRoomView?.activeWars.length ?? 0);
+
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState<Readonly<Record<string, boolean>>>({});
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!openKey) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenKey(null);
+    };
+    const onDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setOpenKey(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('mousedown', onDown);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('mousedown', onDown);
+    };
+  }, [openKey]);
+
+  if (!country || isFullScreenDrawer(activeDrawer)) return null;
+
+  const alerts: AlertFlagData[] = [];
+
+  // 1. Active Wars (Crimson Critical)
+  if (warCount > 0) {
+    alerts.push({
+      key: 'war',
+      title: `${warCount} Active War${warCount > 1 ? 's' : ''}`,
+      summary: 'Your armies are engaged on strategic theaters across Europe.',
+      impact: 'Monitor frontline supply health, river crossings, and war support.',
+      severity: 'critical',
+      icon: 'war',
+      count: warCount,
+      details: [
+        { label: 'Active Campaigns', value: `${warCount}`, tone: 'neg' },
+        { label: 'Military Power', value: fmtCompact(country.militaryPower), tone: 'muted' },
+      ],
+      actionLabel: 'Open War Room',
+      onAction: () => {
+        setOpenKey(null);
+        setActiveDrawer('war');
+      },
+    });
+  }
+
+  // 2. Grouped Market Shortages (Single Pennant with Count Badge!)
+  if (market) {
+    const shortGoods: Array<{ goodId: number; name: string; pct: number; balance: number }> = [];
+    for (const row of market.goods) {
+      if (row.goodId === 5 && country.techLevel < 4) continue;
+      if (row.goodId === 9 && country.techLevel < 5) continue;
+      if (row.basePrice > 0) {
+        const delta = (row.price - row.basePrice) / row.basePrice;
+        if (delta > 0.25) {
+          shortGoods.push({
+            goodId: row.goodId,
+            name: GOODS[row.goodId]?.name ?? `Good ${row.goodId}`,
+            pct: delta,
+            balance: row.balance,
+          });
+        }
+      }
+    }
+    shortGoods.sort((a, b) => b.pct - a.pct);
+    if (shortGoods.length > 0) {
+      const worst = shortGoods[0];
+      const isCritical = worst.pct >= 0.50;
+      alerts.push({
+        key: 'shortage',
+        title: shortGoods.length > 1 ? `Market Shortages (${shortGoods.length})` : `${worst.name} Shortage`,
+        summary: `${worst.name} is +${Math.round(worst.pct * 100)}% above baseline price.`,
+        impact: 'High commodity prices raise household living costs and industrial input bills.',
+        severity: isCritical ? 'critical' : 'warning',
+        icon: 'shortage',
+        count: shortGoods.length,
+        details: shortGoods.slice(0, 6).map((g) => ({
+          label: g.name,
+          value: `+${Math.round(g.pct * 100)}% (${fmtCompact(g.balance)})`,
+          tone: g.pct >= 0.45 ? 'neg' : 'warn',
+          onClick: () => {
+            setOpenKey(null);
+            openGoodDetail(g.goodId);
+          },
+        })),
+        actionLabel: 'Open Economy',
+        onAction: () => {
+          setOpenKey(null);
+          setActiveDrawer('market');
+        },
+      });
+    }
+  }
+
+  // 3. Sovereign Debt / High APR (Critical if near credit cap, else Warning)
+  if (country.debt > 0 && (country.interestRate >= 0.05 || (country.creditLimit > 0 && country.debt / country.creditLimit >= 0.6))) {
+    const ratio = country.creditLimit > 0 ? country.debt / country.creditLimit : 0;
+    alerts.push({
+      key: 'debt',
+      title: ratio >= 0.75 ? 'Sovereign Credit Crisis' : 'Rising Sovereign Debt',
+      summary: `Treasury owes £${fmtMoney(country.debt)} at ${(country.interestRate * 100).toFixed(1)}% APR.`,
+      impact: 'Interest payments drain weekly revenue; default cripples credit and army supply.',
+      severity: ratio >= 0.75 ? 'critical' : 'warning',
+      icon: 'debt',
+      details: [
+        { label: 'Debt Principal', value: `£${fmtMoney(country.debt)}`, tone: 'neg' },
+        { label: 'Credit Limit', value: `£${fmtMoney(country.creditLimit)}`, tone: 'muted' },
+        { label: 'Interest Rate', value: `${(country.interestRate * 100).toFixed(2)}%`, tone: 'warn' },
+      ],
+      actionLabel: 'Open Treasury',
+      onAction: () => {
+        setOpenKey(null);
+        setActiveDrawer('market');
+      },
+    });
+  }
+
+  // 4. Low Market Access (Gold Warning)
+  if (country.avgMarketAccess < 0.78) {
+    alerts.push({
+      key: 'access',
+      title: 'Low Market Access',
+      summary: `Average provincial market access is ${Math.round(country.avgMarketAccess * 100)}%.`,
+      impact: 'Isolated provinces suffer local shortages and cannot ship goods to the national market.',
+      severity: country.avgMarketAccess < 0.55 ? 'critical' : 'warning',
+      icon: 'access',
+      details: [
+        { label: 'Avg Market Access', value: fmtPct(country.avgMarketAccess), tone: 'warn' },
+        { label: 'Remedy', value: 'Build Roads, Ports, or Rail', tone: 'pos' },
+      ],
+      actionLabel: 'Road Build Lens',
+      onAction: () => {
+        setOpenKey(null);
+        setLens('build', 15);
+      },
+    });
+  }
+
+  // 5. Tax Waste (Gold Warning)
+  const wastePct = country.taxBreakdown?.taxWastePct ?? 0;
+  if (wastePct > 0.08) {
+    alerts.push({
+      key: 'waste',
+      title: 'Administrative Tax Waste',
+      summary: `${(wastePct * 100).toFixed(1)}% of provincial tax revenue is lost to insufficient administration.`,
+      impact: 'Expand Administration Centers or reform Bureaucracy law to capture full revenue.',
+      severity: wastePct > 0.35 ? 'critical' : 'warning',
+      icon: 'waste',
+      details: [
+        { label: 'Tax Waste', value: `${(wastePct * 100).toFixed(1)}%`, tone: 'neg' },
+        { label: 'Bureaucracy', value: `${Math.round(country.bureaucracy)}`, tone: country.bureaucracy < 0 ? 'neg' : 'pos' },
+      ],
+      actionLabel: 'Open Economy',
+      onAction: () => {
+        setOpenKey(null);
+        setActiveDrawer('market');
+      },
+    });
+  }
+
+  // 6. Low Government Legitimacy (Gold Warning)
+  if (politics && politics.legitimacy < 45) {
+    alerts.push({
+      key: 'legitimacy',
+      title: 'Low Government Legitimacy',
+      summary: `Coalition legitimacy has fallen to ${Math.round(politics.legitimacy)}/100.`,
+      impact: 'Parliamentary reforms stall and opposition radicalism rises.',
+      severity: 'warning',
+      icon: 'legitimacy',
+      details: [
+        { label: 'Legitimacy', value: `${Math.round(politics.legitimacy)} / 100`, tone: 'neg' },
+        { label: 'Remedy', value: 'Invite strong IG into coalition', tone: 'pos' },
+      ],
+      actionLabel: 'Open Politics',
+      onAction: () => {
+        setOpenKey(null);
+        setActiveDrawer('politics');
+      },
+    });
+  }
+
+  // 7. Law Debate / Active Enactment (Teal/Emerald Info)
+  if (politics && (politics.pendingEvents.length > 0 || politics.activeEnactment)) {
+    const pendingCount = politics.pendingEvents.length;
+    alerts.push({
+      key: 'politics',
+      title: pendingCount > 0 ? 'Parliamentary Debate' : 'Law Enactment in Progress',
+      summary:
+        pendingCount > 0
+          ? `${pendingCount} active dilemma event${pendingCount > 1 ? 's' : ''} awaiting decision.`
+          : `Active reform at ${Math.round((politics.activeEnactment?.progress ?? 0) * 100)}% progress.`,
+      impact: 'Track coalition support and parliamentary enactment stages in the Council Chamber.',
+      severity: 'info',
+      icon: 'politics',
+      count: pendingCount > 1 ? pendingCount : undefined,
+      details: [
+        ...(politics.activeEnactment
+          ? [
+              {
+                label: 'Enactment Progress',
+                value: `${Math.round(politics.activeEnactment.progress * 100)}%`,
+                tone: 'pos' as const,
+              },
+              {
+                label: 'Pass Chance',
+                value: `${Math.round(politics.activeEnactment.chance * 100)}%`,
+                tone: 'muted' as const,
+              },
+            ]
+          : []),
+        ...(pendingCount > 0
+          ? [{ label: 'Pending Decisions', value: `${pendingCount}`, tone: 'warn' as const }]
+          : []),
+      ],
+      actionLabel: 'Open Politics',
+      onAction: () => {
+        setOpenKey(null);
+        setActiveDrawer('politics');
+      },
+    });
+  }
+
+  // 8. No Active Research Selected (Teal/Emerald Opportunity)
+  if (techView && techView.activeTechId < 0) {
+    alerts.push({
+      key: 'tech',
+      title: 'No Active Research',
+      summary: 'Your scholars are idle — select a technology to direct monthly innovation.',
+      impact: 'Research unlocks new Production Methods, railways, steelworks, and civic institutions.',
+      severity: 'info',
+      icon: 'tech',
+      details: [
+        { label: 'Monthly Innovation', value: `+${country.innovation.toFixed(2)}/mo`, tone: 'pos' },
+      ],
+      actionLabel: 'Open Tech Tree',
+      onAction: () => {
+        setOpenKey(null);
+        setActiveDrawer('tech');
+      },
+    });
+  }
+
+  const visibleAlerts = alerts.filter((a) => !dismissed[a.key]);
+  if (visibleAlerts.length === 0) return null;
+
+  const activeAlert = visibleAlerts.find((a) => a.key === openKey) ?? null;
+  const activePal = activeAlert ? SEVERITY_PALETTE[activeAlert.severity] : null;
+  const leftOffset = activeDrawer !== null ? 486 : 86;
+
+  return (
+    <div
+      ref={rootRef}
+      role="status"
+      aria-label="Realm Alerts"
+      style={{
+        position: 'fixed',
+        top: 52,
+        left: leftOffset,
+        zIndex: 24,
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'flex-start',
+        gap: 6,
+        pointerEvents: 'none',
+        transition: 'left 180ms ease',
+      }}
+    >
+      {/* Hanging Pennant Flags Row */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'flex-start',
+          gap: 5,
+          pointerEvents: 'auto',
+        }}
+      >
+        {visibleAlerts.map((a) => (
+          <HangingPennant
+            key={a.key}
+            alert={a}
+            isOpen={openKey === a.key}
+            onToggle={() => setOpenKey((prev) => (prev === a.key ? null : a.key))}
+          />
+        ))}
+      </div>
+
+      {/* Anchored Detail Popover Card (Click any hanging pennant to open) */}
+      {activeAlert && activePal && (
+        <div
+          className="card card-brass"
+          style={{
+            pointerEvents: 'auto',
+            width: 288,
+            maxWidth: 'calc(100vw - 120px)',
+            padding: 0,
+            overflow: 'hidden',
+            border: '2px solid #3c2818',
+            boxShadow: '0 14px 32px rgba(10, 6, 3, 0.58)',
+          }}
+        >
+          <div
+            className="row-between"
+            style={{
+              padding: '7px 10px',
+              background: `linear-gradient(180deg, ${activePal.top}, ${activePal.bot})`,
+              borderBottom: `1.5px solid ${activePal.trim}`,
+              color: '#faf2e0',
+            }}
+          >
+            <div className="row-center" style={{ gap: 6, minWidth: 0 }}>
+              <svg width={15} height={15} viewBox="0 0 20 20" aria-hidden="true" style={{ flexShrink: 0 }}>
+                <AlertGlyph kind={activeAlert.icon} />
+              </svg>
+              <strong
+                style={{
+                  fontFamily: 'var(--font-display)',
+                  fontSize: 14,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {activeAlert.title}
+              </strong>
+            </div>
+            <button
+              type="button"
+              onClick={() => setOpenKey(null)}
+              aria-label="Close alert details"
+              style={{
+                width: 20,
+                height: 20,
+                padding: 0,
+                borderRadius: 2,
+                border: `1px solid ${activePal.trim}`,
+                background: 'rgba(18, 12, 8, 0.36)',
+                color: '#faf2e0',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: 12,
+                lineHeight: 1,
+                flexShrink: 0,
+              }}
+            >
+              ✕
+            </button>
+          </div>
+
+          <div style={{ padding: '9px 11px', display: 'flex', flexDirection: 'column', gap: 7 }}>
+            <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--ink)' }}>
+              {activeAlert.summary}
+            </div>
+
+            {activeAlert.details.length > 0 && (
+              <div className="col-gap-sm" style={{ gap: 3 }}>
+                {activeAlert.details.map((d, idx) => (
+                  <div
+                    key={`${d.label}-${idx}`}
+                    className="row-between"
+                    style={{
+                      fontSize: 11,
+                      padding: '2px 4px',
+                      borderRadius: 2,
+                      background: 'rgba(74, 53, 36, 0.06)',
+                      cursor: d.onClick ? 'pointer' : 'default',
+                    }}
+                    onClick={d.onClick}
+                  >
+                    <span className={d.onClick ? 'nt-term' : 'muted'}>{d.label}</span>
+                    <span
+                      className={`num ${
+                        d.tone === 'neg'
+                          ? 'neg'
+                          : d.tone === 'pos'
+                            ? 'pos'
+                            : d.tone === 'warn'
+                              ? 'warn-txt'
+                              : 'muted'
+                      }`}
+                    >
+                      {d.value}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="muted" style={{ fontSize: 10.5, lineHeight: 1.35 }}>
+              {activeAlert.impact}
+            </div>
+
+            <div className="row-between" style={{ gap: 6, marginTop: 2 }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ flex: 1 }}
+                onClick={activeAlert.onAction}
+              >
+                {activeAlert.actionLabel}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setDismissed((prev) => ({ ...prev, [activeAlert.key]: true }));
+                  setOpenKey(null);
+                }}
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+});

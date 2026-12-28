@@ -1,0 +1,104 @@
+import type { SimCommand } from './commands.ts';
+import type { EuropeGraphData } from './map.ts';
+import type {
+  BookmarkId,
+  DiplomacyView,
+  GoodDetailView,
+  JournalView,
+  LeaderView,
+  LedgerView,
+  LensKind,
+  MapMode,
+  MarketView,
+  PoliticsView,
+  SimClock,
+  SimSpeed,
+  StateInspectorData,
+  TechTreeView,
+  UiSnapshot,
+  WarRoomView,
+} from './sim.ts';
+
+export interface SimInitPayload {
+  graph: EuropeGraphData;
+  playerCountryId: number;
+  seed: number;
+  wasmUrl: string;
+  bookmark?: BookmarkId;
+}
+
+export type WorkerInboundMessage =
+  | { type: 'init'; payload: SimInitPayload }
+  | { type: 'set_speed'; speed: SimSpeed; paused: boolean }
+  | { type: 'step_once' }
+  | { type: 'command'; command: SimCommand }
+  | { type: 'set_map_mode'; mode: MapMode }
+  | { type: 'setLens'; lensKind: LensKind; buildingId?: number; goodId?: number }
+  | { type: 'inspect_state'; stateId: number }
+  | { type: 'request_market'; countryId: number }
+  | { type: 'request_politics'; countryId: number }
+  | { type: 'request_leaders'; countryId: number }
+  | { type: 'request_war_room' }
+  | { type: 'requestTechTree'; countryId: number }
+  | { type: 'requestJournal'; countryId: number }
+  | { type: 'requestDiplomacy'; actorCountryId: number; targetCountryId: number }
+  | { type: 'requestGoodDetail'; countryId: number; goodId: number }
+  | { type: 'requestLedger' }
+  | { type: 'save' }
+  | { type: 'load'; data: Uint8Array };
+
+export interface MapModeBuffers {
+  mode: MapMode;
+  stateOwners: Int32Array;
+  stateMetric: Float32Array;
+  stateMetricMin: number;
+  stateMetricMax: number;
+  /** Optional trade arc triplets for active routes: [fromState, toState, volume]. */
+  activeArcs: Float32Array;
+  /** Optional built railway edge pairs: [fromStateId, toStateId]. */
+  railEdges?: Float32Array;
+  /** Live per-state GDP/wealth development metric for procedural city tiers. */
+  stateDevelopment?: Float32Array;
+  version: number;
+}
+
+export type WorkerOutboundMessage =
+  | {
+      type: 'ready';
+      clock: SimClock;
+      nStates: number;
+      nCountries: number;
+      snapshot: UiSnapshot;
+      mapBuffers: MapModeBuffers;
+      railEdges?: Float32Array;
+    }
+  | {
+      type: 'tick';
+      clock: SimClock;
+      snapshot: UiSnapshot;
+      mapBuffers: MapModeBuffers;
+      railEdges?: Float32Array;
+    }
+  | { type: 'state_inspector'; data: StateInspectorData }
+  | { type: 'market_view'; data: MarketView }
+  | { type: 'politics_view'; data: PoliticsView }
+  | { type: 'leaders_view'; countryId: number; cabinet: LeaderView[]; pool: LeaderView[] }
+  | { type: 'war_room_view'; data: WarRoomView }
+  | { type: 'techTreeView'; data: TechTreeView }
+  | { type: 'journalView'; data: JournalView }
+  | { type: 'diplomacyView'; data: DiplomacyView }
+  | { type: 'goodDetailView'; data: GoodDetailView }
+  | { type: 'ledgerView'; data: LedgerView }
+  | { type: 'saved'; data: Uint8Array }
+  | { type: 'loaded'; clock: SimClock; snapshot: UiSnapshot; mapBuffers: MapModeBuffers }
+  | {
+      type: 'lensData';
+      lensKind: LensKind;
+      buildingId?: number;
+      goodId?: number;
+      scores: Float32Array;
+      eligible: Uint8Array;
+      min: number;
+      max: number;
+    }
+  | { type: 'error'; message: string };
