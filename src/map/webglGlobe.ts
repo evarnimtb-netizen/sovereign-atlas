@@ -932,15 +932,9 @@ void main() {
   float closeT = smoothstep(3.4, 9.5, uZoomRatio);
   float cityStageT = smoothstep(5.4, 8.2, uZoomRatio);
 
-  // Subtle deterministic per-Location patina at regional zoom ONLY (fades cleanly to 0 past 10x so ultra-close meadows have zero polygon seams!)
-  float locFade = clamp((uZoomRatio - 2.4) / 1.8, 0.0, 1.0)
-                * (1.0 - smoothstep(6.5, 13.0, uZoomRatio))
-                * (isLens ? 0.25 : 1.0);
-  float hHash = fract(sin(float(vLocId) * 12.9898 + 78.233) * 43758.5453);
-  polCol *= 1.0 + (hHash - 0.5) * 0.036 * locFade;
-
+  // Per-location checkerboard patina removed so individual sub-provinces NEVER show sharp angular triangle facets!
   if (isPolitical) {
-    float paperAmt = clamp(1.0 - (uZoomRatio - 2.6) / 2.8, 0.0, 1.0);
+    float paperAmt = clamp(1.0 - (uZoomRatio - 2.2) / 2.4, 0.0, 1.0);
     float luma = dot(polCol, vec3(0.299, 0.587, 0.114));
     polCol = mix(vec3(luma), polCol, 1.08 + 0.06 * paperAmt) * (1.03 + 0.04 * paperAmt);
     float grain = (vNoise(geoKm * 14.0) - 0.5) * 0.045 * paperAmt;
@@ -948,12 +942,18 @@ void main() {
   }
 
   vec3 col = polCol;
+  float coastAlpha = 1.0;
 
   if (uHasEuropeTerrain > 0.5) {
     vec2 uv = clamp(vec2(
       (vLonLatDeg.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
       (uEuropeBounds.w - vLonLatDeg.y) / (uEuropeBounds.w - uEuropeBounds.z)
     ), 0.0, 1.0);
+
+    // Organic coastline softening: smoothly feather angular EGM3 polygon overhang triangles against smooth Float64 ETM1 sea!
+    float rawCoastH = texture(uEuropeTerrainTex, uv).r;
+    coastAlpha = smoothstep(uEuropeSeaNorm - 0.015, uEuropeSeaNorm + 0.001, rawCoastH);
+    if (coastAlpha < 0.02) discard;
 
     vec4 td = sampleFastLandTerrain(uEuropeTerrainTex, uv, uEuropeSeaNorm);
     float landElev = clamp((td.r - uEuropeSeaNorm) / max(0.001, 1.0 - uEuropeSeaNorm), 0.0, 1.0);
@@ -1322,11 +1322,12 @@ void main() {
       if (isLens) {
         reliefShare = 0.26;
       } else if (isPolitical) {
-        // Rich Paradox political realm watercolor at Far/Mid (0.65 tint <= 3.6x -> 0.14 at 7.2x -> 0.06 pure 3D diorama at Close!)
-        float polToMid = smoothstep(3.6, 7.2, uZoomRatio);
-        float midToDiorama = smoothstep(7.2, 9.8, uZoomRatio);
-        reliefShare = mix(0.35, 0.86, polToMid);
-        reliefShare = mix(reliefShare, 0.94, midToDiorama);
+        // Rich Paradox political realm watercolor at Far (<= 2.4x) -> dissolves COMPLETELY into pure 100% organic
+        // PBR landscape by 7.6x so mid/close terrain NEVER shows razor-sharp angular polygon color cut-outs!
+        float polToMid = smoothstep(2.4, 5.0, uZoomRatio);
+        float midToDiorama = smoothstep(5.0, 7.6, uZoomRatio);
+        reliefShare = mix(0.38, 0.92, polToMid);
+        reliefShare = mix(reliefShare, 1.00, midToDiorama);
       } else {
         // Data choropleths keep clear thematic colors while inheriting gentle drawn contours on zoom
         reliefShare = mix(0.30, 0.42, drawnT);
@@ -1412,7 +1413,7 @@ void main() {
     col = mix(col, isLens ? vec3(0.94, 0.76, 0.42) : vec3(0.99, 0.96, 0.88), 0.22);
   }
 
-  fragColor = vec4(col, 1.0);
+  fragColor = vec4(col, coastAlpha);
 }
 `;
 
@@ -1821,12 +1822,12 @@ void main() {
   col = applyAtmosphere(col, uDayNightPhase, 0.0);
   col = applyAcesGrade(col);
 
-  // Height-masked organic terrain-integrated verge: roads physically wear INTO earth & meadow instead of floating like tape!
-  float heightEdge = (roadHeight - 0.35) * 0.18 * (1.0 - bridge);
-  float edgeNoise = (vnoise(p * 6.5 + 11.7) - 0.5) * 0.16 * (1.0 - bridge);
-  float edgePos = (bridge > 0.5 ? 0.92 : 0.78) + edgeNoise + heightEdge;
-  float feather = bridge > 0.5 ? max(0.06, fwR * 1.4) : max(0.20, fwR * 1.8);
-  float body = 1.0 - smoothstep(edgePos - feather, min(1.0, edgePos + feather * 0.75), r);
+  // Steady, uniform road verge with subtle earthy feathering (ZERO wild pinching/ballooning along the route!)
+  float heightEdge = (roadHeight - 0.35) * 0.055 * (1.0 - bridge);
+  float edgeNoise = (vnoise(p * 6.5 + 11.7) - 0.5) * 0.045 * (1.0 - bridge);
+  float edgePos = (bridge > 0.5 ? 0.92 : 0.82) + edgeNoise + heightEdge;
+  float feather = bridge > 0.5 ? max(0.06, fwR * 1.4) : max(0.16, fwR * 1.6);
+  float body = 1.0 - smoothstep(edgePos - feather, min(1.0, edgePos + feather * 0.70), r);
   float finalAlpha = body * zoomFade * modeMult;
   if (finalAlpha < 0.01) discard;
   fragColor = vec4(col, finalAlpha);
@@ -1904,8 +1905,8 @@ void main() {
   vec3 northVec = vec3(-sLat * cLon, -sLat * sLon, cLat);
 
   float stageFade = smoothstep(2.8, 4.1, uZoomRatio);
-  // Realistic miniature diorama scale (compact jewel towns so York/Manchester/Portugal NEVER cover half a country!)
-  float sizeBoost = clamp(1.24 - (uZoomRatio - 4.0) * 0.014, 0.78, 1.24) * (0.50 + 0.50 * stageFade);
+  // Crisp proportional miniature diorama scale (never bloats over small tiles like Venice, Hamburg or Lubeck!)
+  float sizeBoost = clamp(0.94 - (uZoomRatio - 4.0) * 0.010, 0.62, 0.94) * (0.50 + 0.50 * stageFade);
   float roofMode = aInstOrient.y;
   bool isVerticalAccent = (uCityMeshKind == 3) && ((roofMode >= 0.5 && roofMode < 1.5) || (roofMode >= 2.5 && aInstScale.x < 0.00056));
   float horizK = uCityMeshKind == 2 ? 0.96 : (uCityMeshKind == 1 ? 1.04 : (uCityMeshKind == 0 ? 0.92 : (uCityMeshKind >= 4 ? 1.00 : (isVerticalAccent ? 0.68 : 0.86))));
@@ -2099,7 +2100,7 @@ void main() {
   vec3 northVec = vec3(-sLat * cLon, -sLat * sLon, cLat);
 
   float stageFade = smoothstep(2.8, 4.1, uZoomRatio);
-  float sizeBoost = clamp(1.24 - (uZoomRatio - 4.0) * 0.014, 0.78, 1.24) * (0.50 + 0.50 * stageFade);
+  float sizeBoost = clamp(0.94 - (uZoomRatio - 4.0) * 0.010, 0.62, 0.94) * (0.50 + 0.50 * stageFade);
   float roofMode = aInstOrient.y;
   bool isVerticalAccent = (uCityMeshKind == 3) && ((roofMode >= 0.5 && roofMode < 1.5) || (roofMode >= 2.5 && aInstScale.x < 0.00056));
   float horizK = uCityMeshKind == 2 ? 0.96 : (uCityMeshKind == 1 ? 1.04 : (uCityMeshKind == 0 ? 0.92 : (uCityMeshKind >= 4 ? 1.00 : (isVerticalAccent ? 0.68 : 0.86))));
@@ -2349,7 +2350,6 @@ uniform float uTiltRad;
 uniform float uPerspFocalPx;
 uniform float uZoomRatio;
 uniform float uAnimTime;
-uniform float uIsPropPass; // 0 = foliage/grass, 1 = regional 3D map decorations (windmills, towers, rocks, abbeys)
 uniform sampler2D uEuropeTerrainTex;
 uniform vec4 uEuropeBounds;
 uniform float uEuropeSeaNorm;
@@ -2389,20 +2389,19 @@ void main() {
   float species = floor(aTreeMeta.y + 0.5);
   vSpecies = species;
   vSeed = fract(sin(dot(aTreeLonLat, vec2(12.9898, 78.233))) * 43758.5453);
-  bool isProp = uIsPropPass > 0.5;
-  bool isGrass = !isProp && species >= 4.5;
+  bool isGrass = species >= 4.5;
   bool isShadowQuad = aTreeUV.x < 0.0;
   vIsShadow = isShadowQuad ? 1.0 : 0.0;
 
-  // Grass tufts & map props fade in cleanly at meso/micro zoom; trees appear from regional zoom
-  float minZoom = isProp ? 3.0 : (isGrass ? 3.2 : 2.0);
+  // Grass tufts fade in cleanly at meso/micro zoom; trees appear from regional zoom
+  float minZoom = isGrass ? 3.2 : 2.0;
   if (camZ < 0.04 || uZoomRatio < minZoom || (isGrass && isShadowQuad)) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vAtlasUV = vec2(0.0);
     return;
   }
 
-  // Compute 4x2 botanical/prop texture atlas sub-tile UV
+  // Compute 4x2 botanical texture atlas sub-tile UV
   float colIdx = mod(species, 4.0);
   float rowIdx = floor(species * 0.25);
   vAtlasUV = isShadowQuad
@@ -2414,36 +2413,10 @@ void main() {
   vec3 north = cross(up, east);
 
   vec3 lp = aTreeLocal;
-  float rScale = (isProp ? 0.00168 : 0.00142) * aTreeMeta.x;
-  float hScale = (isProp ? 0.00225 : 0.00222) * aTreeMeta.x;
+  float rScale = 0.00142 * aTreeMeta.x;
+  float hScale = 0.00222 * aTreeMeta.x;
 
-  if (isProp) {
-    if (species < 0.5) {
-      // 0: European Windmill
-      rScale *= 1.08; hScale *= 1.24;
-    } else if (species < 1.5) {
-      // 1: Hilltop Stone Watchtower
-      rScale *= 0.96; hScale *= 1.32;
-    } else if (species < 2.5) {
-      // 2: Alpine Granite Rock Outcrop
-      rScale *= 1.28; hScale *= 0.84;
-    } else if (species < 3.5) {
-      // 3: Coastal Sea-Stack & Reef
-      rScale *= 1.18; hScale *= 0.96;
-    } else if (species < 4.5) {
-      // 4: Ruined Gothic Abbey
-      rScale *= 1.14; hScale *= 1.08;
-    } else if (species < 5.5) {
-      // 5: Golden Harvest Haystacks
-      rScale *= 1.16; hScale *= 0.62;
-    } else if (species < 6.5) {
-      // 6: Timber River Watermill
-      rScale *= 1.06; hScale *= 0.94;
-    } else {
-      // 7: Mediterranean Cypress Villa
-      rScale *= 1.16; hScale *= 1.04;
-    }
-  } else if (species < 0.5) {
+  if (species < 0.5) {
     // 0: Alpine Spruce / Boreal Pine
     rScale *= 0.94;
     hScale *= 1.24;
@@ -2481,36 +2454,23 @@ void main() {
   rScale *= mix(0.62, 1.04, grow);
   hScale *= mix(0.48, 1.06, grow);
 
-  // Coherent regional wind gusts sweeping across tree crowns and grass blades (solid landmarks stay rock-steady!)
+  // Coherent regional wind gusts sweeping across tree crowns and grass blades
   float windPhase = uAnimTime * (isGrass ? 2.1 : 1.15) + aTreeLonLat.x * 1.9 + aTreeLonLat.y * 1.4 + vSeed * 6.28318;
-  float swayAmt = isProp ? 0.0 : ((isGrass ? 0.17 : 0.075) * lp.z * (isShadowQuad ? 0.0 : 1.0));
+  float swayAmt = (isGrass ? 0.17 : 0.075) * lp.z * (isShadowQuad ? 0.0 : 1.0);
   lp.x += sin(windPhase) * swayAmt;
   lp.y += cos(windPhase * 0.73) * swayAmt * 0.45;
 
-  vec3 worldPos;
-  vec3 worldNrm;
-  if (isProp) {
-    // Camera-aligned upright billboard so windmills, watchtowers, rocks & abbeys stay crisp from ANY zoom/tilt!
-    vec3 billR = uCamR - up * dot(uCamR, up);
-    billR = length(billR) > 1e-4 ? normalize(billR) : east;
-    vec3 billUp = normalize(mix(up, uCamU, 0.42));
-    worldPos = basePos
-      + billR * (lp.x * rScale)
-      + billUp * (lp.z * hScale);
-    worldNrm = normalize(billR * aTreeNrm.x + billUp * aTreeNrm.z + up * 0.35);
-  } else {
-    float yaw = vSeed * 6.28318;
-    float cy = cos(yaw);
-    float sy = sin(yaw);
-    vec2 rotXY = vec2(lp.x * cy - lp.y * sy, lp.x * sy + lp.y * cy);
-    vec2 nrmXY = vec2(aTreeNrm.x * cy - aTreeNrm.y * sy, aTreeNrm.x * sy + aTreeNrm.y * cy);
+  float yaw = vSeed * 6.28318;
+  float cy = cos(yaw);
+  float sy = sin(yaw);
+  vec2 rotXY = vec2(lp.x * cy - lp.y * sy, lp.x * sy + lp.y * cy);
+  vec2 nrmXY = vec2(aTreeNrm.x * cy - aTreeNrm.y * sy, aTreeNrm.x * sy + aTreeNrm.y * cy);
 
-    worldPos = basePos
-      + east * (rotXY.x * rScale)
-      + north * (rotXY.y * rScale)
-      + up * (lp.z * hScale);
-    worldNrm = normalize(east * nrmXY.x + north * nrmXY.y + up * aTreeNrm.z);
-  }
+  vec3 worldPos = basePos
+    + east * (rotXY.x * rScale)
+    + north * (rotXY.y * rScale)
+    + up * (lp.z * hScale);
+  vec3 worldNrm = normalize(east * nrmXY.x + north * nrmXY.y + up * aTreeNrm.z);
 
   // Spherical-transferred volumetric normal lit by matching NW sun
   vec3 sunDir = normalize(east * (-0.62) + north * 0.56 + up * 0.55);
@@ -2543,7 +2503,6 @@ uniform float uZoomRatio;
 uniform int uMapStyle;
 uniform float uAnimTime;
 uniform float uDayNightPhase;
-uniform float uIsPropPass;
 
 ${ATMO_GRADE_GLSL}
 
@@ -2571,32 +2530,25 @@ void main() {
   vec3 albedo = tex.rgb;
 
   // Emma Charnley's subtle regional climate tinting + per-copse natural variation (non-cartoonish grounded tones!)
-  bool isProp = uIsPropPass > 0.5;
-  float sVar = isProp ? (0.94 + 0.12 * vSeed) : (0.90 + 0.20 * vSeed);
+  float sVar = 0.90 + 0.20 * vSeed;
   float medWarm = smoothstep(45.5, 39.0, vLonLat.y);
   float northCool = smoothstep(54.0, 64.0, vLonLat.y);
-  vec3 climateTint = mix(vec3(1.0), vec3(1.06, 1.00, 0.88), medWarm * (isProp ? 0.24 : 0.45));
-  climateTint = mix(climateTint, vec3(0.90, 0.97, 1.04), northCool * (isProp ? 0.22 : 0.42));
-  // Subtle organic autumn/russet mottling on ~14% of temperate oaks & birches (foliage pass only)
-  if (!isProp && vSpecies > 0.5 && vSpecies < 2.5 && vSeed > 0.86) {
+  vec3 climateTint = mix(vec3(1.0), vec3(1.06, 1.00, 0.88), medWarm * 0.45);
+  climateTint = mix(climateTint, vec3(0.90, 0.97, 1.04), northCool * 0.42);
+  // Subtle organic autumn/russet mottling on ~14% of temperate oaks & birches
+  if (vSpecies > 0.5 && vSpecies < 2.5 && vSeed > 0.86) {
     albedo = mix(albedo, albedo * vec3(1.26, 0.96, 0.68), 0.48);
   }
 
   // Spherical-normal directional sunlight + grounded base AO + warm backlit crown subsurface scattering
-  bool isGrassCard = !isProp && vSpecies >= 4.5;
-  float baseAO = isProp
-    ? mix(0.76, 1.06, smoothstep(0.0, 0.42, vHeightT))
-    : (isGrassCard
-      ? mix(0.88, 1.16, smoothstep(0.0, 0.52, vHeightT))
-      : mix(0.64, 1.08, smoothstep(0.0, 0.46, vHeightT)));
-  vec3 sunShadow = isProp
-    ? mix(vec3(0.72, 0.78, 0.88), vec3(1.18, 1.13, 1.02), smoothstep(0.16, 0.86, vLight))
-    : (isGrassCard
-      ? mix(vec3(0.88, 0.91, 0.88), vec3(1.14, 1.12, 1.02), smoothstep(0.15, 0.88, vLight))
-      : mix(vec3(0.74, 0.80, 0.90), vec3(1.16, 1.12, 1.02), smoothstep(0.18, 0.86, vLight)));
-  float sss = isProp
-    ? 0.0
-    : pow(clamp(vHeightT, 0.0, 1.0), 1.9) * smoothstep(0.50, 0.96, vLight) * (isGrassCard ? 0.22 : 0.16) * (1.0 - 0.55 * uDayNightPhase);
+  bool isGrassCard = vSpecies >= 4.5;
+  float baseAO = isGrassCard
+    ? mix(0.88, 1.16, smoothstep(0.0, 0.52, vHeightT))
+    : mix(0.64, 1.08, smoothstep(0.0, 0.46, vHeightT));
+  vec3 sunShadow = isGrassCard
+    ? mix(vec3(0.88, 0.91, 0.88), vec3(1.14, 1.12, 1.02), smoothstep(0.15, 0.88, vLight))
+    : mix(vec3(0.74, 0.80, 0.90), vec3(1.16, 1.12, 1.02), smoothstep(0.18, 0.86, vLight));
+  float sss = pow(clamp(vHeightT, 0.0, 1.0), 1.9) * smoothstep(0.50, 0.96, vLight) * (isGrassCard ? 0.22 : 0.16) * (1.0 - 0.55 * uDayNightPhase);
   vec3 col = albedo * climateTint * sVar * baseAO * sunShadow;
   col += albedo * vec3(0.55, 0.62, 0.25) * sss;
 
@@ -2812,32 +2764,31 @@ void main() {
     float bead = 0.5 + 0.5 * cos(vLocalPos.x * 0.85);
     vec3 framedInk = mix(espressoInk, vec3(0.32, 0.24, 0.14), bead * 0.24 * smoothstep(0.80, 1.30, distPx) * (1.0 - smoothstep(1.30, 1.65, distPx)));
 
-    // 1. Rich country piping (1.65..3.40 px) transitioning smoothly into soft inward watercolor bleed (3.40..uHalfWidthPx)
+    // 1. Soft painterly inward watercolor bleed (expands smoothly on Stage 2-3 zoom, ZERO harsh dark outline!)
     float bleedSpan = max(0.5, uHalfWidthPx - pipeOuterPx);
     float bleedT = clamp((distPx - pipeOuterPx) / bleedSpan, 0.0, 1.0);
-    float bleedCurve = pow(1.0 - bleedT, 2.4);
-    // Keep pure luminous side color in the watercolor bleed (zero muddy dark smear!)
-    float nearPipeAlpha = 0.76 * uColor.a;
-    float farBleedAlpha = 0.32 * uColor.a * bleedCurve;
+    float bleedCurve = pow(1.0 - bleedT, 1.85);
+    float nearPipeAlpha = 0.64 * uColor.a;
+    float farBleedAlpha = 0.34 * uColor.a * bleedCurve;
     float sideAlpha = (distPx <= pipeOuterPx)
-      ? mix(nearPipeAlpha, 0.46 * uColor.a, smoothstep(inkOuterPx, pipeOuterPx, distPx) * 0.55)
+      ? mix(nearPipeAlpha, 0.44 * uColor.a, smoothstep(inkOuterPx, pipeOuterPx, distPx) * 0.55)
       : farBleedAlpha;
-    // Trim outer watercolor cap overlap at sharp polygon vertices so bends never double-darken into knots
-    float outerCapTrim = 1.0 - smoothstep(0.0, max(1.0, uHalfWidthPx * 0.55), capExtra) * smoothstep(pipeOuterPx * 0.75, uHalfWidthPx, distPx) * 0.72;
+    // Trim outer watercolor cap overlap at polygon vertices so bends never double-darken into knots
+    float outerCapTrim = 1.0 - smoothstep(0.0, max(1.0, uHalfWidthPx * 0.55), capExtra) * smoothstep(pipeOuterPx * 0.75, uHalfWidthPx, distPx) * 0.78;
     sideAlpha *= outerCapTrim;
 
-    // 2. Soft dark espresso-ink framing edges (0.75..1.65 px) with wider painterly anti-aliasing
-    float softAa = max(aaPx * 1.65, 0.65);
+    // 2. Soft low-contrast warm-sepia ink framing edges with broad painterly anti-aliasing
+    float softAa = max(aaPx * 2.4, 1.10);
     float inkMask = 1.0 - smoothstep(inkOuterPx - softAa, inkOuterPx + softAa, distPx);
-    vec3 framedRgb = mix(sideCol, framedInk, inkMask * 0.84);
+    vec3 framedRgb = mix(sideCol, framedInk, inkMask * 0.68);
 
-    // 3. Solid continuous antique gold-leaf filigree core (0.0..0.75 px)
+    // 3. Soft continuous antique gold-leaf filigree core (0.0..0.75 px)
     float goldMask = 1.0 - smoothstep(goldHalfPx - softAa, goldHalfPx + softAa, distPx);
-    vec3 finalRgb = mix(framedRgb, antiqueGold, goldMask * 0.90);
+    vec3 finalRgb = mix(framedRgb, antiqueGold, goldMask * 0.78);
 
-    // Soften thick border inlay above 8x zoom so close-up 3D landscapes feel organic, never razor-sharp polygons!
-    float closeCalm = 1.0 - smoothstep(7.0, 20.0, uZoomRatio) * 0.72;
-    float finalAlpha = mix(sideAlpha * closeCalm, mix(0.42, 0.92, closeCalm), max(inkMask, goldMask));
+    // Soften thick border inlay cleanly past 5.5x zoom so mid/close landscapes look organic & fluid (never sharp polygons!)
+    float closeCalm = 1.0 - smoothstep(5.5, 16.0, uZoomRatio) * 0.76;
+    float finalAlpha = mix(sideAlpha * closeCalm, mix(0.28, 0.84, closeCalm), max(inkMask, goldMask));
 
     // At far orbital space zoom (zoomRatio <= 2.6), blend cleanly into a 100% solid continuous border line (ZERO dotty segments!)
     float farT = smoothstep(2.6, 1.15, uZoomRatio);
@@ -2873,8 +2824,8 @@ function buildRoadRibbonMesh(
   isInsideLakeFn?: (lon: number, lat: number) => boolean,
   riverSdf?: PolylineSdfGrid | null,
 ): { data: Float32Array; vertCount: number; smoothedInputs: SdfPolylineInput[] } {
-  // Terrain-integrated PBR road widths (includes outer height-feathered earthy shoulder verge!)
-  const halfWidths: readonly number[] = [0.00050, 0.00048, 0.00058, 0.00060];
+  // Strictly uniform delicate miniature PBR road widths per tier (slimmer than rivers & cities — ZERO mega-highways!)
+  const halfWidths: readonly number[] = [0.00021, 0.00024, 0.00028, 0.00031];
   const EARTH_KM = 6371;
   const smoothedInputs: SdfPolylineInput[] = [];
 
@@ -3002,10 +2953,9 @@ function buildRoadRibbonMesh(
       const dEndKm = Math.min(cumKm[i], totalKm - cumKm[i]);
       const prox = Math.max(0, Math.min(1, 1.0 - dEndKm / 64.0));
       urbanProx[i] = prox;
-      // Roads widen cleanly approaching city gates (1.14x) and flare subtly (+24%) on stone bridge decks!
-      const endTip = i === 0 || i === n - 1 ? 0.68 : 1.0;
-      const bridgeFlare = isBridgePt[i] === 1 ? 1.24 : 1.0;
-      const halfW = (road.tier === 3 ? baseHalfW : baseHalfW * (0.62 + 0.52 * prox)) * endTip * bridgeFlare;
+      // Uniform width along the entire corridor (subtle +8% parapet deck flare on river bridges only; ZERO widening/pinching!)
+      const bridgeFlare = isBridgePt[i] === 1 ? 1.08 : 1.0;
+      const halfW = baseHalfW * bridgeFlare;
 
       const p = sph[i];
       const pPrev = sph[Math.max(0, i - 1)];
@@ -3189,7 +3139,6 @@ function buildRoadsideInstances(
 
   const out: number[] = [];
   let emittedCount = 0;
-  const placedSuburbs: Array<[number, number]> = [];
   const placedVillages: Array<[number, number]> = [];
 
   const isFarFrom = (lon: number, lat: number, list: readonly [number, number][], minDeg: number): boolean => {
@@ -3302,47 +3251,8 @@ function buildRoadsideInstances(
       return { lon, lat, yaw };
     };
 
-    // 1. Suburbs (9..22 km along each winding road leaving each city!)
-    const suburbDists = [10 + rand() * 5, 16 + rand() * 5];
-    const ends = totalKm >= 46 ? [0, 1] : [0];
-    for (const endIdx of ends) {
-      if (emittedCount >= maxInstances) break;
-      const midSample = sampleAtKm(endIdx === 0 ? 14.5 : totalKm - 14.5);
-      if (!midSample || !isFarFrom(midSample.lon, midSample.lat, placedSuburbs, 0.11)) continue;
-      placedSuburbs.push([midSample.lon, midSample.lat]);
-
-      const count = 2 + Math.floor(rand() * 2); // 2..3 cozy suburban cottages/barns per corridor approach
-      for (let k = 0; k < count; k++) {
-        const dKm = (suburbDists[k % suburbDists.length] + (k >= 2 ? 3.2 : 0));
-        const km = endIdx === 0 ? dKm : totalKm - dKm;
-        const st = sampleAtKm(km);
-        if (!st) continue;
-        const pal = regionalPalette(st.lon, st.lat);
-        const cosL = Math.max(0.28, Math.cos(st.lat * DEG2RAD));
-        const sideSign = k % 2 === 0 ? 1 : -1;
-        const perpRad = (0.00135 + rand() * 0.00045) * sideSign;
-        const perpE = -Math.sin(st.yaw) * perpRad;
-        const perpN = Math.cos(st.yaw) * perpRad;
-        const bLon = st.lon + (perpE * RAD2DEG) / cosL;
-        const bLat = st.lat + perpN * RAD2DEG;
-        emitRoadBuilding(
-          bLon,
-          bLat,
-          0.00066 + rand() * 0.00024,
-          0.00050 + rand() * 0.00018,
-          0.00095 + rand() * 0.00038,
-          st.yaw,
-          0,
-          0,
-          rand() < 0.62 ? pal.wallA : pal.wallB,
-          rand() < 0.62 ? pal.roofA : pal.roofB,
-          0.92 + rand() * 0.14,
-        );
-      }
-    }
-
-    // 2. Roadside Villages (28..48 km along corridors >= 85 km, spaced >= 0.45° from all cities & other villages!)
-    // Deep wilderness middle (> 55 km from both endpoints) stays 100% untouched!
+    // Coherent Roadside Villages ONLY (32..52 km along corridors >= 85 km, spaced >= 0.45 deg from all cities & other villages)
+    // Eliminates scattered stray single cottages along road edges while keeping logical human hamlets at crossroads!
     if (totalKm >= 85) {
       const villageStations = totalKm >= 145
         ? [31 + rand() * 13, totalKm - (31 + rand() * 13)]
@@ -3527,6 +3437,7 @@ export interface CityMeshSeed {
   seaAngle: number;             // radians in local East/North tangent plane toward sea
   seed: number;
   isCapital: boolean;
+  areaKm2?: number;
 }
 
 /**
@@ -3779,7 +3690,10 @@ function buildCityInstances(
     const seaSin = Math.sin(s.seaAngle);
 
     const clusterScale = sc.clusterScale;
-    const avenueHalfW = clusterScale * 0.30;
+    // Universal proportional building scale tied directly to clusterScale (crisp miniature towns on small tiles!)
+    const bScale = Math.max(0.42, Math.min(1.0, clusterScale / 0.00142));
+    const isTinyLagoonOrIsland = s.isCoastal && (s.areaKm2 ?? 12000) < 4000;
+    const avenueHalfW = clusterScale * 0.28;
     const wCenterLon = s.isCoastal
       ? originLon - seaCos * clusterScale * 0.14 * radToDegLon
       : originLon;
@@ -3826,8 +3740,10 @@ function buildCityInstances(
           ];
 
       for (let ji = 0; ji < jitters.length; ji++) {
-        let [bLon, bLat] = planToLonLat(along + jitters[ji][0], perp + jitters[ji][1]);
-        if (!isSolidDryLand(bLon, bLat)) continue;
+        const [bLon, bLat] = planToLonLat(along + jitters[ji][0], perp + jitters[ji][1]);
+        // Small islands & lagoon cities (Venice, Copenhagen, Zealand) use relaxed single-point dry check so they NEVER lose their 3D buildings!
+        const landOk = isSolidDryLand(bLon, bLat) || (isTinyLagoonOrIsland && sampleIsDry(bLon, bLat));
+        if (!landOk) continue;
 
         // Enforce strict intramural / extramural radial zoning when walled!
         if (sc.hasWalls && !allowAttach) {
@@ -3837,19 +3753,19 @@ function buildCityInstances(
           if (zone === 'outside' && distFromWallCenter - myRad * 1.24 < sc.wallOuterRad) continue;
         }
 
-        // Strict river channel exclusion (slightly gentler inside walled courtyards so riverside cities stay lush)
-        const rivMargin = zone === 'inside' ? myRad * 0.36 : myRad * 0.68;
+        // Gentle river channel exclusion so riverside towns (Vitebsk, Smolensk, Padua, Hamburg) keep all houses intact!
+        const rivMargin = zone === 'inside' || isTinyLagoonOrIsland ? myRad * 0.12 : myRad * 0.28;
         if (!allowAttach && rivSdf.signedDistanceRad(bLon, bLat) < rivMargin) continue;
 
         // Keep road pavement clear for extramural & outer buildings
-        if (!allowAttach && zone === 'outside' && rdSdf.signedDistanceRad(bLon, bLat) < myRad * 0.65) {
+        if (!allowAttach && zone === 'outside' && rdSdf.signedDistanceRad(bLon, bLat) < myRad * 0.55) {
           continue;
         }
 
         // Global spatial occupancy + fortress wall annular band check
         if (!allowAttach) {
           const allowInside = zone !== 'outside';
-          const occMargin = zone === 'inside' ? 1.12 : 1.20;
+          const occMargin = isTinyLagoonOrIsland ? 1.03 : (zone === 'inside' ? 1.08 : 1.12);
           if (!occ.canPlaceBuilding(bLon, bLat, myRad, occMargin, allowInside)) continue;
         }
 
@@ -3861,23 +3777,46 @@ function buildCityInstances(
     };
 
     if (s.tier === 0) {
-      // Tier 0: Rural Hamlet — 3 cozy cottages neatly facing both sides of the rural lane
-      const slots: readonly [number, number, number][] = [
-        [-clusterScale * 0.48, avenueHalfW + 0.00050, streetYaw],
-        [ clusterScale * 0.48, avenueHalfW + 0.00054, streetYaw],
-        [ 0.0,                -(avenueHalfW + 0.00054), streetYaw + Math.PI],
-      ];
-      for (let k = 0; k < slots.length; k++) {
-        const [al, pe, yw] = slots[k];
+      // Tier 0: Regional Market Town (e.g. Vitebsk, Smolensk, rural hubs) — 1 modest church/hall + 4 neat cottages!
+      const hW = 0.00062 * bScale;
+      const hD = 0.00048 * bScale;
+      const cW = 0.00092 * bScale;
+      const cD = 0.00072 * bScale;
+      const churchOk = emitDryBuilding(
+        0,
+        0,
+        cW,
+        cD,
+        0.00178 * bScale,
+        streetYaw,
+        pal.landmarkMode,
+        1,
+        pal.wallA,
+        pal.landmarkRoof,
+        1.02,
+        false,
+        'cathedrals',
+        'any',
+      );
+      // Guaranteed 3D town core fallback so NO town (like Smolensk/Vitebsk beside a river) ever disappears!
+      if (!churchOk) {
+        occ.addDisk(originLon, originLat, Math.hypot(cW * 0.5, cD * 0.5), 'city_core');
+        emitRaw(originLon, originLat, cW, cD, 0.00175 * bScale, streetYaw, pal.landmarkMode, 1, pal.wallA, pal.landmarkRoof, 1.02, 'cathedrals');
+      }
+      const ringR = Math.max(clusterScale * 0.96, Math.hypot(cW * 0.52, cD * 0.52) + Math.hypot(hW * 0.52, hD * 0.52) * 1.26);
+      for (let k = 0; k < 4; k++) {
+        const ang = (k / 4) * Math.PI * 2 + 0.45;
+        const al = Math.cos(ang) * ringR;
+        const pe = Math.sin(ang) * ringR;
         const wall = rand() < 0.65 ? pal.wallA : pal.wallB;
         const roof = rand() < 0.65 ? pal.roofA : pal.roofB;
         emitDryBuilding(
-          al + (rand() - 0.5) * 0.00018,
+          al,
           pe,
-          0.00068 + rand() * 0.00020,
-          0.00052 + rand() * 0.00016,
-          0.00102 + rand() * 0.00032,
-          yw,
+          hW * (0.90 + rand() * 0.22),
+          hD * (0.88 + rand() * 0.22),
+          (0.00096 + rand() * 0.00028) * bScale,
+          streetYaw + ang + Math.PI * 0.5,
           0,
           0,
           wall,
@@ -3892,9 +3831,9 @@ function buildCityInstances(
       const siteElev = sampleLandElevNorm(originLon, originLat);
       const morph = computeCityMorphology(s.isCoastal, siteElev, s.tier, s.seed);
 
-      // 0) Emit Sculpted Fortified Bastion Curtain Wall Ring & Open Gatehouse Arch aligned to primary highway!
+      // 0) Emit Sculpted Fortified Bastion Curtain Wall Ring (STRICTLY major inland imperial capitals & Tier-3 fortresses!)
       if (sc.hasWalls && isSolidDryLand(wCenterLon, wCenterLat)) {
-        const wallH = (s.tier >= 3 ? 0.00265 : 0.00215) * (s.isCapital ? 1.10 : 1.0);
+        const wallH = (s.tier >= 3 ? 0.00235 : 0.00192) * (s.isCapital ? 1.08 : 1.0) * bScale;
         emitRaw(
           wCenterLon,
           wCenterLat,
@@ -3907,30 +3846,29 @@ function buildCityInstances(
           pal.wallB,
           pal.roofA,
           0.96,
-          s.isCoastal ? 'fortressCoastal' : 'fortressFull',
+          'fortressFull',
         );
       }
 
-      // 1) Heroic Cruciform Cathedral / Grand Basilica (proportioned cleanly inside the central plaza!)
-      // Clamped to <= 0.36 * wallInnerRad so an open cobblestone cathedral square & tidy intramural ring surround it!
-      const rawNaveW = (s.tier === 1 ? 0.00148 : s.tier === 2 ? 0.00192 : 0.00238) * (s.isCapital ? 1.06 : 1.0);
-      const maxCathSpan = sc.hasWalls ? sc.wallInnerRad * 0.64 : clusterScale * 0.72;
+      // 1) Heroic Cruciform Cathedral / Civic Guildhall (strictly proportional to clusterScale!)
+      const rawNaveW = (s.tier === 1 ? 0.00136 : s.tier === 2 ? 0.00172 : 0.00210) * (s.isCapital ? 1.05 : 1.0) * bScale;
+      const maxCathSpan = sc.hasWalls ? sc.wallInnerRad * 0.62 : clusterScale * 0.68;
       const cathScaleClamp = Math.min(1.0, maxCathSpan / Math.max(1e-5, rawNaveW * 1.15));
       const naveW = rawNaveW * cathScaleClamp;
       const naveD = naveW * 0.74;
-      const naveH = (s.tier === 1 ? 0.00245 : s.tier === 2 ? 0.00335 : 0.00425) * (s.isCapital ? 1.12 : 1.0) * (0.75 + 0.25 * cathScaleClamp);
+      const naveH = (s.tier === 1 ? 0.00225 : s.tier === 2 ? 0.00305 : 0.00385) * (s.isCapital ? 1.10 : 1.0) * bScale * (0.78 + 0.22 * cathScaleClamp);
 
-      // Center Cathedral inside walled cities on an open civic plaza; offset slightly for un-walled ribbon/crescent towns
+      // Center Cathedral inside walled cities on an open civic plaza; set slightly landward on coastal ports
       const lmAl = sc.hasWalls ? -clusterScale * 0.06 : (morph === 0 ? -clusterScale * 0.14 : 0);
-      const lmPe = sc.hasWalls ? -clusterScale * 0.08 : (morph === 1 ? clusterScale * 0.32 : 0);
+      const lmPe = sc.hasWalls ? -clusterScale * 0.08 : (s.isCoastal ? clusterScale * 0.26 : 0);
       const lmYaw = streetYaw;
 
       const cathPlaced = emitDryBuilding(
         lmAl,
         lmPe,
-        naveW * 1.08,
-        naveD * 1.18,
-        naveH * 1.10,
+        naveW * 1.06,
+        naveD * 1.16,
+        naveH * 1.08,
         lmYaw,
         pal.landmarkMode,
         1,
@@ -3941,17 +3879,17 @@ function buildCityInstances(
         'cathedrals',
         sc.hasWalls ? 'inside' : 'any',
       );
-      // Guarantee NO walled fortress city (e.g. Holland/Rotterdam delta) ever renders with an empty courtyard!
-      if (!cathPlaced && sc.hasWalls && isSolidDryLand(wCenterLon, wCenterLat)) {
-        const safeW = Math.min(naveW * 0.96, sc.wallInnerRad * 0.56);
-        const safeD = safeW * 0.80;
+      // Guarantee EVERY city (including tiny island/lagoon capitals like Venice, Copenhagen, Ragusa) ALWAYS renders 3D core geometry!
+      if (!cathPlaced) {
+        const safeW = Math.min(naveW * 0.96, clusterScale * 0.66);
+        const safeD = safeW * 0.78;
         occ.addDisk(wCenterLon, wCenterLat, Math.hypot(safeW * 0.52, safeD * 0.52), 'city_core');
         emitRaw(
           wCenterLon,
           wCenterLat,
           safeW,
           safeD,
-          naveH * 1.04,
+          naveH * 1.02,
           lmYaw,
           pal.landmarkMode,
           1,
@@ -3964,9 +3902,7 @@ function buildCityInstances(
 
       // 2) Intramural Civic Ring & Courtyard Townhouses (STRICTLY inside wallInnerRad with open Gatehouse Boulevard!)
       if (sc.hasWalls) {
-        // Compute clean intramural ring radius halfway between cathedral plaza and stone curtain wall
-        const houseScale = Math.min(1.0, sc.clusterScale / 0.0042);
-        const hW = (0.00062 + 0.00014 * s.tier) * (0.72 + 0.28 * houseScale);
+        const hW = (0.00056 + 0.00012 * s.tier) * bScale;
         const hD = hW * 0.78;
         const hFootR = Math.hypot(hW * 0.52, hD * 0.52);
         const ringR = Math.max(
@@ -3974,31 +3910,21 @@ function buildCityInstances(
           Math.min(sc.wallInnerRad - hFootR * 1.30, sc.wallInnerRad * 0.68),
         );
 
-        // Place 6..12 tidy courtyard townhouses around the intramural ring, skipping the open +Y gatehouse avenue
-        const slotCount = s.tier >= 3 ? 12 : s.tier === 2 ? 9 : 6;
-        const ringOriginAl = 0;
-        const ringOriginPe = s.isCoastal ? clusterScale * 0.14 : 0;
-
+        const slotCount = s.tier >= 3 ? 11 : s.tier === 2 ? 8 : 6;
         for (let k = 0; k < slotCount; k++) {
           const localAng = (k / slotCount) * Math.PI * 2 + Math.PI / slotCount;
-          // Keep the +Y gatehouse avenue (localAng ~ PI/2) completely open so arriving highways enter cleanly!
-          let diffGate = Math.abs(Math.atan2(Math.sin(localAng - Math.PI * 0.5), Math.cos(localAng - Math.PI * 0.5)));
+          const diffGate = Math.abs(Math.atan2(Math.sin(localAng - Math.PI * 0.5), Math.cos(localAng - Math.PI * 0.5)));
           if (diffGate < 0.36) continue;
-          // For coastal crescent walls, keep the sea-facing opening (localAng ~ -PI/2) open for harbor quays!
-          if (s.isCoastal) {
-            const diffSea = Math.abs(Math.atan2(Math.sin(localAng + Math.PI * 0.5), Math.cos(localAng + Math.PI * 0.5)));
-            if (diffSea < 0.58) continue;
-          }
 
-          const al = ringOriginAl + Math.cos(localAng) * ringR;
-          const pe = ringOriginPe + Math.sin(localAng) * ringR;
+          const al = Math.cos(localAng) * ringR;
+          const pe = Math.sin(localAng) * ringR;
           const yawVal = streetYaw + localAng + Math.PI * 0.5;
           const isGuildhall = k === 0;
-          const w = isGuildhall ? hW * 1.18 : hW * (0.88 + rand() * 0.24);
-          const d = isGuildhall ? hD * 1.14 : hD * (0.86 + rand() * 0.24);
+          const w = isGuildhall ? hW * 1.16 : hW * (0.88 + rand() * 0.24);
+          const d = isGuildhall ? hD * 1.12 : hD * (0.86 + rand() * 0.24);
           const h = isGuildhall
             ? naveH * 0.64
-            : (0.00118 + rand() * 0.00052) * (0.80 + s.tier * 0.14);
+            : (0.00110 + rand() * 0.00046) * (0.80 + s.tier * 0.14) * bScale;
           const wall = isGuildhall ? pal.wallB : (rand() < 0.58 ? pal.wallA : pal.wallB);
           const roof = isGuildhall ? pal.roofA : (rand() < 0.62 ? pal.roofA : pal.roofB);
 
@@ -4020,8 +3946,8 @@ function buildCityInstances(
           );
         }
 
-        // 3) Extramural Faubourg Quarters (strictly OUTSIDE wallOuterRad + margin, never touching walls!)
-        const extramuralR = sc.wallOuterRad + hFootR * 1.75;
+        // 3) Extramural Faubourg Quarters (strictly OUTSIDE wallOuterRad + margin, proportional to bScale!)
+        const extramuralR = sc.wallOuterRad + hFootR * 1.65;
         const faubourgAngles =
           sc.gateAngles.length > 0
             ? sc.gateAngles.slice(0, 3)
@@ -4031,7 +3957,7 @@ function buildCityInstances(
           const gAng = faubourgAngles[fi] - streetYaw;
           for (const side of [-1, 1] as const) {
             const subAng = gAng + side * 0.26;
-            const dist = extramuralR + (fi % 2) * hFootR * 0.9;
+            const dist = extramuralR + (fi % 2) * hFootR * 0.85;
             const al = Math.cos(subAng) * dist;
             const pe = Math.sin(subAng) * dist;
             emitDryBuilding(
@@ -4039,7 +3965,7 @@ function buildCityInstances(
               pe,
               hW * (0.84 + rand() * 0.22),
               hD * (0.84 + rand() * 0.20),
-              (0.00102 + rand() * 0.00042) * (0.84 + s.tier * 0.12),
+              (0.00096 + rand() * 0.00038) * (0.84 + s.tier * 0.12) * bScale,
               streetYaw + gAng,
               0,
               0,
@@ -4053,47 +3979,57 @@ function buildCityInstances(
           }
         }
       } else {
-        // Unwalled Tier 1 Towns — clean open morphology (Valley Ribbon, Waterfront Crescent, Hilltop Ring, or Y-Fork)
+        // Open Mercantile Port Cities (Venice, Hamburg, Lubeck, Copenhagen, Amsterdam, Genoa, Lisbon)
+        // & Unwalled Regional Towns (Minsk, Vitebsk, Polotsk, York, Manchester) — structured & proportional!
+        // Guarantee house ring radius ALWAYS clears the central cathedral/guildhall footprint cleanly!
+        const cathFootR = Math.hypot(naveW * 0.56, naveD * 0.60);
+        const houseFootR = Math.hypot(0.00074 * bScale * 0.52, 0.00058 * bScale * 0.52);
+        const minClearR = cathFootR + houseFootR * 1.24;
         const houseSlots: Array<[number, number, number, number, number]> = [];
-        if (morph === 0) {
-          const curveAmp = clusterScale * 0.26 * (s.seed & 2 ? 1 : -1);
-          for (let k = 0; k < 5; k++) {
-            const t = (k / 4) * 2 - 1;
-            const al = t * clusterScale * 1.15;
+        if (s.isCoastal || morph === 1) {
+          // Open Waterfront Crescent: 6-7 gabled merchant townhouses curving cleanly around the guildhall & open harbor bay!
+          const count = s.tier >= 2 ? 7 : 5;
+          const arcR = Math.max(clusterScale * 0.92, minClearR * 1.06);
+          for (let k = 0; k < count; k++) {
+            const phi = (k / (count - 1) - 0.5) * 2.35;
+            houseSlots.push([
+              lmAl + Math.sin(phi) * arcR * 1.08,
+              lmPe + Math.cos(phi) * arcR * 0.88,
+              streetYaw - phi * 0.65,
+              0.92,
+              0.98 + (k === 1 || k === count - 2 ? 0.14 : 0),
+            ]);
+          }
+        } else if (morph === 0) {
+          const curveAmp = clusterScale * 0.24 * (s.seed & 2 ? 1 : -1);
+          const spanR = Math.max(clusterScale * 1.15, minClearR * 1.18);
+          for (let k = 0; k < 6; k++) {
+            const t = (k / 5) * 2 - 1;
+            const al = t * spanR;
             const curveCenter = Math.sin(t * 2.1) * curveAmp;
             const slopeYaw = streetYaw + Math.atan(Math.cos(t * 2.1) * 0.5);
             const side = k % 2 === 0 ? 1 : -1;
-            houseSlots.push([al, curveCenter + side * (avenueHalfW + clusterScale * 0.22), slopeYaw, 0.95, 0.96]);
-          }
-        } else if (morph === 1) {
-          const arcR = clusterScale * 0.85;
-          for (let k = 0; k < 5; k++) {
-            const phi = (k / 4 - 0.5) * 2.05;
-            houseSlots.push([
-              Math.sin(phi) * arcR * 1.12,
-              Math.cos(phi) * arcR * 0.62 + clusterScale * 0.12,
-              streetYaw - phi * 0.65,
-              0.96,
-              0.98,
-            ]);
+            houseSlots.push([al, curveCenter + side * Math.max(avenueHalfW + clusterScale * 0.24, minClearR * 0.72), slopeYaw, 0.92, 0.96]);
           }
         } else {
-          for (let k = 0; k < 6; k++) {
-            const ang = (k / 6) * Math.PI * 2 + 0.25;
+          const count = s.tier >= 2 ? 7 : 6;
+          const ringR = Math.max(clusterScale * 0.92, minClearR * 1.05);
+          for (let k = 0; k < count; k++) {
+            const ang = (k / count) * Math.PI * 2 + 0.25;
             houseSlots.push([
-              Math.cos(ang) * clusterScale * 0.80,
-              Math.sin(ang) * clusterScale * 0.68,
+              lmAl + Math.cos(ang) * ringR,
+              lmPe + Math.sin(ang) * ringR * 0.90,
               streetYaw + ang + Math.PI * 0.5,
-              0.95,
+              0.92,
               0.96,
             ]);
           }
         }
         for (let k = 0; k < houseSlots.length; k++) {
           const [al, pe, yawVal, scM, hM] = houseSlots[k];
-          const wRad = (0.00078 + rand() * 0.00028) * scM;
-          const dRad = (0.00060 + rand() * 0.00022) * scM;
-          const hRad = (0.00118 + rand() * 0.00052) * hM;
+          const wRad = (0.00068 + rand() * 0.00022) * scM * bScale;
+          const dRad = (0.00054 + rand() * 0.00018) * scM * bScale;
+          const hRad = (0.00110 + rand() * 0.00042) * hM * bScale;
           emitDryBuilding(
             al,
             pe,
@@ -4113,19 +4049,19 @@ function buildCityInstances(
         }
       }
 
-      // 4) Extramural Economic District (Workshops / Foundries / Guild Warehouses — cleanly outside walls!)
-      if (s.tier >= 1) {
-        const outR = sc.hasWalls ? sc.wallOuterRad + clusterScale * 0.42 : clusterScale * 1.18;
-        const facAl = -outR * 0.88;
-        const facPe = outR * 0.52;
+      // 4) Extramural Economic District (Workshops / Guild Warehouses — strictly proportional to bScale & skipped on tiny tiles!)
+      if (s.tier >= 1 && bScale >= 0.58) {
+        const outR = sc.hasWalls ? sc.wallOuterRad + clusterScale * 0.40 : clusterScale * 1.12;
+        const facAl = -outR * 0.86;
+        const facPe = outR * 0.50;
         const brick: [number, number, number] = industrial ? [0.60, 0.31, 0.23] : [0.72, 0.64, 0.52];
         const slate: [number, number, number] = industrial ? [0.24, 0.25, 0.28] : [0.48, 0.30, 0.22];
         const placed = emitDryBuilding(
           facAl,
           facPe,
-          industrial ? 0.00150 : 0.00126,
-          industrial ? 0.00086 : 0.00076,
-          industrial ? 0.00195 : 0.00145,
+          (industrial ? 0.00136 : 0.00114) * bScale,
+          (industrial ? 0.00078 : 0.00068) * bScale,
+          (industrial ? 0.00182 : 0.00136) * bScale,
           streetYaw,
           0,
           0,
@@ -4138,11 +4074,11 @@ function buildCityInstances(
         );
         if (placed && (industrial || s.tier >= 2)) {
           emitDryBuilding(
-            facAl - 0.00068,
-            facPe + 0.00028,
-            0.00040,
-            0.00040,
-            industrial ? 0.0046 : 0.0030,
+            facAl - 0.00060 * bScale,
+            facPe + 0.00024 * bScale,
+            0.00036 * bScale,
+            0.00036 * bScale,
+            (industrial ? 0.0042 : 0.0027) * bScale,
             0,
             3,
             0,
@@ -4154,13 +4090,13 @@ function buildCityInstances(
             sc.hasWalls ? 'outside' : 'any',
           );
         }
-        if (s.tier >= 2) {
+        if (s.tier >= 2 && bScale >= 0.72) {
           emitDryBuilding(
-            outR * 0.86,
-            -outR * 0.54,
-            0.00138,
-            0.00080,
-            0.00155,
+            outR * 0.84,
+            -outR * 0.52,
+            0.00126 * bScale,
+            0.00074 * bScale,
+            0.00144 * bScale,
             streetYaw + Math.PI * 0.5,
             0,
             0,
@@ -4175,33 +4111,33 @@ function buildCityInstances(
       }
     }
 
-    // 5) Coastal Harbor Structures (Stone Quay Pier + Modest Lighthouse + Non-Overlapping Dry Warehouse)
+    // 5) Coastal Harbor Structures (Proportional Stone Quay Pier + Lighthouse + Waterfront Merchant Warehouse along seaAngle!)
     if (s.isCoastal) {
       let pierStartE = 0;
       let pierStartN = 0;
       for (let st = 1; st <= 7; st++) {
-        const dist = clusterScale * (0.42 + st * 0.20);
+        const dist = clusterScale * (0.38 + st * 0.18);
         const tLon = originLon + seaCos * dist * radToDegLon;
         const tLat = originLat + seaSin * dist * radToDegLat;
         if (!sampleIsDry(tLon, tLat)) {
-          pierStartE = seaCos * (dist - clusterScale * 0.08);
-          pierStartN = seaSin * (dist - clusterScale * 0.08);
+          pierStartE = seaCos * (dist - clusterScale * 0.06);
+          pierStartN = seaSin * (dist - clusterScale * 0.06);
           break;
         }
         pierStartE = seaCos * dist;
         pierStartN = seaSin * dist;
       }
 
-      const pierLen = 0.00148 * (0.76 + s.tier * 0.14);
+      const pierLen = 0.00128 * (0.76 + s.tier * 0.12) * Math.max(0.46, bScale);
       const qlon = originLon + (pierStartE + seaCos * pierLen * 0.30) * radToDegLon;
       const qlat = originLat + (pierStartN + seaSin * pierLen * 0.30) * radToDegLat;
-      occ.addDisk(qlon, qlat, pierLen * 0.65, 'harbor');
+      occ.addDisk(qlon, qlat, pierLen * 0.62, 'harbor');
       emitRaw(
         qlon,
         qlat,
-        pierLen * 1.42,
-        0.00068 * (0.85 + s.tier * 0.10),
-        0.00085,
+        pierLen * 1.35,
+        0.00058 * (0.85 + s.tier * 0.08) * Math.max(0.48, bScale),
+        0.00078 * Math.max(0.55, bScale),
         s.seaAngle,
         3,
         0,
@@ -4211,14 +4147,14 @@ function buildCityInstances(
       );
 
       if (s.tier >= 1) {
-        const lhLon = originLon + (pierStartE + seaCos * pierLen * 0.82) * radToDegLon;
-        const lhLat = originLat + (pierStartN + seaSin * pierLen * 0.82) * radToDegLat;
+        const lhLon = originLon + (pierStartE + seaCos * pierLen * 0.80) * radToDegLon;
+        const lhLat = originLat + (pierStartN + seaSin * pierLen * 0.80) * radToDegLat;
         emitRaw(
           lhLon,
           lhLat,
-          0.00034,
-          0.00034,
-          0.00148 + s.tier * 0.00020,
+          0.00030 * Math.max(0.55, bScale),
+          0.00030 * Math.max(0.55, bScale),
+          (0.00132 + s.tier * 0.00018) * Math.max(0.58, bScale),
           s.seaAngle,
           1,
           2,
@@ -4228,23 +4164,25 @@ function buildCityInstances(
         );
       }
 
-      if (s.tier >= 1) {
-        const wLon = originLon + (pierStartE - seaCos * 0.00062 - seaSin * 0.00080) * radToDegLon;
-        const wLat = originLat + (pierStartN - seaSin * 0.00062 + seaCos * 0.00080) * radToDegLat;
-        if (isSolidDryLand(wLon, wLat) && occ.canPlaceBuilding(wLon, wLat, 0.00082, 1.18, true)) {
-          occ.addDisk(wLon, wLat, 0.00082, 'harbor');
+      if (s.tier >= 1 && bScale >= 0.48) {
+        const wLon = originLon + (pierStartE - seaCos * 0.00056 * bScale - seaSin * 0.00072 * bScale) * radToDegLon;
+        const wLat = originLat + (pierStartN - seaSin * 0.00056 * bScale + seaCos * 0.00072 * bScale) * radToDegLat;
+        const wLandOk = isSolidDryLand(wLon, wLat) || (isTinyLagoonOrIsland && sampleIsDry(wLon, wLat));
+        if (wLandOk && occ.canPlaceBuilding(wLon, wLat, 0.00074 * bScale, 1.18, true)) {
+          occ.addDisk(wLon, wLat, 0.00074 * bScale, 'harbor');
           emitRaw(
             wLon,
             wLat,
-            0.00128,
-            0.00074,
-            0.00142,
+            0.00116 * bScale,
+            0.00068 * bScale,
+            0.00132 * bScale,
             streetYaw,
             0,
             0,
             [0.77, 0.57, 0.43],
             [0.66, 0.29, 0.20],
             0.98,
+            'townhouses',
           );
         }
       }
@@ -4596,7 +4534,7 @@ function buildCityStreetPolylines(_seeds: readonly CityMeshSeed[]): GroundRoadPo
  * Chains flat 3D unit-sphere border segments between pinned junctions (degree != 2) and runs
  * endpoint-preserving Chaikin smoothing so province borders lose angular facets with ZERO gaps!
  */
-function smoothBorderSegmentChains(flatCoords: readonly number[], passes = 1): number[] {
+function smoothBorderSegmentChains(flatCoords: ArrayLike<number>, passes = 1): number[] {
   const segCount = Math.floor(flatCoords.length / 6);
   if (segCount === 0 || passes <= 0) return Array.from(flatCoords);
 
@@ -5306,7 +5244,6 @@ export class WebGLGlobe {
       'uAnimTime',
       'uDayNightPhase',
       'uFoliageAtlas',
-      'uIsPropPass',
       ...europeTerrainUniforms,
     ]);
     this.lineProg = linkProgram(gl, LINES_VS, LINES_FS, [
@@ -5479,8 +5416,9 @@ export class WebGLGlobe {
       initUpload(this.cityBatches.abbey3d, initProps.abbeys, initProps.abbeyCount);
     }
 
-    // Soft feathered capsule-quad Europe Coastlines
-    const coastQuads = buildCapsuleQuadArray(egm.coastBorders);
+    // Soft 2-pass Chaikin-smoothed Europe Coastlines (ZERO raw angular coastline corners!)
+    const smoothedCoast = smoothBorderSegmentChains(egm.coastBorders, 2);
+    const coastQuads = buildCapsuleQuadArray(smoothedCoast);
     this.coastBorderQuadVertCount = coastQuads.length / CAPSULE_FLOATS_PER_VERT;
     this.coastBorderQuadVao = this.createCapsuleVao(
       this.createBuffer(gl.ARRAY_BUFFER, coastQuads, gl.STATIC_DRAW),
@@ -5752,7 +5690,7 @@ export class WebGLGlobe {
       }
     }
 
-    const smoothedInternal = smoothBorderSegmentChains(internalCoords, 2);
+    const smoothedInternal = smoothBorderSegmentChains(internalCoords, 3);
     const internalQuads = buildCapsuleQuadArray(smoothedInternal);
     this.stateInternalQuadVertCount = internalQuads.length / CAPSULE_FLOATS_PER_VERT;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.stateInternalQuadVbo);
@@ -5784,7 +5722,7 @@ export class WebGLGlobe {
     }
     const smoothedCountrySegs: SmoothedCountrySeg[] = [];
     for (const bucket of pairBuckets.values()) {
-      const sm = smoothBorderSegmentChains(bucket.coords, 2);
+      const sm = smoothBorderSegmentChains(bucket.coords, 3);
       for (let k = 0; k < sm.length; k += 6) {
         smoothedCountrySegs.push({
           x0: sm[k], y0: sm[k + 1], z0: sm[k + 2],
@@ -5985,7 +5923,7 @@ export class WebGLGlobe {
     precomputedSmoothedRoads?: SdfPolylineInput[] | null,
   ): void {
     const riverSdf = precomputedRiverSdf ?? this.buildCurrentRiverSdf();
-    const roadHalfWidths: readonly number[] = [0.00040, 0.00038, 0.00046, 0.00050];
+    const roadHalfWidths: readonly number[] = [0.00021, 0.00024, 0.00028, 0.00031];
     const roadInputs: SdfPolylineInput[] =
       precomputedSmoothedRoads ??
       this.lastRoads.map((rd) => ({
@@ -6012,8 +5950,8 @@ export class WebGLGlobe {
       cityBuilt.townhouseCount +
       cityBuilt.towerQuayCount;
 
-    // Keep roadside suburbs & sub-province estates restrained so Southern Portugal & Britain NEVER look wall-to-wall urban!
-    const roadBudget = Math.min(340, Math.max(0, 4800 - coreCityCount));
+    // Coherent roadside hamlets + compact clustered sub-province resource estates (ZERO isolated stray cubes in empty fields!)
+    const roadBudget = Math.min(280, Math.max(0, 4800 - coreCityCount));
     const roadBuilt = buildRoadsideInstances(
       this.lastRoads,
       this.lastCitySeeds,
@@ -6024,7 +5962,7 @@ export class WebGLGlobe {
       riverSdf,
       roadSdf,
     );
-    const subBudget = Math.min(320, Math.max(0, 4800 - coreCityCount - roadBuilt.count));
+    const subBudget = Math.min(160, Math.max(0, 4800 - coreCityCount - roadBuilt.count));
     const subBuilt = buildSubProvinceInstances(
       this.lastLocationProps,
       this.lastCitySeeds,
@@ -6291,7 +6229,6 @@ export class WebGLGlobe {
       gl.activeTexture(gl.TEXTURE4);
       gl.bindTexture(gl.TEXTURE_2D, this.foliageAtlasTex);
       gl.uniform1i(this.forestProg.uniforms.uFoliageAtlas, 4);
-      gl.uniform1f(this.forestProg.uniforms.uIsPropPass, 0.0);
       gl.bindVertexArray(this.forestVao);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestUnitVertCount, this.forestInstanceCount);
       gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);

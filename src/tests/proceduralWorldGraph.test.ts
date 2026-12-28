@@ -128,4 +128,29 @@ describe('Houdini Procedural World Graph (proceduralWorldGraph.ts)', () => {
     ]);
     expect(tier1Stream.signedDistanceRad(mid[0], mid[1])).toBeLessThanOrEqual(0.00008);
   });
+
+  it('scales tiny city-state tiles proportionally (Venice) and keeps coastal mercantile ports castle-free (Hamburg/Lubeck/Copenhagen)', () => {
+    const seeds: RawCitySeedLike[] = [
+      { stateId: 0, lon: 12.32, lat: 45.44, archetype: 0, tier: 3, isCoastal: true, seaAngle: -1.1, seed: 1, isCapital: true, areaKm2: 252 },   // Venice
+      { stateId: 6, lon: 9.99, lat: 53.55, archetype: 1, tier: 2, isCoastal: true, seaAngle: -2.4, seed: 2, isCapital: true, areaKm2: 880 },    // Hamburg
+      { stateId: 7, lon: 10.69, lat: 53.87, archetype: 1, tier: 2, isCoastal: true, seaAngle: 0.7, seed: 3, isCapital: true, areaKm2: 1589 },    // Lubeck
+      { stateId: 216, lon: 12.57, lat: 55.68, archetype: 1, tier: 2, isCoastal: true, seaAngle: 0.3, seed: 4, isCapital: true, areaKm2: 7832 }, // Copenhagen
+      { stateId: 10, lon: 2.35, lat: 48.86, archetype: 3, tier: 3, isCoastal: false, seaAngle: 0, seed: 5, isCapital: true, areaKm2: 18500 },   // Paris
+    ];
+    const emptySdf = new PolylineSdfGrid([]);
+    const solved = solveCityFootprints(seeds, () => true, emptySdf, emptySdf);
+    const [venice, hamburg, lubeck, copenhagen, paris] = solved;
+
+    // Venice (252 km2 -> tile radius ~0.00140 rad) must stay strictly proportional so the lagoon tile stays clearly visible
+    expect(venice.wallOuterRad).toBeLessThan(0.00058);
+    expect(venice.hasWalls).toBe(false);
+
+    // Coastal Hanseatic & Danish ports render as open mercantile harbor cities, NOT medieval castles
+    expect(hamburg.hasWalls).toBe(false);
+    expect(lubeck.hasWalls).toBe(false);
+    expect(copenhagen.hasWalls).toBe(false);
+
+    // Major inland imperial capital (Paris) retains its stone bastion curtain wall ring
+    expect(paris.hasWalls).toBe(true);
+  });
 });

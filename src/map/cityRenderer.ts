@@ -54,6 +54,7 @@ interface BuildingFootprint {
 interface Settlement {
   id: number;
   stateId: number;
+  areaKm2: number;
   meshSeed: number;
   initialCountryKey: string;
   elevApprox: number;
@@ -86,53 +87,6 @@ const KM_PER_DEG_LAT = 111.132;
 
 /** Dramatic visual footprint multiplier per live development tier (0..3). */
 const TIER_SCALE = [0.55, 1.0, 1.62, 2.22] as const;
-
-const ARCH_PALETTE: Record<
-  ArchStyle,
-  {
-    roofs: readonly [string, string, string, string];
-    wall: string;
-    dome: string;
-    domeAccent: string;
-    road: string;
-  }
-> = {
-  mediterranean: {
-    roofs: ['#c26242', '#d27c54', '#a84f34', '#c96f4a'],
-    wall: '#f2e8d4',
-    dome: '#c87248',
-    domeAccent: '#f2d484',
-    road: '#d9caa8',
-  },
-  hanseatic: {
-    roofs: ['#8f3e30', '#48525d', '#a24a38', '#5b646f'],
-    wall: '#dfc9b2',
-    dome: '#4d7c70',
-    domeAccent: '#d9c27a',
-    road: '#c9bba0',
-  },
-  alpine: {
-    roofs: ['#49515a', '#635c54', '#555d66', '#7b5446'],
-    wall: '#ece2ce',
-    dome: '#4f7a6c',
-    domeAccent: '#e6cf8a',
-    road: '#cfc1a4',
-  },
-  atlantic: {
-    roofs: ['#546679', '#677788', '#4a5a6c', '#7c6556'],
-    wall: '#e9ddc2',
-    dome: '#567887',
-    domeAccent: '#efd588',
-    road: '#d5c7a8',
-  },
-  eastern: {
-    roofs: ['#7f5542', '#5b655c', '#986348', '#68564c'],
-    wall: '#f0e7d6',
-    dome: '#d4a644',
-    domeAccent: '#588c74',
-    road: '#ccbda0',
-  },
-};
 
 const ARCH_CODE: Record<ArchStyle, 0 | 1 | 2 | 3 | 4> = {
   mediterranean: 0,
@@ -398,8 +352,6 @@ export class CityRenderer {
   private lastEraBucket: 0 | 1 | 2 = 0;
   private meshVersion = 1;
   private sortScratch: Float32Array = new Float32Array(0);
-  private readonly spriteCache: Map<string, { canvas: HTMLCanvasElement; worldRadiusKm: number }> =
-    new Map();
 
   constructor(
     states: readonly StateNode[],
@@ -438,7 +390,7 @@ export class CityRenderer {
       let hasBridge = false;
       let riverAngle = 0;
 
-      // 0. Snap to real-world geographic coordinates if known (Dublin, Edinburgh, Stockholm, etc.)
+      // 0. Snap to real-world geographic coordinates if known (Dublin, Edinburgh, Stockholm, Hamburg, Lubeck, Venice, etc.)
       let pinnedExact = false;
       const realCoord = !isSecondary && nameHint ? resolveVerifiedRealCityCoord(nameHint, lon0, lat0, 4.5) : null;
       if (realCoord) {
@@ -448,10 +400,16 @@ export class CityRenderer {
         pinnedExact = true;
         if (coastal && picker) {
           const anchor = findCoastalAnchor(rlon, rlat, stateId, picker, rivers, rng() * Math.PI * 2);
-          if (anchor && Math.hypot(anchor.lon - rlon, anchor.lat - rlat) < 0.35) {
-            lon = anchor.lon;
-            lat = anchor.lat;
+          if (anchor) {
+            // Keep real-world city coords when close; always adopt true seaAngle & mark as coastal port!
+            if (Math.hypot(anchor.lon - rlon, anchor.lat - rlat) < 0.42) {
+              lon = anchor.lon;
+              lat = anchor.lat;
+            }
             coastAngle = anchor.coastAngle;
+            hasPort = true;
+          } else {
+            // Estuary / lagoon port (Venice, Hamburg, Lubeck, Bremen, London): still a coastal mercantile port!
             hasPort = true;
           }
         }
@@ -555,6 +513,7 @@ export class CityRenderer {
       const settlement: Settlement = {
         id,
         stateId,
+        areaKm2,
         meshSeed,
         initialCountryKey: stateCountryKeyById.get(stateId) ?? 'france',
         elevApprox:
@@ -801,6 +760,7 @@ export class CityRenderer {
         seaAngle: s.coastAngle,
         seed: (s.id * 2654435761) >>> 0,
         isCapital: !s.isSecondary && this.capitalStateIds.has(s.stateId),
+        areaKm2: s.areaKm2,
       };
     }
     return out;
@@ -886,48 +846,6 @@ export class CityRenderer {
     if (anyTierChanged) this.meshVersion++;
   }
 
-  /** Lazily renders a crisp 2x miniature diorama sprite for `(settlementId, tier, eraBucket)`. */
-  private getOrBakeSprite(
-    s: Settlement,
-    eraBucket: 0 | 1 | 2,
-  ): { canvas: HTMLCanvasElement; worldRadiusKm: number } | null {
-    if (typeof document === 'undefined') return null;
-    const key = `${s.id}:${s.tier}:${eraBucket}`;
-    const existing = this.spriteCache.get(key);
-    if (existing) return existing;
-
-    // Bound sprite cache memory cleanly
-    if (this.spriteCache.size > 340) {
-      const firstKey = this.spriteCache.keys().next().value;
-      if (firstKey !== undefined) this.spriteCache.delete(firstKey);
-    }
-
-    const tier = s.tier;
-    const worldRadiusKm = tier === 0 ? 7.0 : tier === 1 ? 10.5 : tier === 2 ? 14.5 : 18.0;
-    const pixelSize = tier === 0 ? 84 : tier === 1 ? 116 : tier === 2 ? 156 : 196;
-
-    const canvas = document.createElement('canvas');
-    canvas.width = pixelSize;
-    canvas.height = pixelSize;
-    const g = canvas.getContext('2d');
-    if (!g) return null;
-
-    const pxPerKm = (pixelSize * 0.48) / worldRadiusKm;
-    g.save();
-    g.translate(pixelSize * 0.5, pixelSize * 0.5);
-    g.scale(pxPerKm, pxPerKm);
-    g.rotate(s.rotation);
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-
-    this.paintMiniatureModel(g, s, eraBucket >= 1, eraBucket >= 2);
-    g.restore();
-
-    const entry = { canvas, worldRadiusKm };
-    this.spriteCache.set(key, entry);
-    return entry;
-  }
-
   draw(
     ctx: CanvasRenderingContext2D,
     projection: GeoProjection,
@@ -983,12 +901,9 @@ export class CityRenderer {
       const alpha = s.isSecondary ? secondaryFade : fade;
       const scale = kmToPx * TIER_SCALE[s.tier];
 
+      // All cities render 100% natively in WebGL2 3D (ZERO 2D city sprites anywhere!)
       if (use3DCities) {
-        // Skip any anchor if an active ocean probe reports water (safety belt!)
         if (this.isOceanFn && this.isOceanFn(s.lon, s.lat)) continue;
-        // WebGL2 renders true 3D extruded miniature buildings & harbor piers;
-        // draw compact terrain-harmonized dusty-stone plazas & contact shadows tucked strictly
-        // underneath the 3D buildings so ground & architecture read as ONE unified miniature!
         this.drawGroundPlinthAndHarborWater(
           ctx,
           s,
@@ -1004,21 +919,6 @@ export class CityRenderer {
           projectPoint,
           isFastSpinning,
         );
-      } else {
-        const sprite = this.getOrBakeSprite(s, eraBucket);
-        if (sprite) {
-          const drawHalf = (sprite.worldRadiusKm * scale) / 0.96;
-          ctx.globalAlpha = alpha;
-          ctx.drawImage(sprite.canvas, sx - drawHalf, sy - drawHalf, drawHalf * 2, drawHalf * 2);
-        } else {
-          ctx.save();
-          ctx.globalAlpha = alpha;
-          ctx.translate(sx, sy);
-          ctx.scale(scale, scale);
-          ctx.rotate(s.rotation);
-          this.paintMiniatureModel(ctx, s, eraBucket >= 1, steamEra);
-          ctx.restore();
-        }
       }
 
       // Tiny animated fluttering miniature country flag on realm capitals & Tier 2–3 major cities
@@ -1451,360 +1351,5 @@ export class CityRenderer {
     ctx.stroke();
 
     ctx.restore();
-  }
-
-  /** Paints a clean, handcrafted tabletop miniature model into local km space. */
-  private paintMiniatureModel(
-    ctx: CanvasRenderingContext2D,
-    s: Settlement,
-    industrialEra: boolean,
-    steamEra: boolean,
-  ): void {
-    const tier = s.tier;
-    const pal = ARCH_PALETTE[s.style];
-
-    // 1. Soft warm ground plinth pad (gives crisp miniature diorama separation)
-    const padR = tier === 0 ? 3.8 : tier === 1 ? 5.4 : tier === 2 ? 7.8 : 10.2;
-    ctx.beginPath();
-    ctx.arc(0, s.hasPort ? 2.5 : 0, padR, 0, Math.PI * 2);
-    ctx.fillStyle = tier >= 2 ? 'rgba(218, 204, 174, 0.34)' : 'rgba(198, 182, 146, 0.24)';
-    ctx.fill();
-
-    // 2. Unique miniature harbor (stone quay, curved breakwater, piers, lighthouse & moored ships)
-    if (s.hasPort) {
-      this.paintMiniatureHarbor(ctx, s, tier, steamEra);
-    }
-
-    // 3. Stone city walls / star-fort bastions (Era 0–1) or tree-lined ring boulevards (Era >= 3)
-    if (tier >= 2 && !steamEra) {
-      const rr = s.rampartRadius;
-      const sides = s.style === 'atlantic' ? 8 : s.variant % 2 === 0 ? 6 : 7;
-      ctx.beginPath();
-      let started = false;
-      for (let k = 0; k <= sides; k++) {
-        const a = (k / sides) * Math.PI * 2;
-        const bastion = s.style === 'atlantic' && k % 2 === 0 ? 1.12 : 1.0;
-        const rx = Math.cos(a) * rr * bastion;
-        const ry = Math.sin(a) * rr * bastion + (s.hasPort ? 1.9 : 0);
-        if (s.hasPort && ry < 0.4) {
-          started = false;
-          continue;
-        }
-        if (!started) {
-          ctx.moveTo(rx, ry);
-          started = true;
-        } else {
-          ctx.lineTo(rx, ry);
-        }
-      }
-      ctx.strokeStyle = 'rgba(142, 130, 112, 0.85)';
-      ctx.lineWidth = 0.82;
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(38, 30, 22, 0.60)';
-      ctx.lineWidth = 0.28;
-      ctx.stroke();
-    } else if (tier >= 2 && steamEra) {
-      ctx.beginPath();
-      ctx.arc(
-        0,
-        s.hasPort ? 2.1 : 0,
-        s.rampartRadius * 1.04,
-        s.hasPort ? 0.12 : 0,
-        s.hasPort ? Math.PI - 0.12 : Math.PI * 2,
-      );
-      ctx.strokeStyle = 'rgba(72, 106, 62, 0.50)';
-      ctx.lineWidth = 0.95;
-      ctx.stroke();
-    }
-
-    // 4. Crisp miniature street lanes
-    for (let i = 0; i < s.streets.length; i++) {
-      const st = s.streets[i];
-      if (st.minTier > tier) continue;
-      ctx.beginPath();
-      ctx.moveTo(st.x1, st.y1);
-      ctx.lineTo(st.x2, st.y2);
-      ctx.strokeStyle = 'rgba(54, 42, 32, 0.42)';
-      ctx.lineWidth = st.width + 0.36;
-      ctx.stroke();
-      ctx.strokeStyle = pal.road;
-      ctx.lineWidth = st.width;
-      ctx.stroke();
-    }
-
-    // 5. Central cobbled market plaza (Tier >= 1)
-    if (tier >= 1) {
-      ctx.beginPath();
-      ctx.arc(0, s.hasPort ? 1.8 : 0, s.plazaR, 0, Math.PI * 2);
-      ctx.fillStyle = '#e2d5b8';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(68, 56, 42, 0.55)';
-      ctx.lineWidth = 0.24;
-      ctx.stroke();
-    }
-
-    // 6. Clean, bold 2.5D tabletop miniature buildings
-    for (let i = 0; i < s.buildings.length; i++) {
-      const b = s.buildings[i];
-      if (b.minTier > tier) continue;
-
-      ctx.save();
-      ctx.translate(b.x, b.y);
-      ctx.rotate(b.angle);
-
-      const hw = b.w * 0.5;
-      const hh = b.h * 0.5;
-
-      // Grounded SE diorama shadow
-      ctx.fillStyle = 'rgba(24, 18, 12, 0.38)';
-      ctx.fillRect(-hw + 0.42, -hh + 0.44, b.w, b.h);
-
-      if (b.kind === 'civic') {
-        this.paintRegionalLandmark(ctx, s, tier, hw, hh, pal);
-      } else if (b.kind === 'factory' && industrialEra) {
-        // Miniature red-brick factory hall + tall dark smokestack
-        ctx.fillStyle = '#a04e3c';
-        ctx.fillRect(-hw, -hh, b.w, b.h);
-        ctx.fillStyle = '#474d54';
-        ctx.fillRect(-hw * 0.86, -hh * 0.80, b.w * 0.86, b.h * 0.80);
-        ctx.strokeStyle = '#241e1a';
-        ctx.lineWidth = 0.24;
-        ctx.strokeRect(-hw, -hh, b.w, b.h);
-        ctx.beginPath();
-        ctx.arc(hw * 0.52, -hh * 0.34, 0.38, 0, Math.PI * 2);
-        ctx.fillStyle = '#2b2826';
-        ctx.fill();
-      } else {
-        // Sunlit stone/plaster miniature house + contrasting pitched roof + bright sunlit ridge
-        ctx.fillStyle = pal.wall;
-        ctx.fillRect(-hw, -hh, b.w, b.h);
-        ctx.strokeStyle = 'rgba(34, 26, 18, 0.58)';
-        ctx.lineWidth = 0.22;
-        ctx.strokeRect(-hw, -hh, b.w, b.h);
-
-        ctx.fillStyle = pal.roofs[b.shade];
-        ctx.fillRect(-hw * 0.86, -hh * 0.84, b.w * 0.86, b.h * 0.84);
-
-        // Crisp roof ridge line
-        ctx.beginPath();
-        ctx.moveTo(-hw * 0.72, 0);
-        ctx.lineTo(hw * 0.72, 0);
-        ctx.strokeStyle = 'rgba(252, 244, 224, 0.55)';
-        ctx.lineWidth = 0.24;
-        ctx.stroke();
-      }
-
-      ctx.restore();
-    }
-  }
-
-  /** Renders an unmistakable regional architectural centerpiece (Dome, Campanile, Twin Spires, Onion Domes, Brick Hall). */
-  private paintRegionalLandmark(
-    ctx: CanvasRenderingContext2D,
-    s: Settlement,
-    tier: 0 | 1 | 2 | 3,
-    hw: number,
-    hh: number,
-    pal: (typeof ARCH_PALETTE)[ArchStyle],
-  ): void {
-    // Stone nave / civic hall base
-    ctx.fillStyle = pal.wall;
-    ctx.fillRect(-hw, -hh, hw * 2, hh * 2);
-    ctx.strokeStyle = '#241c15';
-    ctx.lineWidth = 0.26;
-    ctx.strokeRect(-hw, -hh, hw * 2, hh * 2);
-
-    const scaleBoost = tier === 3 ? 1.24 : tier === 2 ? 1.05 : 0.82;
-
-    if (s.style === 'eastern') {
-      // Cluster of gilded/copper onion domes (1 at Tier 1, 3 at Tier 2–3)
-      const mainR = 0.78 * scaleBoost;
-      ctx.beginPath();
-      ctx.arc(0, 0, mainR, 0, Math.PI * 2);
-      ctx.fillStyle = pal.dome;
-      ctx.fill();
-      ctx.strokeStyle = '#261d14';
-      ctx.lineWidth = 0.22;
-      ctx.stroke();
-      if (tier >= 2) {
-        for (const ox of [-0.92, 0.92]) {
-          ctx.beginPath();
-          ctx.arc(ox, 0.15, mainR * 0.55, 0, Math.PI * 2);
-          ctx.fillStyle = pal.domeAccent;
-          ctx.fill();
-          ctx.stroke();
-        }
-      }
-      ctx.beginPath();
-      ctx.arc(-0.14, -0.14, 0.25, 0, Math.PI * 2);
-      ctx.fillStyle = '#fff0b2';
-      ctx.fill();
-    } else if (s.style === 'alpine') {
-      // Steep slate nave + twin Gothic cathedral spires
-      ctx.fillStyle = pal.roofs[0];
-      ctx.fillRect(-hw * 0.88, -hh * 0.72, hw * 1.76, hh * 1.44);
-      const spR = 0.44 * scaleBoost;
-      for (const oy of [-0.48, 0.48]) {
-        ctx.beginPath();
-        ctx.arc(-hw * 0.42, oy, spR, 0, Math.PI * 2);
-        ctx.fillStyle = '#36444a';
-        ctx.fill();
-        ctx.strokeStyle = '#ece3cc';
-        ctx.lineWidth = 0.16;
-        ctx.stroke();
-      }
-    } else if (s.style === 'mediterranean' && s.variant % 2 === 1 && tier < 3) {
-      // Classic Italian campanile belltower + terracotta basilica roof
-      ctx.fillStyle = pal.roofs[0];
-      ctx.fillRect(-hw * 0.86, -hh * 0.80, hw * 1.72, hh * 1.60);
-      ctx.fillStyle = '#f2e6cf';
-      ctx.fillRect(hw * 0.32, -0.58, 1.05, 1.05);
-      ctx.strokeStyle = '#281e16';
-      ctx.lineWidth = 0.2;
-      ctx.strokeRect(hw * 0.32, -0.58, 1.05, 1.05);
-      ctx.fillStyle = pal.dome;
-      ctx.fillRect(hw * 0.44, -0.46, 0.80, 0.80);
-    } else {
-      // Grand Renaissance/Baroque/Hanseatic domed cathedral & guildhall
-      const domeR = Math.min(hw, hh) * 0.98 * scaleBoost;
-      ctx.beginPath();
-      ctx.arc(0.45, 0.48, domeR, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(20, 14, 10, 0.34)';
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(0, 0, domeR, 0, Math.PI * 2);
-      ctx.fillStyle = pal.dome;
-      ctx.fill();
-      ctx.strokeStyle = '#241c15';
-      ctx.lineWidth = 0.24;
-      ctx.stroke();
-      if (tier === 3) {
-        ctx.beginPath();
-        ctx.arc(0, 0, domeR * 0.56, 0, Math.PI * 2);
-        ctx.fillStyle = pal.domeAccent;
-        ctx.fill();
-      }
-      ctx.beginPath();
-      ctx.arc(-0.15, -0.15, 0.30, 0, Math.PI * 2);
-      ctx.fillStyle = '#fff0b8';
-      ctx.fill();
-    }
-  }
-
-  /** Renders a unique handcrafted miniature harbor (breakwater, piers, warehouse, lighthouse & ships). */
-  private paintMiniatureHarbor(
-    ctx: CanvasRenderingContext2D,
-    s: Settlement,
-    tier: 0 | 1 | 2 | 3,
-    steamEra: boolean,
-  ): void {
-    const quayHalf = tier >= 2 ? 5.8 : 3.9;
-    const hookSign = s.variant % 2 === 0 ? 1 : -1;
-
-    // 1. Curved stone harbor mole / breakwater (varied left/right/twin per settlement!)
-    ctx.beginPath();
-    if (s.variant === 3 && tier >= 2) {
-      // Twin enclosing harbor arms
-      ctx.arc(0, -1.0, quayHalf * 0.94, Math.PI * 1.12, Math.PI * 1.44);
-      ctx.moveTo(Math.cos(Math.PI * 1.56) * quayHalf * 0.94, -1.0 + Math.sin(Math.PI * 1.56) * quayHalf * 0.94);
-      ctx.arc(0, -1.0, quayHalf * 0.94, Math.PI * 1.56, Math.PI * 1.88);
-    } else if (hookSign > 0) {
-      ctx.arc(-0.4, -0.8, quayHalf * 0.92, Math.PI * 1.08, Math.PI * 1.66);
-    } else {
-      ctx.arc(0.4, -0.8, quayHalf * 0.92, Math.PI * 1.34, Math.PI * 1.92);
-    }
-    ctx.strokeStyle = '#483e32';
-    ctx.lineWidth = 1.25;
-    ctx.stroke();
-    ctx.strokeStyle = '#cfc2a6';
-    ctx.lineWidth = 0.85;
-    ctx.stroke();
-
-    // 2. Stone waterfront quay + red-roofed dockside warehouse
-    ctx.fillStyle = '#d4c6a8';
-    ctx.fillRect(-quayHalf, -0.35, quayHalf * 2, 1.35);
-    ctx.strokeStyle = 'rgba(42, 34, 24, 0.65)';
-    ctx.lineWidth = 0.24;
-    ctx.strokeRect(-quayHalf, -0.35, quayHalf * 2, 1.35);
-
-    ctx.fillStyle = '#b4533b';
-    ctx.fillRect(hookSign * quayHalf * 0.32 - 1.1, -0.25, 2.2, 1.05);
-    ctx.strokeStyle = '#2c2018';
-    ctx.lineWidth = 0.2;
-    ctx.strokeRect(hookSign * quayHalf * 0.32 - 1.1, -0.25, 2.2, 1.05);
-
-    // 3. 1–3 miniature timber piers extending seaward
-    const pierCount = tier === 0 ? 1 : tier === 1 ? 2 : 3;
-    ctx.strokeStyle = '#735436';
-    ctx.lineWidth = 0.56;
-    for (let p = 0; p < pierCount; p++) {
-      const frac = pierCount === 1 ? 0 : -0.52 + (p / (pierCount - 1)) * 1.04;
-      const px = frac * quayHalf;
-      const plen = tier >= 2 ? 3.1 : 2.3;
-      ctx.beginPath();
-      ctx.moveTo(px, -0.3);
-      ctx.lineTo(px, -plen);
-      ctx.stroke();
-    }
-
-    // 4. Distinct stone pierhead lighthouse with glowing golden lantern
-    const lhX = -hookSign * quayHalf * 0.82;
-    const lhY = -1.6;
-    ctx.beginPath();
-    ctx.arc(lhX + 0.28, lhY + 0.3, 0.68, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(20, 16, 12, 0.34)';
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(lhX, lhY, 0.66, 0, Math.PI * 2);
-    ctx.fillStyle = '#f2e8d4';
-    ctx.fill();
-    ctx.strokeStyle = '#2d241b';
-    ctx.lineWidth = 0.22;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(lhX, lhY, 0.32, 0, Math.PI * 2);
-    ctx.fillStyle = '#ffdf78';
-    ctx.fill();
-
-    // 5. 1–2 charming miniature sailing ships (1667–1844) or steamships (1845+)
-    const boatCount = tier >= 2 ? 2 : 1;
-    for (let b = 0; b < boatCount; b++) {
-      const bx = hookSign * (0.4 + b * 2.5) - (b === 0 ? 0.6 : 0);
-      const by = -3.6 - b * 1.25;
-
-      // Water reflection shadow
-      ctx.beginPath();
-      ctx.ellipse(bx + 0.2, by + 0.22, 0.92, 0.34, 0.12, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(18, 34, 46, 0.34)';
-      ctx.fill();
-
-      // Hull
-      ctx.beginPath();
-      ctx.ellipse(bx, by, 0.88, 0.32, 0.12, 0, Math.PI * 2);
-      ctx.fillStyle = steamEra ? '#363c44' : '#634128';
-      ctx.fill();
-
-      if (steamEra) {
-        // Miniature iron steamer with red funnel + pale steam tuft
-        ctx.fillStyle = '#c85038';
-        ctx.fillRect(bx - 0.16, by - 0.56, 0.32, 0.44);
-        ctx.beginPath();
-        ctx.arc(bx + 0.38, by - 0.72, 0.32, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(238, 242, 244, 0.56)';
-        ctx.fill();
-      } else {
-        // Billowed cream merchant sail
-        ctx.beginPath();
-        ctx.moveTo(bx - 0.12, by - 0.1);
-        ctx.quadraticCurveTo(bx + 0.62, by - 0.72, bx + 0.28, by - 1.42);
-        ctx.lineTo(bx + 0.64, by - 0.12);
-        ctx.closePath();
-        ctx.fillStyle = '#fbf5e8';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(54, 42, 30, 0.52)';
-        ctx.lineWidth = 0.14;
-        ctx.stroke();
-      }
-    }
   }
 }

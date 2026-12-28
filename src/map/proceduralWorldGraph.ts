@@ -401,6 +401,7 @@ export interface RawCitySeedLike {
   seaAngle: number;
   seed: number;
   isCapital: boolean;
+  areaKm2?: number;
 }
 
 export interface SolvedCityLayout<T extends RawCitySeedLike = RawCitySeedLike> {
@@ -436,24 +437,39 @@ export function solveCityFootprints<T extends RawCitySeedLike>(
   const n = seeds.length;
   const layouts: SolvedCityLayout<T>[] = new Array(n);
 
-  const baseClusterFor = (tier: number, isCapital: boolean): number => {
-    // Realistic miniature scale (~45% tighter than before) so York, Manchester & Southern Portugal
-    // sit as crisp jewel towns surrounded by wide open countryside rather than covering half a country!
-    const base = tier === 0 ? 0.00078 : tier === 1 ? 0.00124 : tier === 2 ? 0.00172 : 0.00232;
-    return isCapital && tier < 3 ? base * 1.12 : base;
+  const baseClusterFor = (tier: number, isCapital: boolean, areaKm2?: number): number => {
+    // Compact jewel-like miniature scale strictly bounded by province area so tiny tiles
+    // (Venice 252 km2, Hamburg 880 km2, Lubeck 1589 km2) keep ~70% of their tile visibly open!
+    const base = tier === 0 ? 0.00062 : tier === 1 ? 0.00096 : tier === 2 ? 0.00134 : 0.00178;
+    const raw = isCapital && tier < 3 ? base * 1.10 : base;
+    if (areaKm2 !== undefined && areaKm2 > 0) {
+      const provRadiusRad = Math.sqrt(Math.max(areaKm2, 220) / Math.PI) / 6371;
+      const tileCap = Math.max(0.00048, Math.min(0.00192, provRadiusRad * 0.28));
+      return Math.min(raw, tileCap);
+    }
+    return raw;
   };
 
-  const wallMetricsFor = (clusterScale: number, tier: number, isCoastal: boolean, isCapital: boolean) => {
-    // Only true Imperial Capitals and Tier-3 Grand Fortified Metropolises receive full stone bastion rings;
-    // regional cities (York, Manchester, Evora, Faro, Bristol) render as compact, organic open historic towns!
-    const hasWalls = tier >= 3 || isCapital;
-    const ringMult = isCoastal
-      ? (tier >= 3 ? 1.96 : 1.80)
-      : (tier >= 3 ? 2.12 : 1.94);
+  const wallMetricsFor = (
+    clusterScale: number,
+    tier: number,
+    isCoastal: boolean,
+    isCapital: boolean,
+    areaKm2?: number,
+  ) => {
+    // Architectural & historical rule:
+    //  - Coastal mercantile ports (Venice, Hamburg, Lubeck, Bremen, Copenhagen, Amsterdam, Genoa, Lisbon)
+    //    NEVER render as medieval 8-tower castle rings — they are open waterfront port cities with
+    //    merchant guildhalls, gabled warehouses, stone harbor quays & piers facing the sea!
+    //  - Stone bastion curtain walls are reserved strictly for major INLAND imperial capitals & Tier-3
+    //    inland fortresses (Paris, Vienna, Berlin, Madrid, Moscow, Warsaw, Prague, Milan, Rome).
+    const areaOk = areaKm2 === undefined || areaKm2 >= 5000;
+    const hasWalls = !isCoastal && areaOk && (tier >= 3 || (isCapital && tier >= 2));
+    const ringMult = tier >= 3 ? 2.02 : 1.86;
     const wallDiam = hasWalls ? clusterScale * ringMult : 0;
-    const wallInnerRad = hasWalls ? wallDiam * 0.455 : clusterScale * 0.72;
-    const wallOuterRad = hasWalls ? wallDiam * 0.585 : clusterScale * 0.96;
-    const haloRad = hasWalls ? wallOuterRad + clusterScale * 0.52 : clusterScale * 1.05;
+    const wallInnerRad = hasWalls ? wallDiam * 0.455 : clusterScale * 0.68;
+    const wallOuterRad = hasWalls ? wallDiam * 0.585 : clusterScale * 0.90;
+    const haloRad = hasWalls ? wallOuterRad + clusterScale * 0.46 : clusterScale * 0.98;
     return { hasWalls, wallDiam, wallInnerRad, wallOuterRad, haloRad };
   };
 
@@ -462,8 +478,8 @@ export function solveCityFootprints<T extends RawCitySeedLike>(
     const s = seeds[i];
     const cosLat = Math.max(0.28, Math.cos(s.lat * DEG2RAD));
     const radToDegLon = RAD2DEG / cosLat;
-    const clusterScale = baseClusterFor(s.tier, s.isCapital);
-    const wm = wallMetricsFor(clusterScale, s.tier, s.isCoastal, s.isCapital);
+    const clusterScale = baseClusterFor(s.tier, s.isCapital, s.areaKm2);
+    const wm = wallMetricsFor(clusterScale, s.tier, s.isCoastal, s.isCapital, s.areaKm2);
 
     let lon = s.lon;
     let lat = s.lat;
@@ -483,11 +499,15 @@ export function solveCityFootprints<T extends RawCitySeedLike>(
       }
     }
 
-    // If a city core sits squarely inside a river channel, nudge it gently onto the dry bank beside the river!
+    // If a city core sits inside or right on top of a river channel (e.g. Vitebsk, Smolensk, Padua),
+    // nudge it cleanly onto the dry bank beside the river so ALL its buildings render intact!
     const riv = riverSdf.nearestGradient(lon, lat);
-    const desiredBankClear = wm.hasWalls ? wm.wallOuterRad * 0.72 : clusterScale * 0.48;
-    if (riv.sd < desiredBankClear && riv.sd < 0.005) {
-      const push = Math.min(0.0048, desiredBankClear - riv.sd + 0.00045);
+    const desiredBankClear = Math.max(
+      0.00105,
+      wm.hasWalls ? wm.wallOuterRad * 0.82 : clusterScale * 1.10,
+    );
+    if (riv.sd < desiredBankClear && riv.sd < 0.0055) {
+      const push = Math.min(0.0052, desiredBankClear - riv.sd + 0.00055);
       const candLon = lon + riv.nx * push * radToDegLon;
       const candLat = lat + riv.ny * push * RAD2DEG;
       if (isSolidDryLand(candLon, candLat)) {
@@ -519,8 +539,8 @@ export function solveCityFootprints<T extends RawCitySeedLike>(
     };
   }
 
-  // Step 2: 8-pass Houdini Point-Relaxation Solver (separates stuffed/overlapping cities across Europe!)
-  const maxDriftDeg = 0.075;
+  // Step 2: 8-pass Houdini Point-Relaxation Solver (separates stuffed/overlapping cities while staying tight to road hubs!)
+  const maxDriftDeg = 0.036;
   for (let iter = 0; iter < 8; iter++) {
     let anyMoved = false;
     for (let i = 0; i < n; i++) {
@@ -602,17 +622,18 @@ export function solveCityFootprints<T extends RawCitySeedLike>(
       }
 
       if (tightestRatio < 0.995) {
-        a.clusterScale = Math.max(0.00115, a.clusterScale * tightestRatio);
+        a.clusterScale = Math.max(0.00048, a.clusterScale * tightestRatio);
         // If a city still crowds a higher-priority (or tie-broken) walled neighbor, demote its wall ring so rings NEVER collide!
         const demoteWall =
           crowdedByHigher &&
           (!a.seed.isCapital || tightestRatio < 0.62) &&
-          a.clusterScale < 0.00285;
+          a.clusterScale < 0.00220;
         const wm = wallMetricsFor(
           a.clusterScale,
           demoteWall ? Math.min(1, a.seed.tier) : a.seed.tier,
           a.seed.isCoastal,
           demoteWall ? false : a.seed.isCapital,
+          a.seed.areaKm2,
         );
         a.hasWalls = wm.hasWalls;
         a.wallDiam = wm.wallDiam;

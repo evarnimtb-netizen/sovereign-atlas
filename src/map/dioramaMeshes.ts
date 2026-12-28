@@ -242,8 +242,8 @@ export function buildFortressWallRingMesh(openCoastArc = false): UnitMeshData {
   const zBot = -0.38;
   const zWall = 0.72;
 
-  // Vertex angles around ring; if coastal, omit the 2 sea-facing wall spans (indices 5 & 6 -> local -Y = sea side)
-  const skipSeg = (idx: number): boolean => openCoastArc && (idx === 5 || idx === 6);
+  // Vertex angles around ring; if coastal, omit all 3 sea-facing wall spans (indices 4, 5, 6 -> symmetric 135 deg arc centered on -Y = sea side)
+  const skipSeg = (idx: number): boolean => openCoastArc && (idx === 4 || idx === 5 || idx === 6);
 
   // Subtle medieval asymmetry around the bastion curtain wall (breaks sterile copy-paste octagon look!)
   const ringR = (idx: number): number => {

@@ -473,38 +473,111 @@ export class TransportRenderer {
     }
   }
 
-  /** Converts a pre-baked A* winding terrain corridor into a BakedRoad with snapped dry city anchors. */
+  /** Converts a pre-baked A* winding terrain corridor into a BakedRoad cleanly anchored to live city gates. */
   private bakeWindingCorridor(cor: BakedRoadCorridor, seed: number): BakedRoad {
     const src = cor.points;
     const nSrc = src.length;
     const ancA = this.anchorLookup ? this.anchorLookup(cor.from) : null;
     const ancB = this.anchorLookup ? this.anchorLookup(cor.to) : null;
 
-    // Copy points and smoothly pull endpoints onto actual rendered city anchors (avoiding abrupt kinks)
-    const pts: Array<[number, number]> = new Array(nSrc);
+    const isWet = (lon: number, lat: number): boolean => {
+      if (this.rivers.isInsideLake(lon, lat)) return true;
+      if (this.isOceanFn && this.isOceanFn(lon, lat)) return true;
+      return false;
+    };
+
+    // Smoothly warp up to the outer 45% of each corridor onto exact live city coordinates
+    // (eliminates disconnected "unknown paths" after real-world city snapping like Dublin, Stockholm, Lisbon, Copenhagen!)
+    const rawPts: Array<[number, number]> = new Array(nSrc);
     for (let i = 0; i < nSrc; i++) {
-      pts[i] = [src[i][0], src[i][1]];
+      rawPts[i] = [src[i][0], src[i][1]];
     }
-    if (ancA) {
-      const dLon = ancA.lon - pts[0][0];
-      const dLat = ancA.lat - pts[0][1];
-      if (Math.hypot(dLon, dLat) <= 0.45) {
-        pts[0] = [ancA.lon, ancA.lat];
-        if (nSrc > 2) {
-          pts[1] = [pts[1][0] + dLon * 0.35, pts[1][1] + dLat * 0.35];
+
+    const dLonA = ancA ? ancA.lon - rawPts[0][0] : 0;
+    const dLatA = ancA ? ancA.lat - rawPts[0][1] : 0;
+    const shiftA = Math.hypot(dLonA, dLatA);
+    const applyA = ancA !== null && shiftA > 1e-4 && shiftA <= 3.6;
+
+    const last = nSrc - 1;
+    const dLonB = ancB ? ancB.lon - rawPts[last][0] : 0;
+    const dLatB = ancB ? ancB.lat - rawPts[last][1] : 0;
+    const shiftB = Math.hypot(dLonB, dLatB);
+    const applyB = ancB !== null && shiftB > 1e-4 && shiftB <= 3.6;
+
+    if (applyA || applyB) {
+      const denom = Math.max(1, nSrc - 1);
+      for (let i = 0; i < nSrc; i++) {
+        const t = i / denom; // 0 at start, 1 at end
+        let offLon = 0;
+        let offLat = 0;
+        if (applyA && t < 0.48) {
+          const u = t / 0.48;
+          const w = (1 - u) * (1 - u) * (1 + 2 * u); // smooth C1 Hermite: 1 at endpoint -> 0 at 48%
+          offLon += dLonA * w;
+          offLat += dLatA * w;
+        }
+        if (applyB && t > 0.52) {
+          const u = (1 - t) / 0.48;
+          const w = (1 - u) * (1 - u) * (1 + 2 * u);
+          offLon += dLonB * w;
+          offLat += dLatB * w;
+        }
+        if (offLon !== 0 || offLat !== 0) {
+          const candLon = rawPts[i][0] + offLon;
+          const candLat = rawPts[i][1] + offLat;
+          // Pin exact endpoints directly onto city gates; keep intermediate warped nodes out of open water/lakes
+          if (i === 0 || i === last || !isWet(candLon, candLat)) {
+            rawPts[i] = [candLon, candLat];
+          } else {
+            // Pull halfway back toward dry original path if full warp grazes a bay or lake
+            const midLon = rawPts[i][0] + offLon * 0.45;
+            const midLat = rawPts[i][1] + offLat * 0.45;
+            if (!isWet(midLon, midLat)) {
+              rawPts[i] = [midLon, midLat];
+            }
+          }
         }
       }
     }
-    if (ancB) {
-      const last = nSrc - 1;
-      const dLon = ancB.lon - pts[last][0];
-      const dLat = ancB.lat - pts[last][1];
-      if (Math.hypot(dLon, dLat) <= 0.45) {
-        pts[last] = [ancB.lon, ancB.lat];
-        if (nSrc > 2) {
-          pts[last - 1] = [pts[last - 1][0] + dLon * 0.35, pts[last - 1][1] + dLat * 0.35];
+
+    // Smooth out acute U-turn hairpins near snapped endpoints (e.g. Venice-Padua lagoon detour)
+    if (rawPts.length >= 4) {
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = 1; i < rawPts.length - 1; i++) {
+          const prev = rawPts[i - 1];
+          const cur = rawPts[i];
+          const next = rawPts[i + 1];
+          const v1x = cur[0] - prev[0], v1y = cur[1] - prev[1];
+          const v2x = next[0] - cur[0], v2y = next[1] - cur[1];
+          const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
+          if (l1 > 1e-5 && l2 > 1e-5) {
+            const cosAng = (v1x * v2x + v1y * v2y) / (l1 * l2);
+            if (cosAng < 0.15) {
+              const mx = 0.25 * prev[0] + 0.5 * cur[0] + 0.25 * next[0];
+              const my = 0.25 * prev[1] + 0.5 * cur[1] + 0.25 * next[1];
+              if (!isWet(mx, my)) {
+                rawPts[i] = [mx, my];
+              }
+            }
+          }
         }
       }
+    }
+
+    // Resample any stretched segment (> 0.14 deg) so downstream Chaikin smoothing curves seamlessly
+    const pts: Array<[number, number]> = [rawPts[0]];
+    for (let i = 1; i < rawPts.length; i++) {
+      const prev = rawPts[i - 1];
+      const cur = rawPts[i];
+      const segLen = Math.hypot(cur[0] - prev[0], cur[1] - prev[1]);
+      if (segLen > 0.14) {
+        const subs = Math.min(8, Math.ceil(segLen / 0.12));
+        for (let s = 1; s < subs; s++) {
+          const f = s / subs;
+          pts.push([prev[0] + (cur[0] - prev[0]) * f, prev[1] + (cur[1] - prev[1]) * f]);
+        }
+      }
+      pts.push(cur);
     }
 
     const count = pts.length;

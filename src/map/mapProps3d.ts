@@ -284,38 +284,36 @@ export function buildMapProp3dInstances(
       const yaw = rand() * Math.PI * 2;
       const phase = rand();
 
-      if (landNorm >= 0.18 && landNorm <= 0.54 && slope >= 0.14) {
-        // Alpine & Pyrenees mountain foothills -> 3D Sculpted Granite Boulders + Border Watchtowers!
+      if (landNorm >= 0.20 && landNorm <= 0.56 && slope >= 0.16) {
+        // Alpine & Pyrenees steep mountain cliffs -> 3D Sculpted Granite Boulders + Mountain Pass Watchtowers!
         const r = rand();
-        if (r < 0.22 && boulders.length < 750 * 14) {
-          const sc = 0.00095 + rand() * 0.00075;
+        if (r < 0.22 && boulders.length < 700 * 14) {
+          const sc = 0.00088 + rand() * 0.00068;
           const granite: [number, number, number] =
             landNorm > 0.38 ? [0.54, 0.55, 0.57] : [0.49, 0.47, 0.44];
           pushInst(boulders, lon, lat, sc * 1.15, sc, sc * 0.88, yaw, phase, granite, granite);
-        } else if (r < 0.29 && slope < 0.30 && landNorm < 0.42 && watchtowers.length < 360 * 14) {
-          const sc = 0.00072 + rand() * 0.00024;
+        } else if (r < 0.27 && slope < 0.28 && landNorm < 0.42 && rdClear < 0.018 && watchtowers.length < 240 * 14) {
+          // Strategic watchtowers guard mountain roads & passes rather than scattering randomly
+          const sc = 0.00066 + rand() * 0.00018;
           const stone: [number, number, number] = lat < 44.5 ? [0.76, 0.70, 0.59] : [0.64, 0.62, 0.58];
           const roof: [number, number, number] = lat < 44.5 ? [0.70, 0.34, 0.22] : [0.30, 0.34, 0.40];
-          pushInst(watchtowers, lon, lat, sc, sc, sc * 1.55, yaw, phase, stone, roof);
+          pushInst(watchtowers, lon, lat, sc, sc, sc * 1.48, yaw, phase, stone, roof);
         }
-      } else if (landNorm < 0.18 && bio < 115 && lat < 58.0) {
-        // Open agricultural countryside -> 3D Spinning Windmills, Ruined Abbeys & Hilltop Keeps!
+      } else if (landNorm >= 0.01 && landNorm < 0.15 && bio < 88 && slope < 0.10 && lat < 56.5) {
+        // Open lowland agricultural plains -> 3D Spinning Windmills near farmland/roads & sparse Hilltop Abbeys
         const r = rand();
         const inWindmillBelt =
-          (lon >= -6.0 && lon <= 20.0 && lat >= 46.5 && lat <= 55.0) ||
+          (lon >= -5.5 && lon <= 20.0 && lat >= 46.5 && lat <= 55.0) ||
           (lon >= -6.5 && lon <= 0.5 && lat >= 38.0 && lat <= 42.5);
-        if (inWindmillBelt && r < 0.16 && windmills.length < 480 * 14) {
-          const sc = 0.00078 + rand() * 0.00024;
+        if (inWindmillBelt && rdClear < 0.025 && r < 0.14 && windmills.length < 320 * 14) {
+          const sc = 0.00068 + rand() * 0.00020;
           const wall: [number, number, number] = lat < 44.5 ? [0.92, 0.88, 0.80] : [0.85, 0.80, 0.70];
-          pushInst(windmills, lon, lat, sc, sc, sc * 1.48, yaw, phase, wall, [0.38, 0.27, 0.19]);
-        } else if (r < 0.22 && landNorm > 0.03 && abbeys.length < 280 * 14) {
-          const sc = 0.00084 + rand() * 0.00026;
+          pushInst(windmills, lon, lat, sc, sc, sc * 1.42, yaw, phase, wall, [0.38, 0.27, 0.19]);
+        } else if (r < 0.18 && landNorm > 0.045 && abbeys.length < 180 * 14) {
+          const sc = 0.00076 + rand() * 0.00022;
           const stone: [number, number, number] = lat < 44.5 ? [0.80, 0.74, 0.62] : [0.68, 0.65, 0.58];
           const roof: [number, number, number] = lat < 44.5 ? [0.68, 0.35, 0.23] : [0.33, 0.36, 0.40];
-          pushInst(abbeys, lon, lat, sc * 1.12, sc * 0.92, sc * 1.15, yaw, phase, stone, roof);
-        } else if (r < 0.26 && landNorm > 0.07 && watchtowers.length < 360 * 14) {
-          const sc = 0.00068 + rand() * 0.00020;
-          pushInst(watchtowers, lon, lat, sc, sc, sc * 1.45, yaw, phase, [0.66, 0.63, 0.57], [0.32, 0.35, 0.40]);
+          pushInst(abbeys, lon, lat, sc * 1.12, sc * 0.92, sc * 1.12, yaw, phase, stone, roof);
         }
       }
     }
