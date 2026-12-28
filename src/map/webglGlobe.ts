@@ -2,11 +2,15 @@ import type { EgmMeshData, LocationPickBuffer, TerrainPackData, WcmMeshData } fr
 import {
   buildCathedralLandmarkMesh,
   buildFortressWallRingMesh,
-  buildLushWoodlandGroveMesh,
   buildTowerQuayUnitMesh,
   buildTownhouseUnitMesh,
   type UnitMeshData,
 } from './dioramaMeshes.ts';
+import {
+  buildCrossedCardFoliageMesh,
+  buildFoliageAtlasCanvas,
+  FOLIAGE_CARD_FLOATS,
+} from './foliageAtlas.ts';
 import {
   PolylineSdfGrid,
   SpatialOccupancyGrid,
@@ -852,51 +856,67 @@ void main() {
     float bio = td.a;
     float latT = clamp((vLonLatDeg.y - 36.0) / 32.0, 0.0, 1.0);
 
-    // --- Stage 1 (Far): Sunlit Physical Relief Palette ---
-    vec3 geoAridMed = vec3(0.63, 0.58, 0.38);     // warm dry ochre strictly for arid southern Mediterranean hills (< 40.5°N)
-    vec3 geoSteppe  = vec3(0.42, 0.55, 0.29);     // #6b8b49 fertile green-olive Chernozem steppe (>= 41.5°N)
-    vec3 geoValley  = vec3(0.45, 0.57, 0.34);
-    vec3 geoForest  = vec3(0.24, 0.38, 0.24);
-    vec3 geoHills   = vec3(0.55, 0.51, 0.38);
-    vec3 geoRidge   = vec3(0.46, 0.41, 0.36);
-    vec3 geoSnow    = vec3(0.93, 0.91, 0.87);
+    // --- Stage 1 (Far): Sunlit Physical Relief Palette (Grounded Total War: Warhammer III Realism) ---
+    vec3 geoAridMed = vec3(0.56, 0.50, 0.35);     // warm dry limestone-ochre Mediterranean hills
+    vec3 geoSteppe  = vec3(0.45, 0.47, 0.27);     // sun-baked Pontic / Puszta olive-straw steppe
+    vec3 geoValley  = vec3(0.36, 0.48, 0.28);     // rich damp Atlantic/European meadow
+    vec3 geoForest  = vec3(0.19, 0.31, 0.20);     // deep shadowed boreal & central European woods
+    vec3 geoHills   = vec3(0.48, 0.44, 0.33);
+    vec3 geoRidge   = vec3(0.42, 0.38, 0.34);
+    vec3 geoSnow    = vec3(0.92, 0.91, 0.88);
 
-    // --- Stage 2 & 3 (Mid/Close): Hand-Drawn Illustrated Watercolor Atlas Palette ---
-    vec3 artAridMed   = vec3(0.80, 0.74, 0.55);   // warm sunlit southern Mediterranean limestone-ochre (< 40.5°N)
-    vec3 artChernozem = vec3(0.53, 0.62, 0.33);   // #889f54 fertile olive-wheat Chernozem steppe (Ukraine / S. Russia / plains)
-    vec3 artWheatSage = vec3(0.64, 0.67, 0.36);   // #a2aa5c sunlit wheat-sage meadow steppe
-    vec3 artSageVal   = vec3(0.62, 0.71, 0.48);   // lush painted sage alluvial valleys
-    vec3 artWoodland  = vec3(0.42, 0.57, 0.38);   // illustrated olive-emerald woodlands
-    vec3 artFoothills = vec3(0.75, 0.67, 0.51);   // warm sepia-ochre hand-shaded foothills
-    vec3 artRidge     = vec3(0.85, 0.81, 0.74);   // illustrated granite-cream alpine ridges
-    vec3 artSummit    = vec3(0.95, 0.93, 0.89);   // crisp ivory summits
+    // --- Stage 2 & 3 (Mid/Close): Painterly-Realistic Total War: Warhammer III Regional Biome Palettes ---
+    // Eliminates bright pastel cartoon green; introduces Emma Charnley's global macro color overlay across regions!
+    vec3 artAridMed   = vec3(0.67, 0.60, 0.43);   // sun-baked Mediterranean terracotta & dry sage garrigue
+    vec3 artChernozem = vec3(0.47, 0.50, 0.29);   // earthy Pontic Chernozem & dry wheat-olive steppe
+    vec3 artWheatSage = vec3(0.58, 0.55, 0.34);   // golden-straw dry steppe grass
+    vec3 artAtlantic  = vec3(0.39, 0.49, 0.31);   // damp emerald-moss Atlantic pastures (Britain, Normandy, Ireland)
+    vec3 artEmpire    = vec3(0.45, 0.52, 0.34);   // grounded olive-loam Central European valleys
+    vec3 artWoodland  = vec3(0.27, 0.39, 0.25);   // deep gothic forest floor (Empire / Black Forest / Taiga)
+    vec3 artMoorHeath = vec3(0.43, 0.42, 0.33);   // cool Scottish/Nordic peat-heather tundra & moors
+    vec3 artFoothills = vec3(0.61, 0.54, 0.41);   // rocky sepia-umber foothills
+    vec3 artRidge     = vec3(0.75, 0.72, 0.66);   // rugged alpine granite crags
+    vec3 artSummit    = vec3(0.93, 0.92, 0.89);   // crisp snowfields
 
-    // Reserve warm dry ochre strictly for arid southern Mediterranean (< 40.5°N); keep Ukraine & temperate plains lush green-olive!
-    float aridMedT = smoothstep(41.5, 38.2, vLonLatDeg.y) * smoothstep(0.36, 0.08, bio);
-    float steppeToneN = vNoise(geoKm * 9.0);
+    // Climate Zone Weights (Atlantic Maritime, Mediterranean Dry, Pontic/Puszta Steppe, Nordic/Highland Moor)
+    float medZoneT   = smoothstep(45.2, 39.5, vLonLatDeg.y) * smoothstep(0.58, 0.14, bio);
+    float atlZoneT   = smoothstep(9.0, -2.5, vLonLatDeg.x) * smoothstep(43.0, 49.0, vLonLatDeg.y) * smoothstep(60.5, 53.0, vLonLatDeg.y);
+    float steppeZoneT = (smoothstep(23.0, 31.0, vLonLatDeg.x) * smoothstep(53.0, 47.0, vLonLatDeg.y)
+                       + smoothstep(23.0, 19.5, vLonLatDeg.x) * smoothstep(16.5, 19.0, vLonLatDeg.x) * smoothstep(49.0, 46.5, vLonLatDeg.y))
+                      * smoothstep(0.52, 0.16, bio);
+    steppeZoneT = clamp(steppeZoneT, 0.0, 1.0);
+    float moorZoneT  = clamp(smoothstep(55.5, 63.5, vLonLatDeg.y) + smoothstep(-2.0, -7.5, vLonLatDeg.x) * smoothstep(52.5, 56.5, vLonLatDeg.y) * 0.65, 0.0, 1.0);
+
+    float steppeToneN = vNoise(geoKm * 8.5);
     vec3 fertileSteppe = mix(
       mix(geoSteppe, artChernozem, drawnT),
-      mix(vec3(0.53, 0.62, 0.33), artWheatSage, drawnT),
-      smoothstep(0.28, 0.76, steppeToneN)
+      mix(vec3(0.51, 0.52, 0.30), artWheatSage, drawnT),
+      smoothstep(0.26, 0.78, steppeToneN)
     );
     vec3 dryMed = mix(geoAridMed, artAridMed, drawnT);
-    vec3 openPlains = mix(fertileSteppe, dryMed, aridMedT);
+    vec3 tempValley = mix(mix(geoValley, artEmpire, drawnT), mix(vec3(0.32, 0.44, 0.27), artAtlantic, drawnT), atlZoneT);
+    vec3 openPlains = mix(tempValley, fertileSteppe, steppeZoneT * 0.85);
+    openPlains = mix(openPlains, dryMed, medZoneT * 0.82);
 
-    vec3 alluvialValley = mix(geoValley, artSageVal, drawnT);
     vec3 denseForest = mix(geoForest, artWoodland, drawnT);
     vec3 uplandHills = mix(geoHills, artFoothills, drawnT);
     vec3 graniteRidge = mix(geoRidge, artRidge, drawnT);
     vec3 alpineSnow = mix(geoSnow, artSummit, drawnT);
 
-    vec3 lowland = mix(openPlains, alluvialValley, smoothstep(0.20, 0.58, bio + latT * 0.25));
-    lowland = mix(lowland, denseForest, smoothstep(0.44, 0.86, bio));
-    lowland = mix(lowland, mix(vec3(0.46, 0.49, 0.42), vec3(0.70, 0.70, 0.61), drawnT), smoothstep(0.82, 1.0, latT) * (1.0 - bio * 0.5));
+    // Subtle global macro color overlay (Emma Charnley WH3 technique: breaks up flat grass across huge countries!)
+    float macroWash = vNoise(geoKm * 1.45 + vec2(4.1, 9.3));
+    float microLoam = vNoise(geoKm * 19.0 + vec2(13.7, 2.9));
+    vec3 lowland = mix(openPlains, tempValley, smoothstep(0.24, 0.58, bio) * (1.0 - medZoneT * 0.5));
+    lowland = mix(lowland, denseForest, smoothstep(0.46, 0.86, bio));
+    lowland = mix(lowland, mix(vec3(0.38, 0.40, 0.33), artMoorHeath, drawnT), moorZoneT * (0.65 - bio * 0.35));
+    lowland *= mix(vec3(0.92, 0.94, 0.90), vec3(1.06, 1.03, 0.95), macroWash);
+    lowland = mix(lowland, lowland * vec3(0.84, 0.82, 0.76), smoothstep(0.62, 0.92, microLoam) * 0.22 * drawnT);
 
-    // Lightweight illustrated forest stippling (1-pass, zero finite-difference overhead!)
-    if (drawnT > 0.01 && bio > 0.48 && landElev < 0.54) {
-      float forestMask = smoothstep(0.48, 0.78, bio) * smoothstep(0.54, 0.22, landElev) * drawnT;
-      float canopy = smoothstep(0.28, 0.74, vNoise(geoKm * 58.0));
-      lowland = mix(lowland, mix(vec3(0.24, 0.36, 0.24), vec3(0.48, 0.63, 0.40), canopy), forestMask * 0.44);
+    // Realistic forest-floor underbrush mottling (replaces bright stipple with grounded woodland loam & moss)
+    if (drawnT > 0.01 && bio > 0.44 && landElev < 0.54) {
+      float forestMask = smoothstep(0.44, 0.76, bio) * smoothstep(0.54, 0.20, landElev) * drawnT;
+      float canopy = smoothstep(0.25, 0.76, vNoise(geoKm * 52.0));
+      lowland = mix(lowland, mix(vec3(0.16, 0.24, 0.16), vec3(0.31, 0.41, 0.25), canopy), forestMask * 0.48);
     }
 
     vec3 biome = mix(lowland, uplandHills, smoothstep(0.08, 0.29, landElev));
@@ -2077,15 +2097,16 @@ void main() {
 `;
 
 // Pass 3b: Single-Draw-Call Instanced 3-Tree Diorama Forest Groves & 3D Windswept Steppe Grass (~11k instances, <0.3 ms GPU!)
-// Pass 3b: True 3D Low-Poly Instanced Miniature Trees & Steppe Tufts (1 opaque draw call, potato-GPU fast!)
+// Pass 3b: Total War: Warhammer III Textured Crossed-Card Botanical Foliage & Multi-Climate Grasses
+// (1 instanced draw call with Spherical Normal Transfer + Hardware Alpha-to-Coverage, 60+ fps!)
 const FOREST_VS = `#version 300 es
 precision highp float;
-layout(location = 0) in vec3 aTreeLocal;  // per-vertex 3D unit tree mesh (x, y in [-1,1], z in [0,1])
-layout(location = 1) in vec3 aTreeNrm;    // per-vertex 3D facet normal
-layout(location = 2) in float aTreePart;  // 0=trunk, 1=lower crown, 2=upper crown
+layout(location = 0) in vec3 aTreeLocal;  // per-vertex crossed-card grove (x, y in [-1.2,1.2], z in [0,1.1])
+layout(location = 1) in vec3 aTreeNrm;    // per-vertex spherical-transferred volumetric normal
+layout(location = 2) in vec2 aTreeUV;     // per-vertex card UV in [0,1], or (-1,-1) for ground shadow skirt
 layout(location = 3) in vec3 aTreePos;    // per-instance unit sphere xyz
 layout(location = 4) in vec2 aTreeLonLat; // per-instance (lonDeg, latDeg)
-layout(location = 5) in vec2 aTreeMeta;   // per-instance (scale 0.65..1.45, type: 0=conifer, 1=oak, 2=steppe)
+layout(location = 5) in vec2 aTreeMeta;   // per-instance (scale 0.6..1.4, species 0..7)
 
 uniform vec2 uResolution;
 uniform float uScale;
@@ -2101,13 +2122,15 @@ uniform vec4 uEuropeBounds;
 uniform float uEuropeSeaNorm;
 uniform float uHasEuropeTerrain;
 
-out float vPart;
-out float vType;
+out vec2 vAtlasUV;
+out float vIsShadow;
+out float vSpecies;
 out float vCamZ;
 out float vSeed;
 out float vLight;
 out float vHeightT;
 out vec3 vLocalPos;
+out vec2 vLonLat;
 
 ${DIORAMA_PROJ_GLSL}
 
@@ -2129,53 +2152,81 @@ void main() {
 
   float camZ = dot(basePos, uCamF);
   vCamZ = camZ;
-  vPart = aTreePart;
-  vType = aTreeMeta.y;
+  vLonLat = aTreeLonLat;
+  float species = floor(aTreeMeta.y + 0.5);
+  vSpecies = species;
   vSeed = fract(sin(dot(aTreeLonLat, vec2(12.9898, 78.233))) * 43758.5453);
+  bool isGrass = species >= 4.5;
+  bool isShadowQuad = aTreeUV.x < 0.0;
+  vIsShadow = isShadowQuad ? 1.0 : 0.0;
 
-  float minZoom = aTreeMeta.y >= 1.5 ? 2.6 : 2.0;
-  if (camZ < 0.04 || uZoomRatio < minZoom) {
+  // Grass tufts fade in smoothly at meso/micro zoom; trees appear from regional zoom
+  float minZoom = isGrass ? 3.2 : 2.0;
+  if (camZ < 0.04 || uZoomRatio < minZoom || (isGrass && isShadowQuad)) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    vAtlasUV = vec2(0.0);
     return;
   }
 
-  // Local tangent basis on the curved globe
+  // Compute 4x2 botanical texture atlas sub-tile UV
+  float colIdx = mod(species, 4.0);
+  float rowIdx = floor(species * 0.25);
+  vAtlasUV = isShadowQuad
+    ? vec2(-1.0)
+    : vec2((colIdx + clamp(aTreeUV.x, 0.01, 0.99)) * 0.25, (rowIdx + clamp(aTreeUV.y, 0.01, 0.99)) * 0.5);
+
   vec3 up = normalize(aTreePos);
   vec3 east = normalize(vec3(-up.y, up.x, 0.0001));
   vec3 north = cross(up, east);
 
-  // Morph lush 5-tree woodland grove per biome (chunky Total War: Warhammer III painterly canopies!)
   vec3 lp = aTreeLocal;
-  float rScale = 0.00126 * aTreeMeta.x;
-  float hScale = 0.00208 * aTreeMeta.x;
-  if (aTreeMeta.y < 0.5) {
-    // Alpine Conifer Pine Grove (tall staggered dark pines)
+  float rScale = 0.00142 * aTreeMeta.x;
+  float hScale = 0.00222 * aTreeMeta.x;
+
+  if (species < 0.5) {
+    // 0: Alpine Spruce / Boreal Pine
     rScale *= 0.94;
-    hScale *= 1.18;
-  } else if (aTreeMeta.y < 1.5) {
-    // Broadleaf Oak / Beech Woodland (fuller rounded billowy crowns)
-    rScale *= 1.24;
-    hScale *= 0.88;
-    if (aTreePart > 0.5) {
-      lp.z = mix(0.22, 0.98, clamp((lp.z - 0.14) / 0.86, 0.0, 1.0));
-    }
+    hScale *= 1.24;
+  } else if (species < 1.5) {
+    // 1: Ancient Temperate Oak
+    rScale *= 1.18;
+    hScale *= 0.98;
+  } else if (species < 2.5) {
+    // 2: Silver Birch & Northern Beech
+    rScale *= 1.04;
+    hScale *= 1.10;
+  } else if (species < 3.5) {
+    // 3: Mediterranean Cypress & Olive
+    rScale *= 0.98;
+    hScale *= 1.16;
+  } else if (species < 4.5) {
+    // 4: Snow-Dusted Sub-Alpine Fir
+    rScale *= 0.96;
+    hScale *= 1.26;
+  } else if (species < 5.5) {
+    // 5: Temperate Meadow Tall Grass
+    rScale *= 0.68;
+    hScale *= 0.34;
+  } else if (species < 6.5) {
+    // 6: Golden Steppe Feather-Grass
+    rScale *= 0.74;
+    hScale *= 0.40;
   } else {
-    // Low golden-olive 3D steppe grass tuft (no ground shadow disc or trunk)
-    rScale *= 0.82;
-    hScale *= 0.26;
-    if (aTreePart < 0.5) lp.xy *= 0.0;
+    // 7: Marsh Reeds & Highland Heather
+    rScale *= 0.70;
+    hScale *= 0.44;
   }
 
-  // Smooth zoom-in pop so woodland groves emerge cleanly out of terrain without popping
-  float grow = smoothstep(minZoom, minZoom + 1.5, uZoomRatio);
-  rScale *= mix(0.68, 1.04, grow);
-  hScale *= mix(0.55, 1.06, grow);
+  float grow = smoothstep(minZoom, minZoom + (isGrass ? 2.4 : 1.6), uZoomRatio);
+  rScale *= mix(0.62, 1.04, grow);
+  hScale *= mix(0.48, 1.06, grow);
 
-  // Gentle wind sway on canopy tips
-  float sway = sin(uAnimTime * 1.15 + vSeed * 6.28318) * 0.09 * lp.z * step(0.5, aTreePart);
-  lp.x += sway;
+  // Coherent regional wind gusts sweeping across tree crowns and grass blades
+  float windPhase = uAnimTime * (isGrass ? 2.1 : 1.15) + aTreeLonLat.x * 1.9 + aTreeLonLat.y * 1.4 + vSeed * 6.28318;
+  float swayAmt = (isGrass ? 0.17 : 0.075) * lp.z * (isShadowQuad ? 0.0 : 1.0);
+  lp.x += sin(windPhase) * swayAmt;
+  lp.y += cos(windPhase * 0.73) * swayAmt * 0.45;
 
-  // Deterministic per-tree rotation so every 3D tree catches light uniquely
   float yaw = vSeed * 6.28318;
   float cy = cos(yaw);
   float sy = sin(yaw);
@@ -2187,10 +2238,10 @@ void main() {
     + north * (rotXY.y * rScale)
     + up * (lp.z * hScale);
 
-  // NW directional sun lighting matching terrain & cities 1:1
+  // Spherical-transferred volumetric normal lit by matching NW sun
   vec3 worldNrm = normalize(east * nrmXY.x + north * nrmXY.y + up * aTreeNrm.z);
   vec3 sunDir = normalize(east * (-0.62) + north * 0.56 + up * 0.55);
-  vLight = clamp(dot(worldNrm, sunDir) * 0.62 + 0.44, 0.0, 1.0);
+  vLight = clamp(dot(worldNrm, sunDir) * 0.62 + 0.46, 0.0, 1.0);
   vHeightT = clamp(lp.z, 0.0, 1.0);
   vLocalPos = aTreeLocal;
 
@@ -2203,15 +2254,18 @@ void main() {
 
 const FOREST_FS = `#version 300 es
 precision highp float;
-in float vPart;
-in float vType;
+in vec2 vAtlasUV;
+in float vIsShadow;
+in float vSpecies;
 in float vCamZ;
 in float vSeed;
 in float vLight;
 in float vHeightT;
 in vec3 vLocalPos;
+in vec2 vLonLat;
 out vec4 fragColor;
 
+uniform sampler2D uFoliageAtlas;
 uniform float uZoomRatio;
 uniform int uMapStyle;
 uniform float uAnimTime;
@@ -2219,81 +2273,57 @@ uniform float uDayNightPhase;
 
 ${ATMO_GRADE_GLSL}
 
-float leafHash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-
-float leafNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(leafHash(i), leafHash(i + vec2(1.0, 0.0)), f.x),
-    mix(leafHash(i + vec2(0.0, 1.0)), leafHash(i + vec2(1.0, 1.0)), f.x),
-    f.y
-  );
-}
-
 void main() {
   if (vCamZ < 0.04) discard;
-  float sVar = 0.90 + 0.20 * vSeed;
-  vec3 col;
-  if (vPart < -0.5) {
-    // Soft radial woodland shadow skirt (ZERO hard hexagonal dark polygons!)
+  float modeAlpha = (uMapStyle == 2 || uMapStyle == 3) ? 0.24 : 1.0;
+
+  // Soft radial woodland ground shadow skirt (hardware MSAA alpha-to-coverage resolves smoothly!)
+  if (vIsShadow > 0.5) {
     float r2 = dot(vLocalPos.xy, vLocalPos.xy) / (1.18 * 1.18);
     if (r2 >= 1.0) discard;
-    float softAO = smoothstep(1.0, 0.14, r2) * 0.48;
-    col = vec3(0.07, 0.12, 0.08);
-    col = applyAtmosphere(col, uDayNightPhase, 0.0);
-    col = applyAcesGrade(col);
-    float modeAlphaS = (uMapStyle == 2 || uMapStyle == 3) ? 0.18 : 1.0;
-    fragColor = vec4(col, softAO * modeAlphaS);
+    float softAO = smoothstep(1.0, 0.14, r2) * 0.44;
+    vec3 scol = vec3(0.06, 0.09, 0.06);
+    scol = applyAtmosphere(scol, uDayNightPhase, 0.0);
+    scol = applyAcesGrade(scol);
+    fragColor = vec4(scol, softAO * modeAlpha);
     return;
   }
 
-  // Procedural multi-octave leaf-cluster normal breakup + backlit crown translucency (kills smooth plastic cones!)
-  vec2 lpCoord = vLocalPos.xy * 6.8 + vec2(vLocalPos.z * 4.5 + vSeed * 23.0, vSeed * 17.0);
-  float lf1 = leafNoise(lpCoord);
-  float lf2 = leafNoise(lpCoord * 2.3 + vec2(7.1, 3.4));
-  float leafBreak = lf1 * 0.62 + lf2 * 0.38;
-  float clumpAO = 0.74 + 0.34 * smoothstep(0.18, 0.82, leafBreak);
-  float lightPerturb = clamp(vLight + (leafBreak - 0.5) * 0.34, 0.0, 1.0);
-  float crownSss = pow(clamp(vHeightT, 0.0, 1.0), 2.2) * smoothstep(0.45, 0.95, lightPerturb) * 0.18 * (1.0 - 0.55 * uDayNightPhase);
+  vec4 tex = texture(uFoliageAtlas, vAtlasUV);
+  // Mipmap-preserving alpha edge sharpening prevents blurry vanish at mid-zoom & jagged edges at 60x!
+  float alphaEdge = clamp((tex.a - 0.30) / max(fwidth(tex.a), 0.09) + 0.5, 0.0, 1.0);
+  if (alphaEdge < 0.12) discard;
 
-  if (vPart < 0.5) {
-    // Warm shaded timber trunk
-    col = vec3(0.30, 0.20, 0.13) * mix(0.68, 1.05, lightPerturb);
-  } else if (vType < 0.5) {
-    // 3D Conifer Pine (rich boreal blue-spruce to sunlit forest pine variation per grove)
-    vec3 darkPine = vec3(0.08, 0.19, 0.13);
-    vec3 midSpruce = mix(vec3(0.15, 0.32, 0.19), vec3(0.21, 0.37, 0.20), vSeed);
-    vec3 sunPine = mix(vec3(0.30, 0.48, 0.24), vec3(0.40, 0.54, 0.26), vSeed);
-    float l = clamp(lightPerturb * 0.76 + vHeightT * 0.28, 0.0, 1.0);
-    col = (l < 0.5 ? mix(darkPine, midSpruce, l * 2.0) : mix(midSpruce, sunPine, (l - 0.5) * 2.0)) * sVar * clumpAO;
-    col += vec3(0.30, 0.42, 0.14) * crownSss;
-  } else if (vType < 1.5) {
-    // 3D Broadleaf Oak / Beech (painterly emerald-moss to warm sunlit autumn-olive variation)
-    vec3 deepMoss = vec3(0.11, 0.23, 0.12);
-    vec3 midOak = mix(vec3(0.22, 0.40, 0.18), vec3(0.33, 0.45, 0.20), vSeed);
-    vec3 sunOlive = mix(vec3(0.42, 0.56, 0.25), vec3(0.55, 0.58, 0.26), vSeed);
-    float l = clamp(lightPerturb * 0.74 + vHeightT * 0.30, 0.0, 1.0);
-    col = (l < 0.5 ? mix(deepMoss, midOak, l * 2.0) : mix(midOak, sunOlive, (l - 0.5) * 2.0)) * sVar * clumpAO;
-    col += vec3(0.42, 0.48, 0.16) * crownSss;
-  } else {
-    // 3D Steppe Grass Tuft (Pontic/Puszta steppe only)
-    vec3 rootOlive = vec3(0.34, 0.39, 0.21);
-    vec3 goldTip = vec3(0.72, 0.65, 0.35);
-    col = mix(rootOlive, goldTip, clamp(vHeightT * 0.85 + lightPerturb * 0.25, 0.0, 1.0)) * sVar;
+  vec3 albedo = tex.rgb;
+
+  // Emma Charnley's subtle regional climate tinting + per-copse natural variation (non-cartoonish grounded tones!)
+  float sVar = 0.90 + 0.20 * vSeed;
+  float medWarm = smoothstep(45.5, 39.0, vLonLat.y);
+  float northCool = smoothstep(54.0, 64.0, vLonLat.y);
+  vec3 climateTint = mix(vec3(1.0), vec3(1.06, 1.00, 0.88), medWarm * 0.45);
+  climateTint = mix(climateTint, vec3(0.90, 0.97, 1.04), northCool * 0.42);
+  // Subtle organic autumn/russet mottling on ~14% of temperate oaks & birches
+  if (vSpecies > 0.5 && vSpecies < 2.5 && vSeed > 0.86) {
+    albedo = mix(albedo, albedo * vec3(1.26, 0.96, 0.68), 0.48);
   }
 
-  // Grounded woodland base AO + cool NW/SE shadow contrast where trunks & boughs meet the hillside
-  float ao = mix(0.64, 1.06, smoothstep(0.0, 0.48, vHeightT));
-  vec3 coolShade = mix(vec3(0.84, 0.89, 0.98), vec3(1.04, 1.02, 0.96), smoothstep(0.22, 0.78, lightPerturb));
-  col *= ao * coolShade * (0.82 + 0.18 * pow(clamp(vCamZ, 0.0, 1.0), 0.5));
+  // Spherical-normal directional sunlight + grounded base AO + warm backlit crown subsurface scattering
+  bool isGrassCard = vSpecies >= 4.5;
+  float baseAO = isGrassCard
+    ? mix(0.88, 1.16, smoothstep(0.0, 0.52, vHeightT))
+    : mix(0.64, 1.08, smoothstep(0.0, 0.46, vHeightT));
+  vec3 sunShadow = isGrassCard
+    ? mix(vec3(0.88, 0.91, 0.88), vec3(1.14, 1.12, 1.02), smoothstep(0.15, 0.88, vLight))
+    : mix(vec3(0.74, 0.80, 0.90), vec3(1.16, 1.12, 1.02), smoothstep(0.18, 0.86, vLight));
+  float sss = pow(clamp(vHeightT, 0.0, 1.0), 1.9) * smoothstep(0.50, 0.96, vLight) * (isGrassCard ? 0.22 : 0.16) * (1.0 - 0.55 * uDayNightPhase);
+  vec3 col = albedo * climateTint * sVar * baseAO * sunShadow;
+  col += albedo * vec3(0.55, 0.62, 0.25) * sss;
+
+  // Gentle distance aerial lift + day/night + ACES Filmic grade
+  col *= (0.84 + 0.16 * pow(clamp(vCamZ, 0.0, 1.0), 0.5));
   col = applyAtmosphere(col, uDayNightPhase, 0.0);
   col = applyAcesGrade(col);
-  float modeAlpha = (uMapStyle == 2 || uMapStyle == 3) ? 0.30 : 1.0;
-  fragColor = vec4(col, modeAlpha);
+  fragColor = vec4(col, alphaEdge * modeAlpha);
 }
 `;
 
@@ -4265,7 +4295,7 @@ export interface WebGLRenderParams {
  * European regions (Finland, Karelia, Russia, Scandinavia, Black Forest, Ardennes, Carpathians,
  * Alps foothills, Balkans, Central France, Poland, Britain), skipping major inland lakes.
  */
-const TREE_UNIT_FLOATS_PER_VERT = 7;
+const TREE_UNIT_FLOATS_PER_VERT = FOLIAGE_CARD_FLOATS;
 
 /**
  * Returns empty array — real winding inter-city A* road corridors already converge naturally
@@ -4439,8 +4469,8 @@ function buildForestInstances(
   };
 
   const out: number[] = [];
-  const stepLat = 0.140;
-  const maxInstances = 15500;
+  const stepLat = 0.125;
+  const maxInstances = 22500;
   const landSpan = Math.max(1, 255 - seaLevel);
 
   for (let baseLat = minLat + 0.12; baseLat < maxLat - 0.12; baseLat += stepLat) {
@@ -4501,8 +4531,9 @@ function buildForestInstances(
           edgeTaper = Math.min(edgeTaper, 0.74 + 0.26 * ((rdClear - 0.00095) / 0.00225));
         }
       }
+      let rvClear = 1.0;
       if (riverSdf) {
-        const rvClear = riverSdf.signedDistanceRad(lon, lat);
+        rvClear = riverSdf.signedDistanceRad(lon, lat);
         if (rvClear < 0.00090) continue;
         if (rvClear < 0.0030) {
           edgeTaper = Math.min(edgeTaper, 0.76 + 0.24 * ((rvClear - 0.00090) / 0.00210));
@@ -4510,41 +4541,69 @@ function buildForestInstances(
       }
 
       const treelineScale = Math.max(0.55, Math.min(1.0, (snowLine - 0.07 - landNorm) / 0.14)) * edgeTaper;
-      const inPontic = lon >= 28 && lon <= 48 && lat >= 44 && lat <= 52.5;
-      const inPuszta = lon >= 18 && lon <= 22.2 && lat >= 45.6 && lat <= 48.2;
+      const inPontic = lon >= 26.5 && lon <= 48.0 && lat >= 44.0 && lat <= 52.5;
+      const inPuszta = lon >= 17.8 && lon <= 22.4 && lat >= 45.4 && lat <= 48.3;
+      const inIberiaDry = lon >= -6.5 && lon <= 0.5 && lat >= 37.5 && lat <= 42.2;
+      const inMed = lat < 44.6 && lon >= -9.5 && lon <= 36.0;
+      const inMoorWetland =
+        (lon >= 3.2 && lon <= 7.2 && lat >= 51.2 && lat <= 53.6) || // Dutch polders
+        (lon >= 23.0 && lon <= 31.0 && lat >= 51.2 && lat <= 52.8) || // Pripyat marshes
+        (lon >= -9.5 && lon <= -1.8 && lat >= 52.2 && lat <= 58.6) || // Ireland/Scotland/Wales moors
+        (rvClear < 0.0042 && landNorm < 0.08);                        // Riverbank reedbeds
 
-      let treeType = -1; // 0 = conifer grove, 1 = broadleaf grove, 2 = 3D steppe grass clump
+      // 8 Botanical Species:
+      //  0 = Alpine Spruce/Pine, 1 = Ancient Oak, 2 = Silver Birch/Beech, 3 = Med Cypress/Olive,
+      //  4 = Snow-Dusted Alpine Fir, 5 = Meadow Tall Grass, 6 = Golden Steppe Grass, 7 = Marsh Reeds & Heather
+      let species = -1;
       let scale = 1.0;
 
-      if (
-        landNorm <= 0.17 &&
-        ((inPontic && bio >= 12 && bio < 118) ||
-          (inPuszta && bio >= 70 && bio < 156))
-      ) {
-        // True Pontic & Puszta Steppe only (ZERO pale-yellow "popcorn" scrub blobs on Western/Central European grass!)
-        const prob = inPontic ? 0.72 : 0.65;
-        if (rand() <= prob) {
-          if (rand() < 0.22) {
-            treeType = 1.0;
-            scale = (0.66 + rand() * 0.30) * treelineScale;
-          } else {
-            treeType = 2.0;
-            scale = 0.74 + rand() * 0.48;
-          }
-        }
-      } else if (bio >= 102) {
-        // 3-Tree Miniature Diorama Forest Groves across forested Europe
-        const bioNorm = (bio - 102) / 153;
-        const keepProb = 0.24 + 0.64 * bioNorm;
+      if (bio >= 96 && landNorm < snowLine - 0.06) {
+        const bioNorm = (bio - 96) / 159;
+        const keepProb = 0.26 + 0.64 * bioNorm;
         if (rand() <= keepProb) {
-          const isConifer =
-            lat >= 55.5 || elev >= 108 || (lat >= 51.0 && rand() < 0.42) || (elev >= 92 && rand() < 0.45);
-          treeType = isConifer ? 0.0 : 1.0;
-          scale = (0.68 + bioNorm * 0.36 + rand() * 0.30) * treelineScale;
+          if (landNorm >= snowLine - 0.19 || (lat >= 62.5 && rand() < 0.52)) {
+            species = 4.0; // Snow-Dusted Sub-Alpine Fir near snowlines & Arctic North
+          } else if (inMed && landNorm < 0.28) {
+            species = rand() < 0.66 ? 3.0 : (rand() < 0.65 ? 1.0 : 0.0); // Mediterranean Cypress & Olive + Holmoak
+          } else if (lat >= 56.0 || landNorm >= 0.24) {
+            species = rand() < 0.72 ? 0.0 : 2.0; // Boreal / Alpine Spruce mixed with Silver Birch
+          } else if (lon >= 14.0 && lat >= 50.0) {
+            // Eastern / Baltic mixed woodlands (Birch, Oak, Pine)
+            const r = rand();
+            species = r < 0.44 ? 2.0 : r < 0.78 ? 0.0 : 1.0;
+          } else {
+            // Western & Central European forests (Ancient Oak, Beech/Birch, Upland Spruce)
+            const r = rand();
+            species = r < 0.58 ? 1.0 : r < 0.84 ? 2.0 : 0.0;
+          }
+          scale = (0.72 + bioNorm * 0.34 + rand() * 0.28) * treelineScale;
+        }
+      } else if (landNorm <= 0.19) {
+        // Multi-Climate 3D Ground Grasses, Steppe Plumes, Marsh Reeds & Moorland Heather!
+        if ((inPontic && bio < 118) || (inPuszta && bio < 145) || (inIberiaDry && bio < 92)) {
+          if (rand() <= 0.40) {
+            species = 6.0; // Golden Steppe Feather-Grass
+            scale = (0.62 + rand() * 0.46) * edgeTaper;
+          }
+        } else if (inMoorWetland && bio < 106) {
+          if (rand() <= 0.38) {
+            species = 7.0; // Marsh Reeds & Highland Heather
+            scale = (0.64 + rand() * 0.38) * edgeTaper;
+          }
+        } else if (inMed && bio < 96 && rand() <= 0.20) {
+          species = rand() < 0.48 ? 3.0 : 6.0; // Sparse Mediterranean olive/cypress & dry grass
+          scale = (0.64 + rand() * 0.34) * edgeTaper;
+        } else if (bio >= 42 && bio < 102 && lat < 60.0) {
+          // Organic clustered Temperate Meadow Tall Grass tufts across fertile open European pastures
+          const patch = Math.sin(lon * 2.7 + lat * 1.9) * Math.cos(lon * 1.4 - lat * 3.1);
+          if (patch > -0.10 && rand() <= 0.22) {
+            species = 5.0; // Temperate Meadow Tall Grass
+            scale = (0.64 + rand() * 0.36) * edgeTaper;
+          }
         }
       }
 
-      if (treeType < 0) continue;
+      if (species < 0) continue;
 
       const latR = lat * DEG2RAD;
       const lonR = lon * DEG2RAD;
@@ -4553,7 +4612,7 @@ function buildForestInstances(
       const y = cLat * Math.sin(lonR);
       const z = Math.sin(latR);
 
-      out.push(x, y, z, lon, lat, scale, treeType);
+      out.push(x, y, z, lon, lat, scale, species);
     }
   }
 
@@ -4632,6 +4691,7 @@ export class WebGLGlobe {
   private readonly europeTerrainTex: WebGLTexture;
   private readonly worldTerrainTex: WebGLTexture;
   private cityTrimTex: WebGLTexture;
+  private foliageAtlasTex: WebGLTexture;
   private readonly paletteData = new Uint8Array(PALETTE_WIDTH * 4);
 
   private readonly europeBounds = new Float32Array([-25, 48, 34, 72]);
@@ -4762,6 +4822,7 @@ export class WebGLGlobe {
       'uMapStyle',
       'uAnimTime',
       'uDayNightPhase',
+      'uFoliageAtlas',
       ...europeTerrainUniforms,
     ]);
     this.lineProg = linkProgram(gl, LINES_VS, LINES_FS, [
@@ -4887,11 +4948,11 @@ export class WebGLGlobe {
       towerQuay: makeCityBatch(buildTowerQuayUnitMesh(), 3),
     };
 
-    // Instanced True 3D Lush 5-Tree Woodland Groves across ALL of Europe (1 opaque draw call, potato-GPU fast!)
+    // Instanced Crossed-Card Botanical Foliage & Multi-Climate Grasses across ALL of Europe (1 draw call!)
     const forestBuilt = europeTerrain
       ? buildForestInstances(europeTerrain, isInsideLakeFn)
       : { data: new Float32Array(0), count: 0 };
-    const treeMesh = buildLushWoodlandGroveMesh();
+    const treeMesh = buildCrossedCardFoliageMesh();
     this.forestUnitVertCount = treeMesh.vertCount;
     this.forestInstanceCount = forestBuilt.count;
     this.forestVao = this.createVao();
@@ -4906,7 +4967,7 @@ export class WebGLGlobe {
     gl.vertexAttribPointer(1, 3, gl.FLOAT, false, tmStride, 12);
     gl.vertexAttribDivisor(1, 0);
     gl.enableVertexAttribArray(2);
-    gl.vertexAttribPointer(2, 1, gl.FLOAT, false, tmStride, 24);
+    gl.vertexAttribPointer(2, 2, gl.FLOAT, false, tmStride, 24);
     gl.vertexAttribDivisor(2, 0);
 
     this.forestInstVbo = this.createBuffer(gl.ARRAY_BUFFER, forestBuilt.data, gl.DYNAMIC_DRAW);
@@ -5014,6 +5075,19 @@ export class WebGLGlobe {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     } else {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([190, 186, 178, 128]));
+    }
+
+    // TEXTURE4: 1024×512 4×2 Mipmapped Botanical Foliage & Multi-Climate Grass Alpha-Card Atlas
+    this.foliageAtlasTex = this.createTexture(gl.TEXTURE4, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const foliageCanvas = buildFoliageAtlasCanvas();
+    if (foliageCanvas) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, foliageCanvas);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([45, 72, 38, 255]));
     }
 
     gl.enable(gl.DEPTH_TEST);
@@ -5509,7 +5583,20 @@ export class WebGLGlobe {
       gl.uniform1f(this.riverProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
       gl.bindVertexArray(this.riverVao);
       gl.drawArrays(gl.TRIANGLES, 0, this.riverVertCount);
-      gl.enable(gl.DEPTH_TEST);
+      // TEXTURE4: 1024×512 4×2 Mipmapped Botanical Foliage & Multi-Climate Grass Alpha-Card Atlas
+    this.foliageAtlasTex = this.createTexture(gl.TEXTURE4, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const foliageCanvas = buildFoliageAtlasCanvas();
+    if (foliageCanvas) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, foliageCanvas);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([45, 72, 38, 255]));
+    }
+
+    gl.enable(gl.DEPTH_TEST);
     }
 
     // Pass 2.5: True 3D World-Space Ground-Projected Roads & Railways (continuous on steep Alpine ridges, strictly UNDER 3D cities & forests!)
@@ -5523,7 +5610,20 @@ export class WebGLGlobe {
       gl.uniform1i(this.roadProg.uniforms.uMapStyle, p.mapStyle);
       gl.bindVertexArray(this.roadVao);
       gl.drawArrays(gl.TRIANGLES, 0, this.roadVertCount);
-      gl.enable(gl.DEPTH_TEST);
+      // TEXTURE4: 1024×512 4×2 Mipmapped Botanical Foliage & Multi-Climate Grass Alpha-Card Atlas
+    this.foliageAtlasTex = this.createTexture(gl.TEXTURE4, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const foliageCanvas = buildFoliageAtlasCanvas();
+    if (foliageCanvas) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, foliageCanvas);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([45, 72, 38, 255]));
+    }
+
+    gl.enable(gl.DEPTH_TEST);
     }
 
     // Clear terrain depth right before 3D Cities & Forests so coarse Alpine EGM3 triangles NEVER bury valley towns,
@@ -5560,17 +5660,22 @@ export class WebGLGlobe {
       }
     }
 
-    // Pass 3b: Single-Draw-Call Opaque 3D Low-Poly Instanced Forests & Steppe Grass (potato-GPU fast!)
+    // Pass 3b: Single-Draw-Call Crossed-Card Botanical Foliage & Multi-Climate Grasses (Hardware Alpha-to-Coverage!)
     if (this.forestInstanceCount > 0 && p.zoomRatio >= 2.0) {
       gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
       gl.useProgram(this.forestProg.program);
       this.bindCameraUniforms(this.forestProg, p);
       this.bindEuropeTerrainUniforms(this.forestProg);
       gl.uniform1f(this.forestProg.uniforms.uZoomRatio, p.zoomRatio);
       gl.uniform1i(this.forestProg.uniforms.uMapStyle, p.mapStyle);
       gl.uniform1f(this.forestProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
+      gl.uniform1i(this.forestProg.uniforms.uFoliageAtlas, 4);
       gl.bindVertexArray(this.forestVao);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestUnitVertCount, this.forestInstanceCount);
+      gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+      gl.enable(gl.BLEND);
     }
 
     // Pass 4: Solid Continuous Borders & EU4 Gilded Dual-Color Country Piping (Окантовка)
@@ -5669,6 +5774,19 @@ export class WebGLGlobe {
       }
     }
 
+    // TEXTURE4: 1024×512 4×2 Mipmapped Botanical Foliage & Multi-Climate Grass Alpha-Card Atlas
+    this.foliageAtlasTex = this.createTexture(gl.TEXTURE4, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const foliageCanvas = buildFoliageAtlasCanvas();
+    if (foliageCanvas) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, foliageCanvas);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([45, 72, 38, 255]));
+    }
+
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
     gl.bindVertexArray(null);
@@ -5684,6 +5802,7 @@ export class WebGLGlobe {
     gl.deleteTexture(this.europeTerrainTex);
     gl.deleteTexture(this.worldTerrainTex);
     gl.deleteTexture(this.cityTrimTex);
+    gl.deleteTexture(this.foliageAtlasTex);
     gl.deleteProgram(this.bgProg.program);
     gl.deleteProgram(this.worldProg.program);
     gl.deleteProgram(this.locProg.program);
