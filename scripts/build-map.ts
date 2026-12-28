@@ -892,11 +892,13 @@ const CARVED_INLAND_LAKES_RAW: ReadonlyArray<{ id: string; ring: Ring }> = [
     ],
   },
   {
-    // Lake Geneva (keeps Geneva 6.14,46.20, Nyon 6.24,46.39, and Thonon 6.48,46.37 dry on shore)
+    // Lake Geneva / Lac Léman (smooth authentic crescent; keeps Geneva 6.14,46.20, Nyon, Lausanne & Thonon dry on shore)
     id: 'Geneva',
     ring: [
-      [6.20, 46.24], [6.28, 46.34], [6.46, 46.46], [6.76, 46.48],
-      [6.92, 46.42], [6.74, 46.39], [6.48, 46.40], [6.32, 46.31], [6.22, 46.22],
+      [6.19, 46.23], [6.23, 46.30], [6.30, 46.37], [6.40, 46.43],
+      [6.54, 46.47], [6.68, 46.48], [6.82, 46.45], [6.91, 46.41],
+      [6.84, 46.38], [6.70, 46.39], [6.56, 46.40], [6.42, 46.37],
+      [6.31, 46.31], [6.23, 46.24],
     ],
   },
   {
@@ -1009,9 +1011,11 @@ const CARVED_INLAND_LAKES_RAW: ReadonlyArray<{ id: string; ring: Ring }> = [
   },
   // ---- Central, Alpine, Italian, Balkan, German & British Isles Lakes ----
   {
+    // Lac de Neuchâtel (smooth authentic SW–NE Swiss Jura basin curve)
     id: 'Neuchatel',
     ring: [
-      [6.64, 46.78], [6.92, 47.00], [7.02, 46.96], [6.76, 46.76],
+      [6.65, 46.78], [6.72, 46.86], [6.82, 46.94], [6.94, 47.00],
+      [7.01, 46.97], [6.92, 46.89], [6.81, 46.82], [6.71, 46.76],
     ],
   },
   {
@@ -1087,10 +1091,10 @@ const CARVED_INLAND_LAKES_RAW: ReadonlyArray<{ id: string; ring: Ring }> = [
 ];
 
 const CARVED_SEA_WATERS_MP: MultiPolygon = CARVED_SEA_WATERS_RAW.map((w) => [
-  chaikinSmoothClosedRing(w.ring, 2, 0.25),
+  chaikinSmoothClosedRing(w.ring, 3, 0.25),
 ]);
 const CARVED_INLAND_LAKES_MP: MultiPolygon = CARVED_INLAND_LAKES_RAW.map((w) => [
-  chaikinSmoothClosedRing(w.ring, w.ring.length <= 5 ? 1 : 2, 0.25),
+  chaikinSmoothClosedRing(w.ring, 3, 0.25),
 ]);
 const ALL_CARVED_WATERS_MP: MultiPolygon = [...CARVED_SEA_WATERS_MP, ...CARVED_INLAND_LAKES_MP];
 const CARVED_INLAND_LAKES_IDX: PolyBbox[] = buildPolyIndex(CARVED_INLAND_LAKES_MP);
@@ -1339,10 +1343,15 @@ function buildEuropeTerrainPack(landMp: MultiPolygon): {
   const { landMask, seaDist, landDist } = rasterizeLandAndChamfer(
     landMp, RELIEF_W, RELIEF_H, RELIEF_LON_MIN, RELIEF_LON_MAX, RELIEF_LAT_MIN, RELIEF_LAT_MAX,
   );
-  // Rasterize carved freshwater inland lakes so shoreline pixels within 2 px of Lake Geneva,
-  // Constance, Balaton, Ladoga, Onega, Peipus, Vanern, Vattern, Saimaa, or Haarlemmermeer
-  // never falsely flag landlocked realms (Switzerland, Geneva, Hungary) as saltwater coastal!
-  const { seaDist: inlandLakeDist } = rasterizeLandAndChamfer(
+  // Rasterize carved freshwater inland lakes so:
+  //   1) inlandLakeMask + inlandLakeDepthDist carve authentic deep alpine/freshwater lake basins (not flat pale cyan!)
+  //   2) inlandLakeDist smoothly grades surrounding mountains down to lake level (zero vertical green cliff walls!)
+  //   3) landlocked realms bordering Geneva/Constance/Balaton are never falsely flagged saltwater coastal.
+  const {
+    landMask: inlandLakeMask,
+    seaDist: inlandLakeDist,
+    landDist: inlandLakeDepthDist,
+  } = rasterizeLandAndChamfer(
     CARVED_INLAND_LAKES_MP, RELIEF_W, RELIEF_H, RELIEF_LON_MIN, RELIEF_LON_MAX, RELIEF_LAT_MIN, RELIEF_LAT_MAX,
   );
   const lonToX = (lon: number) => ((lon - RELIEF_LON_MIN) / (RELIEF_LON_MAX - RELIEF_LON_MIN)) * RELIEF_W;
@@ -1399,6 +1408,17 @@ function buildEuropeTerrainPack(landMp: MultiPolygon): {
       const idx = row + x;
 
       if (!landMask[idx]) {
+        // Carved freshwater inland lakes (Geneva, Neuchatel, Constance, Garda, Como, Balaton, Ladoga, Onega, etc.):
+        // Give authentic deep alpine sapphire-teal center smoothly rising to translucent turquoise shoreline!
+        if (inlandLakeMask[idx]) {
+          const dLake = Math.max(0.5, inlandLakeDepthDist[idx]);
+          const lakeNoise = (fbm2D(lon * 1.35, lat * 1.35, 2) - 0.5) * 3.0;
+          const rawLake = 49.0 - Math.min(31.0, dLake * 10.5) + lakeNoise;
+          elevF64[idx] = Math.max(12.0, Math.min(54.0, rawLake));
+          biomeU8[idx] = 0;
+          continue;
+        }
+
         // Multi-tier European bathymetry (0..63.4): continental shelf, epicontinental banks,
         // Mid-Atlantic/Reykjanes subsea volcanic ridge, abyssal trenches/basins & seabed fractures.
         const d = seaDist[idx];
@@ -1459,15 +1479,18 @@ function buildEuropeTerrainPack(landMp: MultiPolygon): {
       }
 
       const coastFade = Math.min(1.0, landDist[idx] / 7.5);
-      let elev = 5.5 * coastFade + 8.5 * fbm2D(lon * 0.16, lat * 0.16, 3) * coastFade;
+      // Smooth alpine lakeshore basin taper: prevents vertical green cliff walls plunging into carved mountain lakes!
+      const rawLakeT = Math.min(1.0, inlandLakeDist[idx] / 9.5);
+      const lakeBasinFade = rawLakeT * rawLakeT * (3.0 - 2.0 * rawLakeT);
+      let elev = (5.5 * coastFade + 8.5 * fbm2D(lon * 0.16, lat * 0.16, 3) * coastFade) * (0.25 + 0.75 * lakeBasinFade);
 
       // Smooth rotated elliptical plateaus — ZERO rectangular boxes!
-      elev += 22.0 * rotGauss(lon, lat, -4.1, 40.2, 3.4, 2.1, -8) * coastFade;   // Iberian Meseta
-      elev += 18.0 * rotGauss(lon, lat, 24.2, 46.5, 1.9, 1.1, 15) * coastFade;   // Transylvania
-      elev += 14.0 * rotGauss(lon, lat, 10.2, 48.0, 3.0, 1.1, 10) * coastFade;   // Bavarian/Swiss foreland
-      elev += 15.0 * rotGauss(lon, lat, 3.1, 45.1, 1.8, 1.3, 18) * coastFade;    // Massif Central dome
-      elev += 12.0 * rotGauss(lon, lat, 15.1, 49.7, 2.1, 1.0, -12) * coastFade;  // Bohemian upland
-      elev += 16.0 * rotGauss(lon, lat, 31.5, 39.2, 4.5, 1.8, -5) * coastFade;   // Anatolian edge
+      elev += 22.0 * rotGauss(lon, lat, -4.1, 40.2, 3.4, 2.1, -8) * coastFade * lakeBasinFade;   // Iberian Meseta
+      elev += 18.0 * rotGauss(lon, lat, 24.2, 46.5, 1.9, 1.1, 15) * coastFade * lakeBasinFade;   // Transylvania
+      elev += 14.0 * rotGauss(lon, lat, 10.2, 48.0, 3.0, 1.1, 10) * coastFade * lakeBasinFade;   // Bavarian/Swiss foreland
+      elev += 15.0 * rotGauss(lon, lat, 3.1, 45.1, 1.8, 1.3, 18) * coastFade * lakeBasinFade;    // Massif Central dome
+      elev += 12.0 * rotGauss(lon, lat, 15.1, 49.7, 2.1, 1.0, -12) * coastFade * lakeBasinFade;  // Bohemian upland
+      elev += 16.0 * rotGauss(lon, lat, 31.5, 39.2, 4.5, 1.8, -5) * coastFade * lakeBasinFade;   // Anatolian edge
 
       // Georeferenced mountain spines modulated by crisp 3-band ridged fractals (crystalline crags, zero smooth toothpaste!)
       const ridgeCrag =
@@ -1482,8 +1505,8 @@ function buildEuropeTerrainPack(landMp: MultiPolygon): {
         if (d < w * 3.0) {
           const g = Math.exp(-(d * d) / (w * w));
           const sculpted = g * (0.38 + 0.78 * ridgeCrag);
-          mountainWeight = Math.max(mountainWeight, Math.min(1.0, sculpted * (sp.height / 145.0)));
-          elev += sp.height * sculpted * (0.45 + 0.55 * coastFade);
+          mountainWeight = Math.max(mountainWeight, Math.min(1.0, sculpted * (sp.height / 145.0) * lakeBasinFade));
+          elev += sp.height * sculpted * (0.12 + 0.88 * coastFade) * lakeBasinFade;
         }
       }
 
@@ -2800,8 +2823,8 @@ function buildEuropeV4() {
   }
 
   const preTopo = presimplify(rawTopo);
-  // Ultra-light simplify preserving real 50m coastlines & Greek/Dalmatian/Norwegian fjords verbatim!
-  const simTopo = simplify(preTopo, 0.000012) as any;
+  // Ultra-light simplify preserving real 50m coastlines, fjords & smooth 3-pass Chaikin alpine lake curves!
+  const simTopo = simplify(preTopo, 0.000004) as any;
 
   const simpArcLocRefs: number[][] = Array.from({ length: simTopo.arcs.length }, () => []);
   for (let i = 0; i < simTopo.objects.locations.geometries.length; i++) {

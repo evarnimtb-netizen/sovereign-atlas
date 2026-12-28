@@ -377,7 +377,9 @@ float sampleSmoothOceanShelf(sampler2D tex, vec2 uv, float seaNorm, vec2 warpTex
            + clamp(texture(tex, clamp(baseUv + vec2( d2.x, -d2.y), vec2(0.001), vec2(0.999))).r * invSea, 0.0, 1.0)
            + clamp(texture(tex, clamp(baseUv + vec2(-d2.x, -d2.y), vec2(0.001), vec2(0.999))).r * invSea, 0.0, 1.0);
 
-  return (c0 * 0.24 + c1 * 0.125 + c2 * 0.065);
+  float gaussShelf = c0 * 0.24 + c1 * 0.125 + c2 * 0.065;
+  // Preserve authentic center depth inside narrow alpine lakes, fjords & estuaries (never wash out to flat 1.0!)
+  return min(gaussShelf, mix(c0, gaussShelf, 0.36));
 }
 
 // Smooth C1 Maritime Slate-Indigo to Coastal Sea-Teal Bathymetry Ramp (ZERO color bands or kinks!)
@@ -536,35 +538,35 @@ void main() {
   float sunFall = clamp(length(sunVec) / 1.45, 0.0, 1.0);
   ocean *= mix(1.0 + 0.07 * cleanShelf, 0.89, sunFall);
 
-  // Calm silky painterly maritime swells & gentle sunlit sparkle (ZERO blocky noise or grid lines!)
+  // Calm silky painterly maritime & alpine lake swells + crisp sunlit Fresnel sparkle!
   float closeT = smoothstep(2.6, 12.0, uZoomRatio);
   if (closeT > 0.01) {
-    vec3 wP1 = p * 46.0 + vec3(uAnimTime * 0.07, -uAnimTime * 0.04, uAnimTime * 0.025);
-    vec3 wP2 = p * 98.0 + vec3(-uAnimTime * 0.05, uAnimTime * 0.08, -uAnimTime * 0.035);
-    float w0 = vNoise3(wP1) * 0.65 + vNoise3(wP2) * 0.35;
-    float wx = vNoise3(wP1 + vec3(0.28, 0.0, 0.0)) * 0.65 + vNoise3(wP2 + vec3(0.28, 0.0, 0.0)) * 0.35;
-    float wy = vNoise3(wP1 + vec3(0.0, 0.28, 0.0)) * 0.65 + vNoise3(wP2 + vec3(0.0, 0.28, 0.0)) * 0.35;
-    vec3 wN = normalize(vec3((wx - w0) * 0.20, (wy - w0) * 0.20, 1.0));
+    vec3 wP1 = p * 54.0 + vec3(uAnimTime * 0.07, -uAnimTime * 0.04, uAnimTime * 0.025);
+    vec3 wP2 = p * 124.0 + vec3(-uAnimTime * 0.05, uAnimTime * 0.08, -uAnimTime * 0.035);
+    float w0 = vNoise3(wP1) * 0.62 + vNoise3(wP2) * 0.38;
+    float wx = vNoise3(wP1 + vec3(0.24, 0.0, 0.0)) * 0.62 + vNoise3(wP2 + vec3(0.24, 0.0, 0.0)) * 0.38;
+    float wy = vNoise3(wP1 + vec3(0.0, 0.24, 0.0)) * 0.62 + vNoise3(wP2 + vec3(0.0, 0.24, 0.0)) * 0.38;
+    vec3 wN = normalize(vec3((wx - w0) * 0.34, (wy - w0) * 0.34, 1.0));
     vec3 V = normalize(vec3(0.0, -sin(uTiltRad), max(0.35, cos(uTiltRad))));
     vec3 L = normalize(vec3(-0.56, 0.52, 0.64));
     vec3 H = normalize(L + V);
-    float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(wN, V), 0.0), 4.2);
-    vec3 skyRefl = mix(vec3(0.26, 0.39, 0.50), vec3(0.56, 0.68, 0.76), clamp(cleanShelf * 0.5 + 0.25, 0.0, 1.0));
-    float spec = pow(max(dot(wN, H), 0.0), 92.0) * (1.0 - sunFall * 0.72) * (1.0 - 0.55 * uDayNightPhase);
-    ocean = mix(ocean, skyRefl, fresnel * closeT * 0.14);
-    ocean += vec3(0.94, 0.91, 0.82) * spec * closeT * 0.11;
+    float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(wN, V), 0.0), 4.0);
+    vec3 skyRefl = mix(vec3(0.24, 0.38, 0.50), vec3(0.56, 0.70, 0.78), clamp(cleanShelf * 0.5 + 0.25, 0.0, 1.0));
+    float spec = pow(max(dot(wN, H), 0.0), 84.0) * (1.0 - sunFall * 0.72) * (1.0 - 0.55 * uDayNightPhase);
+    ocean = mix(ocean, skyRefl, fresnel * closeT * 0.20);
+    ocean += vec3(0.96, 0.93, 0.84) * spec * closeT * 0.16;
   }
 
   if (gotBathy && closeT > 0.01) {
-    // Pure organic lacy shoreline seafoam hugging ONLY the immediate coast edge (ZERO concentric wave rings!)
-    float shoreZone = smoothstep(0.84, 0.992, cleanShelf);
+    // Delicate lacy shoreline foam hugging ONLY the immediate waterline (never fills narrow lakes solid milky cyan!)
+    float shoreZone = smoothstep(0.89, 0.996, cleanShelf);
     if (shoreZone > 0.01) {
       float foamN1 = vNoise3(p * 110.0 + vec3(uAnimTime * 0.11, -uAnimTime * 0.08, 0.0));
       float foamN2 = vNoise3(p * 230.0 + vec3(-uAnimTime * 0.07, uAnimTime * 0.09, 4.3));
-      float lace = smoothstep(0.38, 0.82, foamN1 * 0.62 + foamN2 * 0.38);
-      float shoreEdge = smoothstep(0.92, 0.996, cleanShelf) * (0.65 + 0.35 * foamN1);
-      float foamAmt = clamp(max(shoreZone * lace * 0.38, shoreEdge * 0.58), 0.0, 0.72) * closeT;
-      ocean = mix(ocean, vec3(0.84, 0.91, 0.93), foamAmt * 0.52);
+      float lace = smoothstep(0.42, 0.84, foamN1 * 0.62 + foamN2 * 0.38);
+      float shoreEdge = smoothstep(0.955, 0.998, cleanShelf) * (0.55 + 0.45 * foamN1);
+      float foamAmt = clamp(max(shoreZone * lace * 0.30, shoreEdge * 0.42), 0.0, 0.56) * closeT;
+      ocean = mix(ocean, vec3(0.84, 0.91, 0.93), foamAmt * 0.34);
     }
   }
 
