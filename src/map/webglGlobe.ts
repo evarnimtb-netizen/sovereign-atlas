@@ -1,4 +1,12 @@
 import type { EgmMeshData, LocationPickBuffer, TerrainPackData, WcmMeshData } from './pickBuffer.ts';
+import {
+  buildCathedralLandmarkMesh,
+  buildFortressWallRingMesh,
+  buildLushWoodlandGroveMesh,
+  buildTowerQuayUnitMesh,
+  buildTownhouseUnitMesh,
+  type UnitMeshData,
+} from './dioramaMeshes.ts';
 
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
@@ -200,6 +208,13 @@ vec3 applyAtmosphere(vec3 col, float phase, float isOcean) {
   vec3 outCol = mix(col, duskCol, duskT * 0.58);
   outCol = mix(outCol, nightCol, nightT * 0.82);
   return outCol;
+}
+
+// Calibrated soft ACES Filmic tone-curve shared across every globe pass (TW:WH3 / Vic3 cinema contrast)
+vec3 applyAcesGrade(vec3 c) {
+  vec3 x = max(c, vec3(0.0)) * 0.96;
+  vec3 mapped = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+  return clamp(mix(c, mapped, 0.54), 0.0, 1.0);
 }
 `;
 
@@ -505,6 +520,7 @@ void main() {
   rimCol = mix(rimCol, vec3(0.32, 0.52, 0.88), atmoNight * 0.85);
   ocean = applyAtmosphere(ocean, uDayNightPhase, 1.0);
   ocean = mix(ocean, rimCol, rim * (0.28 + 0.16 * atmoDusk + 0.12 * atmoNight));
+  ocean = applyAcesGrade(ocean);
   vec3 gradedBg = mix(bgCol, bgCol * vec3(0.68, 0.76, 1.08) + vec3(0.004, 0.008, 0.022), atmoNight * 0.85);
 
   fragColor = vec4(mix(gradedBg, ocean, sphereAA), 1.0);
@@ -756,6 +772,23 @@ float fastAlpineRidge(vec2 g) {
   float o1 = 1.0 - abs(vNoise(g * 26.0) * 2.0 - 1.0);
   float o2 = 1.0 - abs(vNoise(g * 62.0 + vec2(11.4, 7.2)) * 2.0 - 1.0);
   return o1 * 0.62 + o2 * 0.38;
+}
+
+// Fast 6-tap heightmap horizon self-shadowing along NW sun ray (casts real dramatic shadows across Alpine valleys!)
+float sampleTerrainSelfShadow(sampler2D tex, vec2 uv, float baseH, float seaNorm) {
+  // UV space: u increases East, v increases South -> NW sun direction is (-u, -v)
+  vec2 stepDir = vec2(-0.00185, -0.00215);
+  float maxOccl = 0.0;
+  const float raySlope = 0.056;
+  float dist = 1.0;
+  for (int i = 0; i < 6; i++) {
+    vec2 suv = clamp(uv + stepDir * dist, vec2(0.001), vec2(0.999));
+    float sh = max(0.0, texture(tex, suv).r - seaNorm);
+    float occl = (sh - baseH) - raySlope * dist * 0.42;
+    maxOccl = max(maxOccl, occl / (0.14 + dist * 0.10));
+    dist += 1.45 + float(i) * 0.85;
+  }
+  return clamp(1.0 - maxOccl * 1.95, 0.34, 1.0);
 }
 
 void main() {
@@ -1019,25 +1052,40 @@ void main() {
     float steppedDiff = (floor(rawDiff * 5.0) + smoothstep(0.18, 0.82, fract(rawDiff * 5.0))) / 5.0;
     float diff = mix(wrapDiff, mix(rawDiff, steppedDiff, 0.32 * (1.0 - closeMicroT * 0.65)), peakMask * (0.55 + 0.30 * drawnT));
 
-    float valleyAo = mix(0.82, 1.0, smoothstep(0.04, 0.28, landElev));
-    float cavityAo = mix(0.90, 1.02, nz);
-    float ao = (0.80 + 0.20 * nz) * cavityAo * mix(1.0, valleyAo, peakMask * 0.48);
+    float valleyAo = mix(0.80, 1.0, smoothstep(0.04, 0.28, landElev));
+    float cavityAo = mix(0.88, 1.03, nz);
+    float ao = (0.78 + 0.22 * nz) * cavityAo * mix(1.0, valleyAo, peakMask * 0.52);
 
-    // Artisanal grand strategy lighting: warm golden NW sun + cool atmospheric sky SE fill!
-    vec3 lowShadow = mix(vec3(0.60, 0.65, 0.76), vec3(0.64, 0.66, 0.74), drawnT);
-    vec3 alpineShadow = vec3(0.46, 0.54, 0.72);
-    vec3 shadowTint = mix(lowShadow, alpineShadow, peakMask * (0.45 * drawnT + 0.40 * tiltT));
-    vec3 sunTint = mix(vec3(1.16, 1.10, 0.97), vec3(1.14, 1.09, 0.98), drawnT);
-    vec3 imhofLight = mix(shadowTint, sunTint, diff) * ao;
+    // 6-tap real heightfield mountain self-shadowing (Alps, Pyrenees, Carpathians & Norway cast crisp valley shadows!)
+    float castShadow = 1.0;
+    if (landElev > 0.025 && uZoomRatio > 1.75) {
+      float shadowZoom = smoothstep(1.75, 4.2, uZoomRatio);
+      float rawSh = sampleTerrainSelfShadow(uEuropeTerrainTex, uv, max(0.0, td.r - uEuropeSeaNorm), uEuropeSeaNorm);
+      castShadow = mix(1.0, rawSh, shadowZoom * (0.65 + 0.35 * tiltT));
+    }
+    float litFactor = clamp(diff * mix(0.45, 1.0, castShadow), 0.0, 1.0);
+
+    // TW:WH3 Regional Climate Color Scripts (Nordic crisp azure-pine / Central golden-emerald / Mediterranean warm sunlit ochre)
+    float medClimate = smoothstep(44.5, 38.0, vLonLatDeg.y);
+    float nordicClimate = smoothstep(54.5, 63.0, vLonLatDeg.y);
+    vec3 climateSun = vec3(1.18, 1.10, 0.95);
+    climateSun = mix(climateSun, vec3(1.24, 1.11, 0.90), medClimate * 0.55);
+    climateSun = mix(climateSun, vec3(1.09, 1.11, 1.08), nordicClimate * 0.45);
+
+    vec3 lowShadow = mix(vec3(0.54, 0.62, 0.78), vec3(0.58, 0.64, 0.78), drawnT);
+    vec3 alpineShadow = vec3(0.39, 0.49, 0.72);
+    vec3 shadowTint = mix(lowShadow, alpineShadow, peakMask * (0.48 * drawnT + 0.42 * tiltT));
+    shadowTint = mix(shadowTint, shadowTint * vec3(1.06, 0.98, 0.92), medClimate * 0.35);
+    vec3 imhofLight = mix(shadowTint, climateSun, litFactor) * ao;
     vec3 litBiome = biome * imhofLight;
     // Crisp sculpted warm-limestone & sunlit ivory ridge highlights on NW alpine facets
-    litBiome += vec3(0.055, 0.048, 0.036) * pow(diff, 2.5) * slopeMag;
-    litBiome += vec3(0.120, 0.104, 0.074) * pow(diff, 2.2) * slopeMag * peakMask * (0.42 * drawnT + 0.58 * tiltT);
+    litBiome += vec3(0.062, 0.052, 0.036) * pow(litFactor, 2.4) * slopeMag;
+    litBiome += vec3(0.135, 0.114, 0.078) * pow(litFactor, 2.1) * slopeMag * peakMask * (0.44 * drawnT + 0.56 * tiltT);
 
     // Crisp sunlit wind-swept glacier snow with authentic cool-sky blue alpine shadows & crisp frost grain
     float snowGrain = (microN - 0.5) * 0.08 * closeMicroT + (fineGrain - 0.5) * 0.06 * ultraFineT;
-    float snowSparkle = pow(clamp(diff, 0.0, 1.0), 4.0) * smoothstep(0.76, 0.96, fineGrain) * ultraFineT * 0.09;
-    vec3 snowLit = mix(vec3(0.58, 0.71, 0.88), vec3(0.99, 0.99, 0.97), smoothstep(0.14, 0.76, diff)) * (0.91 + 0.09 * nz + snowGrain) + vec3(snowSparkle);
+    float snowSparkle = pow(clamp(litFactor, 0.0, 1.0), 4.0) * smoothstep(0.76, 0.96, fineGrain) * ultraFineT * 0.10;
+    vec3 snowLit = mix(vec3(0.52, 0.67, 0.88), vec3(1.00, 0.99, 0.96), smoothstep(0.14, 0.74, litFactor)) * (0.91 + 0.09 * nz + snowGrain) + vec3(snowSparkle);
     litBiome = mix(litBiome, snowLit, snowMask * 0.92);
 
     // Lightweight Stage 2 & 3 Engraved Atlas Contours & Mountain Hachures (fade softly past 12x so close-up stays natural!)
@@ -1121,7 +1169,21 @@ void main() {
     }
   }
 
+  // Tilted 35° Tabletop Diorama Aerial Perspective Haze (separates foreground towns from distant mountain horizons!)
+  if (!isLens && uTiltRad > 0.05) {
+    float horizonDepth = smoothstep(0.04, 0.52, vScreenS.y * (uZoomRatio * 0.22 + 0.55));
+    float aerialAmt = horizonDepth * smoothstep(0.05, 0.48, uTiltRad) * 0.22;
+    vec3 dayHaze = vec3(0.76, 0.84, 0.92);
+    vec3 duskHaze = vec3(0.84, 0.65, 0.50);
+    vec3 nightHaze = vec3(0.16, 0.23, 0.36);
+    float dT = sin(clamp(uDayNightPhase, 0.0, 1.0) * 3.14159265);
+    float nT = smoothstep(0.40, 1.0, uDayNightPhase);
+    vec3 hazeCol = mix(mix(dayHaze, duskHaze, dT * 0.7), nightHaze, nT * 0.85);
+    col = mix(col, hazeCol, aerialAmt);
+  }
+
   col = applyAtmosphere(col, uDayNightPhase, 0.0);
+  col = applyAcesGrade(col);
 
   if (vHoverCountry > 0.5 && !isLens) {
     // Whole-country warm golden-ivory hover illumination across EVERY state of the hovered realm!
@@ -1270,28 +1332,29 @@ void main() {
   float wave = rip1 * 0.58 + rip2 * 0.42;
   float glint = pow(clamp(wave, 0.0, 1.0), 4.2) * smoothstep(0.68, 0.08, rEff) * smoothstep(2.4, 8.0, uZoomRatio);
 
-  // Carved bank wash (0.64..0.98) -> crisp stone/ice shore rim -> deep cobalt/turquoise animated water!
-  vec3 deepWater = vec3(0.09, 0.31, 0.44);
-  vec3 midWater = vec3(0.18, 0.53, 0.65);
-  vec3 sunlitWater = vec3(0.46, 0.76, 0.84);
+  // Carved bank wash (0.64..0.98) -> recessed earthy/rocky shore rim -> vibrant sunlit cobalt-turquoise water!
+  vec3 deepWater = vec3(0.07, 0.28, 0.43);
+  vec3 midWater = vec3(0.16, 0.52, 0.67);
+  vec3 sunlitWater = vec3(0.52, 0.81, 0.89);
   float centerT = 1.0 - smoothstep(0.0, 0.64, rEff);
-  vec3 waterCol = mix(deepWater, midWater, 0.35 + 0.65 * centerT);
-  waterCol = mix(waterCol, sunlitWater, wave * 0.34 * centerT);
-  // Subtle whitewater shoreline foam rim along banks
-  float foam = smoothstep(0.46, 0.60, rEff) * (1.0 - smoothstep(0.60, 0.72, rEff)) * (0.45 + 0.55 * rip2);
-  waterCol = mix(waterCol, vec3(0.84, 0.93, 0.96), foam * 0.48);
+  vec3 waterCol = mix(deepWater, midWater, 0.32 + 0.68 * centerT);
+  waterCol = mix(waterCol, sunlitWater, wave * 0.40 * centerT);
+  // Crisp whitewater shoreline foam rim along carved banks
+  float foam = smoothstep(0.45, 0.59, rEff) * (1.0 - smoothstep(0.59, 0.72, rEff)) * (0.48 + 0.52 * rip2);
+  waterCol = mix(waterCol, vec3(0.88, 0.95, 0.97), foam * 0.56);
   // Sparkling sunlit Fresnel glints flowing downstream
-  waterCol += vec3(0.88, 0.96, 1.0) * glint * 0.52 * (1.0 - 0.55 * uDayNightPhase);
+  waterCol += vec3(0.95, 0.98, 1.0) * glint * 0.68 * (1.0 - 0.55 * uDayNightPhase);
 
-  // Recessed wet bank embankment matching alpine snow/stone vs lush lowland moss
-  vec3 lowlandBank = vec3(0.20, 0.31, 0.21);
-  vec3 alpineBank = mix(vec3(0.38, 0.40, 0.43), vec3(0.72, 0.80, 0.89), vSnowT * 0.65);
+  // Sculpted recessed river embankment shadow matching alpine stone/snow vs warm lowland bank
+  vec3 lowlandBank = vec3(0.18, 0.27, 0.17);
+  vec3 alpineBank = mix(vec3(0.32, 0.35, 0.39), vec3(0.68, 0.78, 0.88), vSnowT * 0.65);
   vec3 bankCol = mix(lowlandBank, alpineBank, vSnowT);
   float inWater = 1.0 - smoothstep(0.56, 0.68, rEff);
   vec3 col = mix(bankCol, waterCol, inWater) * vShade;
 
   col *= 0.88 + 0.12 * pow(clamp(vCamZ, 0.0, 1.0), 0.5);
   col = applyAtmosphere(col, uDayNightPhase, 1.0);
+  col = applyAcesGrade(col);
 
   float bankAlpha = (1.0 - smoothstep(0.64, 0.98, rEff)) * 0.56;
   float waterAlpha = inWater * 0.96;
@@ -1582,6 +1645,7 @@ void main() {
 
   col *= 0.88 + 0.12 * pow(clamp(vCamZ, 0.0, 1.0), 0.5);
   col = applyAtmosphere(col, uDayNightPhase, 0.0);
+  col = applyAcesGrade(col);
 
   // Soft feathered verge dissolving naturally into terrain (zero hard serrated dark edge!)
   float edgeNoise = (vnoise(p * 7.0 + 11.7) - 0.5) * 0.12 * (1.0 - bridge);
@@ -1614,6 +1678,7 @@ uniform float uTiltRad;
 uniform float uPerspFocalPx;
 uniform float uZoomRatio;
 uniform float uAnimTime;
+uniform highp int uCityMeshKind; // 0=townhouse, 1=cathedral, 2=fortressRing, 3=towerQuay
 uniform sampler2D uEuropeTerrainTex;
 uniform vec4 uEuropeBounds;
 uniform float uEuropeSeaNorm;
@@ -1662,14 +1727,12 @@ void main() {
   vec3 northVec = vec3(-sLat * cLon, -sLat * sLon, cLat);
 
   float stageFade = smoothstep(2.8, 4.1, uZoomRatio);
-  // True AAA historic European miniature proportions (Victoria 3 / Anno 1800 craft):
-  // Wide grounded footprints with low-slung 1.5-2 story walls so pitched terracotta/slate roofs dominate the silhouette!
-  // Tall vertical prominence is strictly reserved for cathedral spires, lighthouses, and factory smokestacks.
+  // Total War: Warhammer III heroic miniature proportions per architectural archetype:
   float sizeBoost = clamp(2.05 - (uZoomRatio - 3.6) * 0.056, 1.14, 2.05) * (0.48 + 0.52 * stageFade);
   float roofMode = aInstOrient.y;
-  bool isVerticalAccent = (roofMode >= 0.5 && roofMode < 1.5) || (roofMode >= 2.5 && aInstScale.x < 0.00056);
-  float horizK = isVerticalAccent ? 0.68 : 0.86;
-  float vertK = isVerticalAccent ? 0.82 : 0.52;
+  bool isVerticalAccent = (uCityMeshKind == 3) && ((roofMode >= 0.5 && roofMode < 1.5) || (roofMode >= 2.5 && aInstScale.x < 0.00056));
+  float horizK = uCityMeshKind == 2 ? 1.00 : (uCityMeshKind == 1 ? 1.08 : (uCityMeshKind == 0 ? 0.94 : (isVerticalAccent ? 0.68 : 0.86)));
+  float vertK  = uCityMeshKind == 2 ? 0.54 : (uCityMeshKind == 1 ? 0.78 : (uCityMeshKind == 0 ? 0.58 : (isVerticalAccent ? 0.82 : 0.52)));
   vec3 sc = vec3(aInstScale.x * sizeBoost * horizK, aInstScale.y * sizeBoost * horizK, aInstScale.z * sizeBoost * vertK);
 
   // Clean vertical cut-stone masonry foundation terrace seated cleanly at hMax above roads & terrain
@@ -1692,45 +1755,46 @@ void main() {
     padDrop = min((hMax - hMin) * reliefAmpV + 0.00022, 0.00090);
   }
 
-  // Morph roof & finial silhouette cleanly per architectural roofMode (0=pitched, 1=spire/lighthouse, 2=dome, 3=flat quay/chimney)
+  // Morph roof & finial silhouette ONLY for classic tower/quay/lighthouse primitive (uCityMeshKind == 3)
   vec3 lp = aLocalPos;
   vec3 ln = aNormal;
   float hasFinial = aInstOrient.z;
 
-  if (aPart > 2.5 && aPart < 3.5) {
-    // Finial / Spire Tip / Lighthouse Lantern
-    if (hasFinial < 0.5 || roofMode >= 2.5) {
-      lp = vec3(0.0, 0.0, 0.5);
-    } else if (roofMode >= 0.5 && roofMode < 1.5) {
-      // Needle spire / lighthouse lantern perched atop tall spire
-      lp.xy *= 0.65;
-      lp.z = 1.92 + (lp.z - 1.52) * 1.65;
-    } else if (roofMode >= 1.5 && roofMode < 2.5) {
-      // Gilded dome cupola finial
-      lp.xy *= 0.90;
-      lp.z = 1.58 + (lp.z - 1.52) * 1.45;
+  if (uCityMeshKind == 3) {
+    if (aPart > 2.5 && aPart < 3.5) {
+      if (hasFinial < 0.5 || roofMode >= 2.5) {
+        lp = vec3(0.0, 0.0, 0.5);
+      } else if (roofMode >= 0.5 && roofMode < 1.5) {
+        lp.xy *= 0.65;
+        lp.z = 1.92 + (lp.z - 1.52) * 1.65;
+      } else if (roofMode >= 1.5 && roofMode < 2.5) {
+        lp.xy *= 0.90;
+        lp.z = 1.58 + (lp.z - 1.52) * 1.45;
+      }
+    } else if (aPart > 0.5 && aPart < 1.5) {
+      if (roofMode >= 2.5) {
+        lp.xy = clamp(lp.xy, vec2(-0.50), vec2(0.50));
+        lp.z = lp.z > 1.05 ? 1.04 : 1.00;
+        ln = vec3(0.0, 0.0, 1.0);
+      } else if (roofMode >= 0.5 && roofMode < 1.5) {
+        if (lp.z > 1.05) {
+          lp.xy *= 0.14;
+          lp.z = 1.98;
+        } else {
+          lp.xy *= 0.94;
+        }
+      } else if (roofMode >= 1.5 && roofMode < 2.5) {
+        if (lp.z > 1.05) {
+          lp.xy *= 1.18;
+          lp.z = 1.62;
+        }
+      }
     }
-  } else if (aPart > 0.5 && aPart < 1.5) {
-    // Roof vertices
-    if (roofMode >= 2.5) {
-      // Flat stone quay / breakwater / factory chimney cap
-      lp.xy = clamp(lp.xy, vec2(-0.50), vec2(0.50));
-      lp.z = lp.z > 1.05 ? 1.04 : 1.00;
-      ln = vec3(0.0, 0.0, 1.0);
-    } else if (roofMode >= 0.5 && roofMode < 1.5) {
-      // Tall Gothic cathedral spire / campanile / lighthouse cone
-      if (lp.z > 1.05) {
-        lp.xy *= 0.14;
-        lp.z = 1.98;
-      } else {
-        lp.xy *= 0.94;
-      }
-    } else if (roofMode >= 1.5 && roofMode < 2.5) {
-      // Broad vaulted basilica / onion dome
-      if (lp.z > 1.05) {
-        lp.xy *= 1.18;
-        lp.z = 1.62;
-      }
+  } else if (uCityMeshKind == 1 && roofMode >= 1.5 && roofMode < 2.5) {
+    // Mediterranean / Eastern / Ottoman domed basilica & mosque variation: emphasize broad central cupola!
+    if (lp.x > -0.20 && lp.z > 1.10) {
+      lp.xy *= 1.30;
+      lp.z *= 1.06;
     }
   }
 
@@ -1742,10 +1806,9 @@ void main() {
   float cz;
   float persp;
 
-  // Ground decal (part 4): real SE directional sun-cast building shadow + tight AO foundation rim!
+  // Ground decal (part 4): painted cobblestone city skirt (fortressRing) OR SE directional cast building shadow!
   if (aPart > 3.5) {
-    // Expand decal footprint smoothly so cast shadows reach SE across snow, grass, and roads
-    vec2 decLp = lp.xy * 1.55;
+    vec2 decLp = uCityMeshKind == 2 ? lp.xy * 1.14 : lp.xy * 1.55;
     vec2 decRot = vec2(decLp.x * cy - decLp.y * sy, decLp.x * sy + decLp.y * cy);
     vec3 dPos = normalize(upVec + eastVec * (decRot.x * sc.x) + northVec * (decRot.y * sc.y));
     vec2 dLonLat = aInstLonLat + vec2(decRot.x * sc.x / max(cLat, 0.2), decRot.y * sc.y) * 57.2957795;
@@ -1809,6 +1872,7 @@ out vec4 fragColor;
 uniform float uZoomRatio;
 uniform int uMapStyle; // 0=political, 1=terrain, 2=data, 3=lens
 uniform float uDayNightPhase;
+uniform highp int uCityMeshKind; // 0=townhouse, 1=cathedral, 2=fortressRing, 3=towerQuay
 uniform sampler2D uCityTrimTex;
 
 ${ATMO_GRADE_GLSL}
@@ -1821,8 +1885,29 @@ void main() {
   float modeMult = (uMapStyle == 2 || uMapStyle == 3) ? 0.34 : 1.0;
 
   if (vPart > 3.5) {
-    // True directional SE sun-cast building shadow + tight ambient-occlusion foundation contact rim!
     vec2 d = vLocalCoords.xy;
+    // Fortress Ring Painted City Skirt: warm feathered cobblestone inner plaza + earthwork glacis shadow!
+    if (uCityMeshKind == 2) {
+      float rad = length(d);
+      if (rad > 0.74) discard;
+      float innerPlaza = 1.0 - smoothstep(0.42, 0.56, rad);
+      float outerGlacis = smoothstep(0.46, 0.55, rad) * (1.0 - smoothstep(0.57, 0.73, rad));
+      // Subtle warm cobblestone & stone-flagstone texture inside the curtain walls
+      float cobU = fract(d.x * 11.0);
+      float cobV = fract(d.y * 11.0);
+      float cob = 0.90 + 0.14 * sin(cobU * 6.28318) * sin(cobV * 6.28318);
+      vec3 plazaCol = mix(vec3(0.56, 0.51, 0.43), vec3(0.66, 0.60, 0.50), cob - 0.85) * (0.86 + 0.14 * (1.0 - rad));
+      vec3 glacisCol = vec3(0.18, 0.21, 0.24);
+      vec3 skirtCol = mix(glacisCol, plazaCol, innerPlaza);
+      skirtCol = applyAtmosphere(skirtCol, uDayNightPhase, 0.0);
+      skirtCol = applyAcesGrade(skirtCol);
+      float alpha = max(innerPlaza * 0.76, outerGlacis * 0.38) * stageAlpha * modeMult;
+      if (alpha < 0.01) discard;
+      fragColor = vec4(skirtCol, alpha);
+      return;
+    }
+
+    // True directional SE sun-cast building shadow + tight ambient-occlusion foundation contact rim!
     float md = max(abs(d.x), abs(d.y));
     float outside = smoothstep(0.49, 0.54, md);
     // Project d onto the building's local SE shadow ray: t in [0..shadowLen] casts crisp directional shadow!
@@ -1865,12 +1950,26 @@ void main() {
       col = mix(goldSh, goldSun, 0.30 + 0.70 * ndl);
     }
   } else if (vPart > 1.5) {
-    // Clean dressed pale-ashlar masonry foundation terrace (reads like stone stonework, never black wedges!)
-    float depthT = clamp((vLocalCoords.z + 0.45) / 0.45, 0.0, 1.0);
-    vec3 stoneLow = vec3(0.50, 0.48, 0.45);
-    vec3 stoneTop = vec3(0.67, 0.64, 0.59);
-    vec3 plinthBase = mix(stoneLow, stoneTop, smoothstep(0.10, 0.92, depthT));
-    col = plinthBase * mix(vec3(0.64, 0.69, 0.80), vec3(1.14, 1.10, 1.00), ndl);
+    // Dressed ashlar stone masonry (bastion curtain walls, watchtowers, chimneys & retaining plinths!)
+    float depthT = clamp((vLocalCoords.z + 0.45) / 1.45, 0.0, 1.0);
+    vec3 stoneLow = mix(vec3(0.42, 0.39, 0.35), vWallRgb * 0.56, 0.35);
+    vec3 stoneTop = mix(vec3(0.76, 0.72, 0.65), vWallRgb * 0.88, 0.40);
+    vec3 plinthBase = mix(stoneLow, stoneTop, smoothstep(0.08, 0.90, depthT));
+    // Sample horizontal ashlar stone courses from Trim Sheet Band 0 (V: 0.00..0.16) on close zoom!
+    float stoneZoom = smoothstep(3.8, 8.0, uZoomRatio);
+    if (stoneZoom > 0.02) {
+      float wallU = (vLocalCoords.x + vLocalCoords.y) * (uCityMeshKind == 2 ? 5.5 : 2.2);
+      float wallV = mix(0.01, 0.15, fract(depthT * 2.2));
+      vec3 ashlar = texture(uCityTrimTex, vec2(wallU, wallV)).rgb;
+      plinthBase = mix(plinthBase, plinthBase * (ashlar * 1.42), stoneZoom * 0.78);
+    }
+    // Crisp dark parapet crenellation shadow lip near top of bastion walls
+    if (uCityMeshKind == 2) {
+      float crenel = smoothstep(0.64, 0.72, vLocalCoords.z) * (1.0 - smoothstep(0.72, 0.78, vLocalCoords.z));
+      float merlon = step(0.46, fract((vLocalCoords.x + vLocalCoords.y) * 14.0));
+      plinthBase *= mix(1.0, 0.72 + 0.24 * merlon, crenel * stoneZoom);
+    }
+    col = plinthBase * mix(vec3(0.56, 0.63, 0.78), vec3(1.18, 1.11, 0.98), ndl);
   } else if (vPart > 0.5) {
     // Hardware-mipmapped horizontal Trim Sheet roof tile courses (V: 0.80..1.00, crisp slate/terracotta shingles!)
     float ridgeT = clamp((vLocalCoords.z - 1.0) / 0.72, 0.0, 1.0);
@@ -1917,6 +2016,7 @@ void main() {
   // Gentle limb darkening near horizon + atmospheric grading + tasteful candlelit window sparkle at dusk/night
   col *= 0.88 + 0.12 * pow(clamp(vCamZ, 0.0, 1.0), 0.5);
   col = applyAtmosphere(col, uDayNightPhase, 0.0);
+  col = applyAcesGrade(col);
   if (emissiveWindow > 0.01) {
     col = mix(col, vec3(0.98, 0.78, 0.42), clamp(emissiveWindow * 0.72, 0.0, 0.72));
   }
@@ -1991,25 +2091,25 @@ void main() {
   vec3 east = normalize(vec3(-up.y, up.x, 0.0001));
   vec3 north = cross(up, east);
 
-  // Morph miniature 3-tree woodland copse per species (lush Victoria 3 / Anno woodland scale!)
+  // Morph lush 5-tree woodland grove per biome (chunky Total War: Warhammer III painterly canopies!)
   vec3 lp = aTreeLocal;
-  float rScale = 0.00090 * aTreeMeta.x;
-  float hScale = 0.00178 * aTreeMeta.x;
+  float rScale = 0.00126 * aTreeMeta.x;
+  float hScale = 0.00208 * aTreeMeta.x;
   if (aTreeMeta.y < 0.5) {
-    // Alpine Conifer Pine Grove (3 staggered slender pines)
-    rScale *= 0.90;
+    // Alpine Conifer Pine Grove (tall staggered dark pines)
+    rScale *= 0.94;
     hScale *= 1.18;
   } else if (aTreeMeta.y < 1.5) {
-    // Broadleaf Oak / Beech Copse (fuller rounded crowns)
-    rScale *= 1.18;
-    hScale *= 0.86;
+    // Broadleaf Oak / Beech Woodland (fuller rounded billowy crowns)
+    rScale *= 1.24;
+    hScale *= 0.88;
     if (aTreePart > 0.5) {
-      lp.z = mix(0.24, 0.96, clamp((lp.z - 0.16) / 0.84, 0.0, 1.0));
+      lp.z = mix(0.22, 0.98, clamp((lp.z - 0.14) / 0.86, 0.0, 1.0));
     }
   } else {
-    // Low golden-olive 3D steppe grass tuft
-    rScale *= 0.86;
-    hScale *= 0.28;
+    // Low golden-olive 3D steppe grass tuft (no ground shadow disc or trunk)
+    rScale *= 0.82;
+    hScale *= 0.26;
     if (aTreePart < 0.5) lp.xy *= 0.0;
   }
 
@@ -2068,21 +2168,29 @@ void main() {
   if (vCamZ < 0.04) discard;
   float sVar = 0.90 + 0.20 * vSeed;
   vec3 col;
-  if (vPart < 0.5) {
+  if (vPart < -0.5) {
+    // Grounded mossy woodland shadow skirt under 5-tree groves (anchors trees visually into hillside!)
+    col = vec3(0.08, 0.14, 0.09) * sVar;
+    col = applyAtmosphere(col, uDayNightPhase, 0.0);
+    col = applyAcesGrade(col);
+    float modeAlphaS = (uMapStyle == 2 || uMapStyle == 3) ? 0.22 : 0.78;
+    fragColor = vec4(col, modeAlphaS);
+    return;
+  } else if (vPart < 0.5) {
     // Warm shaded timber trunk
     col = vec3(0.30, 0.20, 0.13) * mix(0.68, 1.05, vLight);
   } else if (vType < 0.5) {
-    // 3D Conifer Pine
-    vec3 darkPine = vec3(0.10, 0.22, 0.15);
-    vec3 midSpruce = vec3(0.19, 0.37, 0.22);
-    vec3 sunPine = vec3(0.36, 0.54, 0.28);
+    // 3D Conifer Pine (rich boreal blue-spruce to sunlit forest pine variation per grove)
+    vec3 darkPine = vec3(0.08, 0.20, 0.14);
+    vec3 midSpruce = mix(vec3(0.16, 0.34, 0.20), vec3(0.22, 0.39, 0.21), vSeed);
+    vec3 sunPine = mix(vec3(0.32, 0.50, 0.26), vec3(0.42, 0.56, 0.27), vSeed);
     float l = clamp(vLight * 0.78 + vHeightT * 0.28, 0.0, 1.0);
     col = (l < 0.5 ? mix(darkPine, midSpruce, l * 2.0) : mix(midSpruce, sunPine, (l - 0.5) * 2.0)) * sVar;
   } else if (vType < 1.5) {
-    // 3D Broadleaf Oak / Beech
-    vec3 deepMoss = vec3(0.14, 0.26, 0.14);
-    vec3 midOak = vec3(0.28, 0.45, 0.21);
-    vec3 sunOlive = vec3(0.47, 0.61, 0.28);
+    // 3D Broadleaf Oak / Beech (painterly emerald-moss to warm sunlit autumn-gold-olive variation)
+    vec3 deepMoss = vec3(0.12, 0.25, 0.13);
+    vec3 midOak = mix(vec3(0.24, 0.43, 0.19), vec3(0.36, 0.48, 0.21), vSeed);
+    vec3 sunOlive = mix(vec3(0.44, 0.60, 0.26), vec3(0.58, 0.62, 0.28), vSeed);
     float l = clamp(vLight * 0.76 + vHeightT * 0.30, 0.0, 1.0);
     col = (l < 0.5 ? mix(deepMoss, midOak, l * 2.0) : mix(midOak, sunOlive, (l - 0.5) * 2.0)) * sVar;
   } else {
@@ -2097,6 +2205,7 @@ void main() {
   vec3 coolShade = mix(vec3(0.84, 0.89, 0.98), vec3(1.04, 1.02, 0.96), smoothstep(0.22, 0.78, vLight));
   col *= ao * coolShade * (0.82 + 0.18 * pow(clamp(vCamZ, 0.0, 1.0), 0.5));
   col = applyAtmosphere(col, uDayNightPhase, 0.0);
+  col = applyAcesGrade(col);
   float modeAlpha = (uMapStyle == 2 || uMapStyle == 3) ? 0.30 : 1.0;
   fragColor = vec4(col, modeAlpha);
 }
@@ -3028,95 +3137,6 @@ export function computeCityMorphology(
 }
 
 /**
- * Builds the 26-triangle (78-vertex) true 3D extruded unit miniature building mesh:
- *  - Grounded stone plinth skirt (z = -0.45..0.0, part=2) so hillside buildings NEVER float
- *  - 4 outward-normal shaded exterior walls (z = 0.0..1.0, part=0)
- *  - 4 overhanging pitched/hipped roof slopes (z = 1.0..1.55, part=1)
- *  - 4-face pyramid finial / lantern crown (z = 1.52..1.74, part=3)
- */
-function buildCityUnitMesh(): { data: Float32Array; vertCount: number } {
-  const verts: number[] = [];
-  const pushTri = (
-    ax: number, ay: number, az: number,
-    bx: number, by: number, bz: number,
-    cx: number, cy: number, cz: number,
-    part: number,
-  ): void => {
-    const ux = bx - ax, uy = by - ay, uz = bz - az;
-    const vx = cx - ax, vy = cy - ay, vz = cz - az;
-    let nx = uy * vz - uz * vy;
-    let ny = uz * vx - ux * vz;
-    let nz = ux * vy - uy * vx;
-    const len = Math.hypot(nx, ny, nz) || 1;
-    nx /= len; ny /= len; nz /= len;
-    verts.push(
-      ax, ay, az, nx, ny, nz, part,
-      bx, by, bz, nx, ny, nz, part,
-      cx, cy, cz, nx, ny, nz, part,
-    );
-  };
-  const pushQuad = (
-    ax: number, ay: number, az: number,
-    bx: number, by: number, bz: number,
-    cx: number, cy: number, cz: number,
-    dx: number, dy: number, dz: number,
-    part: number,
-  ): void => {
-    pushTri(ax, ay, az, bx, by, bz, cx, cy, cz, part);
-    pushTri(ax, ay, az, cx, cy, cz, dx, dy, dz, part);
-  };
-
-  // 1. Clean vertical cut-stone foundation terrace (z = -0.45..0.0, minimal taper so slopes never flare into black wedges)
-  const pb = 0.52;
-  const pt = 0.50;
-  const pz0 = -0.45;
-  pushQuad(-pb, -pb, pz0,  pb, -pb, pz0,  pt, -pt, 0, -pt, -pt, 0, 2); // South
-  pushQuad( pb, -pb, pz0,  pb,  pb, pz0,  pt,  pt, 0,  pt, -pt, 0, 2); // East
-  pushQuad( pb,  pb, pz0, -pb,  pb, pz0, -pt,  pt, 0,  pt,  pt, 0, 2); // North
-  pushQuad(-pb,  pb, pz0, -pb, -pb, pz0, -pt, -pt, 0, -pt,  pt, 0, 2); // West
-
-  // 2. Four exterior architectural walls (z = 0.0..1.0)
-  const w = 0.50;
-  pushQuad(-w, -w, 0,  w, -w, 0,  w, -w, 1, -w, -w, 1, 0); // South
-  pushQuad( w, -w, 0,  w,  w, 0,  w,  w, 1,  w, -w, 1, 0); // East
-  pushQuad( w,  w, 0, -w,  w, 0, -w,  w, 1,  w,  w, 1, 0); // North
-  pushQuad(-w,  w, 0, -w, -w, 0, -w, -w, 1, -w,  w, 1, 0); // West
-
-  // 3. Generously overhanging steep historic European pitched/hipped roof (z = 1.0..1.72)
-  const e = 0.59;
-  const rx = 0.28;
-  const rz = 1.72;
-  pushQuad(-e, -e, 1,  e, -e, 1,  rx, 0, rz, -rx, 0, rz, 1); // South slope
-  pushQuad( e,  e, 1, -e,  e, 1, -rx, 0, rz,  rx, 0, rz, 1); // North slope
-  pushTri( e, -e, 1,  e,  e, 1,  rx, 0, rz, 1);              // East hip
-  pushTri(-e,  e, 1, -e, -e, 1, -rx, 0, rz, 1);              // West hip
-
-  // 5. Ground decal grid (part 4, 4x4 cells over [-1.25, 1.25]^2) - vertex shader drapes every vertex on the real terrain
-  {
-    const g = 4;
-    const ext = 1.25;
-    for (let ix = 0; ix < g; ix++) {
-      for (let iy = 0; iy < g; iy++) {
-        const x0 = -ext + (2 * ext * ix) / g, x1 = -ext + (2 * ext * (ix + 1)) / g;
-        const y0 = -ext + (2 * ext * iy) / g, y1 = -ext + (2 * ext * (iy + 1)) / g;
-        pushQuad(x0, y0, -0.40,  x1, y0, -0.40,  x1, y1, -0.40,  x0, y1, -0.40, 4);
-      }
-    }
-  }
-
-  // 4. Landmark finial / spire tip / lighthouse lantern pyramid (z = 1.52..1.76)
-  const f = 0.14;
-  const fz0 = 1.52;
-  const fz1 = 1.76;
-  pushTri(-f, -f, fz0,  f, -f, fz0, 0, 0, fz1, 3);
-  pushTri( f, -f, fz0,  f,  f, fz0, 0, 0, fz1, 3);
-  pushTri( f,  f, fz0, -f,  f, fz0, 0, 0, fz1, 3);
-  pushTri(-f,  f, fz0, -f, -f, fz0, 0, 0, fz1, 3);
-
-  return { data: new Float32Array(verts), vertCount: verts.length / CITY_UNIT_FLOATS_PER_VERT };
-}
-
-/**
  * Generates deterministic living street-aligned 3D miniature towns & harbors for every European
  * settlement:
  *  - 100% strict per-building dry-land validation against ETM1 (ZERO houses/cathedrals on water!)
@@ -3124,13 +3144,34 @@ function buildCityUnitMesh(): { data: Float32Array; vertCount: number } {
  *  - Multi-part landmarks (vaulted nave + offset belltower spire/dome) + orderly street-facing blocks
  *  - Coastal harbor stone pier, red-and-white lighthouse, and dry-side dock warehouse along `seaAngle`
  */
+interface CityInstanceBuckets {
+  townhouses: Float32Array;
+  townhouseCount: number;
+  cathedrals: Float32Array;
+  cathedralCount: number;
+  fortressFull: Float32Array;
+  fortressFullCount: number;
+  fortressCoastal: Float32Array;
+  fortressCoastalCount: number;
+  towerQuay: Float32Array;
+  towerQuayCount: number;
+}
+
+type CityBucketKey = 'townhouses' | 'cathedrals' | 'fortressFull' | 'fortressCoastal' | 'towerQuay';
+
 function buildCityInstances(
   seeds: readonly CityMeshSeed[],
   eraYear: number,
   europeTerrain?: TerrainPackData | null,
   isInsideLakeFn?: (lon: number, lat: number) => boolean,
-): { data: Float32Array; count: number } {
-  const out: number[] = [];
+): CityInstanceBuckets {
+  const buckets: Record<CityBucketKey, number[]> = {
+    townhouses: [],
+    cathedrals: [],
+    fortressFull: [],
+    fortressCoastal: [],
+    towerQuay: [],
+  };
   const industrial = eraYear >= 1800;
 
   // Strict per-building dry-land probe + normalized terrain elevation sampler against ETM1
@@ -3234,8 +3275,9 @@ function buildCityInstances(
     wall: readonly [number, number, number],
     roof: readonly [number, number, number],
     tone: number,
+    bucket: CityBucketKey = 'towerQuay',
   ): void => {
-    out.push(
+    buckets[bucket].push(
       lon,
       lat,
       wRad,
@@ -3319,6 +3361,7 @@ function buildCityInstances(
       roof: readonly [number, number, number],
       tone: number,
       allowAttach = false,
+      bucket: CityBucketKey = 'townhouses',
     ): boolean => {
       let [bLon, bLat] = planToLonLat(along, perp);
       if (!isSolidDryLand(bLon, bLat)) {
@@ -3348,7 +3391,7 @@ function buildCityInstances(
         }
       }
       placedInCity.push({ lon: bLon, lat: bLat, radDeg: myRadDeg });
-      emitRaw(bLon, bLat, wRad, dRad, hRad, yaw, roofMode, hasFinial, wall, roof, tone);
+      emitRaw(bLon, bLat, wRad, dRad, hRad, yaw, roofMode, hasFinial, wall, roof, tone, bucket);
       return true;
     };
 
@@ -3385,8 +3428,6 @@ function buildCityInstances(
       const naveW = (s.tier === 1 ? 0.00168 : s.tier === 2 ? 0.00232 : 0.00296) * (s.isCapital ? 1.08 : 1.0);
       const naveD = (s.tier === 1 ? 0.00108 : s.tier === 2 ? 0.00142 : 0.00178) * (s.isCapital ? 1.08 : 1.0);
       const naveH = (s.tier === 1 ? 0.0026 : s.tier === 2 ? 0.0036 : 0.0047) * (s.isCapital ? 1.14 : 1.0);
-      const towerW = naveD * 0.62;
-      const towerH = (s.tier === 1 ? 0.0044 : s.tier === 2 ? 0.0064 : 0.0086) * (s.isCapital ? 1.16 : 1.0);
 
       // Compute morphology-specific landmark & townhouse coordinates [along, perp, yaw, scaleM, heightM]
       const houseSlots: Array<[number, number, number, number, number]> = [];
@@ -3481,59 +3522,75 @@ function buildCityInstances(
         }
       }
 
-      // 1) Broad Cathedral Nave / Citadel Keep / Town Hall
+      // 0) Sculpted Fortified Bastion Curtain Wall Ring & Corner Watchtowers (tightly knit TW:WH3 tabletop citadel!)
+      // Wraps every Tier 2-3 City and National Capital; coastal cities get a compact open-waterfront crescent ring!
+      if ((s.tier >= 2 || s.isCapital) && isSolidDryLand(originLon, originLat)) {
+        const ringMult = s.isCoastal
+          ? (s.tier >= 3 ? 1.66 : s.tier === 2 ? 1.52 : 1.40)
+          : (s.tier >= 3 ? 1.88 : s.tier === 2 ? 1.68 : 1.52);
+        const ringDiam = clusterScale * ringMult;
+        const wallH = (s.tier >= 3 ? 0.00295 : 0.00235) * (s.isCapital ? 1.12 : 1.0);
+        // For coastal crescent walls, verify landward back-center is solidly dry so walls never wade into lagoons
+        const wCenterLon = s.isCoastal ? originLon - seaCos * clusterScale * 0.16 * radToDegLon : originLon;
+        const wCenterLat = s.isCoastal ? originLat - seaSin * clusterScale * 0.16 * radToDegLat : originLat;
+        if (isSolidDryLand(wCenterLon, wCenterLat)) {
+          emitRaw(
+            wCenterLon,
+            wCenterLat,
+            ringDiam,
+            ringDiam,
+            wallH,
+            streetYaw,
+            0,
+            1,
+            pal.wallB,
+            pal.roofA,
+            0.96,
+            s.isCoastal ? 'fortressCoastal' : 'fortressFull',
+          );
+        }
+      }
+
+      // 1) Heroic Cruciform Cathedral / Grand Basilica / Citadel Centerpiece (twin towers + nave + transept + crossing lantern!)
       emitDryBuilding(
         lmAl,
         lmPe,
-        naveW,
-        naveD,
-        naveH,
+        naveW * 1.18,
+        naveD * 1.42,
+        naveH * 1.15,
         lmYaw,
-        morph === 2 ? 0 : (pal.landmarkMode === 2 ? 2 : 0),
-        pal.landmarkMode === 2 ? 1 : 0,
-        pal.wallA,
-        pal.landmarkRoof,
-        1.02,
-      );
-
-      // 2) Offset Tall Belltower Spire / Campanile / Castle Turret (attached cleanly to cathedral nave)
-      const tCos = Math.cos(lmYaw - streetYaw);
-      const tSin = Math.sin(lmYaw - streetYaw);
-      emitDryBuilding(
-        lmAl - (naveW * 0.24) * tCos - (naveD * 0.16) * tSin,
-        lmPe - (naveW * 0.24) * tSin + (naveD * 0.16) * tCos,
-        towerW,
-        towerW,
-        towerH,
-        lmYaw,
-        pal.landmarkMode === 2 && s.archetype === 4 ? 2 : 1,
+        pal.landmarkMode,
         1,
         pal.wallA,
         pal.landmarkRoof,
         1.04,
-        true,
+        false,
+        'cathedrals',
       );
 
-      // Tier 2-3 Civic Guildhall / Baroque Palace
+      // Tier 2-3 Civic Guildhall / Baroque Palace (L-Wing Courtyard Townhouse archetype)
       if (s.tier >= 2) {
-        const hallW = naveW * 0.86;
-        const hallD = naveD * 0.76;
+        const hallW = naveW * 0.88;
+        const hallD = naveD * 0.82;
         emitDryBuilding(
           -lmAl * 0.85 - clusterScale * 0.24,
           lmPe * 0.65 + clusterScale * 0.22,
           hallW,
           hallD,
-          naveH * 0.76,
+          naveH * 0.78,
           streetYaw + (morph === 4 ? -0.45 : 0.15),
-          s.archetype === 0 || s.archetype === 4 ? 2 : 0,
-          s.isCapital ? 1 : 0,
+          0,
+          0,
           pal.wallB,
           pal.roofA,
           0.99,
+          false,
+          'townhouses',
         );
       }
 
       const limit = Math.min(houseSlots.length, s.tier === 1 ? 4 : s.tier === 2 ? 7 : 10);
+      const tightK = (s.tier >= 2 || s.isCapital) ? 0.80 : 0.94;
       for (let k = 0; k < limit; k++) {
         const [al, pe, yawVal, scM, hM] = houseSlots[k];
         const wRad = (0.00084 + rand() * 0.00036) * (0.82 + s.tier * 0.14) * scM;
@@ -3542,8 +3599,8 @@ function buildCityInstances(
         const wall = rand() < 0.60 ? pal.wallA : pal.wallB;
         const roof = rand() < 0.62 ? pal.roofA : pal.roofB;
         emitDryBuilding(
-          al + (rand() - 0.5) * 0.00018,
-          pe + (rand() - 0.5) * 0.00016,
+          al * tightK + (rand() - 0.5) * 0.00014,
+          pe * tightK + (rand() - 0.5) * 0.00014,
           wRad,
           dRad,
           hRad,
@@ -3553,6 +3610,8 @@ function buildCityInstances(
           wall,
           roof,
           0.90 + rand() * 0.18,
+          false,
+          'townhouses',
         );
       }
 
@@ -3574,6 +3633,8 @@ function buildCityInstances(
           brick,
           slate,
           0.96,
+          false,
+          'townhouses',
         );
         if (placed && (industrial || s.tier >= 2)) {
           // Tall brick smokestack (industrial) or forge chimney (early workshop/foundry)
@@ -3589,6 +3650,8 @@ function buildCityInstances(
             industrial ? [0.46, 0.27, 0.22] : [0.56, 0.50, 0.43],
             [0.20, 0.20, 0.22],
             1.0,
+            true,
+            'towerQuay',
           );
         }
         // Grand Market / Guild Warehouse Hall on Tier 2-3 commercial hubs
@@ -3605,6 +3668,8 @@ function buildCityInstances(
             [0.84, 0.76, 0.61],
             [0.64, 0.34, 0.24],
             0.97,
+            false,
+            'townhouses',
           );
         }
       } else {
@@ -3621,6 +3686,8 @@ function buildCityInstances(
           [0.74, 0.66, 0.53],
           [0.54, 0.37, 0.24],
           0.94,
+          false,
+          'towerQuay',
         );
       }
     }
@@ -3700,7 +3767,18 @@ function buildCityInstances(
     }
   }
 
-  return { data: new Float32Array(out), count: out.length / CITY_INST_FLOATS };
+  return {
+    townhouses: new Float32Array(buckets.townhouses),
+    townhouseCount: buckets.townhouses.length / CITY_INST_FLOATS,
+    cathedrals: new Float32Array(buckets.cathedrals),
+    cathedralCount: buckets.cathedrals.length / CITY_INST_FLOATS,
+    fortressFull: new Float32Array(buckets.fortressFull),
+    fortressFullCount: buckets.fortressFull.length / CITY_INST_FLOATS,
+    fortressCoastal: new Float32Array(buckets.fortressCoastal),
+    fortressCoastalCount: buckets.fortressCoastal.length / CITY_INST_FLOATS,
+    towerQuay: new Float32Array(buckets.towerQuay),
+    towerQuayCount: buckets.towerQuay.length / CITY_INST_FLOATS,
+  };
 }
 
 /**
@@ -4010,56 +4088,6 @@ export interface WebGLRenderParams {
 const TREE_UNIT_FLOATS_PER_VERT = 7;
 
 /**
- * Builds an AAA potato-GPU-friendly 3-tree miniature woodland copse mesh (45 smooth-shaded triangles):
- *  - 3 staggered miniature trees per instance (central tall tree + 2 companion trees)
- *  - 6-sided 2-tiered canopies with smooth radial normals so forests read as lush organic groves,
- *    never giant solitary 4-sided PS1 origami pyramids!
- */
-function buildUnitTreeMesh(): { data: Float32Array; vertCount: number } {
-  const out: number[] = [];
-  const pushVert = (x: number, y: number, z: number, nx: number, ny: number, nz: number, part: number) => {
-    const len = Math.hypot(nx, ny, nz) || 1;
-    out.push(x, y, z, nx / len, ny / len, nz / len, part);
-  };
-
-  const addConeSmooth = (
-    cx: number, cy: number,
-    r: number, z0: number, z1: number,
-    sides: number, rotOffset: number, part: number,
-  ) => {
-    for (let i = 0; i < sides; i++) {
-      const a0 = rotOffset + (i * Math.PI * 2) / sides;
-      const a1 = rotOffset + ((i + 1) * Math.PI * 2) / sides;
-      const am = 0.5 * (a0 + a1);
-      const c0 = Math.cos(a0), s0 = Math.sin(a0);
-      const c1 = Math.cos(a1), s1 = Math.sin(a1);
-      const cm = Math.cos(am), sm = Math.sin(am);
-      pushVert(cx + c0 * r, cy + s0 * r, z0, c0 * 0.84, s0 * 0.84, 0.54, part);
-      pushVert(cx + c1 * r, cy + s1 * r, z0, c1 * 0.84, s1 * 0.84, 0.54, part);
-      pushVert(cx, cy, z1, cm * 0.35, sm * 0.35, 0.94, part);
-    }
-  };
-
-  // 3 staggered miniature trees forming one cohesive woodland copse (3 * 15 = 45 triangles total)
-  const cluster: readonly [number, number, number, number][] = [
-    [ 0.00,  0.00, 1.00, 0.0],
-    [ 0.54, -0.30, 0.78, 0.52],
-    [-0.48,  0.38, 0.84, 1.05],
-  ];
-  for (let t = 0; t < cluster.length; t++) {
-    const [ox, oy, sc, rot] = cluster[t];
-    // 3-sided slim timber trunk
-    addConeSmooth(ox, oy, 0.12 * sc, 0.0, 0.34 * sc, 3, rot, 0);
-    // 6-sided lower lush bough tier
-    addConeSmooth(ox, oy, 0.46 * sc, 0.16 * sc, 0.70 * sc, 6, rot, 1);
-    // 6-sided upper sunlit crown tier (offset 30 deg for full organic silhouette)
-    addConeSmooth(ox, oy, 0.34 * sc, 0.44 * sc, 1.00 * sc, 6, rot + Math.PI / 6, 2);
-  }
-
-  return { data: new Float32Array(out), vertCount: out.length / TREE_UNIT_FLOATS_PER_VERT };
-}
-
-/**
  * Returns empty array — real winding inter-city A* road corridors already converge naturally
  * into every town center, eliminating the oversized synthetic cobble X-marks around cities.
  */
@@ -4365,7 +4393,13 @@ export class WebGLGlobe {
   private readonly locVao: WebGLVertexArrayObject;
   private readonly riverVao: WebGLVertexArrayObject;
   private readonly roadVao: WebGLVertexArrayObject;
-  private readonly cityVao: WebGLVertexArrayObject;
+  private readonly cityBatches: {
+    fortressFull: { vao: WebGLVertexArrayObject; instVbo: WebGLBuffer; unitVertCount: number; instanceCount: number; meshKind: number };
+    fortressCoastal: { vao: WebGLVertexArrayObject; instVbo: WebGLBuffer; unitVertCount: number; instanceCount: number; meshKind: number };
+    cathedral: { vao: WebGLVertexArrayObject; instVbo: WebGLBuffer; unitVertCount: number; instanceCount: number; meshKind: number };
+    townhouse: { vao: WebGLVertexArrayObject; instVbo: WebGLBuffer; unitVertCount: number; instanceCount: number; meshKind: number };
+    towerQuay: { vao: WebGLVertexArrayObject; instVbo: WebGLBuffer; unitVertCount: number; instanceCount: number; meshKind: number };
+  };
   private readonly forestVao: WebGLVertexArrayObject;
   private readonly locBorderVao: WebGLVertexArrayObject;
   private readonly coastBorderQuadVao: WebGLVertexArrayObject;
@@ -4377,8 +4411,6 @@ export class WebGLGlobe {
   private readonly locTriCount: number;
   private riverVertCount = 0;
   private roadVertCount = 0;
-  private readonly cityUnitVertCount: number;
-  private cityInstanceCount = 0;
   private readonly forestUnitVertCount: number;
   private forestInstanceCount: number;
   private readonly locBorderVertCount: number;
@@ -4388,7 +4420,6 @@ export class WebGLGlobe {
 
   private readonly riverVbo: WebGLBuffer;
   private readonly roadVbo: WebGLBuffer;
-  private readonly cityInstVbo: WebGLBuffer;
   private readonly forestInstVbo: WebGLBuffer;
   private readonly stateInternalQuadVbo: WebGLBuffer;
   private readonly countryQuadVbo: WebGLBuffer;
@@ -4516,6 +4547,7 @@ export class WebGLGlobe {
       'uZoomRatio',
       'uMapStyle',
       'uDayNightPhase',
+      'uCityMeshKind',
       'uCityTrimTex',
       ...europeTerrainUniforms,
     ]);
@@ -4603,48 +4635,58 @@ export class WebGLGlobe {
     gl.enableVertexAttribArray(2);
     gl.vertexAttribPointer(2, 2, gl.FLOAT, false, rStride, 28);
 
-    // True 3D Extruded Instanced Miniature Cities & Harbors (1 draw call!)
-    const cityMesh = buildCityUnitMesh();
-    this.cityUnitVertCount = cityMesh.vertCount;
-    this.cityVao = this.createVao();
-    gl.bindVertexArray(this.cityVao);
-    const cityMeshVbo = this.createBuffer(gl.ARRAY_BUFFER, cityMesh.data, gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, cityMeshVbo);
-    const cmStride = CITY_UNIT_FLOATS_PER_VERT * 4;
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, cmStride, 0);
-    gl.vertexAttribDivisor(0, 0);
-    gl.enableVertexAttribArray(1);
-    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, cmStride, 12);
-    gl.vertexAttribDivisor(1, 0);
-    gl.enableVertexAttribArray(2);
-    gl.vertexAttribPointer(2, 1, gl.FLOAT, false, cmStride, 24);
-    gl.vertexAttribDivisor(2, 0);
+    // Multi-Archetype 3D Sculpted Miniature Cities (Total War: Warhammer III Pattern — 5 instanced draw calls!)
+    const makeCityBatch = (mesh: UnitMeshData, meshKind: number) => {
+      const vao = this.createVao();
+      gl.bindVertexArray(vao);
+      const meshVbo = this.createBuffer(gl.ARRAY_BUFFER, mesh.data, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, meshVbo);
+      const cmStride = CITY_UNIT_FLOATS_PER_VERT * 4;
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, cmStride, 0);
+      gl.vertexAttribDivisor(0, 0);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 3, gl.FLOAT, false, cmStride, 12);
+      gl.vertexAttribDivisor(1, 0);
+      gl.enableVertexAttribArray(2);
+      gl.vertexAttribPointer(2, 1, gl.FLOAT, false, cmStride, 24);
+      gl.vertexAttribDivisor(2, 0);
 
-    this.cityInstVbo = this.createBuffer(gl.ARRAY_BUFFER, new Float32Array(0), gl.DYNAMIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.cityInstVbo);
-    const ciStride = CITY_INST_FLOATS * 4;
-    gl.enableVertexAttribArray(3);
-    gl.vertexAttribPointer(3, 2, gl.FLOAT, false, ciStride, 0);
-    gl.vertexAttribDivisor(3, 1);
-    gl.enableVertexAttribArray(4);
-    gl.vertexAttribPointer(4, 3, gl.FLOAT, false, ciStride, 8);
-    gl.vertexAttribDivisor(4, 1);
-    gl.enableVertexAttribArray(5);
-    gl.vertexAttribPointer(5, 3, gl.FLOAT, false, ciStride, 20);
-    gl.vertexAttribDivisor(5, 1);
-    gl.enableVertexAttribArray(6);
-    gl.vertexAttribPointer(6, 3, gl.FLOAT, false, ciStride, 32);
-    gl.vertexAttribDivisor(6, 1);
-    gl.enableVertexAttribArray(7);
-    gl.vertexAttribPointer(7, 3, gl.FLOAT, false, ciStride, 44);
-    gl.vertexAttribDivisor(7, 1);
+      const instVbo = this.createBuffer(gl.ARRAY_BUFFER, new Float32Array(0), gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
+      const ciStride = CITY_INST_FLOATS * 4;
+      gl.enableVertexAttribArray(3);
+      gl.vertexAttribPointer(3, 2, gl.FLOAT, false, ciStride, 0);
+      gl.vertexAttribDivisor(3, 1);
+      gl.enableVertexAttribArray(4);
+      gl.vertexAttribPointer(4, 3, gl.FLOAT, false, ciStride, 8);
+      gl.vertexAttribDivisor(4, 1);
+      gl.enableVertexAttribArray(5);
+      gl.vertexAttribPointer(5, 3, gl.FLOAT, false, ciStride, 20);
+      gl.vertexAttribDivisor(5, 1);
+      gl.enableVertexAttribArray(6);
+      gl.vertexAttribPointer(6, 3, gl.FLOAT, false, ciStride, 32);
+      gl.vertexAttribDivisor(6, 1);
+      gl.enableVertexAttribArray(7);
+      gl.vertexAttribPointer(7, 3, gl.FLOAT, false, ciStride, 44);
+      gl.vertexAttribDivisor(7, 1);
 
-    // Instanced True 3D Low-Poly Forests across ALL of Europe (1 opaque draw call, potato-GPU fast!)
+      return { vao, instVbo, unitVertCount: mesh.vertCount, instanceCount: 0, meshKind };
+    };
+
+    this.cityBatches = {
+      fortressFull: makeCityBatch(buildFortressWallRingMesh(false), 2),
+      fortressCoastal: makeCityBatch(buildFortressWallRingMesh(true), 2),
+      cathedral: makeCityBatch(buildCathedralLandmarkMesh(), 1),
+      townhouse: makeCityBatch(buildTownhouseUnitMesh(), 0),
+      towerQuay: makeCityBatch(buildTowerQuayUnitMesh(), 3),
+    };
+
+    // Instanced True 3D Lush 5-Tree Woodland Groves across ALL of Europe (1 opaque draw call, potato-GPU fast!)
     const forestBuilt = europeTerrain
       ? buildForestInstances(europeTerrain, isInsideLakeFn)
       : { data: new Float32Array(0), count: 0 };
-    const treeMesh = buildUnitTreeMesh();
+    const treeMesh = buildLushWoodlandGroveMesh();
     this.forestUnitVertCount = treeMesh.vertCount;
     this.forestInstanceCount = forestBuilt.count;
     this.forestVao = this.createVao();
@@ -5061,8 +5103,15 @@ export class WebGLGlobe {
       this.europeTerrainData,
       this.isInsideLakeFn,
     );
-    const maxTotalInstances = 6400;
-    const remAfterCities = Math.max(0, maxTotalInstances - cityBuilt.count);
+    const coreCityCount =
+      cityBuilt.fortressFullCount +
+      cityBuilt.fortressCoastalCount +
+      cityBuilt.cathedralCount +
+      cityBuilt.townhouseCount +
+      cityBuilt.towerQuayCount;
+
+    const maxTotalInstances = 6800;
+    const remAfterCities = Math.max(0, maxTotalInstances - coreCityCount);
     const roadBudget = Math.min(1800, Math.floor(remAfterCities * 0.55));
     const roadBuilt = buildRoadsideInstances(
       this.lastRoads,
@@ -5071,7 +5120,7 @@ export class WebGLGlobe {
       this.europeTerrainData,
       this.isInsideLakeFn,
     );
-    const subBudget = Math.max(0, maxTotalInstances - cityBuilt.count - roadBuilt.count);
+    const subBudget = Math.max(0, maxTotalInstances - coreCityCount - roadBuilt.count);
     const subBuilt = buildSubProvinceInstances(
       this.lastLocationProps,
       this.lastCitySeeds,
@@ -5080,16 +5129,29 @@ export class WebGLGlobe {
       this.isInsideLakeFn,
     );
 
-    const totalCount = cityBuilt.count + roadBuilt.count + subBuilt.count;
-    const combined = new Float32Array(totalCount * CITY_INST_FLOATS);
-    combined.set(cityBuilt.data, 0);
-    combined.set(roadBuilt.data, cityBuilt.data.length);
-    combined.set(subBuilt.data, cityBuilt.data.length + roadBuilt.data.length);
-
-    this.cityInstanceCount = totalCount;
     const gl = this.gl;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.cityInstVbo);
-    gl.bufferData(gl.ARRAY_BUFFER, combined, gl.DYNAMIC_DRAW);
+    const uploadBatch = (
+      batch: { instVbo: WebGLBuffer; instanceCount: number },
+      data: Float32Array,
+      count: number,
+    ) => {
+      batch.instanceCount = count;
+      gl.bindBuffer(gl.ARRAY_BUFFER, batch.instVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+    };
+
+    uploadBatch(this.cityBatches.fortressFull, cityBuilt.fortressFull, cityBuilt.fortressFullCount);
+    uploadBatch(this.cityBatches.fortressCoastal, cityBuilt.fortressCoastal, cityBuilt.fortressCoastalCount);
+    uploadBatch(this.cityBatches.cathedral, cityBuilt.cathedrals, cityBuilt.cathedralCount);
+    uploadBatch(this.cityBatches.townhouse, cityBuilt.townhouses, cityBuilt.townhouseCount);
+
+    // Combine coastal piers/lighthouses/chimneys + roadside villages + rural sub-province estates into towerQuay batch
+    const tqTotal = cityBuilt.towerQuayCount + roadBuilt.count + subBuilt.count;
+    const tqCombined = new Float32Array(tqTotal * CITY_INST_FLOATS);
+    tqCombined.set(cityBuilt.towerQuay, 0);
+    tqCombined.set(roadBuilt.data, cityBuilt.towerQuay.length);
+    tqCombined.set(subBuilt.data, cityBuilt.towerQuay.length + roadBuilt.data.length);
+    uploadBatch(this.cityBatches.towerQuay, tqCombined, tqTotal);
   }
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
@@ -5220,8 +5282,8 @@ export class WebGLGlobe {
     gl.depthMask(true);
     gl.clear(gl.DEPTH_BUFFER_BIT);
 
-    // Pass 3a: Handcrafted AAA 3D Extruded Miniature Cities & Coastal Harbors (opaque 3D depth-tested!)
-    if (this.cityInstanceCount > 0 && p.zoomRatio >= 2.8) {
+    // Pass 3a: Multi-Archetype AAA 3D Miniature Cities (Fortress Rings -> Cathedrals -> Courtyard Townhouses -> Harbors/Villages)
+    if (p.zoomRatio >= 2.8) {
       const solidCities = p.zoomRatio >= 4.0 && p.mapStyle <= 1;
       gl.depthMask(solidCities);
       gl.useProgram(this.cityProg.program);
@@ -5232,8 +5294,21 @@ export class WebGLGlobe {
       gl.uniform1i(this.cityProg.uniforms.uCityTrimTex, 3);
       gl.uniform1f(this.cityProg.uniforms.uZoomRatio, p.zoomRatio);
       gl.uniform1i(this.cityProg.uniforms.uMapStyle, p.mapStyle);
-      gl.bindVertexArray(this.cityVao);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, this.cityUnitVertCount, this.cityInstanceCount);
+
+      const drawOrder = [
+        this.cityBatches.fortressFull,
+        this.cityBatches.fortressCoastal,
+        this.cityBatches.cathedral,
+        this.cityBatches.townhouse,
+        this.cityBatches.towerQuay,
+      ];
+      for (let bi = 0; bi < drawOrder.length; bi++) {
+        const b = drawOrder[bi];
+        if (b.instanceCount <= 0) continue;
+        gl.uniform1i(this.cityProg.uniforms.uCityMeshKind, b.meshKind);
+        gl.bindVertexArray(b.vao);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, b.unitVertCount, b.instanceCount);
+      }
     }
 
     // Pass 3b: Single-Draw-Call Opaque 3D Low-Poly Instanced Forests & Steppe Grass (potato-GPU fast!)
