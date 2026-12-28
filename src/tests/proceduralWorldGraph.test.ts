@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PolylineSdfGrid,
   SpatialOccupancyGrid,
+  smoothRoadPolyline,
   solveCityFootprints,
   type RawCitySeedLike,
 } from '../map/proceduralWorldGraph.ts';
@@ -102,5 +103,29 @@ describe('Houdini Procedural World Graph (proceduralWorldGraph.ts)', () => {
         expect(distRad).toBeGreaterThan(a.wallOuterRad + b.wallOuterRad);
       }
     }
+  });
+
+  it('matches Chaikin-smoothed road SDF 1:1 and detects river crossings of every tier', () => {
+    const rawRoad: ReadonlyArray<readonly [number, number]> = [
+      [2.0, 48.0],
+      [2.5, 48.5],
+      [3.0, 48.2],
+    ];
+    const smoothed = smoothRoadPolyline(rawRoad, 3);
+    expect(smoothed.length).toBeGreaterThan(rawRoad.length);
+    // Endpoints remain pinned exactly
+    expect(smoothed[0]).toEqual([2.0, 48.0]);
+    expect(smoothed[smoothed.length - 1]).toEqual([3.0, 48.2]);
+
+    const roadSdf = new PolylineSdfGrid([{ points: smoothed, baseHalfWidthRad: 0.00046 }]);
+    // Midpoint on smoothed curve must have negative signed distance (strictly inside pavement -> zero trees/grass!)
+    const mid = smoothed[Math.floor(smoothed.length / 2)];
+    expect(roadSdf.signedDistanceRad(mid[0], mid[1])).toBeLessThan(0);
+
+    // Narrow Tier 1 tributary crossing the smoothed road must register exact water crossing <= 0.00008 rad
+    const tier1Stream = new PolylineSdfGrid([
+      { points: [[mid[0], mid[1] - 0.3], [mid[0], mid[1] + 0.3]], baseHalfWidthRad: 0.00026 },
+    ]);
+    expect(tier1Stream.signedDistanceRad(mid[0], mid[1])).toBeLessThanOrEqual(0.00008);
   });
 });

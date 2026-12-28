@@ -14,6 +14,7 @@ import {
 import {
   PolylineSdfGrid,
   SpatialOccupancyGrid,
+  smoothRoadPolyline,
   solveCityFootprints,
   type SdfPolylineInput,
 } from './proceduralWorldGraph.ts';
@@ -1537,9 +1538,11 @@ float roadH(float r, float al, float tier, float sub, float bridge) {
   vec2 p = vec2(r * 3.0, al);
   float h = 0.0;
   if (bridge > 0.5) {
-    float parapet = smoothstep(0.62, 0.68, r) * (1.0 - smoothstep(0.80, 0.86, r));
-    float plank = 0.5 + 0.5 * sin(al * 52.0);
-    return 0.08 * plank + 0.90 * parapet - 0.65 * smoothstep(0.86, 0.98, r);
+    // Raised stone bridge parapets with rhythmic masonry pier buttresses & cast water shadow
+    float buttress = smoothstep(0.68, 0.92, sin(al * 18.0));
+    float parapet = smoothstep(0.56, 0.64, r) * (1.0 - smoothstep(0.78 + 0.06 * buttress, 0.86 + 0.06 * buttress, r));
+    float cob = 0.5 + 0.5 * sin(al * 36.0);
+    return 0.10 * cob + (0.95 + 0.25 * buttress) * parapet - 0.78 * smoothstep(0.84, 0.98, r);
   }
   if (tier < 0.5) {
     float rut = exp(-sq((r - 0.30) / 0.085));
@@ -1618,12 +1621,30 @@ void main() {
 
   vec3 alb;
   if (bridge > 0.5) {
-    float parapet = smoothstep(0.62, 0.68, r) * (1.0 - smoothstep(0.80, 0.86, r));
-    float blocks = 0.94 + 0.08 * step(0.5, fract(al * 8.0 + r * 4.0));
-    vec3 deck = vec3(0.68, 0.63, 0.54) * (0.95 + 0.08 * hash21(floor(vec2(r * 11.0, al * 16.0))));
-    vec3 stone = vec3(0.82, 0.78, 0.70) * blocks;
-    alb = mix(deck, stone, parapet);
-    alb = mix(alb, vec3(0.34, 0.32, 0.28), smoothstep(0.84, 0.97, r));
+    // Authentic Historic Stone Arch Bridge (road) or Dark Riveted Iron Truss Viaduct (rail)
+    float buttress = smoothstep(0.64, 0.90, sin(al * 18.0));
+    float parapet = smoothstep(0.56, 0.64, r) * (1.0 - smoothstep(0.78 + 0.05 * buttress, 0.85 + 0.05 * buttress, r));
+    float waterShadow = smoothstep(0.82, 0.97, r);
+    if (tier > 2.5) {
+      // Iron Truss Railway Viaduct
+      float tiePhase = abs(fract(al * 6.0) - 0.5);
+      float tie = (1.0 - smoothstep(0.20, 0.28, tiePhase)) * (1.0 - smoothstep(0.46, 0.52, r));
+      float rail = 1.0 - smoothstep(0.032, 0.058, abs(r - 0.26));
+      vec3 deck = mix(vec3(0.30, 0.28, 0.26), vec3(0.20, 0.16, 0.13), tie * 0.85);
+      deck = mix(deck, vec3(0.78, 0.81, 0.85), rail);
+      vec3 ironTruss = mix(vec3(0.22, 0.23, 0.25), vec3(0.36, 0.37, 0.39), buttress * 0.75);
+      alb = mix(deck, ironTruss, parapet);
+      alb = mix(alb, vec3(0.08, 0.11, 0.14), waterShadow * 0.85);
+    } else {
+      // Dressed Ashlar Stone Arch Bridge with carved pale parapets, pier buttresses & cobbled deck
+      float stoneCourse = 0.92 + 0.12 * step(0.5, fract(al * 12.0 + floor(r * 6.0) * 0.5));
+      vec3 cobbleDeck = vec3(0.62, 0.57, 0.49) * (0.92 + 0.14 * hash21(floor(vec2(r * 12.0, al * 18.0))));
+      vec3 ashlarWall = mix(vec3(0.76, 0.72, 0.63), vec3(0.86, 0.82, 0.74), buttress * 0.55) * stoneCourse;
+      float innerKerbShadow = exp(-sq((r - 0.54) / 0.045));
+      cobbleDeck *= 1.0 - 0.22 * innerKerbShadow;
+      alb = mix(cobbleDeck, ashlarWall, parapet);
+      alb = mix(alb, vec3(0.10, 0.13, 0.16), waterShadow * 0.82);
+    }
   } else if (tier < 0.5) {
     float rutMask = exp(-sq((r - 0.30) / 0.10));
     float stripMask = 1.0 - smoothstep(0.08, 0.19, r);
@@ -2590,10 +2611,12 @@ function buildRoadRibbonMesh(
   roads: readonly GroundRoadPolyline[],
   europeTerrain?: TerrainPackData | null,
   isInsideLakeFn?: (lon: number, lat: number) => boolean,
-): { data: Float32Array; vertCount: number } {
+  riverSdf?: PolylineSdfGrid | null,
+): { data: Float32Array; vertCount: number; smoothedInputs: SdfPolylineInput[] } {
   // Sleek realistic miniature road half-widths (proportioned cleanly to historic towns at 68x zoom)
   const halfWidths: readonly number[] = [0.00040, 0.00038, 0.00046, 0.00050];
   const EARTH_KM = 6371;
+  const smoothedInputs: SdfPolylineInput[] = [];
 
   const isWater = (lon: number, lat: number): boolean => {
     if (isInsideLakeFn && isInsideLakeFn(lon, lat)) return true;
@@ -2620,23 +2643,14 @@ function buildRoadRibbonMesh(
     const road = ordered[ri];
     if (road.points.length < 2) continue;
 
-    // 1. Apply 3 passes of endpoint-preserving Chaikin corner smoothing so alpine switchbacks curve silkily with zero kinks
-    let smoothPts: Array<[number, number]> = road.points.map((p) => [p[0], p[1]]);
-    if (smoothPts.length >= 3) {
-      for (let pass = 0; pass < 3; pass++) {
-        const next: Array<[number, number]> = [smoothPts[0]];
-        for (let i = 0; i < smoothPts.length - 1; i++) {
-          const a = smoothPts[i];
-          const b = smoothPts[i + 1];
-          next.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25]);
-          next.push([a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
-        }
-        next.push(smoothPts[smoothPts.length - 1]);
-        smoothPts = next;
-      }
-    }
+    // 1. Apply shared 3-pass Chaikin corner smoothing so alpine switchbacks curve silkily & match Road SDF 1:1!
+    const smoothPts = smoothRoadPolyline(road.points, 3);
+    smoothedInputs.push({
+      points: smoothPts,
+      baseHalfWidthRad: halfWidths[road.tier] ?? 0.00044,
+    });
 
-    // Subdivide any segment > 0.04° so the opaque ribbon hugs every 3D hill crest & valley with zero terrain clipping
+    // Subdivide any segment > 0.028° so bridges capture EVERY river crossing (even narrow Tier 1 streams!) with crisp abutments
     const pts: Array<[number, number]> = [];
     for (let i = 0; i < smoothPts.length; i++) {
       const cur = smoothPts[i];
@@ -2645,7 +2659,7 @@ function buildRoadRibbonMesh(
         const dLon = cur[0] - prev[0];
         const dLat = cur[1] - prev[1];
         const degLen = Math.hypot(dLon, dLat);
-        const subs = Math.max(1, Math.ceil(degLen / 0.04));
+        const subs = Math.max(1, Math.ceil(degLen / 0.028));
         for (let s = 1; s < subs; s++) {
           const t = s / subs;
           pts.push([prev[0] + dLon * t, prev[1] + dLat * t]);
@@ -2660,12 +2674,18 @@ function buildRoadRibbonMesh(
     const sph: Array<[number, number, number]> = new Array(n);
     const wet: Uint8Array = new Uint8Array(n);
     const inLake: Uint8Array = new Uint8Array(n);
+    const overRiver: Uint8Array = new Uint8Array(n);
     const cumKm = new Float64Array(n);
     for (let i = 0; i < n; i++) {
       sph[i] = toSphere(pts[i][0], pts[i][1]);
       const lk = isInsideLakeFn ? isInsideLakeFn(pts[i][0], pts[i][1]) : false;
       inLake[i] = lk ? 1 : 0;
       wet[i] = lk || isWater(pts[i][0], pts[i][1]) ? 1 : 0;
+      // Exact River SDF crossing check: turns strictly into a bridge ONLY where the road actually crosses river water!
+      // (Prevents riverside embankment roads from turning into long causeways when running parallel to a bank.)
+      if (!lk && riverSdf) {
+        overRiver[i] = riverSdf.signedDistanceRad(pts[i][0], pts[i][1]) <= 0.00008 ? 1 : 0;
+      }
       if (i > 0) {
         const a = sph[i - 1];
         const b = sph[i];
@@ -2674,7 +2694,42 @@ function buildRoadRibbonMesh(
       }
     }
 
-    // 2. Compute left (+side) and right (-side) sphere-tangent edge points with Von Thünen width tapering!
+    // 2. Classify bridge spans BEFORE width computation so bridge decks widen cleanly (+24%) with stone parapets!
+    const isBridgePt = new Uint8Array(n);
+    const isCutPt = new Uint8Array(n);
+    {
+      // 2a. Every river crossing turns directly into a bridge!
+      for (let i = 0; i < n; i++) {
+        if (overRiver[i] === 1) isBridgePt[i] = 1;
+      }
+      // 2b. Short coastal/inlet wet runs (<= 4 samples bracketed by dry land, never lakes) also turn into bridges
+      let i = 0;
+      while (i < n) {
+        if (wet[i] === 0) {
+          i++;
+          continue;
+        }
+        let j = i;
+        let touchesLake = false;
+        while (j < n && wet[j] === 1) {
+          if (inLake[j] === 1) touchesLake = true;
+          j++;
+        }
+        const runLen = j - i;
+        const bracketedByLand = i > 0 && j < n;
+        if (!touchesLake && bracketedByLand && runLen <= 4) {
+          for (let k = i; k < j; k++) isBridgePt[k] = 1;
+        } else {
+          for (let k = i; k < j; k++) {
+            isCutPt[k] = 1;
+            isBridgePt[k] = 0;
+          }
+        }
+        i = j;
+      }
+    }
+
+    // 3. Compute left (+side) and right (-side) sphere-tangent edge points with Von Thünen width tapering + bridge parapet flare!
     const baseHalfW = halfWidths[road.tier] ?? 0.00072;
     const totalKm = cumKm[n - 1];
     const urbanProx = new Float32Array(n);
@@ -2687,9 +2742,10 @@ function buildRoadRibbonMesh(
       const dEndKm = Math.min(cumKm[i], totalKm - cumKm[i]);
       const prox = Math.max(0, Math.min(1, 1.0 - dEndKm / 64.0));
       urbanProx[i] = prox;
-      // Roads widen cleanly approaching city gates (1.14x) and taper gently at endpoints so junctions nest cleanly under plazas
+      // Roads widen cleanly approaching city gates (1.14x) and flare subtly (+24%) on stone bridge decks!
       const endTip = i === 0 || i === n - 1 ? 0.68 : 1.0;
-      const halfW = (road.tier === 3 ? baseHalfW : baseHalfW * (0.62 + 0.52 * prox)) * endTip;
+      const bridgeFlare = isBridgePt[i] === 1 ? 1.24 : 1.0;
+      const halfW = (road.tier === 3 ? baseHalfW : baseHalfW * (0.62 + 0.52 * prox)) * endTip * bridgeFlare;
 
       const p = sph[i];
       const pPrev = sph[Math.max(0, i - 1)];
@@ -2736,35 +2792,6 @@ function buildRoadRibbonMesh(
       rightEdge[i] = [rx / rLen, ry / rLen, rz / rLen];
     }
 
-    // 3. Classify short wet runs (<= 4 samples / ~18 km bracketed by dry land) as stone bridges/causeways
-    // so rivers, marshes & coastal bends stay 100% continuous instead of punching holes in the road.
-    const isBridgePt = new Uint8Array(n);
-    const isCutPt = new Uint8Array(n);
-    {
-      let i = 0;
-      while (i < n) {
-        if (wet[i] === 0) {
-          i++;
-          continue;
-        }
-        let j = i;
-        let touchesLake = false;
-        while (j < n && wet[j] === 1) {
-          if (inLake[j] === 1) touchesLake = true;
-          j++;
-        }
-        const runLen = j - i;
-        const bracketedByLand = i > 0 && j < n;
-        // Never run roads or bridges straight across lakes (e.g., Lake Onega / Petrozavodsk)!
-        if (!touchesLake && bracketedByLand && runLen <= 4) {
-          for (let k = i; k < j; k++) isBridgePt[k] = 1;
-        } else {
-          for (let k = i; k < j; k++) isCutPt[k] = 1;
-        }
-        i = j;
-      }
-    }
-
     // Emit triangle pairs for every continuous land or bridge segment
     const tierF = road.tier;
     for (let i = 0; i < n - 1; i++) {
@@ -2792,7 +2819,7 @@ function buildRoadRibbonMesh(
     }
   }
 
-  return { data: new Float32Array(out), vertCount: out.length / ROAD_FLOATS_PER_VERT };
+  return { data: new Float32Array(out), vertCount: out.length / ROAD_FLOATS_PER_VERT, smoothedInputs };
 }
 
 /**
@@ -4524,19 +4551,21 @@ function buildForestInstances(
         if (insideCity) continue;
       }
 
+      let rdClear = 1.0;
       if (roadSdf) {
-        const rdClear = roadSdf.signedDistanceRad(lon, lat);
-        if (rdClear < 0.00095) continue;
-        if (rdClear < 0.0032) {
-          edgeTaper = Math.min(edgeTaper, 0.74 + 0.26 * ((rdClear - 0.00095) / 0.00225));
+        rdClear = roadSdf.signedDistanceRad(lon, lat);
+        // Hard pavement exclusion: NOTHING (no tree, no bush, no grass) ever spawns ON TOP of any road!
+        if (rdClear < 0.00145) continue;
+        if (rdClear < 0.0046) {
+          edgeTaper = Math.min(edgeTaper, 0.72 + 0.28 * ((rdClear - 0.00145) / 0.00315));
         }
       }
       let rvClear = 1.0;
       if (riverSdf) {
         rvClear = riverSdf.signedDistanceRad(lon, lat);
-        if (rvClear < 0.00090) continue;
-        if (rvClear < 0.0030) {
-          edgeTaper = Math.min(edgeTaper, 0.76 + 0.24 * ((rvClear - 0.00090) / 0.00210));
+        if (rvClear < 0.00110) continue;
+        if (rvClear < 0.0034) {
+          edgeTaper = Math.min(edgeTaper, 0.76 + 0.24 * ((rvClear - 0.00110) / 0.00230));
         }
       }
 
@@ -4557,7 +4586,17 @@ function buildForestInstances(
       let species = -1;
       let scale = 1.0;
 
-      if (bio >= 96 && landNorm < snowLine - 0.06) {
+      // Trees require full 3-tree copse canopy clearance (>= 0.00265 rad) from every Chaikin-smoothed road!
+      const clearForTree = rdClear >= 0.00265;
+      const onRoadsideVerge = rdClear >= 0.00145 && rdClear < 0.00235;
+
+      if (onRoadsideVerge && landNorm <= 0.22) {
+        // Intentional low roadside verge grass/wildflower tuft strictly along road shoulders (never trees or pavement!)
+        if (rand() <= 0.14) {
+          species = inPontic || inPuszta || inIberiaDry ? 6.0 : inMoorWetland ? 7.0 : 5.0;
+          scale = 0.48 + rand() * 0.22;
+        }
+      } else if (clearForTree && bio >= 96 && landNorm < snowLine - 0.06) {
         const bioNorm = (bio - 96) / 159;
         const keepProb = 0.26 + 0.64 * bioNorm;
         if (rand() <= keepProb) {
@@ -4578,7 +4617,7 @@ function buildForestInstances(
           }
           scale = (0.72 + bioNorm * 0.34 + rand() * 0.28) * treelineScale;
         }
-      } else if (landNorm <= 0.19) {
+      } else if (landNorm <= 0.19 && !onRoadsideVerge) {
         // Multi-Climate 3D Ground Grasses, Steppe Plumes, Marsh Reeds & Moorland Heather!
         if ((inPontic && bio < 118) || (inPuszta && bio < 145) || (inIberiaDry && bio < 92)) {
           if (rand() <= 0.40) {
@@ -4591,7 +4630,7 @@ function buildForestInstances(
             scale = (0.64 + rand() * 0.38) * edgeTaper;
           }
         } else if (inMed && bio < 96 && rand() <= 0.20) {
-          species = rand() < 0.48 ? 3.0 : 6.0; // Sparse Mediterranean olive/cypress & dry grass
+          species = clearForTree && rand() < 0.48 ? 3.0 : 6.0; // Sparse Mediterranean olive/cypress (clear of roads) & dry grass
           scale = (0.64 + rand() * 0.34) * edgeTaper;
         } else if (bio >= 42 && bio < 102 && lat < 60.0) {
           // Organic clustered Temperate Meadow Tall Grass tufts across fertile open European pastures
@@ -5322,14 +5361,26 @@ export class WebGLGlobe {
     gl.bufferData(gl.ARRAY_BUFFER, quadArr, gl.DYNAMIC_DRAW);
   }
 
-  private rebuildRoadMesh(): void {
+  private buildCurrentRiverSdf(): PolylineSdfGrid {
+    const riverInputs: SdfPolylineInput[] = this.lastRivers.map((rv) => ({
+      points: rv.points,
+      baseHalfWidthRad: rv.tier === 3 ? 0.00058 : rv.tier === 2 ? 0.00040 : 0.00026,
+      widths: rv.widths,
+      taperHeadwater: true,
+    }));
+    return new PolylineSdfGrid(riverInputs, 0.34);
+  }
+
+  private rebuildRoadMesh(riverSdf?: PolylineSdfGrid | null): SdfPolylineInput[] {
     const cityStreets = buildCityStreetPolylines(this.lastCitySeeds);
     const allRoads = cityStreets.length > 0 ? [...this.lastRoads, ...cityStreets] : this.lastRoads;
-    const built = buildRoadRibbonMesh(allRoads, this.europeTerrainData, this.isInsideLakeFn);
+    const rSdf = riverSdf ?? this.buildCurrentRiverSdf();
+    const built = buildRoadRibbonMesh(allRoads, this.europeTerrainData, this.isInsideLakeFn, rSdf);
     this.roadVertCount = built.vertCount;
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.roadVbo);
     gl.bufferData(gl.ARRAY_BUFFER, built.data, gl.DYNAMIC_DRAW);
+    return built.smoothedInputs;
   }
 
   /** Uploads native 3D ground-draped animated flowing rivers & braids (Pass 2.2, under roads & cities). */
@@ -5340,8 +5391,11 @@ export class WebGLGlobe {
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.riverVbo);
     gl.bufferData(gl.ARRAY_BUFFER, built.data, gl.DYNAMIC_DRAW);
+    // Re-evaluate all road river-crossing bridges & tree/city clearances whenever rivers load!
+    const rSdf = this.buildCurrentRiverSdf();
+    const smoothedRoadInputs = this.lastRoads.length > 0 ? this.rebuildRoadMesh(rSdf) : null;
     if (this.lastCitySeeds.length > 0) {
-      this.rebuildCityAndRoadsideInstances(true);
+      this.rebuildCityAndRoadsideInstances(true, rSdf, smoothedRoadInputs);
     }
   }
 
@@ -5351,8 +5405,9 @@ export class WebGLGlobe {
    */
   setRoadNetwork(roads: readonly GroundRoadPolyline[]): void {
     this.lastRoads = roads;
-    this.rebuildRoadMesh();
-    this.rebuildCityAndRoadsideInstances(true);
+    const rSdf = this.buildCurrentRiverSdf();
+    const smoothedRoadInputs = this.rebuildRoadMesh(rSdf);
+    this.rebuildCityAndRoadsideInstances(true, rSdf, smoothedRoadInputs);
   }
 
   /**
@@ -5362,8 +5417,9 @@ export class WebGLGlobe {
   setCitySettlements(seeds: readonly CityMeshSeed[], eraYear = 1667): void {
     this.lastCitySeeds = seeds;
     this.lastEraYear = eraYear;
-    this.rebuildRoadMesh();
-    this.rebuildCityAndRoadsideInstances(true);
+    const rSdf = this.buildCurrentRiverSdf();
+    const smoothedRoadInputs = this.rebuildRoadMesh(rSdf);
+    this.rebuildCityAndRoadsideInstances(true, rSdf, smoothedRoadInputs);
   }
 
   /** Registers outer sub-provinces (locations) so 3D farms, barns, mines & sawmills render on the map (0 extra draw calls). */
@@ -5374,26 +5430,26 @@ export class WebGLGlobe {
 
   /**
    * Executes the unified 5-stage Houdini SOP Procedural World Pipeline:
-   *  1. River & Road Polyline SDFs
+   *  1. River & Exact Chaikin-Smoothed Road Polyline SDFs
    *  2. Global City Point-Relaxation, Riverbank Nudging & Fortress Wall Ring Registration
    *  3. Non-Overlapping Intramural & Extramural City Architecture
    *  4. Roadside Suburbs, Villages & Sub-Province Estates sharing the same Occupancy + SDFs
    *  5. Seamless 3D Forest Scatter carved cleanly around cities, walls, roads, and rivers
    */
-  private rebuildCityAndRoadsideInstances(rebuildForests = false): void {
-    const riverInputs: SdfPolylineInput[] = this.lastRivers.map((rv) => ({
-      points: rv.points,
-      baseHalfWidthRad: rv.tier === 3 ? 0.00058 : rv.tier === 2 ? 0.00040 : 0.00026,
-      widths: rv.widths,
-      taperHeadwater: true,
-    }));
+  private rebuildCityAndRoadsideInstances(
+    rebuildForests = false,
+    precomputedRiverSdf?: PolylineSdfGrid | null,
+    precomputedSmoothedRoads?: SdfPolylineInput[] | null,
+  ): void {
+    const riverSdf = precomputedRiverSdf ?? this.buildCurrentRiverSdf();
     const roadHalfWidths: readonly number[] = [0.00040, 0.00038, 0.00046, 0.00050];
-    const roadInputs: SdfPolylineInput[] = this.lastRoads.map((rd) => ({
-      points: rd.points,
-      baseHalfWidthRad: roadHalfWidths[rd.tier] ?? 0.00044,
-    }));
+    const roadInputs: SdfPolylineInput[] =
+      precomputedSmoothedRoads ??
+      this.lastRoads.map((rd) => ({
+        points: smoothRoadPolyline(rd.points, 3),
+        baseHalfWidthRad: roadHalfWidths[rd.tier] ?? 0.00044,
+      }));
 
-    const riverSdf = new PolylineSdfGrid(riverInputs, 0.34);
     const roadSdf = new PolylineSdfGrid(roadInputs, 0.34);
     const occupancy = new SpatialOccupancyGrid(0.26);
 

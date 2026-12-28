@@ -21,6 +21,31 @@ export interface SdfPolylineInput {
   taperHeadwater?: boolean;
 }
 
+/**
+ * Shared endpoint-preserving 3-pass Chaikin corner smoothing used identically by
+ * WebGL road mesh generation AND the Road SDF mask so tree/building avoidance matches
+ * the rendered curved road ribbons 1:1 with zero drift!
+ */
+export function smoothRoadPolyline(
+  points: ReadonlyArray<readonly [number, number]>,
+  passes = 3,
+): Array<[number, number]> {
+  let pts: Array<[number, number]> = points.map((p) => [p[0], p[1]]);
+  if (pts.length < 3 || passes <= 0) return pts;
+  for (let pass = 0; pass < passes; pass++) {
+    const next: Array<[number, number]> = [pts[0]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      next.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25]);
+      next.push([a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
+    }
+    next.push(pts[pts.length - 1]);
+    pts = next;
+  }
+  return pts;
+}
+
 interface SdfSegment {
   ax: number;
   ay: number;

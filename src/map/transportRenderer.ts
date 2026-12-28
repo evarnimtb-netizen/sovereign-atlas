@@ -1475,51 +1475,9 @@ export class TransportRenderer {
       ctx.restore();
     }
 
-    // 3. Subtle Integrated Stone Arch & Iron Truss River Bridges (!lensActive)
-    //    - Iron railway viaducts gently appear from zoomRatio >= 4.2 (fade 4.2 -> 6.2)
-    //    - Historic stone road bridges wait until Stage 3 close-up zoomRatio >= 6.5 (fade 6.5 -> 8.5)
-    if (!lensActive && (zoomRatio >= 6.5 || (zoomRatio >= 4.2 && this.railBridges.length > 0))) {
-      const baseScale = Math.max(0.75, Math.min(1.65, 0.55 + zoomRatio * 0.09));
-      const scale = baseScale * 0.54;
-
-      if (zoomRatio >= 6.5 && this.roadBridges.length > 0) {
-        const roadFade = Math.min(1, (zoomRatio - 6.5) / 2.0);
-        ctx.save();
-        ctx.globalAlpha = 0.74 * roadFade;
-        this.drawBridgeList(
-          ctx,
-          this.roadBridges,
-          projection,
-          camX,
-          camY,
-          camZ,
-          viewChordLimit,
-          width,
-          height,
-          scale,
-        );
-        ctx.restore();
-      }
-
-      if (zoomRatio >= 4.2 && this.railBridges.length > 0) {
-        const railFade = Math.min(1, (zoomRatio - 4.2) / 2.0);
-        ctx.save();
-        ctx.globalAlpha = 0.74 * railFade;
-        this.drawBridgeList(
-          ctx,
-          this.railBridges,
-          projection,
-          camX,
-          camY,
-          camZ,
-          viewChordLimit,
-          width,
-          height,
-          scale,
-        );
-        ctx.restore();
-      }
-    }
+    // 3. 2D Canvas bridge stickers removed — all road & rail river bridges now render natively
+    //    as continuous 3D WebGL2 stone-arch & iron-truss bridge decks in Pass 2.5 directly on
+    //    the exact Chaikin-smoothed road ribbons where they cross any river (Tier 1, 2, or 3).
 
     // 4. Animated Articulated Miniature Trains with Steam Puffs (zoomRatio >= 2.2 && !lensActive)
     if (this.rails.length > 0 && zoomRatio >= 2.2 && !lensActive) {
@@ -1644,114 +1602,6 @@ export class TransportRenderer {
         }
       }
 
-      ctx.restore();
-    }
-  }
-
-  private drawBridgeList(
-    ctx: CanvasRenderingContext2D,
-    list: readonly ProceduralBridge[],
-    projection: GeoProjection,
-    camX: number,
-    camY: number,
-    camZ: number,
-    viewChordLimit: number,
-    width: number,
-    height: number,
-    scale: number,
-  ): void {
-    const ll = this.lonLatScratch;
-    const limit2 = (viewChordLimit + 0.02) * (viewChordLimit + 0.02);
-    const useCone = viewChordLimit < 1.35;
-    for (let i = 0; i < list.length; i++) {
-      const b = list[i];
-      const dot = b.vec3[0] * camX + b.vec3[1] * camY + b.vec3[2] * camZ;
-      if (dot <= 0.08) continue;
-      if (useCone) {
-        const dx = b.vec3[0] - camX;
-        const dy = b.vec3[1] - camY;
-        const dz = b.vec3[2] - camZ;
-        if (dx * dx + dy * dy + dz * dz > limit2) continue;
-      }
-      let px: number;
-      let py: number;
-      let tanX: number;
-      let tanY: number;
-      if (this.fastOrtho) {
-        const bBoost = b.elevFactor * this.reliefAmp;
-        px = this.fastProjectX(b.vec3[0], b.vec3[1], b.vec3[2], bBoost);
-        py = this.fastProjectY(b.vec3[0], b.vec3[1], b.vec3[2], bBoost);
-        if (px < -20 || py < -20 || px > width + 20 || py > height + 20) continue;
-        const tv = b.riverTanVec3;
-        const tBoost = b.riverTanElevFactor * this.reliefAmp;
-        tanX = this.fastProjectX(tv[0], tv[1], tv[2], tBoost);
-        tanY = this.fastProjectY(tv[0], tv[1], tv[2], tBoost);
-      } else {
-        ll[0] = b.lon;
-        ll[1] = b.lat;
-        const pt = projection(ll);
-        if (!pt) continue;
-        px = pt[0];
-        py = pt[1];
-        if (px < -20 || py < -20 || px > width + 20 || py > height + 20) continue;
-        ll[0] = b.riverTanLon;
-        ll[1] = b.riverTanLat;
-        const ptTan = projection(ll);
-        tanX = ptTan ? ptTan[0] : px + 1;
-        tanY = ptTan ? ptTan[1] : py;
-      }
-
-      const riverScreenAngle = Math.atan2(tanY - py, tanX - px);
-      const bridgeAngle = riverScreenAngle + Math.PI * 0.5;
-      const isIron = b.kind === 'iron' || this.techLevel >= 4;
-
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.rotate(bridgeAngle);
-      ctx.scale(scale, scale);
-
-      if (isIron) {
-        // Muted Iron Truss Railway Viaduct (aged iron & bronze)
-        ctx.fillStyle = 'rgba(18, 28, 34, 0.28)';
-        ctx.fillRect(-5.6, 1.2, 11.2, 2.2);
-        ctx.fillStyle = '#7a6e5c';
-        ctx.fillRect(-6.5, -2.2, 1.8, 4.4);
-        ctx.fillRect(4.7, -2.2, 1.8, 4.4);
-        ctx.fillStyle = '#3f4348';
-        ctx.fillRect(-5.2, -1.7, 10.4, 3.4);
-        ctx.strokeStyle = '#807666';
-        ctx.lineWidth = 0.6;
-        ctx.beginPath();
-        ctx.moveTo(-4.8, -1.35);
-        ctx.lineTo(4.8, -1.35);
-        ctx.moveTo(-4.8, 1.35);
-        ctx.lineTo(4.8, 1.35);
-        ctx.moveTo(-4.3, -1.35);
-        ctx.lineTo(-1.4, 1.35);
-        ctx.lineTo(1.4, -1.35);
-        ctx.lineTo(4.3, 1.35);
-        ctx.stroke();
-      } else {
-        // Subtle Hand-Drawn Weathered Stone Multi-Arch Bridge
-        ctx.fillStyle = 'rgba(18, 28, 34, 0.28)';
-        ctx.fillRect(-5.0, 1.3, 10.0, 2.1);
-        ctx.fillStyle = '#5a4e40';
-        ctx.beginPath();
-        ctx.arc(-2.5, 1.75, 1.05, Math.PI, 0);
-        ctx.arc(0, 1.75, 1.05, Math.PI, 0);
-        ctx.arc(2.5, 1.75, 1.05, Math.PI, 0);
-        ctx.fill();
-        ctx.fillStyle = '#8c7e68';
-        ctx.fillRect(-5.2, -1.5, 10.4, 3.0);
-        ctx.strokeStyle = '#473d33';
-        ctx.lineWidth = 0.8;
-        ctx.beginPath();
-        ctx.moveTo(-5.2, -1.5);
-        ctx.lineTo(5.2, -1.5);
-        ctx.moveTo(-5.2, 1.5);
-        ctx.lineTo(5.2, 1.5);
-        ctx.stroke();
-      }
       ctx.restore();
     }
   }
