@@ -950,9 +950,11 @@ void main() {
       (uEuropeBounds.w - vLonLatDeg.y) / (uEuropeBounds.w - uEuropeBounds.z)
     ), 0.0, 1.0);
 
-    // Organic coastline softening: smoothly feather angular EGM3 polygon overhang triangles against smooth Float64 ETM1 sea!
+    // Organic coastline softening with multi-frequency shoreline warp (ZERO 8-bit texel stair-steps even at 135x zoom!)
     float rawCoastH = texture(uEuropeTerrainTex, uv).r;
-    coastAlpha = smoothstep(uEuropeSeaNorm - 0.015, uEuropeSeaNorm + 0.001, rawCoastH);
+    float coastWarp = (vNoise(geoKm * 34.0) - 0.5) * 0.011
+                    + (vNoise(geoKm * 92.0 + vec2(11.3, 4.7)) - 0.5) * 0.0055;
+    coastAlpha = smoothstep(uEuropeSeaNorm - 0.005, uEuropeSeaNorm + 0.005, rawCoastH + coastWarp);
     if (coastAlpha < 0.02) discard;
 
     vec4 td = sampleFastLandTerrain(uEuropeTerrainTex, uv, uEuropeSeaNorm);
@@ -1436,6 +1438,7 @@ uniform float uEuropeSeaNorm;
 uniform float uHasEuropeTerrain;
 
 out vec4 vRiverUv;
+out vec2 vLonLatDeg;
 out float vCamZ;
 out float vShade;
 out float vSnowT;
@@ -1446,10 +1449,10 @@ void main() {
   vec3 pos = aPos;
   float shade = 0.94;
   float snowT = 0.0;
+  float lonDeg = atan(aPos.y, aPos.x) * 57.2957795;
+  float latDeg = asin(clamp(aPos.z, -1.0, 1.0)) * 57.2957795;
 
   if (uHasEuropeTerrain > 0.5) {
-    float lonDeg = atan(aPos.y, aPos.x) * 57.2957795;
-    float latDeg = asin(clamp(aPos.z, -1.0, 1.0)) * 57.2957795;
     vec2 uv = clamp(vec2(
       (lonDeg - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
       (uEuropeBounds.w - latDeg) / (uEuropeBounds.w - uEuropeBounds.z)
@@ -1478,6 +1481,7 @@ void main() {
   gl_Position = projectDiorama(pos, 0.00032, cz, persp);
   vCamZ = cz;
   vRiverUv = aRiverUv;
+  vLonLatDeg = vec2(lonDeg, latDeg);
   vShade = shade;
   vSnowT = snowT;
 }
@@ -1486,6 +1490,7 @@ void main() {
 const RIVER_FS = `#version 300 es
 precision highp float;
 in vec4 vRiverUv;
+in vec2 vLonLatDeg;
 in float vCamZ;
 in float vShade;
 in float vSnowT;
@@ -1495,6 +1500,10 @@ uniform float uZoomRatio;
 uniform int uMapStyle;
 uniform float uAnimTime;
 uniform float uDayNightPhase;
+uniform sampler2D uEuropeTerrainTex;
+uniform vec4 uEuropeBounds;
+uniform float uEuropeSeaNorm;
+uniform float uHasEuropeTerrain;
 
 ${ATMO_GRADE_GLSL}
 
@@ -1513,9 +1522,14 @@ float rNoise(vec2 p) {
   );
 }
 
+float rFbm(vec2 p) {
+  return rNoise(p) * 0.62 + rNoise(p * 2.13 + vec2(7.3, 13.1)) * 0.38;
+}
+
 void main() {
   if (vCamZ < 0.03) discard;
-  float r = abs(vRiverUv.x);
+  float signedAcross = vRiverUv.x;
+  float r = abs(signedAcross);
   float al = vRiverUv.y;
   float tier = vRiverUv.z;
   float tAlong = vRiverUv.w;
@@ -1526,49 +1540,86 @@ void main() {
     : (tier > 1.5 ? smoothstep(2.0, 3.4, uZoomRatio) : smoothstep(3.8, 5.4, uZoomRatio));
   if (zoomFade < 0.01) discard;
 
-  // Smooth feathered headwater taper + clean estuary mouth dissolve before sea overshoot (no cyan arrow tips!)
-  float headFade = smoothstep(0.0, 0.065, tAlong);
-  float tailFade = 1.0 - smoothstep(0.86, 0.995, tAlong) * 0.92;
-  float endMask = headFade * tailFade;
+  vec2 geoKm = vec2(vLonLatDeg.x * cos(vLonLatDeg.y * 0.01745329), vLonLatDeg.y);
+
+  // Seamless ocean-mouth dissolve sampled directly against ETM1 terrain height (ZERO river stubs or mud banks in the ocean!)
+  float landMask = 1.0;
+  float bankLandMask = 1.0;
+  float coastMix = 0.0;
+  if (uHasEuropeTerrain > 0.5) {
+    vec2 uv = clamp(vec2(
+      (vLonLatDeg.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
+      (uEuropeBounds.w - vLonLatDeg.y) / (uEuropeBounds.w - uEuropeBounds.z)
+    ), 0.0, 1.0);
+    float rawH = texture(uEuropeTerrainTex, uv).r;
+    float coastWarp = (rNoise(geoKm * 34.0) - 0.5) * 0.011
+                    + (rNoise(geoKm * 92.0 + vec2(11.3, 4.7)) - 0.5) * 0.0055;
+    float hEff = rawH + coastWarp;
+    landMask = smoothstep(uEuropeSeaNorm - 0.004, uEuropeSeaNorm + 0.012, hEff);
+    if (landMask < 0.01) discard;
+    bankLandMask = smoothstep(uEuropeSeaNorm + 0.004, uEuropeSeaNorm + 0.024, hEff);
+    coastMix = 1.0 - smoothstep(uEuropeSeaNorm, uEuropeSeaNorm + 0.028, hEff);
+  }
+
+  // Smooth feathered headwater spring & gentle confluence tail (no harsh square cutoff)
+  float headFade = smoothstep(0.0, 0.055, tAlong);
+  float tailFade = 1.0 - smoothstep(0.93, 1.0, tAlong) * 0.72;
+  float endMask = headFade * tailFade * landMask;
   if (endMask < 0.01) discard;
 
-  // Organic meandering shoreline perturbation so riverbanks never look razor-straight
-  float shoreWob = (rNoise(vec2(al * 1.4, tier * 3.7)) - 0.5) * 0.14;
-  float rEff = r + shoreWob * smoothstep(0.25, 0.95, r);
+  // Asymmetric world-space organic riverbank contour (breaks straight ribbon edges cleanly!)
+  float bankWob = (rFbm(geoKm * 32.0 + vec2(signedAcross * 1.4, al * 0.35)) - 0.5) * 0.22;
+  float rEff = r + bankWob * smoothstep(0.22, 0.92, r);
 
-  // Flowing downstream 2-layer water ripples & cross-caustics
-  float flow = uAnimTime * (0.85 + 0.25 * tier);
-  float rip1 = rNoise(vec2(r * 5.2, al * 2.4 - flow));
-  float rip2 = rNoise(vec2(r * 9.5 + 3.7, al * 4.8 - flow * 1.45));
-  float wave = rip1 * 0.58 + rip2 * 0.42;
-  float glint = pow(clamp(wave, 0.0, 1.0), 4.6) * smoothstep(0.66, 0.08, rEff) * smoothstep(2.4, 8.0, uZoomRatio);
+  // Asymmetric 2-layer flowing water surface normal synthesis (ZERO mirror-symmetric center zipper!)
+  float flow = uAnimTime * (0.42 + 0.14 * tier);
+  vec2 wPos = vec2(signedAcross * 2.1 + geoKm.x * 14.0, al * 1.35 - flow);
+  vec2 wWarp = vec2(rNoise(wPos * 0.65 + vec2(3.1, 8.4)), rNoise(wPos * 0.65 + vec2(19.2, 4.7))) * 0.55;
+  vec2 wP = wPos + wWarp;
+  float w0 = rFbm(wP * 1.35);
+  float wx = rFbm((wP + vec2(0.14, 0.0)) * 1.35);
+  float wy = rFbm((wP + vec2(0.0, 0.14)) * 1.35);
+  vec3 waterNrm = normalize(vec3((w0 - wx) * 2.4, (w0 - wy) * 2.4, 1.0));
 
-  // Recessed carved river channel matching maritime slate-teal palette (ZERO bright cyan masking tape!)
-  vec3 deepWater = vec3(0.07, 0.19, 0.27);
-  vec3 midWater = vec3(0.13, 0.31, 0.38);
-  vec3 sunlitWater = vec3(0.32, 0.52, 0.58);
-  float centerT = 1.0 - smoothstep(0.0, 0.64, rEff);
-  vec3 waterCol = mix(deepWater, midWater, 0.32 + 0.68 * centerT);
-  waterCol = mix(waterCol, sunlitWater, wave * 0.36 * centerT);
-  // Subtle shoreline ripple foam along recessed banks
-  float foam = smoothstep(0.47, 0.60, rEff) * (1.0 - smoothstep(0.60, 0.72, rEff)) * (0.45 + 0.55 * rip2);
-  waterCol = mix(waterCol, vec3(0.76, 0.84, 0.86), foam * 0.38);
-  // Sparkling sunlit Fresnel glints flowing downstream
-  waterCol += vec3(0.95, 0.94, 0.88) * glint * 0.58 * (1.0 - 0.55 * uDayNightPhase);
+  vec3 sunDir = normalize(vec3(-0.62, 0.56, 0.55));
+  vec3 halfVec = normalize(sunDir + vec3(0.0, -0.35, 0.94));
+  float spec = pow(max(dot(waterNrm, halfVec), 0.0), 42.0)
+             * smoothstep(0.68, 0.12, rEff)
+             * smoothstep(2.2, 8.0, uZoomRatio)
+             * (1.0 - 0.55 * uDayNightPhase);
+  float fresnel = pow(1.0 - clamp(waterNrm.z, 0.0, 1.0), 2.2) * 0.26;
 
-  // Dark damp riparian bank-erosion AO carving the river cleanly into the valley floor
-  vec3 lowlandBank = vec3(0.14, 0.21, 0.12);
-  vec3 alpineBank = mix(vec3(0.28, 0.30, 0.34), vec3(0.64, 0.72, 0.82), vSnowT * 0.60);
+  // Unified ocean-matched maritime palette (cSlope deep center -> cShelf mid -> cShoal shallow water!)
+  vec3 cDeep  = vec3(0.088, 0.212, 0.292);
+  vec3 cMid   = vec3(0.145, 0.318, 0.386);
+  vec3 cShoal = vec3(0.245, 0.448, 0.472);
+  float depthT = clamp(1.0 - smoothstep(0.0, 0.70, rEff), 0.0, 1.0);
+  vec3 waterCol = mix(cShoal, mix(cMid, cDeep, depthT * 0.78), smoothstep(0.08, 0.85, depthT));
+  // Blend seamlessly into exact coastal ocean shoal tint right at the estuary mouth
+  waterCol = mix(waterCol, mix(cMid, cShoal, 0.55), coastMix * 0.72);
+  // Subtle organic ripple sheen + sky Fresnel + calm sunlit water glint
+  waterCol += vec3(0.10, 0.15, 0.17) * (w0 - 0.5) * 0.55 * depthT;
+  waterCol = mix(waterCol, vec3(0.46, 0.62, 0.70), fresnel * (1.0 - 0.4 * uDayNightPhase));
+  waterCol += vec3(0.95, 0.94, 0.88) * spec * 0.52;
+
+  // Delicate shoreline water-edge foam (fades out softly at ocean mouth)
+  float foam = smoothstep(0.54, 0.66, rEff) * (1.0 - smoothstep(0.66, 0.76, rEff)) * smoothstep(0.45, 0.82, w0);
+  waterCol = mix(waterCol, vec3(0.74, 0.84, 0.86), foam * 0.22 * bankLandMask);
+
+  // Soft, natural damp sandy/mossy riparian verge (NO harsh dark brown mud outline!)
+  vec3 lowlandBank = vec3(0.32, 0.37, 0.26);
+  vec3 alpineBank = mix(vec3(0.38, 0.40, 0.42), vec3(0.72, 0.78, 0.84), vSnowT * 0.55);
   vec3 bankCol = mix(lowlandBank, alpineBank, vSnowT);
-  float inWater = 1.0 - smoothstep(0.54, 0.66, rEff);
-  vec3 col = mix(bankCol, waterCol, inWater) * vShade;
+  float inWater = 1.0 - smoothstep(0.56, 0.74, rEff);
+  vec3 col = mix(bankCol, waterCol, inWater) * mix(0.84, 1.06, vShade);
 
   col *= 0.88 + 0.12 * pow(clamp(vCamZ, 0.0, 1.0), 0.5);
   col = applyAtmosphere(col, uDayNightPhase, 1.0);
   col = applyAcesGrade(col);
 
-  float bankAlpha = (1.0 - smoothstep(0.62, 0.98, rEff)) * 0.68;
-  float waterAlpha = inWater * 0.96;
+  // Feathered translucent water shoreline + ultra-subtle riparian blend strictly on inland terrain
+  float bankAlpha = (1.0 - smoothstep(0.68, 0.98, rEff)) * 0.34 * bankLandMask;
+  float waterAlpha = inWater * 0.94;
   float modeMult = (uMapStyle == 2 || uMapStyle == 3) ? 0.36 : 1.0;
   float finalAlpha = max(bankAlpha, waterAlpha) * zoomFade * endMask * modeMult;
   if (finalAlpha < 0.01) discard;
@@ -3355,7 +3406,27 @@ function buildRiverRibbonMesh(
 
   for (let ri = 0; ri < ordered.length; ri++) {
     const rv = ordered[ri];
-    const pts = rv.points;
+    if (rv.points.length < 2) continue;
+
+    // 1. Apply 2-pass Chaikin corner smoothing + fine curvature subdivision so rivers NEVER look polygonal at 135x zoom!
+    const smoothPts = smoothRoadPolyline(rv.points, 2);
+    const pts: Array<[number, number]> = [];
+    for (let i = 0; i < smoothPts.length; i++) {
+      const cur = smoothPts[i];
+      if (i > 0) {
+        const prev = smoothPts[i - 1];
+        const dLon = cur[0] - prev[0];
+        const dLat = cur[1] - prev[1];
+        const degLen = Math.hypot(dLon, dLat);
+        if (degLen < 1e-5) continue;
+        const subs = Math.max(1, Math.min(8, Math.ceil(degLen / 0.022)));
+        for (let s = 1; s < subs; s++) {
+          const f = s / subs;
+          pts.push([prev[0] + dLon * f, prev[1] + dLat * f]);
+        }
+      }
+      pts.push([cur[0], cur[1]]);
+    }
     const n = pts.length;
     if (n < 2) continue;
 
@@ -3369,25 +3440,62 @@ function buildRiverRibbonMesh(
       }
     }
 
-    const baseHalfW = rv.tier === 3 ? 0.00058 : rv.tier === 2 ? 0.00040 : 0.00026;
+    const baseHalfW = rv.tier === 3 ? 0.00054 : rv.tier === 2 ? 0.00038 : 0.00024;
     const leftEdge: Array<[number, number, number]> = new Array(n);
     const rightEdge: Array<[number, number, number]> = new Array(n);
     const tArr = new Float32Array(n);
+    const srcWLen = rv.widths.length;
 
     for (let i = 0; i < n; i++) {
       const t = i / (n - 1);
       tArr[i] = t;
-      const profileW = rv.widths[i] ?? 1.0;
-      // Natural hydrological widening: delicate spring headwater -> broad navigable lower valley -> flared mouth
-      const hydroTaper = 0.28 + 0.72 * Math.pow(t, 0.65);
-      const halfW = baseHalfW * profileW * hydroTaper;
+      // Smoothly interpolate authored width profile onto the subdivided smooth curve
+      let profileW = 1.0;
+      if (srcWLen >= 2) {
+        const wf = t * (srcWLen - 1);
+        const wi = Math.min(srcWLen - 2, Math.floor(wf));
+        const frac = wf - wi;
+        profileW = (rv.widths[wi] ?? 1.0) * (1 - frac) + (rv.widths[wi + 1] ?? 1.0) * frac;
+      } else if (srcWLen === 1) {
+        profileW = rv.widths[0] ?? 1.0;
+      }
+
+      // Natural hydrological widening: delicate spring headwater -> broad lower valley -> gentle estuary flare at sea mouth
+      const hydroTaper = 0.26 + 0.74 * Math.pow(t, 0.65);
+      const estSpan = Math.max(0.06, 1.0 - rv.estuaryStartT);
+      const estT = rv.isSeaMouth ? Math.max(0, Math.min(1, (t - rv.estuaryStartT) / estSpan)) : 0;
+      const estuaryFlare = rv.isSeaMouth ? 1.0 + 0.68 * estT * estT : 1.0;
+      let halfW = baseHalfW * profileW * hydroTaper * estuaryFlare;
 
       const p = sph[i];
       const pPrev = sph[Math.max(0, i - 1)];
       const pNext = sph[Math.min(n - 1, i + 1)];
-      let tx = pNext[0] - pPrev[0];
-      let ty = pNext[1] - pPrev[1];
-      let tz = pNext[2] - pPrev[2];
+
+      // Anti-bowtie guard on tight river bends: prevent inside ribbon edges from crossing over!
+      const dPrev = i > 0 ? Math.hypot(p[0] - pPrev[0], p[1] - pPrev[1], p[2] - pPrev[2]) : 1.0;
+      const dNext = i < n - 1 ? Math.hypot(pNext[0] - p[0], pNext[1] - p[1], pNext[2] - p[2]) : 1.0;
+      if (i > 0 && i < n - 1 && dPrev > 1e-7 && dNext > 1e-7) {
+        const v1x = (p[0] - pPrev[0]) / dPrev, v1y = (p[1] - pPrev[1]) / dPrev, v1z = (p[2] - pPrev[2]) / dPrev;
+        const v2x = (pNext[0] - p[0]) / dNext, v2y = (pNext[1] - p[1]) / dNext, v2z = (pNext[2] - p[2]) / dNext;
+        const turnCos = v1x * v2x + v1y * v2y + v1z * v2z;
+        if (turnCos < 0.75) {
+          const minSeg = Math.min(dPrev, dNext);
+          halfW = Math.min(halfW, Math.max(0.00014, minSeg * 0.55));
+        }
+      }
+
+      // Normalized unit-sum tangent so uneven spacing never skews the ribbon cross-section
+      let tx = 0, ty = 0, tz = 0;
+      if (i > 0 && dPrev > 1e-7) {
+        tx += (p[0] - pPrev[0]) / dPrev;
+        ty += (p[1] - pPrev[1]) / dPrev;
+        tz += (p[2] - pPrev[2]) / dPrev;
+      }
+      if (i < n - 1 && dNext > 1e-7) {
+        tx += (pNext[0] - p[0]) / dNext;
+        ty += (pNext[1] - p[1]) / dNext;
+        tz += (pNext[2] - p[2]) / dNext;
+      }
       const dotTP = tx * p[0] + ty * p[1] + tz * p[2];
       tx -= dotTP * p[0]; ty -= dotTP * p[1]; tz -= dotTP * p[2];
       const tLen = Math.hypot(tx, ty, tz) || 1;
@@ -4111,10 +4219,11 @@ function buildCityInstances(
       }
     }
 
-    // 5) Coastal Harbor Structures (Proportional Stone Quay Pier + Lighthouse + Waterfront Merchant Warehouse along seaAngle!)
+    // 5) Coastal Harbor Structures (Proportional Stone Quay Pier + Lighthouse ONLY on true open sea shorelines — NEVER on dry land or tiny inland lakes!)
     if (s.isCoastal) {
       let pierStartE = 0;
       let pierStartN = 0;
+      let hitShoreWater = false;
       for (let st = 1; st <= 7; st++) {
         const dist = clusterScale * (0.38 + st * 0.18);
         const tLon = originLon + seaCos * dist * radToDegLon;
@@ -4122,6 +4231,7 @@ function buildCityInstances(
         if (!sampleIsDry(tLon, tLat)) {
           pierStartE = seaCos * (dist - clusterScale * 0.06);
           pierStartN = seaSin * (dist - clusterScale * 0.06);
+          hitShoreWater = true;
           break;
         }
         pierStartE = seaCos * dist;
@@ -4133,15 +4243,18 @@ function buildCityInstances(
       const qlat = originLat + (pierStartN + seaSin * pierLen * 0.30) * radToDegLat;
       const lhLon = originLon + (pierStartE + seaCos * pierLen * 0.80) * radToDegLon;
       const lhLat = originLat + (pierStartN + seaSin * pierLen * 0.80) * radToDegLat;
-      const farSeaLon = originLon + (pierStartE + seaCos * (pierLen * 2.4)) * radToDegLon;
-      const farSeaLat = originLat + (pierStartN + seaSin * (pierLen * 2.4)) * radToDegLat;
-      const inInlandLake =
-        Boolean(isInsideLakeFn) &&
-        (isInsideLakeFn!(qlon, qlat) ||
-          isInsideLakeFn!(lhLon, lhLat) ||
-          isInsideLakeFn!(farSeaLon, farSeaLat));
+      // Verify true open sea extent (0.22 deg & 0.36 deg seaward) so tiny inland ponds (e.g. Schweriner See, Muritz) NEVER get ocean lighthouses!
+      const openSea1Lon = originLon + seaCos * 0.0038 * radToDegLon;
+      const openSea1Lat = originLat + seaSin * 0.0038 * radToDegLat;
+      const openSea2Lon = originLon + seaCos * 0.0062 * radToDegLon;
+      const openSea2Lat = originLat + seaSin * 0.0062 * radToDegLat;
+      const isTrueOpenSea =
+        hitShoreWater &&
+        !sampleIsDry(openSea1Lon, openSea1Lat) &&
+        !sampleIsDry(openSea2Lon, openSea2Lat) &&
+        !(isInsideLakeFn && (isInsideLakeFn(qlon, qlat) || isInsideLakeFn(lhLon, lhLat) || isInsideLakeFn(openSea1Lon, openSea1Lat)));
 
-      if (!inInlandLake) {
+      if (isTrueOpenSea) {
         occ.addDisk(qlon, qlat, pierLen * 0.62, 'harbor');
         emitRaw(
           qlon,
@@ -6292,13 +6405,15 @@ export class WebGLGlobe {
       gl.drawArrays(gl.TRIANGLES, 0, this.stateInternalQuadVertCount);
     }
 
-    // 4d. Soft warm slate-sepia Europe coastlines (melts naturally into sandy bevel & turquoise shallows!)
-    if (this.coastBorderQuadVertCount > 0) {
-      const coastHalfW = Math.max(0.92, Math.min(1.22, 0.86 + p.zoomRatio * 0.045));
+    // 4d. Cartographic Europe coastline stroke at Far/Regional zoom ONLY — fades completely to 0 past 5.0x
+    //     so close-up diorama beaches show organic ETM1 sand & turquoise shallows with ZERO detached wire lines in the sea!
+    const coastWireAlpha = 0.34 * (1.0 - Math.max(0, Math.min(1, (p.zoomRatio - 2.4) / 2.6)));
+    if (coastWireAlpha > 0.01 && this.coastBorderQuadVertCount > 0) {
+      const coastHalfW = Math.max(0.88, Math.min(1.12, 0.84 + p.zoomRatio * 0.04));
       gl.uniform1f(this.thickProg.uniforms.uUseRibbonColor, 0.0);
       gl.uniform1f(this.thickProg.uniforms.uDepthBias, 0.0021);
       gl.uniform1f(this.thickProg.uniforms.uHalfWidthPx, coastHalfW);
-      gl.uniform4f(this.thickProg.uniforms.uColor, 0.16, 0.14, 0.11, 0.38);
+      gl.uniform4f(this.thickProg.uniforms.uColor, 0.16, 0.14, 0.11, coastWireAlpha);
       gl.bindVertexArray(this.coastBorderQuadVao);
       gl.drawArrays(gl.TRIANGLES, 0, this.coastBorderQuadVertCount);
     }
