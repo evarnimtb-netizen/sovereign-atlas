@@ -303,6 +303,16 @@ let lensOverlayCallback:
   | null = null;
 let flyToStateCallback: ((stateId: number, zoomScale?: number) => void) | null = null;
 let railEdgesCallback: ((edges: Float32Array | null) => void) | null = null;
+
+function railEdgesEqual(a: Float32Array | null, b: Float32Array | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
 let bookmarkCallback: ((bookmark: BookmarkId) => void) | null = null;
 
 function emit() {
@@ -490,16 +500,17 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
       lastTickWeeks = msg.clock.totalWeeks;
 
       const rails = msg.railEdges ?? msg.mapBuffers.railEdges ?? state.railEdges;
+      const railsChanged = !railEdgesEqual(rails, state.railEdges);
       state = {
         ...state,
         clock: msg.clock,
         snapshot: msg.snapshot,
         mapBuffers: msg.mapBuffers,
-        railEdges: rails,
+        railEdges: railsChanged ? rails : state.railEdges,
         simMsPerWeek: nextMs,
       };
       mapBufferCallback?.(msg.mapBuffers);
-      if (msg.railEdges || msg.mapBuffers.railEdges) {
+      if (railsChanged) {
         railEdgesCallback?.(rails);
       }
       emit();

@@ -4985,10 +4985,12 @@ function buildForestInstances(
     return false;
   };
 
-  let seed = 0x2f6e2b1d;
-  const rand = (): number => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
+  // Stateless 2D spatial hash so skipping one cell (road/city/lake) NEVER cascades PRNG shifts to neighbor trees!
+  const forestHash01 = (ix: number, iy: number, salt: number): number => {
+    let h = (Math.imul(ix | 0, 374761393) ^ Math.imul(iy | 0, 668265263) ^ Math.imul(salt | 0, 1442695041)) >>> 0;
+    h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+    h = Math.imul(h ^ (h >>> 13), 3266489917) >>> 0;
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
   };
 
   const out: number[] = [];
@@ -4996,13 +4998,15 @@ function buildForestInstances(
   const maxInstances = 31000;
   const landSpan = Math.max(1, 255 - seaLevel);
 
-  for (let baseLat = minLat + 0.12; baseLat < maxLat - 0.12; baseLat += stepLat) {
+  let cellIy = 0;
+  for (let baseLat = minLat + 0.12; baseLat < maxLat - 0.12; baseLat += stepLat, cellIy++) {
     const cosLat = Math.max(0.28, Math.cos(baseLat * DEG2RAD));
     const stepLon = stepLat / cosLat;
-    for (let baseLon = minLon + 0.15; baseLon < maxLon - 0.15; baseLon += stepLon) {
+    let cellIx = 0;
+    for (let baseLon = minLon + 0.15; baseLon < maxLon - 0.15; baseLon += stepLon, cellIx++) {
       if (out.length >= maxInstances * 7) break;
-      const lon = baseLon + (rand() - 0.5) * stepLon * 0.84;
-      const lat = baseLat + (rand() - 0.5) * stepLat * 0.84;
+      const lon = baseLon + (forestHash01(cellIx, cellIy, 1) - 0.5) * stepLon * 0.84;
+      const lat = baseLat + (forestHash01(cellIx, cellIy, 2) - 0.5) * stepLat * 0.84;
       if (lon <= minLon || lon >= maxLon || lat <= minLat || lat >= maxLat) continue;
       if (inLake(lon, lat)) continue;
 
@@ -5088,9 +5092,9 @@ function buildForestInstances(
 
       if (onRoadsideVerge && landNorm <= 0.22) {
         // Intentional low roadside verge grass/wildflower tuft strictly along road shoulders (never trees or pavement!)
-        if (rand() <= 0.14) {
+        if (forestHash01(cellIx, cellIy, 3) <= 0.14) {
           species = inPontic || inPuszta || inIberiaDry ? 6.0 : inMoorWetland ? 7.0 : 5.0;
-          scale = 0.48 + rand() * 0.22;
+          scale = 0.48 + forestHash01(cellIx, cellIy, 4) * 0.22;
         }
       } else if (clearForTree && bio >= 88 && landNorm < snowLine - 0.06) {
         const bioNorm = Math.max(0, (bio - 88) / 167);
@@ -5100,45 +5104,45 @@ function buildForestInstances(
         const riverEdgeBoost = rvClear >= 0.00145 && rvClear < 0.0040 ? 0.20 : 0.0;
         const groveMult = groveWave > 0.30 ? 1.38 : 0.36;
         const keepProb = Math.min(0.96, (0.26 + 0.68 * bioNorm + foothillBoost + riverEdgeBoost) * groveMult);
-        if (rand() <= keepProb) {
-          if (landNorm >= snowLine - 0.19 || (lat >= 62.5 && rand() < 0.52)) {
+        if (forestHash01(cellIx, cellIy, 5) <= keepProb) {
+          if (landNorm >= snowLine - 0.19 || (lat >= 62.5 && forestHash01(cellIx, cellIy, 6) < 0.52)) {
             species = 4.0; // Snow-Dusted Sub-Alpine Fir near snowlines & Arctic North
           } else if (inMed && landNorm < 0.28) {
-            species = rand() < 0.66 ? 3.0 : (rand() < 0.65 ? 1.0 : 0.0); // Mediterranean Cypress & Olive + Holmoak
+            species = forestHash01(cellIx, cellIy, 7) < 0.66 ? 3.0 : (forestHash01(cellIx, cellIy, 8) < 0.65 ? 1.0 : 0.0); // Mediterranean Cypress & Olive + Holmoak
           } else if (lat >= 56.0 || landNorm >= 0.24) {
-            species = rand() < 0.72 ? 0.0 : 2.0; // Boreal / Alpine Spruce mixed with Silver Birch
+            species = forestHash01(cellIx, cellIy, 9) < 0.72 ? 0.0 : 2.0; // Boreal / Alpine Spruce mixed with Silver Birch
           } else if (lon >= 14.0 && lat >= 50.0) {
             // Eastern / Baltic mixed woodlands (Birch, Oak, Pine)
-            const r = rand();
+            const r = forestHash01(cellIx, cellIy, 10);
             species = r < 0.44 ? 2.0 : r < 0.78 ? 0.0 : 1.0;
           } else {
             // Western & Central European forests (Ancient Oak, Beech/Birch, Upland Spruce)
-            const r = rand();
+            const r = forestHash01(cellIx, cellIy, 11);
             species = r < 0.58 ? 1.0 : r < 0.84 ? 2.0 : 0.0;
           }
-          scale = (0.84 + bioNorm * 0.40 + rand() * 0.30) * treelineScale;
+          scale = (0.84 + bioNorm * 0.40 + forestHash01(cellIx, cellIy, 12) * 0.30) * treelineScale;
         }
       } else if (landNorm <= 0.19 && !onRoadsideVerge) {
         // Multi-Climate 3D Ground Grasses, Steppe Plumes, Marsh Reeds & Moorland Heather!
         if ((inPontic && bio < 118) || (inPuszta && bio < 145) || (inIberiaDry && bio < 92)) {
-          if (rand() <= 0.40) {
+          if (forestHash01(cellIx, cellIy, 13) <= 0.40) {
             species = 6.0; // Golden Steppe Feather-Grass
-            scale = (0.62 + rand() * 0.46) * edgeTaper;
+            scale = (0.62 + forestHash01(cellIx, cellIy, 14) * 0.46) * edgeTaper;
           }
         } else if (inMoorWetland && bio < 106) {
-          if (rand() <= 0.38) {
+          if (forestHash01(cellIx, cellIy, 15) <= 0.38) {
             species = 7.0; // Marsh Reeds & Highland Heather
-            scale = (0.64 + rand() * 0.38) * edgeTaper;
+            scale = (0.64 + forestHash01(cellIx, cellIy, 16) * 0.38) * edgeTaper;
           }
-        } else if (inMed && bio < 96 && rand() <= 0.20) {
-          species = clearForTree && rand() < 0.48 ? 3.0 : 6.0; // Sparse Mediterranean olive/cypress (clear of roads) & dry grass
-          scale = (0.64 + rand() * 0.34) * edgeTaper;
+        } else if (inMed && bio < 96 && forestHash01(cellIx, cellIy, 17) <= 0.20) {
+          species = clearForTree && forestHash01(cellIx, cellIy, 18) < 0.48 ? 3.0 : 6.0; // Sparse Mediterranean olive/cypress (clear of roads) & dry grass
+          scale = (0.64 + forestHash01(cellIx, cellIy, 19) * 0.34) * edgeTaper;
         } else if (bio >= 42 && bio < 102 && lat < 60.0) {
           // Organic clustered Temperate Meadow Tall Grass tufts across fertile open European pastures
           const patch = Math.sin(lon * 2.7 + lat * 1.9) * Math.cos(lon * 1.4 - lat * 3.1);
-          if (patch > -0.10 && rand() <= 0.22) {
+          if (patch > -0.10 && forestHash01(cellIx, cellIy, 20) <= 0.22) {
             species = 5.0; // Temperate Meadow Tall Grass
-            scale = (0.64 + rand() * 0.36) * edgeTaper;
+            scale = (0.64 + forestHash01(cellIx, cellIy, 21) * 0.36) * edgeTaper;
           }
         }
       }
@@ -5297,6 +5301,10 @@ export class WebGLGlobe {
   private lastEraYear = 1667;
   private lastRoads: readonly GroundRoadPolyline[] = [];
   private lastRivers: readonly GroundRiverPolyline[] = [];
+  private lastRiverSig = '';
+  private lastRoadSig = '';
+  private lastCitySig = '';
+  private hasBuiltWorldInstances = false;
   private lastOwners: Int32Array = new Int32Array(0);
   private lastHoveredCountryId = -1;
 
@@ -6243,6 +6251,18 @@ export class WebGLGlobe {
 
   /** Uploads native 3D ground-draped animated flowing rivers & braids (Pass 2.2, under roads & cities). */
   setRiverNetwork(rivers: readonly GroundRiverPolyline[]): void {
+    let rSig = `${rivers.length}`;
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < rivers.length; i++) {
+      const pts = rivers[i].points;
+      h = Math.imul(h ^ pts.length, 16777619) >>> 0;
+      if (pts.length > 0) {
+        h = Math.imul(h ^ Math.round(pts[0][0] * 1000) ^ Math.round(pts[0][1] * 1000), 16777619) >>> 0;
+      }
+    }
+    rSig += `:${h}`;
+    if (rSig === this.lastRiverSig && this.hasBuiltWorldInstances) return;
+    this.lastRiverSig = rSig;
     this.lastRivers = rivers;
     const built = buildRiverRibbonMesh(rivers);
     this.riverVertCount = built.vertCount;
@@ -6262,10 +6282,23 @@ export class WebGLGlobe {
    * and updates combined 3D roadside suburbs & rural villages inside the single city VBO.
    */
   setRoadNetwork(roads: readonly GroundRoadPolyline[]): void {
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < roads.length; i++) {
+      const rd = roads[i];
+      h = Math.imul(h ^ (rd.tier | 0) ^ (rd.points.length << 4), 16777619) >>> 0;
+      if (rd.points.length >= 2) {
+        const p0 = rd.points[0];
+        const p1 = rd.points[rd.points.length - 1];
+        h = Math.imul(h ^ Math.round(p0[0] * 100) ^ Math.round(p1[1] * 100), 16777619) >>> 0;
+      }
+    }
+    const sig = `${roads.length}:${h}`;
+    if (sig === this.lastRoadSig && this.hasBuiltWorldInstances) return;
+    this.lastRoadSig = sig;
     this.lastRoads = roads;
     const rSdf = this.buildCurrentRiverSdf();
     const smoothedRoadInputs = this.rebuildRoadMesh(rSdf);
-    this.rebuildCityAndRoadsideInstances(true, rSdf, smoothedRoadInputs);
+    this.rebuildCityAndRoadsideInstances(!this.hasBuiltWorldInstances || roads.length > 0, rSdf, smoothedRoadInputs);
   }
 
   /**
@@ -6273,11 +6306,24 @@ export class WebGLGlobe {
    * Call on init and whenever development tiers or era bucket change.
    */
   setCitySettlements(seeds: readonly CityMeshSeed[], eraYear = 1667): void {
+    const industrial = eraYear >= 1800 ? 1 : 0;
+    let h = 2166136261 >>> 0;
+    h = Math.imul(h ^ industrial, 16777619) >>> 0;
+    for (let i = 0; i < seeds.length; i++) {
+      const s = seeds[i];
+      h = Math.imul(
+        h ^ ((s.stateId << 8) | (s.tier << 2) | (s.isCapital ? 1 : 0) | (s.isCoastal ? 2 : 0)),
+        16777619,
+      ) >>> 0;
+    }
+    const sig = `${seeds.length}:${h}`;
+    if (sig === this.lastCitySig && this.hasBuiltWorldInstances) return;
+    this.lastCitySig = sig;
     this.lastCitySeeds = seeds;
     this.lastEraYear = eraYear;
     const rSdf = this.buildCurrentRiverSdf();
     const smoothedRoadInputs = this.rebuildRoadMesh(rSdf);
-    this.rebuildCityAndRoadsideInstances(true, rSdf, smoothedRoadInputs);
+    this.rebuildCityAndRoadsideInstances(!this.hasBuiltWorldInstances, rSdf, smoothedRoadInputs);
   }
 
   /** Kept as a no-op hook for API compatibility; rural solitary cubes were replaced by packed cities & roadside hamlets. */
@@ -6387,6 +6433,7 @@ export class WebGLGlobe {
       uploadBatch(this.cityBatches.boulder3d, propsBuilt.boulders, propsBuilt.boulderCount);
       uploadBatch(this.cityBatches.abbey3d, propsBuilt.abbeys, propsBuilt.abbeyCount);
       uploadBatch(this.cityBatches.alpineCrag3d, propsBuilt.alpineCrags, propsBuilt.alpineCragCount);
+      this.hasBuiltWorldInstances = true;
     }
   }
 

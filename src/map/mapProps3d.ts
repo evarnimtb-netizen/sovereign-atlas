@@ -20,14 +20,11 @@ import type { PolylineSdfGrid, SpatialOccupancyGrid } from './proceduralWorldGra
 const DEG2RAD = Math.PI / 180;
 const CITY_UNIT_FLOATS = 7;
 
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+function cellHash01(ix: number, iy: number, salt: number): number {
+  let h = (Math.imul(ix | 0, 374761393) ^ Math.imul(iy | 0, 668265263) ^ Math.imul(salt | 0, 1442695041)) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 3266489917) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
 class PropMeshBuilder {
@@ -248,7 +245,6 @@ export function buildMapProp3dInstances(
   const lonSpan = maxLon - minLon;
   const latSpan = maxLat - minLat;
   const landSpan = Math.max(1, 255 - seaLevel);
-  const rand = mulberry32(0x7a2f19d3);
 
   const windmills: number[] = [];
   const watchtowers: number[] = [];
@@ -277,12 +273,14 @@ export function buildMapProp3dInstances(
   };
 
   const stepLat = 0.30;
-  for (let baseLat = minLat + 0.25; baseLat < maxLat - 0.25; baseLat += stepLat) {
+  let cellIy = 0;
+  for (let baseLat = minLat + 0.25; baseLat < maxLat - 0.25; baseLat += stepLat, cellIy++) {
     const cosL = Math.max(0.28, Math.cos(baseLat * DEG2RAD));
     const stepLon = stepLat / cosL;
-    for (let baseLon = minLon + 0.25; baseLon < maxLon - 0.25; baseLon += stepLon) {
-      const lon = baseLon + (rand() - 0.5) * stepLon * 0.85;
-      const lat = baseLat + (rand() - 0.5) * stepLat * 0.85;
+    let cellIx = 0;
+    for (let baseLon = minLon + 0.25; baseLon < maxLon - 0.25; baseLon += stepLon, cellIx++) {
+      const lon = baseLon + (cellHash01(cellIx, cellIy, 1) - 0.5) * stepLon * 0.85;
+      const lat = baseLat + (cellHash01(cellIx, cellIy, 2) - 0.5) * stepLat * 0.85;
       if (lon <= minLon || lon >= maxLon || lat <= minLat || lat >= maxLat) continue;
       if (isInsideLakeFn && isInsideLakeFn(lon, lat)) continue;
 
@@ -303,36 +301,36 @@ export function buildMapProp3dInstances(
       if (rdClear < 0.0020 || rvClear < 0.0012) continue;
       if (occupancy && occupancy.clearanceFromUrbanRad(lon, lat) < 0.0026) continue;
 
-      const yaw = rand() * Math.PI * 2;
-      const phase = rand();
+      const yaw = cellHash01(cellIx, cellIy, 3) * Math.PI * 2;
+      const phase = cellHash01(cellIx, cellIy, 4);
 
       if (landNorm >= 0.20 && landNorm <= 0.56 && slope >= 0.16) {
         // Alpine & Pyrenees steep mountain cliffs -> 3D Sculpted Granite Boulders + Mountain Pass Watchtowers!
-        const r = rand();
+        const r = cellHash01(cellIx, cellIy, 5);
         if (r < 0.22 && boulders.length < 700 * 14) {
-          const sc = 0.00088 + rand() * 0.00068;
+          const sc = 0.00088 + cellHash01(cellIx, cellIy, 6) * 0.00068;
           const granite: [number, number, number] =
             landNorm > 0.38 ? [0.54, 0.55, 0.57] : [0.49, 0.47, 0.44];
           pushInst(boulders, lon, lat, sc * 1.15, sc, sc * 0.88, yaw, phase, granite, granite);
         } else if (r < 0.27 && slope < 0.28 && landNorm < 0.42 && rdClear < 0.018 && watchtowers.length < 240 * 14) {
           // Strategic watchtowers guard mountain roads & passes rather than scattering randomly
-          const sc = 0.00066 + rand() * 0.00018;
+          const sc = 0.00066 + cellHash01(cellIx, cellIy, 7) * 0.00018;
           const stone: [number, number, number] = lat < 44.5 ? [0.76, 0.70, 0.59] : [0.64, 0.62, 0.58];
           const roof: [number, number, number] = lat < 44.5 ? [0.70, 0.34, 0.22] : [0.30, 0.34, 0.40];
           pushInst(watchtowers, lon, lat, sc, sc, sc * 1.48, yaw, phase, stone, roof);
         }
       } else if (landNorm >= 0.01 && landNorm < 0.15 && bio < 88 && slope < 0.10 && lat < 56.5) {
         // Open lowland agricultural plains -> 3D Spinning Windmills near farmland/roads & sparse Hilltop Abbeys
-        const r = rand();
+        const r = cellHash01(cellIx, cellIy, 8);
         const inWindmillBelt =
           (lon >= -5.5 && lon <= 20.0 && lat >= 46.5 && lat <= 55.0) ||
           (lon >= -6.5 && lon <= 0.5 && lat >= 38.0 && lat <= 42.5);
         if (inWindmillBelt && rdClear < 0.025 && r < 0.14 && windmills.length < 320 * 14) {
-          const sc = 0.00068 + rand() * 0.00020;
+          const sc = 0.00068 + cellHash01(cellIx, cellIy, 9) * 0.00020;
           const wall: [number, number, number] = lat < 44.5 ? [0.92, 0.88, 0.80] : [0.85, 0.80, 0.70];
           pushInst(windmills, lon, lat, sc, sc, sc * 1.42, yaw, phase, wall, [0.38, 0.27, 0.19]);
         } else if (r < 0.18 && landNorm > 0.045 && abbeys.length < 180 * 14) {
-          const sc = 0.00076 + rand() * 0.00022;
+          const sc = 0.00076 + cellHash01(cellIx, cellIy, 10) * 0.00022;
           const stone: [number, number, number] = lat < 44.5 ? [0.80, 0.74, 0.62] : [0.68, 0.65, 0.58];
           const roof: [number, number, number] = lat < 44.5 ? [0.68, 0.35, 0.23] : [0.33, 0.36, 0.40];
           pushInst(abbeys, lon, lat, sc * 1.12, sc * 0.92, sc * 1.12, yaw, phase, stone, roof);

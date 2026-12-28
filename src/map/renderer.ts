@@ -272,6 +272,7 @@ export class GlobeRenderer {
   private europeTerrain: TerrainPackData | null = null;
   private lastUploadedCityVersion = -1;
   private lastUploadedRoadVersion = -1;
+  private lastRailEdgesSig = '';
   private countryGovernanceOverrides: Map<number, number> = new Map();
 
   private dpr = 1;
@@ -768,6 +769,17 @@ export class GlobeRenderer {
 
   /** Updates visible built railway tracks `[fromStateId, toStateId, ...]` rendered on the globe. */
   setRailEdges(edges: Float32Array | null): void {
+    const len = edges ? edges.length : 0;
+    let sig = `${len}`;
+    if (edges && len >= 2) {
+      let h = 2166136261 >>> 0;
+      for (let i = 0; i < len; i++) {
+        h = Math.imul(h ^ Math.round(edges[i]), 16777619) >>> 0;
+      }
+      sig += `:${h}`;
+    }
+    if (sig === this.lastRailEdgesSig) return;
+    this.lastRailEdgesSig = sig;
     this.railLines = [];
     if (edges && edges.length >= 2 && this.stateById.size > 0) {
       const count = Math.floor(edges.length / 2);

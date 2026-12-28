@@ -123,6 +123,7 @@ export class TransportRenderer {
   private roadBridges: ProceduralBridge[] = [];
   private railBridges: ProceduralBridge[] = [];
   private rails: BakedTrack[] = [];
+  private lastRailSig = '';
   private roadMeshVersion = 1;
   private techLevel = 0;
   private year = 1667;
@@ -834,6 +835,16 @@ export class TransportRenderer {
   }
 
   setRailLines(railLines: readonly RailLineLike[]): void {
+    let sig = `${railLines.length}`;
+    for (let i = 0; i < railLines.length; i++) {
+      const c = railLines[i].coordinates;
+      const n = c.length;
+      if (n >= 2) {
+        sig += `|${n}:${c[0][0].toFixed(3)},${c[0][1].toFixed(3)}:${c[n - 1][0].toFixed(3)},${c[n - 1][1].toFixed(3)}`;
+      }
+    }
+    if (sig === this.lastRailSig) return;
+    this.lastRailSig = sig;
     this.rails = [];
     this.railBridges = [];
     this.roadMeshVersion++;
