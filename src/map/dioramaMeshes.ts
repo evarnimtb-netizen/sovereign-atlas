@@ -260,38 +260,52 @@ export function buildFortressWallRingMesh(openCoastArc = false): UnitMeshData {
     const c1 = Math.cos(a1) * rm1, s1 = Math.sin(a1) * rm1;
 
     if (!skipSeg(i)) {
-      // Sloped outer earthwork/ashlar glacis skirt grounding wall cleanly into terrain
-      b.quad(
-        c0 * rGlacis, s0 * rGlacis, zBot,
-        c1 * rGlacis, s1 * rGlacis, zBot,
-        c1 * rOuter, s1 * rOuter, zWall * 0.45,
-        c0 * rOuter, s0 * rOuter, zWall * 0.45,
-        2,
-      );
-      // Outer dressed stone curtain wall face
-      b.quad(
-        c0 * rOuter, s0 * rOuter, zWall * 0.45,
-        c1 * rOuter, s1 * rOuter, zWall * 0.45,
-        c1 * rOuter, s1 * rOuter, zWall,
-        c0 * rOuter, s0 * rOuter, zWall,
-        2,
-      );
-      // Parapet walkway top
-      b.quad(
-        c0 * rOuter, s0 * rOuter, zWall,
-        c1 * rOuter, s1 * rOuter, zWall,
-        c1 * rInner, s1 * rInner, zWall,
-        c0 * rInner, s0 * rInner, zWall,
-        2,
-      );
-      // Inner curtain wall face
-      b.quad(
-        c1 * rInner, s1 * rInner, zBot,
-        c0 * rInner, s0 * rInner, zBot,
-        c0 * rInner, s0 * rInner, zWall,
-        c1 * rInner, s1 * rInner, zWall,
-        2,
-      );
+      if (i === 1) {
+        // Primary Road Gatehouse Passage (between twin tall gatehouse towers i=1 and i=2, facing local +Y):
+        // Low dressed-stone roadway sill + elevated stone gate lintel arch so arriving highways pass seamlessly inside!
+        const mx0 = c0 * 0.72 + c1 * 0.28, my0 = s0 * 0.72 + s1 * 0.28;
+        const mx1 = c0 * 0.28 + c1 * 0.72, my1 = s0 * 0.28 + s1 * 0.72;
+        // Left & right bastion shoulders flanking the open road archway
+        b.quad(c0 * rOuter, s0 * rOuter, zBot, mx0 * rOuter, my0 * rOuter, zBot, mx0 * rOuter, my0 * rOuter, zWall, c0 * rOuter, s0 * rOuter, zWall, 2);
+        b.quad(mx1 * rOuter, my1 * rOuter, zBot, c1 * rOuter, s1 * rOuter, zBot, c1 * rOuter, s1 * rOuter, zWall, mx1 * rOuter, my1 * rOuter, zWall, 2);
+        // Overhead dressed-stone portcullis arch lintel spanning between shoulders above road clearance
+        const zArch = zWall * 0.64;
+        b.quad(mx0 * rOuter, my0 * rOuter, zArch, mx1 * rOuter, my1 * rOuter, zArch, mx1 * rOuter, my1 * rOuter, zWall * 1.06, mx0 * rOuter, my0 * rOuter, zWall * 1.06, 2);
+        b.quad(mx0 * rOuter, my0 * rOuter, zWall * 1.06, mx1 * rOuter, my1 * rOuter, zWall * 1.06, mx1 * rInner, my1 * rInner, zWall * 1.06, mx0 * rInner, my0 * rInner, zWall * 1.06, 2);
+      } else {
+        // Sloped outer earthwork/ashlar glacis skirt grounding wall cleanly into terrain
+        b.quad(
+          c0 * rGlacis, s0 * rGlacis, zBot,
+          c1 * rGlacis, s1 * rGlacis, zBot,
+          c1 * rOuter, s1 * rOuter, zWall * 0.45,
+          c0 * rOuter, s0 * rOuter, zWall * 0.45,
+          2,
+        );
+        // Outer dressed stone curtain wall face
+        b.quad(
+          c0 * rOuter, s0 * rOuter, zWall * 0.45,
+          c1 * rOuter, s1 * rOuter, zWall * 0.45,
+          c1 * rOuter, s1 * rOuter, zWall,
+          c0 * rOuter, s0 * rOuter, zWall,
+          2,
+        );
+        // Parapet walkway top
+        b.quad(
+          c0 * rOuter, s0 * rOuter, zWall,
+          c1 * rOuter, s1 * rOuter, zWall,
+          c1 * rInner, s1 * rInner, zWall,
+          c0 * rInner, s0 * rInner, zWall,
+          2,
+        );
+        // Inner curtain wall face
+        b.quad(
+          c1 * rInner, s1 * rInner, zBot,
+          c0 * rInner, s0 * rInner, zBot,
+          c0 * rInner, s0 * rInner, zWall,
+          c1 * rInner, s1 * rInner, zWall,
+          2,
+        );
+      }
     }
 
     // Place a polygonal stone bastion watchtower with conical roof at every active wall vertex

@@ -7,6 +7,12 @@ import {
   buildTownhouseUnitMesh,
   type UnitMeshData,
 } from './dioramaMeshes.ts';
+import {
+  PolylineSdfGrid,
+  SpatialOccupancyGrid,
+  solveCityFootprints,
+  type SdfPolylineInput,
+} from './proceduralWorldGraph.ts';
 
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
@@ -2771,6 +2777,9 @@ function buildRoadsideInstances(
   maxInstances: number,
   europeTerrain?: TerrainPackData | null,
   isInsideLakeFn?: (lon: number, lat: number) => boolean,
+  occupancy?: SpatialOccupancyGrid | null,
+  riverSdf?: PolylineSdfGrid | null,
+  roadSdf?: PolylineSdfGrid | null,
 ): { data: Float32Array; count: number } {
   if (roads.length === 0 || maxInstances <= 0) {
     return { data: new Float32Array(0), count: 0 };
@@ -2903,6 +2912,12 @@ function buildRoadsideInstances(
   ): boolean => {
     if (emittedCount >= maxInstances) return false;
     if (!isSolidDryLand(lon, lat)) return false;
+    const footR = Math.max(wRad, dRad) * 0.68;
+    // Houdini SDF masks: keep roadside cottages cleanly off road pavement, off rivers, and outside every city wall & building!
+    if (riverSdf && riverSdf.signedDistanceRad(lon, lat) < footR * 1.25) return false;
+    if (roadSdf && roadSdf.signedDistanceRad(lon, lat) < footR * 0.72) return false;
+    if (occupancy && !occupancy.canPlaceBuilding(lon, lat, footR, 1.26, false)) return false;
+    if (occupancy) occupancy.addDisk(lon, lat, footR, 'suburb');
     out.push(
       lon,
       lat,
@@ -3246,6 +3261,9 @@ function buildCityInstances(
   eraYear: number,
   europeTerrain?: TerrainPackData | null,
   isInsideLakeFn?: (lon: number, lat: number) => boolean,
+  occupancy?: SpatialOccupancyGrid | null,
+  riverSdf?: PolylineSdfGrid | null,
+  roadSdf?: PolylineSdfGrid | null,
 ): CityInstanceBuckets {
   const buckets: Record<CityBucketKey, number[]> = {
     townhouses: [],
@@ -3255,6 +3273,9 @@ function buildCityInstances(
     towerQuay: [],
   };
   const industrial = eraYear >= 1800;
+  const occ = occupancy ?? new SpatialOccupancyGrid(0.16);
+  const rivSdf = riverSdf ?? new PolylineSdfGrid([]);
+  const rdSdf = roadSdf ?? new PolylineSdfGrid([]);
 
   // Strict per-building dry-land probe + normalized terrain elevation sampler against ETM1
   const sampleLandElevNorm = (lon: number, lat: number): number => {
@@ -3377,8 +3398,48 @@ function buildCityInstances(
     );
   };
 
-  for (let i = 0; i < seeds.length; i++) {
-    const s = seeds[i];
+  // SOP Stage 2: Global Houdini Point-Relaxation + Riverbank Nudging + Non-Overlap Scale Solver
+  const solvedCities = solveCityFootprints(seeds, isSolidDryLand, rivSdf, rdSdf);
+
+  // Pre-register ALL fortress wall rings & city halos in the global occupancy grid FIRST
+  // so no city's suburbs or townhouses can EVER clip into a neighboring city's walls!
+  for (let i = 0; i < solvedCities.length; i++) {
+    const sc = solvedCities[i];
+    const s = sc.seed;
+    const cosLat = Math.max(0.28, Math.cos(sc.originLat * DEG2RAD));
+    const radToDegLon = RAD2DEG / cosLat;
+    const seaCos = Math.cos(s.seaAngle);
+    const seaSin = Math.sin(s.seaAngle);
+    const wCenterLon = s.isCoastal
+      ? sc.originLon - seaCos * sc.clusterScale * 0.14 * radToDegLon
+      : sc.originLon;
+    const wCenterLat = s.isCoastal
+      ? sc.originLat - seaSin * sc.clusterScale * 0.14 * RAD2DEG
+      : sc.originLat;
+
+    occ.addCityHalo({
+      lon: wCenterLon,
+      lat: wCenterLat,
+      wallOuterRad: sc.wallOuterRad,
+      haloRad: sc.haloRad,
+    });
+
+    if (sc.hasWalls && isSolidDryLand(wCenterLon, wCenterLat)) {
+      occ.addWallRing({
+        cityIdx: i,
+        lon: wCenterLon,
+        lat: wCenterLat,
+        innerRad: sc.wallInnerRad,
+        outerRad: sc.wallOuterRad,
+        isCoastal: s.isCoastal,
+        seaAngle: s.seaAngle,
+      });
+    }
+  }
+
+  for (let i = 0; i < solvedCities.length; i++) {
+    const sc = solvedCities[i];
+    const s = sc.seed;
     let rng = ((s.seed * 2654435761) ^ (s.stateId * 374761393) ^ 0x9e3779b9) >>> 0;
     const rand = (): number => {
       rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
@@ -3386,14 +3447,13 @@ function buildCityInstances(
     };
 
     const pal = palettes[s.archetype] ?? palettes[3];
-    const cosLat = Math.max(0.28, Math.cos(s.lat * DEG2RAD));
+    const originLon = sc.originLon;
+    const originLat = sc.originLat;
+    const cosLat = Math.max(0.28, Math.cos(originLat * DEG2RAD));
     const radToDegLat = RAD2DEG;
     const radToDegLon = RAD2DEG / cosLat;
 
-    // Exact shared street orientation matching cityRenderer.ts verbatim!
-    const streetYaw = s.isCoastal
-      ? s.seaAngle + Math.PI * 0.5
-      : (((Math.imul(s.seed | 0, 2654435761) >>> 0) / 4294967296) * Math.PI);
+    const streetYaw = sc.streetYaw;
     const mainCos = Math.cos(streetYaw);
     const mainSin = Math.sin(streetYaw);
     const crossCos = -mainSin;
@@ -3401,26 +3461,14 @@ function buildCityInstances(
     const seaCos = Math.cos(s.seaAngle);
     const seaSin = Math.sin(s.seaAngle);
 
-    // Total War: Warhammer III heroic miniature settlement spacing: open plazas & clear breathing room (ZERO crammed/stacked boxes!)
-    const clusterScale =
-      s.tier === 0 ? 0.00148 : s.tier === 1 ? 0.00255 : s.tier === 2 ? 0.00375 : 0.00495;
-    const avenueHalfW = clusterScale * 0.34;
-    const placedInCity: Array<{ lon: number; lat: number; radDeg: number }> = [];
-
-    // Anchor town center on solid dry land (nudging inland along -seaAngle if coastal!)
-    let originLon = s.lon;
-    let originLat = s.lat;
-    if (s.isCoastal) {
-      for (const nudge of [clusterScale * 0.30, clusterScale * 0.62, clusterScale * 0.96, clusterScale * 1.35]) {
-        const tryLon = s.lon - seaCos * nudge * radToDegLon;
-        const tryLat = s.lat - seaSin * nudge * radToDegLat;
-        if (isSolidDryLand(tryLon, tryLat)) {
-          originLon = tryLon;
-          originLat = tryLat;
-          break;
-        }
-      }
-    }
+    const clusterScale = sc.clusterScale;
+    const avenueHalfW = clusterScale * 0.30;
+    const wCenterLon = s.isCoastal
+      ? originLon - seaCos * clusterScale * 0.14 * radToDegLon
+      : originLon;
+    const wCenterLat = s.isCoastal
+      ? originLat - seaSin * clusterScale * 0.14 * radToDegLat
+      : originLat;
 
     // Converts local town-plan (alongMain, alongCross) radians to (lon, lat)
     const planToLonLat = (along: number, perp: number): [number, number] => {
@@ -3429,7 +3477,8 @@ function buildCityInstances(
       return [originLon + eRad * radToDegLon, originLat + nRad * radToDegLat];
     };
 
-    // Strict dry-land + non-overlapping building emitter (guarantees ZERO buildings ever stack or clip into each other!)
+    // Global Houdini Occupancy + River SDF + Road SDF + Wall-Band Exclusion Emitter!
+    // Guarantees ZERO buildings ever stack, clip into fortress walls, drown in rivers, or block road gates!
     const emitDryBuilding = (
       along: number,
       perp: number,
@@ -3444,202 +3493,127 @@ function buildCityInstances(
       tone: number,
       allowAttach = false,
       bucket: CityBucketKey = 'townhouses',
+      zone: 'inside' | 'outside' | 'any' = 'any',
     ): boolean => {
-      let [bLon, bLat] = planToLonLat(along, perp);
-      if (!isSolidDryLand(bLon, bLat)) {
-        let rescued = false;
-        const pushCos = s.isCoastal ? -seaCos : -crossCos;
-        const pushSin = s.isCoastal ? -seaSin : -crossSin;
-        for (const step of [0.0022, 0.0044, 0.0070, 0.010]) {
-          const tLon = bLon + pushCos * step * radToDegLon;
-          const tLat = bLat + pushSin * step * radToDegLat;
-          if (isSolidDryLand(tLon, tLat)) {
-            bLon = tLon;
-            bLat = tLat;
-            rescued = true;
-            break;
-          }
+      const myRad = Math.hypot(wRad * 0.52, dRad * 0.52);
+
+      // Try primary slot + 4 gentle micro-offsets along local block so valid structures settle naturally around rivers/gates
+      const jitters: readonly [number, number][] = allowAttach
+        ? [[0, 0]]
+        : [
+            [0, 0],
+            [wRad * 0.55, 0],
+            [-wRad * 0.55, 0],
+            [0, dRad * 0.65],
+            [0, -dRad * 0.65],
+          ];
+
+      for (let ji = 0; ji < jitters.length; ji++) {
+        let [bLon, bLat] = planToLonLat(along + jitters[ji][0], perp + jitters[ji][1]);
+        if (!isSolidDryLand(bLon, bLat)) continue;
+
+        // Enforce strict intramural / extramural radial zoning when walled!
+        if (sc.hasWalls && !allowAttach) {
+          const distFromWallCenter =
+            Math.hypot((bLon - wCenterLon) * cosLat, bLat - wCenterLat) * DEG2RAD;
+          if (zone === 'inside' && distFromWallCenter + myRad * 1.24 > sc.wallInnerRad) continue;
+          if (zone === 'outside' && distFromWallCenter - myRad * 1.24 < sc.wallOuterRad) continue;
         }
-        if (!rescued) return false;
-      }
-      const myRadDeg = Math.max(wRad, dRad) * 0.72 * RAD2DEG;
-      if (!allowAttach) {
-        for (let pIdx = 0; pIdx < placedInCity.length; pIdx++) {
-          const ex = placedInCity[pIdx];
-          const dx = (bLon - ex.lon) * cosLat;
-          const dy = bLat - ex.lat;
-          const minDist = (ex.radDeg + myRadDeg) * 1.18;
-          if (dx * dx + dy * dy < minDist * minDist) return false;
+
+        // Strict river channel exclusion (slightly gentler inside walled courtyards so riverside cities stay lush)
+        const rivMargin = zone === 'inside' ? myRad * 0.36 : myRad * 0.68;
+        if (!allowAttach && rivSdf.signedDistanceRad(bLon, bLat) < rivMargin) continue;
+
+        // Keep road pavement clear for extramural & outer buildings
+        if (!allowAttach && zone === 'outside' && rdSdf.signedDistanceRad(bLon, bLat) < myRad * 0.65) {
+          continue;
         }
+
+        // Global spatial occupancy + fortress wall annular band check
+        if (!allowAttach) {
+          const allowInside = zone !== 'outside';
+          const occMargin = zone === 'inside' ? 1.12 : 1.20;
+          if (!occ.canPlaceBuilding(bLon, bLat, myRad, occMargin, allowInside)) continue;
+        }
+
+        occ.addDisk(bLon, bLat, myRad, bucket === 'cathedrals' ? 'city_core' : 'building');
+        emitRaw(bLon, bLat, wRad, dRad, hRad, yaw, roofMode, hasFinial, wall, roof, tone, bucket);
+        return true;
       }
-      placedInCity.push({ lon: bLon, lat: bLat, radDeg: myRadDeg });
-      emitRaw(bLon, bLat, wRad, dRad, hRad, yaw, roofMode, hasFinial, wall, roof, tone, bucket);
-      return true;
+      return false;
     };
 
     if (s.tier === 0) {
       // Tier 0: Rural Hamlet — 3 cozy cottages neatly facing both sides of the rural lane
       const slots: readonly [number, number, number][] = [
-        [-clusterScale * 0.45, avenueHalfW + 0.00044, streetYaw],
-        [ clusterScale * 0.45, avenueHalfW + 0.00048, streetYaw],
-        [ 0.0,                -(avenueHalfW + 0.00048), streetYaw + Math.PI],
+        [-clusterScale * 0.48, avenueHalfW + 0.00050, streetYaw],
+        [ clusterScale * 0.48, avenueHalfW + 0.00054, streetYaw],
+        [ 0.0,                -(avenueHalfW + 0.00054), streetYaw + Math.PI],
       ];
       for (let k = 0; k < slots.length; k++) {
         const [al, pe, yw] = slots[k];
         const wall = rand() < 0.65 ? pal.wallA : pal.wallB;
         const roof = rand() < 0.65 ? pal.roofA : pal.roofB;
         emitDryBuilding(
-          al + (rand() - 0.5) * 0.0002,
+          al + (rand() - 0.5) * 0.00018,
           pe,
-          0.00072 + rand() * 0.00022,
-          0.00056 + rand() * 0.00018,
-          0.00105 + rand() * 0.00035,
+          0.00068 + rand() * 0.00020,
+          0.00052 + rand() * 0.00016,
+          0.00102 + rand() * 0.00032,
           yw,
           0,
           0,
           wall,
           roof,
           0.93 + rand() * 0.14,
+          false,
+          'townhouses',
+          'any',
         );
       }
     } else {
-      // Universal Organic City Morphology (0=Valley Ribbon, 1=Waterfront Crescent, 2=Hilltop Citadel Ring, 3=Radial Capital Star, 4=Y-Fork Market)
       const siteElev = sampleLandElevNorm(originLon, originLat);
       const morph = computeCityMorphology(s.isCoastal, siteElev, s.tier, s.seed);
-      // Heroic miniature focal centerpiece (TW:WH3 silhouette scaling: prominent cathedral/keep + well-spaced quarters!)
-      const naveW = (s.tier === 1 ? 0.00168 : s.tier === 2 ? 0.00232 : 0.00296) * (s.isCapital ? 1.08 : 1.0);
-      const naveD = (s.tier === 1 ? 0.00108 : s.tier === 2 ? 0.00142 : 0.00178) * (s.isCapital ? 1.08 : 1.0);
-      const naveH = (s.tier === 1 ? 0.0026 : s.tier === 2 ? 0.0036 : 0.0047) * (s.isCapital ? 1.14 : 1.0);
 
-      // Compute morphology-specific landmark & townhouse coordinates [along, perp, yaw, scaleM, heightM]
-      const houseSlots: Array<[number, number, number, number, number]> = [];
-      let lmAl = 0;
-      let lmPe = 0;
-      let lmYaw = streetYaw;
-
-      if (morph === 0) {
-        // 0 = Organic Curved Valley Ribbon hugging gentle S-bend valley floor
-        const curveAmp = clusterScale * 0.28 * (s.seed & 2 ? 1 : -1);
-        lmAl = -clusterScale * 0.14;
-        lmPe = avenueHalfW * 0.95 + curveAmp * 0.45;
-        lmYaw = streetYaw + 0.18 * (s.seed & 2 ? 1 : -1);
-        const ribbonSteps = s.tier === 1 ? 5 : s.tier === 2 ? 9 : 13;
-        for (let k = 0; k < ribbonSteps; k++) {
-          const t = (k / Math.max(1, ribbonSteps - 1)) * 2 - 1; // -1..+1 along valley
-          const al = t * clusterScale * 1.18;
-          const curveCenter = Math.sin(t * 2.15) * curveAmp;
-          const slopeYaw = streetYaw + Math.atan(Math.cos(t * 2.15) * 2.15 * 0.24);
-          const side = k % 2 === 0 ? 1 : -1;
-          const pe = curveCenter + side * (avenueHalfW * 0.92 + (k % 3 === 0 ? clusterScale * 0.24 : clusterScale * 0.14));
-          houseSlots.push([al, pe, slopeYaw, 0.92 + (1 - Math.abs(t)) * 0.14, 0.94 + (1 - Math.abs(t)) * 0.16]);
-        }
-      } else if (morph === 1) {
-        // 1 = Waterfront / Lakeside Crescent curving along shore (sea lies in -crossDir when streetYaw = seaAngle + PI/2!)
-        const arcR = clusterScale * 0.78;
-        lmAl = 0.0;
-        lmPe = clusterScale * 0.42;
-        lmYaw = streetYaw;
-        const arcCount = s.tier === 1 ? 5 : s.tier === 2 ? 9 : 13;
-        for (let k = 0; k < arcCount; k++) {
-          const outer = k >= Math.ceil(arcCount * 0.58);
-          const subIdx = outer ? k - Math.ceil(arcCount * 0.58) : k;
-          const subN = outer ? arcCount - Math.ceil(arcCount * 0.58) : Math.ceil(arcCount * 0.58);
-          const phi = ((subIdx / Math.max(1, subN - 1)) - 0.5) * 2.15; // sweeping crescent arc
-          const rad = outer ? arcR * 1.32 : arcR * 0.88;
-          const al = Math.sin(phi) * rad * 1.15;
-          const pe = Math.cos(phi) * rad * 0.62 - clusterScale * 0.16 + (outer ? clusterScale * 0.26 : 0);
-          houseSlots.push([al, pe, streetYaw - phi * 0.65, outer ? 0.92 : 1.02, outer ? 0.92 : 1.04]);
-        }
-      } else if (morph === 2) {
-        // 2 = Hilltop Citadel Ring: crowned stone keep/cathedral in center encircled by oval ring of townhouses
-        lmAl = 0;
-        lmPe = 0;
-        lmYaw = streetYaw;
-        const ringCount = s.tier === 1 ? 5 : s.tier === 2 ? 9 : 13;
-        for (let k = 0; k < ringCount; k++) {
-          const outer = s.tier >= 3 && k >= 7;
-          const idx = outer ? k - 7 : k;
-          const cnt = outer ? ringCount - 7 : Math.min(7, ringCount);
-          const ang = (idx / cnt) * Math.PI * 2 + (outer ? 0.42 : 0.15);
-          const rA = clusterScale * (outer ? 1.06 : 0.68);
-          const rP = clusterScale * (outer ? 0.86 : 0.56);
-          houseSlots.push([Math.cos(ang) * rA, Math.sin(ang) * rP, streetYaw + ang + Math.PI * 0.5, outer ? 0.92 : 1.0, outer ? 0.90 : 1.02]);
-        }
-      } else if (morph === 3) {
-        // 3 = Radial Capital Star / Grand Boulevard Hub (5 radiating avenues!)
-        lmAl = clusterScale * 0.16;
-        lmPe = clusterScale * 0.14;
-        lmYaw = streetYaw;
-        const spokes = 5;
-        for (let sp = 0; sp < spokes; sp++) {
-          const ang = (sp / spokes) * Math.PI * 2 + 0.24;
-          const cA = Math.cos(ang), sA = Math.sin(ang);
-          const pA = -sA, pB = cA;
-          // Two inner + outer boulevard-facing blocks along each spoke
-          houseSlots.push(
-            [cA * clusterScale * 0.58 + pA * avenueHalfW * 0.78, sA * clusterScale * 0.58 + pB * avenueHalfW * 0.78, streetYaw + ang, 1.04, 1.06],
-            [cA * clusterScale * 0.96 - pA * avenueHalfW * 0.75, sA * clusterScale * 0.96 - pB * avenueHalfW * 0.75, streetYaw + ang, 0.96, 0.98],
-          );
-          if (sp < 3) {
-            houseSlots.push([cA * clusterScale * 1.18 + pA * avenueHalfW * 0.80, sA * clusterScale * 1.18 + pB * avenueHalfW * 0.80, streetYaw + ang, 0.92, 0.94]);
-          }
-        }
-      } else {
-        // 4 = Organic Asymmetric Y-Fork Market Town (3 diverging lanes around a triangular green!)
-        lmAl = -clusterScale * 0.16;
-        lmPe = clusterScale * 0.26;
-        lmYaw = streetYaw + 0.25;
-        const arms = [0, 2.08, -2.22]; // 0°, +119°, -127° asymmetric Y-fork!
-        const perArm = s.tier === 1 ? 2 : 3;
-        for (let aIdx = 0; aIdx < arms.length; aIdx++) {
-          const ang = arms[aIdx];
-          const cA = Math.cos(ang), sA = Math.sin(ang);
-          const pA = -sA, pB = cA;
-          for (let j = 0; j < perArm; j++) {
-            const dist = clusterScale * (0.48 + j * 0.34);
-            const side = (aIdx + j) % 2 === 0 ? 1 : -1;
-            const offset = avenueHalfW * 0.85 * side;
-            houseSlots.push([cA * dist + pA * offset, sA * dist + pB * offset, streetYaw + ang, 0.98 - j * 0.04, 1.02 - j * 0.05]);
-          }
-        }
+      // 0) Emit Sculpted Fortified Bastion Curtain Wall Ring & Open Gatehouse Arch aligned to primary highway!
+      if (sc.hasWalls && isSolidDryLand(wCenterLon, wCenterLat)) {
+        const wallH = (s.tier >= 3 ? 0.00265 : 0.00215) * (s.isCapital ? 1.10 : 1.0);
+        emitRaw(
+          wCenterLon,
+          wCenterLat,
+          sc.wallDiam,
+          sc.wallDiam,
+          wallH,
+          streetYaw,
+          0,
+          1,
+          pal.wallB,
+          pal.roofA,
+          0.96,
+          s.isCoastal ? 'fortressCoastal' : 'fortressFull',
+        );
       }
 
-      // 0) Sculpted Fortified Bastion Curtain Wall Ring & Corner Watchtowers (tightly knit TW:WH3 tabletop citadel!)
-      // Wraps every Tier 2-3 City and National Capital; coastal cities get a compact open-waterfront crescent ring!
-      if ((s.tier >= 2 || s.isCapital) && isSolidDryLand(originLon, originLat)) {
-        const ringMult = s.isCoastal
-          ? (s.tier >= 3 ? 1.66 : s.tier === 2 ? 1.52 : 1.40)
-          : (s.tier >= 3 ? 1.88 : s.tier === 2 ? 1.68 : 1.52);
-        const ringDiam = clusterScale * ringMult;
-        const wallH = (s.tier >= 3 ? 0.00295 : 0.00235) * (s.isCapital ? 1.12 : 1.0);
-        // For coastal crescent walls, verify landward back-center is solidly dry so walls never wade into lagoons
-        const wCenterLon = s.isCoastal ? originLon - seaCos * clusterScale * 0.16 * radToDegLon : originLon;
-        const wCenterLat = s.isCoastal ? originLat - seaSin * clusterScale * 0.16 * radToDegLat : originLat;
-        if (isSolidDryLand(wCenterLon, wCenterLat)) {
-          emitRaw(
-            wCenterLon,
-            wCenterLat,
-            ringDiam,
-            ringDiam,
-            wallH,
-            streetYaw,
-            0,
-            1,
-            pal.wallB,
-            pal.roofA,
-            0.96,
-            s.isCoastal ? 'fortressCoastal' : 'fortressFull',
-          );
-        }
-      }
+      // 1) Heroic Cruciform Cathedral / Grand Basilica (proportioned cleanly inside the central plaza!)
+      // Clamped to <= 0.36 * wallInnerRad so an open cobblestone cathedral square & tidy intramural ring surround it!
+      const rawNaveW = (s.tier === 1 ? 0.00148 : s.tier === 2 ? 0.00192 : 0.00238) * (s.isCapital ? 1.06 : 1.0);
+      const maxCathSpan = sc.hasWalls ? sc.wallInnerRad * 0.64 : clusterScale * 0.72;
+      const cathScaleClamp = Math.min(1.0, maxCathSpan / Math.max(1e-5, rawNaveW * 1.15));
+      const naveW = rawNaveW * cathScaleClamp;
+      const naveD = naveW * 0.74;
+      const naveH = (s.tier === 1 ? 0.00245 : s.tier === 2 ? 0.00335 : 0.00425) * (s.isCapital ? 1.12 : 1.0) * (0.75 + 0.25 * cathScaleClamp);
 
-      // 1) Heroic Cruciform Cathedral / Grand Basilica / Citadel Centerpiece (twin towers + nave + transept + crossing lantern!)
-      emitDryBuilding(
+      // Center Cathedral inside walled cities on an open civic plaza; offset slightly for un-walled ribbon/crescent towns
+      const lmAl = sc.hasWalls ? -clusterScale * 0.06 : (morph === 0 ? -clusterScale * 0.14 : 0);
+      const lmPe = sc.hasWalls ? -clusterScale * 0.08 : (morph === 1 ? clusterScale * 0.32 : 0);
+      const lmYaw = streetYaw;
+
+      const cathPlaced = emitDryBuilding(
         lmAl,
         lmPe,
-        naveW * 1.18,
-        naveD * 1.42,
-        naveH * 1.15,
+        naveW * 1.08,
+        naveD * 1.18,
+        naveH * 1.10,
         lmYaw,
         pal.landmarkMode,
         1,
@@ -3648,67 +3622,193 @@ function buildCityInstances(
         1.04,
         false,
         'cathedrals',
+        sc.hasWalls ? 'inside' : 'any',
       );
-
-      // Tier 2-3 Civic Guildhall / Baroque Palace (L-Wing Courtyard Townhouse archetype)
-      if (s.tier >= 2) {
-        const hallW = naveW * 0.88;
-        const hallD = naveD * 0.82;
-        emitDryBuilding(
-          -lmAl * 0.85 - clusterScale * 0.24,
-          lmPe * 0.65 + clusterScale * 0.22,
-          hallW,
-          hallD,
-          naveH * 0.78,
-          streetYaw + (morph === 4 ? -0.45 : 0.15),
-          0,
-          0,
-          pal.wallB,
-          pal.roofA,
-          0.99,
-          false,
-          'townhouses',
+      // Guarantee NO walled fortress city (e.g. Holland/Rotterdam delta) ever renders with an empty courtyard!
+      if (!cathPlaced && sc.hasWalls && isSolidDryLand(wCenterLon, wCenterLat)) {
+        const safeW = Math.min(naveW * 0.96, sc.wallInnerRad * 0.56);
+        const safeD = safeW * 0.80;
+        occ.addDisk(wCenterLon, wCenterLat, Math.hypot(safeW * 0.52, safeD * 0.52), 'city_core');
+        emitRaw(
+          wCenterLon,
+          wCenterLat,
+          safeW,
+          safeD,
+          naveH * 1.04,
+          lmYaw,
+          pal.landmarkMode,
+          1,
+          pal.wallA,
+          pal.landmarkRoof,
+          1.04,
+          'cathedrals',
         );
       }
 
-      const limit = Math.min(houseSlots.length, s.tier === 1 ? 4 : s.tier === 2 ? 7 : 10);
-      const tightK = (s.tier >= 2 || s.isCapital) ? 0.80 : 0.94;
-      for (let k = 0; k < limit; k++) {
-        const [al, pe, yawVal, scM, hM] = houseSlots[k];
-        const wRad = (0.00084 + rand() * 0.00036) * (0.82 + s.tier * 0.14) * scM;
-        const dRad = (0.00064 + rand() * 0.00028) * (0.82 + s.tier * 0.14) * scM;
-        const hRad = (0.00128 + rand() * 0.00072) * (0.82 + s.tier * 0.18) * hM;
-        const wall = rand() < 0.60 ? pal.wallA : pal.wallB;
-        const roof = rand() < 0.62 ? pal.roofA : pal.roofB;
-        emitDryBuilding(
-          al * tightK + (rand() - 0.5) * 0.00014,
-          pe * tightK + (rand() - 0.5) * 0.00014,
-          wRad,
-          dRad,
-          hRad,
-          yawVal,
-          0,
-          0,
-          wall,
-          roof,
-          0.90 + rand() * 0.18,
-          false,
-          'townhouses',
+      // 2) Intramural Civic Ring & Courtyard Townhouses (STRICTLY inside wallInnerRad with open Gatehouse Boulevard!)
+      if (sc.hasWalls) {
+        // Compute clean intramural ring radius halfway between cathedral plaza and stone curtain wall
+        const houseScale = Math.min(1.0, sc.clusterScale / 0.0042);
+        const hW = (0.00062 + 0.00014 * s.tier) * (0.72 + 0.28 * houseScale);
+        const hD = hW * 0.78;
+        const hFootR = Math.hypot(hW * 0.52, hD * 0.52);
+        const ringR = Math.max(
+          naveW * 0.68 + hFootR * 1.15,
+          Math.min(sc.wallInnerRad - hFootR * 1.30, sc.wallInnerRad * 0.68),
         );
+
+        // Place 6..12 tidy courtyard townhouses around the intramural ring, skipping the open +Y gatehouse avenue
+        const slotCount = s.tier >= 3 ? 12 : s.tier === 2 ? 9 : 6;
+        const ringOriginAl = 0;
+        const ringOriginPe = s.isCoastal ? clusterScale * 0.14 : 0;
+
+        for (let k = 0; k < slotCount; k++) {
+          const localAng = (k / slotCount) * Math.PI * 2 + Math.PI / slotCount;
+          // Keep the +Y gatehouse avenue (localAng ~ PI/2) completely open so arriving highways enter cleanly!
+          let diffGate = Math.abs(Math.atan2(Math.sin(localAng - Math.PI * 0.5), Math.cos(localAng - Math.PI * 0.5)));
+          if (diffGate < 0.36) continue;
+          // For coastal crescent walls, keep the sea-facing opening (localAng ~ -PI/2) open for harbor quays!
+          if (s.isCoastal) {
+            const diffSea = Math.abs(Math.atan2(Math.sin(localAng + Math.PI * 0.5), Math.cos(localAng + Math.PI * 0.5)));
+            if (diffSea < 0.58) continue;
+          }
+
+          const al = ringOriginAl + Math.cos(localAng) * ringR;
+          const pe = ringOriginPe + Math.sin(localAng) * ringR;
+          const yawVal = streetYaw + localAng + Math.PI * 0.5;
+          const isGuildhall = k === 0;
+          const w = isGuildhall ? hW * 1.18 : hW * (0.88 + rand() * 0.24);
+          const d = isGuildhall ? hD * 1.14 : hD * (0.86 + rand() * 0.24);
+          const h = isGuildhall
+            ? naveH * 0.64
+            : (0.00118 + rand() * 0.00052) * (0.80 + s.tier * 0.14);
+          const wall = isGuildhall ? pal.wallB : (rand() < 0.58 ? pal.wallA : pal.wallB);
+          const roof = isGuildhall ? pal.roofA : (rand() < 0.62 ? pal.roofA : pal.roofB);
+
+          emitDryBuilding(
+            al,
+            pe,
+            w,
+            d,
+            h,
+            yawVal,
+            0,
+            0,
+            wall,
+            roof,
+            0.91 + rand() * 0.16,
+            false,
+            'townhouses',
+            'inside',
+          );
+        }
+
+        // 3) Extramural Faubourg Quarters (strictly OUTSIDE wallOuterRad + margin, never touching walls!)
+        const extramuralR = sc.wallOuterRad + hFootR * 1.75;
+        const faubourgAngles =
+          sc.gateAngles.length > 0
+            ? sc.gateAngles.slice(0, 3)
+            : [streetYaw + Math.PI * 0.5, streetYaw - Math.PI * 0.35, streetYaw + Math.PI * 1.15];
+
+        for (let fi = 0; fi < faubourgAngles.length; fi++) {
+          const gAng = faubourgAngles[fi] - streetYaw;
+          for (const side of [-1, 1] as const) {
+            const subAng = gAng + side * 0.26;
+            const dist = extramuralR + (fi % 2) * hFootR * 0.9;
+            const al = Math.cos(subAng) * dist;
+            const pe = Math.sin(subAng) * dist;
+            emitDryBuilding(
+              al,
+              pe,
+              hW * (0.84 + rand() * 0.22),
+              hD * (0.84 + rand() * 0.20),
+              (0.00102 + rand() * 0.00042) * (0.84 + s.tier * 0.12),
+              streetYaw + gAng,
+              0,
+              0,
+              rand() < 0.55 ? pal.wallA : pal.wallB,
+              rand() < 0.60 ? pal.roofA : pal.roofB,
+              0.90 + rand() * 0.15,
+              false,
+              'townhouses',
+              'outside',
+            );
+          }
+        }
+      } else {
+        // Unwalled Tier 1 Towns — clean open morphology (Valley Ribbon, Waterfront Crescent, Hilltop Ring, or Y-Fork)
+        const houseSlots: Array<[number, number, number, number, number]> = [];
+        if (morph === 0) {
+          const curveAmp = clusterScale * 0.26 * (s.seed & 2 ? 1 : -1);
+          for (let k = 0; k < 5; k++) {
+            const t = (k / 4) * 2 - 1;
+            const al = t * clusterScale * 1.15;
+            const curveCenter = Math.sin(t * 2.1) * curveAmp;
+            const slopeYaw = streetYaw + Math.atan(Math.cos(t * 2.1) * 0.5);
+            const side = k % 2 === 0 ? 1 : -1;
+            houseSlots.push([al, curveCenter + side * (avenueHalfW + clusterScale * 0.22), slopeYaw, 0.95, 0.96]);
+          }
+        } else if (morph === 1) {
+          const arcR = clusterScale * 0.85;
+          for (let k = 0; k < 5; k++) {
+            const phi = (k / 4 - 0.5) * 2.05;
+            houseSlots.push([
+              Math.sin(phi) * arcR * 1.12,
+              Math.cos(phi) * arcR * 0.62 + clusterScale * 0.12,
+              streetYaw - phi * 0.65,
+              0.96,
+              0.98,
+            ]);
+          }
+        } else {
+          for (let k = 0; k < 6; k++) {
+            const ang = (k / 6) * Math.PI * 2 + 0.25;
+            houseSlots.push([
+              Math.cos(ang) * clusterScale * 0.80,
+              Math.sin(ang) * clusterScale * 0.68,
+              streetYaw + ang + Math.PI * 0.5,
+              0.95,
+              0.96,
+            ]);
+          }
+        }
+        for (let k = 0; k < houseSlots.length; k++) {
+          const [al, pe, yawVal, scM, hM] = houseSlots[k];
+          const wRad = (0.00078 + rand() * 0.00028) * scM;
+          const dRad = (0.00060 + rand() * 0.00022) * scM;
+          const hRad = (0.00118 + rand() * 0.00052) * hM;
+          emitDryBuilding(
+            al,
+            pe,
+            wRad,
+            dRad,
+            hRad,
+            yawVal,
+            0,
+            0,
+            rand() < 0.60 ? pal.wallA : pal.wallB,
+            rand() < 0.62 ? pal.roofA : pal.roofB,
+            0.90 + rand() * 0.16,
+            false,
+            'townhouses',
+            'any',
+          );
+        }
       }
 
-      // Economic District Structures on dry outskirts based on settlement tier & era (workshops, foundries, market halls, granaries)
+      // 4) Extramural Economic District (Workshops / Foundries / Guild Warehouses — cleanly outside walls!)
       if (s.tier >= 1) {
-        const facAl = -clusterScale * 0.96;
-        const facPe = clusterScale * 0.68;
+        const outR = sc.hasWalls ? sc.wallOuterRad + clusterScale * 0.42 : clusterScale * 1.18;
+        const facAl = -outR * 0.88;
+        const facPe = outR * 0.52;
         const brick: [number, number, number] = industrial ? [0.60, 0.31, 0.23] : [0.72, 0.64, 0.52];
         const slate: [number, number, number] = industrial ? [0.24, 0.25, 0.28] : [0.48, 0.30, 0.22];
         const placed = emitDryBuilding(
           facAl,
           facPe,
-          industrial ? 0.00170 : 0.00142,
-          industrial ? 0.00095 : 0.00084,
-          industrial ? 0.0021 : 0.00155,
+          industrial ? 0.00150 : 0.00126,
+          industrial ? 0.00086 : 0.00076,
+          industrial ? 0.00195 : 0.00145,
           streetYaw,
           0,
           0,
@@ -3717,15 +3817,15 @@ function buildCityInstances(
           0.96,
           false,
           'townhouses',
+          sc.hasWalls ? 'outside' : 'any',
         );
         if (placed && (industrial || s.tier >= 2)) {
-          // Tall brick smokestack (industrial) or forge chimney (early workshop/foundry)
           emitDryBuilding(
-            facAl - 0.00078,
-            facPe + 0.00032,
-            0.00044,
-            0.00044,
-            industrial ? 0.0052 : 0.0033,
+            facAl - 0.00068,
+            facPe + 0.00028,
+            0.00040,
+            0.00040,
+            industrial ? 0.0046 : 0.0030,
             0,
             3,
             0,
@@ -3734,16 +3834,16 @@ function buildCityInstances(
             1.0,
             true,
             'towerQuay',
+            sc.hasWalls ? 'outside' : 'any',
           );
         }
-        // Grand Market / Guild Warehouse Hall on Tier 2-3 commercial hubs
         if (s.tier >= 2) {
           emitDryBuilding(
-            clusterScale * 0.92,
-            -clusterScale * 0.66,
+            outR * 0.86,
+            -outR * 0.54,
+            0.00138,
+            0.00080,
             0.00155,
-            0.00088,
-            0.00165,
             streetYaw + Math.PI * 0.5,
             0,
             0,
@@ -3752,35 +3852,18 @@ function buildCityInstances(
             0.97,
             false,
             'townhouses',
+            sc.hasWalls ? 'outside' : 'any',
           );
         }
-      } else {
-        // Agrarian Stone Granary / Barn on rural Tier 0 towns
-        emitDryBuilding(
-          -clusterScale * 0.82,
-          clusterScale * 0.58,
-          0.00125,
-          0.00076,
-          0.00128,
-          streetYaw,
-          0,
-          0,
-          [0.74, 0.66, 0.53],
-          [0.54, 0.37, 0.24],
-          0.94,
-          false,
-          'towerQuay',
-        );
       }
     }
 
-    // Unique 3D Coastal Harbor Structures (Stone Quay Pier + Striped Lighthouse reaching sea + Dry Warehouse)
+    // 5) Coastal Harbor Structures (Stone Quay Pier + Modest Lighthouse + Non-Overlapping Dry Warehouse)
     if (s.isCoastal) {
-      // Find shoreline edge stepping from dry town center toward `seaAngle`
       let pierStartE = 0;
       let pierStartN = 0;
-      for (let st = 1; st <= 6; st++) {
-        const dist = clusterScale * (0.36 + st * 0.18);
+      for (let st = 1; st <= 7; st++) {
+        const dist = clusterScale * (0.42 + st * 0.20);
         const tLon = originLon + seaCos * dist * radToDegLon;
         const tLat = originLat + seaSin * dist * radToDegLat;
         if (!sampleIsDry(tLon, tLat)) {
@@ -3792,15 +3875,16 @@ function buildCityInstances(
         pierStartN = seaSin * dist;
       }
 
-      const pierLen = 0.00155 * (0.75 + s.tier * 0.16);
+      const pierLen = 0.00148 * (0.76 + s.tier * 0.14);
       const qlon = originLon + (pierStartE + seaCos * pierLen * 0.30) * radToDegLon;
       const qlat = originLat + (pierStartN + seaSin * pierLen * 0.30) * radToDegLat;
+      occ.addDisk(qlon, qlat, pierLen * 0.65, 'harbor');
       emitRaw(
         qlon,
         qlat,
-        pierLen * 1.45,
-        0.00072 * (0.85 + s.tier * 0.10),
-        0.00088,
+        pierLen * 1.42,
+        0.00068 * (0.85 + s.tier * 0.10),
+        0.00085,
         s.seaAngle,
         3,
         0,
@@ -3809,16 +3893,15 @@ function buildCityInstances(
         0.98,
       );
 
-      // Modestly proportioned coastal beacon lighthouse strictly on Tier 1+ port pierheads (no giant traffic cones!)
       if (s.tier >= 1) {
         const lhLon = originLon + (pierStartE + seaCos * pierLen * 0.82) * radToDegLon;
         const lhLat = originLat + (pierStartN + seaSin * pierLen * 0.82) * radToDegLat;
         emitRaw(
           lhLon,
           lhLat,
-          0.00036,
-          0.00036,
-          0.00155 + s.tier * 0.00022,
+          0.00034,
+          0.00034,
+          0.00148 + s.tier * 0.00020,
           s.seaAngle,
           1,
           2,
@@ -3828,17 +3911,17 @@ function buildCityInstances(
         );
       }
 
-      // Dockside warehouse strictly on the dry landward side beside the pier
       if (s.tier >= 1) {
-        const wLon = originLon + (pierStartE - seaCos * 0.00058 - seaSin * 0.00075) * radToDegLon;
-        const wLat = originLat + (pierStartN - seaSin * 0.00058 + seaCos * 0.00075) * radToDegLat;
-        if (isSolidDryLand(wLon, wLat)) {
+        const wLon = originLon + (pierStartE - seaCos * 0.00062 - seaSin * 0.00080) * radToDegLon;
+        const wLat = originLat + (pierStartN - seaSin * 0.00062 + seaCos * 0.00080) * radToDegLat;
+        if (isSolidDryLand(wLon, wLat) && occ.canPlaceBuilding(wLon, wLat, 0.00082, 1.18, true)) {
+          occ.addDisk(wLon, wLat, 0.00082, 'harbor');
           emitRaw(
             wLon,
             wLat,
-            0.00135,
-            0.00078,
-            0.00150,
+            0.00128,
+            0.00074,
+            0.00142,
             streetYaw,
             0,
             0,
@@ -4067,6 +4150,9 @@ function buildSubProvinceInstances(
   budget: number,
   europeTerrain?: TerrainPackData | null,
   isInsideLakeFn?: (lon: number, lat: number) => boolean,
+  occupancy?: SpatialOccupancyGrid | null,
+  riverSdf?: PolylineSdfGrid | null,
+  roadSdf?: PolylineSdfGrid | null,
 ): { data: Float32Array; count: number } {
   if (locs.length === 0 || budget <= 0) return { data: new Float32Array(0), count: 0 };
   const out: number[] = [];
@@ -4097,12 +4183,17 @@ function buildSubProvinceInstances(
     for (let c = 0; c < citySeeds.length; c++) {
       const dx = (citySeeds[c].lon - loc.lon) * cosL;
       const dy = citySeeds[c].lat - loc.lat;
-      if (dx * dx + dy * dy < 0.045) {
+      if (dx * dx + dy * dy < 0.048) {
         nearCity = true;
         break;
       }
     }
     if (nearCity) continue;
+
+    // Houdini SDF + Global Occupancy check so farmsteads/mines NEVER clip into rivers, roads, cities, or suburbs!
+    if (riverSdf && riverSdf.signedDistanceRad(loc.lon, loc.lat) < 0.00125) continue;
+    if (roadSdf && roadSdf.signedDistanceRad(loc.lon, loc.lat) < 0.00085) continue;
+    if (occupancy && !occupancy.canPlaceBuilding(loc.lon, loc.lat, 0.00145, 1.25, false)) continue;
 
     const yaw = ((loc.seed * 2654435761) >>> 0) % 628 / 100;
     const rgo = loc.rgoGoodId;
@@ -4116,6 +4207,11 @@ function buildSubProvinceInstances(
       y: number, roofMode: number, finial: number,
       wall: [number, number, number], roof: [number, number, number],
     ) => {
+      const fR = Math.max(w, d) * 0.65;
+      if (riverSdf && riverSdf.signedDistanceRad(lon, lat) < fR * 1.1) return;
+      if (roadSdf && roadSdf.signedDistanceRad(lon, lat) < fR * 0.75) return;
+      if (occupancy && !occupancy.canPlaceBuilding(lon, lat, fR, 1.18, false)) return;
+      if (occupancy) occupancy.addDisk(lon, lat, fR, 'estate');
       out.push(lon, lat, w, d, h, y, roofMode, finial, wall[0], wall[1], wall[2], roof[0], roof[1], roof[2]);
       emitted++;
     };
@@ -4291,6 +4387,9 @@ function buildForestInstances(
   terrain: TerrainPackData,
   isInsideLakeFn?: (lon: number, lat: number) => boolean,
   citySeeds?: readonly CityMeshSeed[],
+  occupancy?: SpatialOccupancyGrid | null,
+  riverSdf?: PolylineSdfGrid | null,
+  roadSdf?: PolylineSdfGrid | null,
 ): { data: Float32Array; count: number } {
   const { width, height, seaLevel, minLon, maxLon, minLat, maxLat, rgba } = terrain;
   const lonSpan = maxLon - minLon;
@@ -4369,8 +4468,16 @@ function buildForestInstances(
       const snowLine = 0.54 + (0.24 - 0.54) * smoothSnowT;
       if (landNorm >= snowLine - 0.07) continue;
 
-      // Keep city & town centers 100% clear so ZERO trees ever clip inside Bern, Thun, Zurich, or houses!
-      if (citySeeds && citySeeds.length > 0) {
+      // Houdini Unified Scatter Mask: carve crisp natural woodland avenues along roads & rivers,
+      // keep ALL walled cities, faubourgs, suburbs, villages, and farmsteads 100% clear, and taper tree scale softly at edges!
+      let edgeTaper = 1.0;
+      if (occupancy) {
+        const urbanClear = occupancy.clearanceFromUrbanRad(lon, lat);
+        if (urbanClear < 0.00145) continue;
+        if (urbanClear < 0.0040) {
+          edgeTaper = Math.min(edgeTaper, 0.72 + 0.28 * ((urbanClear - 0.00145) / 0.00255));
+        }
+      } else if (citySeeds && citySeeds.length > 0) {
         let insideCity = false;
         for (let ci = 0; ci < citySeeds.length; ci++) {
           const cs = citySeeds[ci];
@@ -4378,7 +4485,7 @@ function buildForestInstances(
           if (Math.abs(dLat) > 0.14) continue;
           const dLon = (cs.lon - lon) * cosLat;
           if (Math.abs(dLon) > 0.14) continue;
-          const clearDeg = cs.tier >= 3 ? 0.105 : cs.tier >= 2 ? 0.088 : cs.tier >= 1 ? 0.072 : 0.055;
+          const clearDeg = cs.tier >= 3 ? 0.115 : cs.tier >= 2 ? 0.095 : cs.tier >= 1 ? 0.078 : 0.058;
           if (dLon * dLon + dLat * dLat < clearDeg * clearDeg) {
             insideCity = true;
             break;
@@ -4387,7 +4494,22 @@ function buildForestInstances(
         if (insideCity) continue;
       }
 
-      const treelineScale = Math.max(0.55, Math.min(1.0, (snowLine - 0.07 - landNorm) / 0.14));
+      if (roadSdf) {
+        const rdClear = roadSdf.signedDistanceRad(lon, lat);
+        if (rdClear < 0.00095) continue;
+        if (rdClear < 0.0032) {
+          edgeTaper = Math.min(edgeTaper, 0.74 + 0.26 * ((rdClear - 0.00095) / 0.00225));
+        }
+      }
+      if (riverSdf) {
+        const rvClear = riverSdf.signedDistanceRad(lon, lat);
+        if (rvClear < 0.00090) continue;
+        if (rvClear < 0.0030) {
+          edgeTaper = Math.min(edgeTaper, 0.76 + 0.24 * ((rvClear - 0.00090) / 0.00210));
+        }
+      }
+
+      const treelineScale = Math.max(0.55, Math.min(1.0, (snowLine - 0.07 - landNorm) / 0.14)) * edgeTaper;
       const inPontic = lon >= 28 && lon <= 48 && lat >= 44 && lat <= 52.5;
       const inPuszta = lon >= 18 && lon <= 22.2 && lat >= 45.6 && lat <= 48.2;
 
@@ -4456,6 +4578,7 @@ export class WebGLGlobe {
   private lastLocationProps: readonly LocationPropSeed[] = [];
   private lastEraYear = 1667;
   private lastRoads: readonly GroundRoadPolyline[] = [];
+  private lastRivers: readonly GroundRiverPolyline[] = [];
   private lastOwners: Int32Array = new Int32Array(0);
   private lastHoveredCountryId = -1;
 
@@ -5137,11 +5260,15 @@ export class WebGLGlobe {
 
   /** Uploads native 3D ground-draped animated flowing rivers & braids (Pass 2.2, under roads & cities). */
   setRiverNetwork(rivers: readonly GroundRiverPolyline[]): void {
+    this.lastRivers = rivers;
     const built = buildRiverRibbonMesh(rivers);
     this.riverVertCount = built.vertCount;
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.riverVbo);
     gl.bufferData(gl.ARRAY_BUFFER, built.data, gl.DYNAMIC_DRAW);
+    if (this.lastCitySeeds.length > 0) {
+      this.rebuildCityAndRoadsideInstances(true);
+    }
   }
 
   /**
@@ -5151,7 +5278,7 @@ export class WebGLGlobe {
   setRoadNetwork(roads: readonly GroundRoadPolyline[]): void {
     this.lastRoads = roads;
     this.rebuildRoadMesh();
-    this.rebuildCityAndRoadsideInstances();
+    this.rebuildCityAndRoadsideInstances(true);
   }
 
   /**
@@ -5162,28 +5289,48 @@ export class WebGLGlobe {
     this.lastCitySeeds = seeds;
     this.lastEraYear = eraYear;
     this.rebuildRoadMesh();
-    this.rebuildCityAndRoadsideInstances();
-    if (this.europeTerrainData) {
-      const forestBuilt = buildForestInstances(this.europeTerrainData, this.isInsideLakeFn, seeds);
-      this.forestInstanceCount = forestBuilt.count;
-      const gl = this.gl;
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
-      gl.bufferData(gl.ARRAY_BUFFER, forestBuilt.data, gl.DYNAMIC_DRAW);
-    }
+    this.rebuildCityAndRoadsideInstances(true);
   }
 
   /** Registers outer sub-provinces (locations) so 3D farms, barns, mines & sawmills render on the map (0 extra draw calls). */
   setLocationProps(locs: readonly LocationPropSeed[]): void {
     this.lastLocationProps = locs;
-    this.rebuildCityAndRoadsideInstances();
+    this.rebuildCityAndRoadsideInstances(true);
   }
 
-  private rebuildCityAndRoadsideInstances(): void {
+  /**
+   * Executes the unified 5-stage Houdini SOP Procedural World Pipeline:
+   *  1. River & Road Polyline SDFs
+   *  2. Global City Point-Relaxation, Riverbank Nudging & Fortress Wall Ring Registration
+   *  3. Non-Overlapping Intramural & Extramural City Architecture
+   *  4. Roadside Suburbs, Villages & Sub-Province Estates sharing the same Occupancy + SDFs
+   *  5. Seamless 3D Forest Scatter carved cleanly around cities, walls, roads, and rivers
+   */
+  private rebuildCityAndRoadsideInstances(rebuildForests = false): void {
+    const riverInputs: SdfPolylineInput[] = this.lastRivers.map((rv) => ({
+      points: rv.points,
+      baseHalfWidthRad: rv.tier === 3 ? 0.00058 : rv.tier === 2 ? 0.00040 : 0.00026,
+      widths: rv.widths,
+      taperHeadwater: true,
+    }));
+    const roadHalfWidths: readonly number[] = [0.00040, 0.00038, 0.00046, 0.00050];
+    const roadInputs: SdfPolylineInput[] = this.lastRoads.map((rd) => ({
+      points: rd.points,
+      baseHalfWidthRad: roadHalfWidths[rd.tier] ?? 0.00044,
+    }));
+
+    const riverSdf = new PolylineSdfGrid(riverInputs, 0.34);
+    const roadSdf = new PolylineSdfGrid(roadInputs, 0.34);
+    const occupancy = new SpatialOccupancyGrid(0.26);
+
     const cityBuilt = buildCityInstances(
       this.lastCitySeeds,
       this.lastEraYear,
       this.europeTerrainData,
       this.isInsideLakeFn,
+      occupancy,
+      riverSdf,
+      roadSdf,
     );
     const coreCityCount =
       cityBuilt.fortressFullCount +
@@ -5201,6 +5348,9 @@ export class WebGLGlobe {
       roadBudget,
       this.europeTerrainData,
       this.isInsideLakeFn,
+      occupancy,
+      riverSdf,
+      roadSdf,
     );
     const subBudget = Math.max(0, maxTotalInstances - coreCityCount - roadBuilt.count);
     const subBuilt = buildSubProvinceInstances(
@@ -5209,6 +5359,9 @@ export class WebGLGlobe {
       subBudget,
       this.europeTerrainData,
       this.isInsideLakeFn,
+      occupancy,
+      riverSdf,
+      roadSdf,
     );
 
     const gl = this.gl;
@@ -5234,6 +5387,20 @@ export class WebGLGlobe {
     tqCombined.set(roadBuilt.data, cityBuilt.towerQuay.length);
     tqCombined.set(subBuilt.data, cityBuilt.towerQuay.length + roadBuilt.data.length);
     uploadBatch(this.cityBatches.towerQuay, tqCombined, tqTotal);
+
+    if (rebuildForests && this.europeTerrainData) {
+      const forestBuilt = buildForestInstances(
+        this.europeTerrainData,
+        this.isInsideLakeFn,
+        this.lastCitySeeds,
+        occupancy,
+        riverSdf,
+        roadSdf,
+      );
+      this.forestInstanceCount = forestBuilt.count;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, forestBuilt.data, gl.DYNAMIC_DRAW);
+    }
   }
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
