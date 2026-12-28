@@ -134,7 +134,7 @@ export function buildTerrainMaterialArrays(): TerrainMaterialArrayPack {
   for (let layer = 0; layer < L; layer++) {
     const baseOff = layer * layerBytes;
     const normalStrength =
-      layer === 4 ? 5.2 : layer === 5 ? 3.2 : layer === 2 ? 3.0 : layer === 6 ? 2.6 : 2.2;
+      layer === 4 ? 5.8 : layer === 5 ? 3.2 : layer === 2 ? 3.4 : layer === 6 ? 1.25 : 2.3;
 
     for (let y = 0; y < S; y++) {
       const v = y / S;
@@ -146,23 +146,23 @@ export function buildTerrainMaterialArrays(): TerrainMaterialArrayPack {
         let r = 0.4, g = 0.5, b = 0.3, h = 0.5, rough = 0.85, ao = 1.0;
 
         if (layer === 0) {
-          // Layer 0: Lush Empire Meadow (painterly directional grass strokes + clover + loam specks)
+          // Layer 0: Lush Sunlit European Meadow (painterly chartreuse-olive grass strokes + warm loam specks)
           const macro = tileFbm(u, v, 4, 3, 101);
           const stroke = tileFbm(u * 2.0 + macro * 0.12, v * 0.65, 8, 3, 137);
           const blade = tileFbm(u * 4.0, v * 2.0, 16, 2, 173);
           const clump = tileVoronoi(u, v, 10, 199);
-          const loamPeek = smoothstep(0.68, 0.90, macro) * smoothstep(0.35, 0.72, 1.0 - blade);
+          const loamPeek = smoothstep(0.70, 0.92, macro) * smoothstep(0.35, 0.72, 1.0 - blade);
 
-          r = mix(0.27, 0.44, stroke * 0.65 + clump.cellId * 0.35);
-          g = mix(0.39, 0.56, stroke * 0.60 + blade * 0.40);
-          b = mix(0.18, 0.27, macro * 0.55 + blade * 0.45);
-          // Warm dark soil glimpses between grass clumps
-          r = mix(r, 0.33, loamPeek * 0.55);
-          g = mix(g, 0.29, loamPeek * 0.55);
-          b = mix(b, 0.19, loamPeek * 0.55);
+          r = mix(0.30, 0.50, stroke * 0.62 + clump.cellId * 0.38);
+          g = mix(0.43, 0.62, stroke * 0.58 + blade * 0.42);
+          b = mix(0.18, 0.28, macro * 0.55 + blade * 0.45);
+          // Warm sunlit soil glimpses between grass clumps
+          r = mix(r, 0.42, loamPeek * 0.52);
+          g = mix(g, 0.36, loamPeek * 0.52);
+          b = mix(b, 0.23, loamPeek * 0.52);
           h = clamp01(0.28 + blade * 0.42 + stroke * 0.22 - loamPeek * 0.24);
           rough = mix(0.82, 0.94, loamPeek);
-          ao = clamp01(0.76 + h * 0.28);
+          ao = clamp01(0.78 + h * 0.26);
         } else if (layer === 1) {
           // Layer 1: Ancient Woodland Floor (velvety mossy loam, pine needles & soft leaf litter — zero harsh blotches!)
           const moss = tileFbm(u, v, 4, 3, 211);
@@ -184,18 +184,18 @@ export function buildTerrainMaterialArrays(): TerrainMaterialArrayPack {
           rough = mix(0.84, 0.94, 1.0 - mossMask);
           ao = clamp01(0.78 + h * 0.22);
         } else if (layer === 2) {
-          // Layer 2: Cultivated European Farmland (crisp plowed furrows + golden grain / pasture loam)
-          const furrowWave = 0.5 + 0.5 * Math.sin((u * 18.0 + tileNoise(u, v, 4, 307) * 0.45) * Math.PI * 2);
+          // Layer 2: Cultivated European Farmland (crisp plowed loam furrows + sunlit wheat/pasture ridges)
+          const furrowWave = 0.5 + 0.5 * Math.sin((u * 14.0 + tileNoise(u, v, 4, 307) * 0.35) * Math.PI * 2);
           const soilN = tileFbm(u, v, 8, 3, 331);
           const pebble = tileNoise(u, v, 32, 353);
-          const furrowCrest = smoothstep(0.18, 0.82, furrowWave);
+          const furrowCrest = smoothstep(0.14, 0.86, furrowWave);
 
-          r = mix(0.34, 0.56, furrowCrest * 0.65 + soilN * 0.35);
-          g = mix(0.32, 0.50, furrowCrest * 0.58 + soilN * 0.42);
-          b = mix(0.20, 0.30, furrowCrest * 0.45 + pebble * 0.55);
-          h = clamp01(0.18 + furrowCrest * 0.54 + soilN * 0.18 + pebble * 0.10);
-          rough = mix(0.92, 0.78, furrowCrest);
-          ao = clamp01(0.72 + furrowCrest * 0.30);
+          r = mix(0.36, 0.64, furrowCrest * 0.66 + soilN * 0.34);
+          g = mix(0.33, 0.56, furrowCrest * 0.58 + soilN * 0.42);
+          b = mix(0.20, 0.33, furrowCrest * 0.45 + pebble * 0.55);
+          h = clamp01(0.16 + furrowCrest * 0.58 + soilN * 0.16 + pebble * 0.10);
+          rough = mix(0.92, 0.76, furrowCrest);
+          ao = clamp01(0.70 + furrowCrest * 0.32);
         } else if (layer === 3) {
           // Layer 3: Mediterranean Sun-Baked Ochre, Limestone Dust & Olive Scrub
           const warp = tileFbm(u, v, 4, 2, 401) * 0.16;
@@ -215,28 +215,28 @@ export function buildTerrainMaterialArrays(): TerrainMaterialArrayPack {
           rough = mix(0.88, 0.76, rockBump);
           ao = clamp01(0.74 + smoothstep(0.0, 0.14, stones.edge) * 0.26);
         } else if (layer === 4) {
-          // Layer 4: CHISELED ALPINE GRANITE CLIFF ROCK (Warhammer III sculpted ridged mountain ledges — ZERO cracked mud!)
-          const wx = (tileFbm(u, v, 3, 2, 503) - 0.5) * 0.26;
-          const wy = (tileFbm(u, v, 3, 2, 541) - 0.5) * 0.26;
-          // Anisotropic domain-warped ridged multi-fractal granite ledges & scree
-          const r1 = 1.0 - Math.abs(tileFbm(u * 1.4 + wx, v * 0.8 + wy, 5, 3, 577) * 2.0 - 1.0);
+          // Layer 4: CHISELED ALPINE GRANITE & LIMESTONE CLIFF ROCK (sculpted faceted mountain ledges + warm/cool contrast!)
+          const wx = (tileFbm(u, v, 3, 2, 503) - 0.5) * 0.24;
+          const wy = (tileFbm(u, v, 3, 2, 541) - 0.5) * 0.24;
+          // Anisotropic domain-warped ridged multi-fractal granite ledges + fractured scree strata
+          const r1 = 1.0 - Math.abs(tileFbm(u * 1.4 + wx, v * 0.85 + wy, 5, 3, 577) * 2.0 - 1.0);
           const r2 = 1.0 - Math.abs(tileFbm(u * 2.2 - wy * 0.7, v * 1.4 + wx, 10, 3, 613) * 2.0 - 1.0);
           const grit = tileFbm(u, v, 18, 3, 647);
-          const ledge = clamp01(r1 * r1 * 0.58 + r2 * r2 * 0.30 + grit * 0.16);
-          const crease = smoothstep(0.42, 0.08, r1 * 0.65 + r2 * 0.35);
+          const ledge = clamp01(Math.pow(r1, 1.75) * 0.60 + Math.pow(r2, 1.75) * 0.28 + grit * 0.14);
+          const crease = smoothstep(0.46, 0.08, r1 * 0.65 + r2 * 0.35);
 
-          // Cool weathered slate + warm sunlit alpine granite + soft natural crevice shading
+          // Bold painterly alpine limestone/granite: warm sunlit pale rock crests vs cool slate-blue crevices
           const warmVar = tileFbm(u + 0.3, v - 0.2, 4, 2, 673);
-          r = mix(0.35, 0.57, ledge) * mix(0.95, 1.06, warmVar);
-          g = mix(0.36, 0.55, ledge) * mix(0.97, 1.03, warmVar);
-          b = mix(0.39, 0.53, ledge) * mix(1.04, 0.96, warmVar);
-          r = mix(r, 0.23, crease * 0.44);
-          g = mix(g, 0.25, crease * 0.44);
-          b = mix(b, 0.29, crease * 0.44);
+          r = mix(0.36, 0.68, ledge) * mix(0.94, 1.08, warmVar);
+          g = mix(0.37, 0.65, ledge) * mix(0.96, 1.04, warmVar);
+          b = mix(0.41, 0.60, ledge) * mix(1.06, 0.94, warmVar);
+          r = mix(r, 0.20, crease * 0.52);
+          g = mix(g, 0.23, crease * 0.52);
+          b = mix(b, 0.30, crease * 0.52);
 
-          h = clamp01(0.24 + ledge * 0.64 + grit * 0.14 - crease * 0.20);
-          rough = clamp01(0.70 + crease * 0.22 - ledge * 0.12);
-          ao = clamp01(1.0 - crease * 0.38);
+          h = clamp01(0.20 + ledge * 0.70 + grit * 0.12 - crease * 0.22);
+          rough = clamp01(0.68 + crease * 0.24 - ledge * 0.14);
+          ao = clamp01(1.0 - crease * 0.44);
         } else if (layer === 5) {
           // Layer 5: Wind-Scoured Glacial Snow & Crisp Ice Ridges
           const windWarp = (tileFbm(u, v, 4, 2, 701) - 0.5) * 0.22;
@@ -254,22 +254,22 @@ export function buildTerrainMaterialArrays(): TerrainMaterialArrayPack {
           rough = clamp01(mix(0.46, 0.74, ridge)); // Icy hollows have crisp specular sheen!
           ao = clamp01(0.84 + ridge * 0.16);
         } else if (layer === 6) {
-          // Layer 6: Coastal Limestone Beach, Pebbles & Wet Tide Sand
-          const ripple = 0.5 + 0.5 * Math.sin((v * 14.0 + tileFbm(u, v, 4, 2, 811) * 1.6) * Math.PI * 2);
-          const pebbles = tileVoronoi(u, v, 18, 853);
+          // Layer 6: Smooth Isotropic Coastal Warm Sand & Rounded Limestone Pebbles (ZERO horizontal scanline ripples!)
+          const dune = tileFbm(u, v, 4, 3, 811);
           const sandN = tileFbm(u, v, 12, 3, 887);
-          const pebMask = smoothstep(0.55, 0.85, pebbles.cellId) * smoothstep(0.04, 0.18, pebbles.edge);
+          const pebbles = tileVoronoi(u, v, 16, 853);
+          const pebMask = smoothstep(0.68, 0.92, pebbles.cellId) * smoothstep(0.06, 0.22, pebbles.edge);
 
-          r = mix(0.66, 0.78, sandN * 0.6 + ripple * 0.4);
-          g = mix(0.61, 0.72, sandN * 0.6 + ripple * 0.4);
-          b = mix(0.49, 0.59, sandN * 0.6 + ripple * 0.4);
-          r = mix(r, 0.48, pebMask * 0.45);
-          g = mix(g, 0.47, pebMask * 0.45);
-          b = mix(b, 0.44, pebMask * 0.45);
+          r = mix(0.72, 0.83, dune * 0.58 + sandN * 0.42);
+          g = mix(0.66, 0.76, dune * 0.58 + sandN * 0.42);
+          b = mix(0.51, 0.61, dune * 0.58 + sandN * 0.42);
+          r = mix(r, 0.56, pebMask * 0.32);
+          g = mix(g, 0.53, pebMask * 0.32);
+          b = mix(b, 0.46, pebMask * 0.32);
 
-          h = clamp01(0.26 + ripple * 0.24 + pebMask * 0.36 + sandN * 0.14);
-          rough = mix(0.76, 0.48, 1.0 - ripple); // Subtle wet coastal glint
-          ao = clamp01(0.82 + h * 0.18);
+          h = clamp01(0.34 + dune * 0.28 + sandN * 0.18 + pebMask * 0.20);
+          rough = mix(0.84, 0.62, dune);
+          ao = clamp01(0.88 + h * 0.12);
         } else {
           // Layer 7: Highland Moor, Heather & Fen Marsh
           const hummock = tileFbm(u, v, 6, 3, 911);
@@ -369,34 +369,37 @@ export function buildRoadPbrAtlas(): RoadAtlasPack {
       let cr = 0.5, cg = 0.45, cb = 0.36, h = 0.5, rough = 0.85;
 
       if (strip === 0) {
-        // Rural twin-rut earth track: warm packed dirt ruts, grassy center strip, soft sunlit soil verges (ZERO dark outline!)
-        const rut = Math.exp(-Math.pow((rDist - 0.30) / 0.15, 2));
-        const centerGrass = smoothstep(0.20, 0.04, rDist) * (0.40 + 0.55 * dirtN);
-        const outerGrass = smoothstep(0.56, 0.92, rDist);
-        cr = mix(0.54, 0.43, rut * 0.65) * (0.93 + 0.14 * fineN);
-        cg = mix(0.47, 0.37, rut * 0.65) * (0.93 + 0.14 * fineN);
-        cb = mix(0.35, 0.27, rut * 0.65) * (0.93 + 0.14 * fineN);
-        const gMask = Math.max(centerGrass * 0.68, outerGrass * 0.85);
-        cr = mix(cr, 0.40 * (0.93 + 0.14 * dirtN), gMask);
-        cg = mix(cg, 0.49 * (0.93 + 0.14 * dirtN), gMask);
-        cb = mix(cb, 0.27 * (0.93 + 0.14 * dirtN), gMask);
-        h = clamp01(0.46 - rut * 0.16 + centerGrass * 0.14 + fineN * 0.12 - outerGrass * 0.10);
-        rough = mix(0.88, 0.68, rut);
+        // Rural sunlit sandy-ochre dirt lane: warm worn earth ruts + soft grass-dusted verges (Stronghold / Manor Lords / Diorama palette!)
+        const rut = Math.exp(-Math.pow((rDist - 0.28) / 0.16, 2));
+        const centerDust = smoothstep(0.18, 0.02, rDist) * (0.28 + 0.45 * dirtN);
+        const outerVerge = smoothstep(0.52, 0.94, rDist);
+        cr = mix(0.76, 0.63, rut * 0.58) * (0.93 + 0.14 * fineN);
+        cg = mix(0.67, 0.54, rut * 0.58) * (0.93 + 0.14 * fineN);
+        cb = mix(0.48, 0.37, rut * 0.58) * (0.93 + 0.14 * fineN);
+        // Subtle sunlit olive-turf tuft peeking along center crown & outer dusty grass verge
+        cr = mix(cr, 0.50 * (0.92 + 0.14 * dirtN), centerDust * 0.44);
+        cg = mix(cg, 0.55 * (0.92 + 0.14 * dirtN), centerDust * 0.44);
+        cb = mix(cb, 0.31 * (0.92 + 0.14 * dirtN), centerDust * 0.44);
+        cr = mix(cr, 0.54 * (0.92 + 0.14 * dirtN), outerVerge * 0.72);
+        cg = mix(cg, 0.54 * (0.92 + 0.14 * dirtN), outerVerge * 0.72);
+        cb = mix(cb, 0.33 * (0.92 + 0.14 * dirtN), outerVerge * 0.72);
+        h = clamp01(0.48 - rut * 0.15 + centerDust * 0.10 + fineN * 0.12 - outerVerge * 0.12);
+        rough = mix(0.88, 0.74, rut);
       } else if (strip === 1) {
-        // Compacted ochre post-road with pebbled gravel & warm earthen shoulders
-        const rut = Math.exp(-Math.pow((rDist - 0.28) / 0.15, 2));
+        // Warm sunlit pale-ochre packed limestone & compacted dirt post-road (matches diorama roads!)
+        const rut = Math.exp(-Math.pow((rDist - 0.26) / 0.15, 2));
         const gravel = tileVoronoi(uLoc * 1.5, v * 3.0, 14, 1423);
-        const shoulder = smoothstep(0.54, 0.90, rDist);
-        cr = mix(0.60, 0.49, rut * 0.52) * (0.93 + 0.14 * gravel.cellId);
-        cg = mix(0.53, 0.43, rut * 0.52) * (0.93 + 0.14 * gravel.cellId);
-        cb = mix(0.40, 0.32, rut * 0.52) * (0.93 + 0.14 * gravel.cellId);
-        cr = mix(cr, 0.44 * (0.93 + 0.14 * dirtN), shoulder * 0.80);
-        cg = mix(cg, 0.47 * (0.93 + 0.14 * dirtN), shoulder * 0.80);
-        cb = mix(cb, 0.30 * (0.93 + 0.14 * dirtN), shoulder * 0.80);
-        h = clamp01(0.52 - rut * 0.11 + smoothstep(0.05, 0.2, gravel.edge) * 0.10 - shoulder * 0.16);
-        rough = mix(0.84, 0.70, rut);
+        const shoulder = smoothstep(0.54, 0.92, rDist);
+        cr = mix(0.81, 0.69, rut * 0.48) * (0.94 + 0.12 * gravel.cellId);
+        cg = mix(0.73, 0.60, rut * 0.48) * (0.94 + 0.12 * gravel.cellId);
+        cb = mix(0.54, 0.43, rut * 0.48) * (0.94 + 0.12 * gravel.cellId);
+        cr = mix(cr, 0.58 * (0.92 + 0.14 * dirtN), shoulder * 0.76);
+        cg = mix(cg, 0.57 * (0.92 + 0.14 * dirtN), shoulder * 0.76);
+        cb = mix(cb, 0.36 * (0.92 + 0.14 * dirtN), shoulder * 0.76);
+        h = clamp01(0.52 - rut * 0.10 + smoothstep(0.05, 0.2, gravel.edge) * 0.09 - shoulder * 0.15);
+        rough = mix(0.86, 0.74, rut);
       } else if (strip === 2) {
-        // Dressed European Granite Cobblestone Highway + Warm Sandstone Kerbs + Soft Earth Verge
+        // Warm Sunlit Sandstone-Ochre King's Highway + Packed Sandy Cobbles & Soft Earth Verge (ZERO cold gray asphalt!)
         const cols = 10;
         const rows = 28;
         const gy = v * rows;
@@ -408,38 +411,38 @@ export function buildRoadPbrAtlas(): RoadAtlasPack {
         const mortar = smoothstep(0.36, 0.49, Math.max(fx, fy));
         const stoneHash = hash2(colI, rowI % rows, 1511);
 
-        let sr = mix(0.52, 0.65, stoneHash) * (1.0 - 0.26 * mortar);
-        let sg = mix(0.49, 0.60, stoneHash) * (1.0 - 0.26 * mortar);
-        let sb = mix(0.44, 0.52, stoneHash) * (1.0 - 0.26 * mortar);
-        const rut = Math.exp(-Math.pow((rDist - 0.26) / 0.12, 2));
-        sr *= 1.0 - 0.08 * rut;
-        sg *= 1.0 - 0.08 * rut;
-        sb *= 1.0 - 0.08 * rut;
+        let sr = mix(0.72, 0.84, stoneHash) * (1.0 - 0.18 * mortar);
+        let sg = mix(0.65, 0.76, stoneHash) * (1.0 - 0.18 * mortar);
+        let sb = mix(0.49, 0.59, stoneHash) * (1.0 - 0.18 * mortar);
+        const rut = Math.exp(-Math.pow((rDist - 0.26) / 0.13, 2));
+        sr = mix(sr, 0.66, rut * 0.30);
+        sg = mix(sg, 0.58, rut * 0.30);
+        sb = mix(sb, 0.42, rut * 0.30);
 
-        const kerb = smoothstep(0.55, 0.60, rDist) * (1.0 - smoothstep(0.68, 0.73, rDist));
+        const kerb = smoothstep(0.54, 0.59, rDist) * (1.0 - smoothstep(0.66, 0.71, rDist));
         const kerbJoint = smoothstep(0.42, 0.49, Math.abs(((v * 14) % 1) - 0.5));
-        const kr = 0.70 * (1.0 - 0.20 * kerbJoint);
-        const kg = 0.66 * (1.0 - 0.20 * kerbJoint);
-        const kb = 0.58 * (1.0 - 0.20 * kerbJoint);
+        const kr = 0.80 * (1.0 - 0.16 * kerbJoint);
+        const kg = 0.74 * (1.0 - 0.16 * kerbJoint);
+        const kb = 0.59 * (1.0 - 0.16 * kerbJoint);
 
-        const verge = smoothstep(0.67, 0.84, rDist);
-        const vr = mix(0.44, 0.39, dirtN);
-        const vg = mix(0.46, 0.49, dirtN);
-        const vb = mix(0.29, 0.26, dirtN);
+        const verge = smoothstep(0.64, 0.86, rDist);
+        const vr = mix(0.64, 0.52, dirtN);
+        const vg = mix(0.60, 0.54, dirtN);
+        const vb = mix(0.42, 0.33, dirtN);
 
         cr = mix(mix(sr, kr, kerb), vr, verge);
         cg = mix(mix(sg, kg, kerb), vg, verge);
         cb = mix(mix(sb, kb, kerb), vb, verge);
         h = clamp01(
           mix(
-            mix(0.56 - mortar * 0.18 - rut * 0.06, 0.74 - kerbJoint * 0.14, kerb),
-            0.30 + fineN * 0.12,
+            mix(0.55 - mortar * 0.15 - rut * 0.06, 0.70 - kerbJoint * 0.12, kerb),
+            0.32 + fineN * 0.12,
             verge,
           ),
         );
-        rough = mix(0.66, 0.88, Math.max(mortar, verge));
+        rough = mix(0.72, 0.88, Math.max(mortar, verge));
       } else {
-        // Carved Ashlar Stone Arch Bridge Deck + Raised Parapet Walls + Pier Buttresses
+        // Carved Warm Limestone & Timber-Tone Arch Bridge Deck + Raised Ashlar Parapet Walls
         const cols = 8;
         const rows = 24;
         const gy = v * rows;
@@ -454,15 +457,15 @@ export function buildRoadPbrAtlas(): RoadAtlasPack {
         const parapet = smoothstep(0.58, 0.64, rDist) * (1.0 - smoothstep(0.84 + 0.06 * buttress, 0.90 + 0.06 * buttress, rDist));
         const outerDrop = smoothstep(0.86 + 0.05 * buttress, 0.96, rDist);
 
-        // Cobbled bridge deck
-        let dr = mix(0.50, 0.62, stH) * (1.0 - 0.34 * mortar);
-        let dg = mix(0.47, 0.57, stH) * (1.0 - 0.34 * mortar);
-        let db = mix(0.41, 0.49, stH) * (1.0 - 0.34 * mortar);
-        // Pale carved limestone ashlar parapet wall
+        // Warm ochre-sandstone cobbled bridge deck
+        let dr = mix(0.66, 0.77, stH) * (1.0 - 0.26 * mortar);
+        let dg = mix(0.59, 0.69, stH) * (1.0 - 0.26 * mortar);
+        let db = mix(0.45, 0.54, stH) * (1.0 - 0.26 * mortar);
+        // Pale carved warm limestone ashlar parapet wall
         const pJoint = smoothstep(0.42, 0.49, Math.abs(((v * 12) % 1) - 0.5));
-        const pr = (0.76 + 0.08 * buttress) * (1.0 - 0.26 * pJoint);
-        const pg = (0.72 + 0.08 * buttress) * (1.0 - 0.26 * pJoint);
-        const pb = (0.64 + 0.06 * buttress) * (1.0 - 0.26 * pJoint);
+        const pr = (0.83 + 0.07 * buttress) * (1.0 - 0.22 * pJoint);
+        const pg = (0.78 + 0.07 * buttress) * (1.0 - 0.22 * pJoint);
+        const pb = (0.67 + 0.05 * buttress) * (1.0 - 0.22 * pJoint);
 
         cr = mix(mix(dr, pr, parapet), 0.14, outerDrop);
         cg = mix(mix(dg, pg, parapet), 0.17, outerDrop);

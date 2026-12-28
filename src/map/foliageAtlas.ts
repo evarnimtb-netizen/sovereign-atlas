@@ -94,8 +94,8 @@ function paintConiferTile(
   ctx.fill();
 
   const boughCols = snowDusted
-    ? ['#111e1a', '#1b2f27', '#264234', '#395744', '#506c58']
-    : ['#0f1d14', '#172c1c', '#223e24', '#32512c', '#476637'];
+    ? ['#101f22', '#19312e', '#264638', '#3c6047', '#5a7d58']
+    : ['#0e1e19', '#162d20', '#234527', '#38602e', '#577c39'];
 
   // 9 descending irregular drooping pine bough tiers with feathery individual needle strokes
   const tiers = 9;
@@ -187,8 +187,8 @@ function paintOakTile(ctx: CanvasRenderingContext2D, ox: number, oy: number, siz
     ctx.stroke();
   }
 
-  // Deep inner crown shadow leaves + 7 irregular overlapping leafy oak lobes (ZERO round cartoon ball!)
-  const deepOak = ['#132111', '#1c2f17', '#263d1e', '#324d23', '#445e2b', '#5a6e34'];
+  // Painterly warm-vs-cool oak crown (deep cool shadow core -> warm sunlit olive-gold upper canopy lobes)
+  const deepOak = ['#132318', '#1d341c', '#2b4a21', '#3f6226', '#5c7c2e', '#7c933a'];
   const lobes: readonly [number, number, number, number, number][] = [
     [cx, bot - 128, 62, 46, 130],
     [cx - 52, bot - 118, 42, 34, 95],
@@ -235,8 +235,8 @@ function paintBirchBeechTile(ctx: CanvasRenderingContext2D, ox: number, oy: numb
     }
   }
 
-  // Airy, feathery birch & beech leaf sprays (muted olive-sage to warm sunlit chartreuse-gold)
-  const birchCols = ['#1f301b', '#2d4524', '#3f5a2d', '#546f35', '#6e8340', '#879248'];
+  // Airy painterly birch & beech leaf sprays (cool forest shadow -> warm sunlit golden-chartreuse highlights)
+  const birchCols = ['#1b3120', '#2c4a26', '#44682e', '#618436', '#839d42', '#a8b050'];
   const clouds: readonly [number, number, number, number, number][] = [
     [cx - 32, bot - 134, 38, 36, 95],
     [cx + 34, bot - 126, 36, 34, 90],
@@ -265,7 +265,7 @@ function paintMedCypressOliveTile(ctx: CanvasRenderingContext2D, ox: number, oy:
   ctx.lineTo(cpx, bot - 60);
   ctx.stroke();
 
-  const cypCols = ['#122117', '#1a2f20', '#253f29', '#345032', '#47613d'];
+  const cypCols = ['#10211c', '#183224', '#26472c', '#3b6136', '#567a42'];
   for (let y = 0; y < 16; y++) {
     const t = y / 15; // 0 = base, 1 = pointed tip
     const py = bot - 36 - t * 176;
@@ -290,7 +290,7 @@ function paintMedCypressOliveTile(ctx: CanvasRenderingContext2D, ox: number, oy:
   ctx.lineTo(opx + 30, bot - 120);
   ctx.stroke();
 
-  const oliveCols = ['#243022', '#34442f', '#485a3e', '#617150', '#7b8763'];
+  const oliveCols = ['#203025', '#334a31', '#4c6740', '#6d8351', '#919e66'];
   paintLeafCluster(ctx, opx + 2, bot - 134, 52, 24, 145, oliveCols, rand, 7.2, 1.35);
   paintLeafCluster(ctx, opx - 18, bot - 118, 30, 18, 65, oliveCols, rand, 6.5, 1.35);
   paintLeafCluster(ctx, opx + 28, bot - 122, 32, 18, 65, oliveCols, rand, 6.5, 1.35);

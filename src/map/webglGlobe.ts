@@ -971,18 +971,18 @@ void main() {
     vec3 geoRidge   = vec3(0.42, 0.38, 0.34);
     vec3 geoSnow    = vec3(0.92, 0.91, 0.88);
 
-    // --- Stage 2 & 3 (Mid/Close): Painterly-Realistic Total War: Warhammer III Regional Biome Palettes ---
-    // Eliminates bright pastel cartoon green; introduces Emma Charnley's global macro color overlay across regions!
-    vec3 artAridMed   = vec3(0.67, 0.60, 0.43);   // sun-baked Mediterranean terracotta & dry sage garrigue
-    vec3 artChernozem = vec3(0.47, 0.50, 0.29);   // earthy Pontic Chernozem & dry wheat-olive steppe
-    vec3 artWheatSage = vec3(0.58, 0.55, 0.34);   // golden-straw dry steppe grass
-    vec3 artAtlantic  = vec3(0.39, 0.49, 0.31);   // damp emerald-moss Atlantic pastures (Britain, Normandy, Ireland)
-    vec3 artEmpire    = vec3(0.45, 0.52, 0.34);   // grounded olive-loam Central European valleys
-    vec3 artWoodland  = vec3(0.27, 0.39, 0.25);   // deep gothic forest floor (Empire / Black Forest / Taiga)
-    vec3 artMoorHeath = vec3(0.43, 0.42, 0.33);   // cool Scottish/Nordic peat-heather tundra & moors
-    vec3 artFoothills = vec3(0.61, 0.54, 0.41);   // rocky sepia-umber foothills
-    vec3 artRidge     = vec3(0.75, 0.72, 0.66);   // rugged alpine granite crags
-    vec3 artSummit    = vec3(0.93, 0.92, 0.89);   // crisp snowfields
+    // --- Stage 2 & 3 (Mid/Close): Painterly 3D Diorama Regional Biome Palettes ---
+    // Warm sunlit chartreuse-olive European valleys, golden wheat steppe, pale limestone crags & deep woodland basins
+    vec3 artAridMed   = vec3(0.70, 0.61, 0.42);   // sun-baked Mediterranean terracotta & dry sage garrigue
+    vec3 artChernozem = vec3(0.49, 0.53, 0.28);   // earthy Pontic Chernozem & olive-wheat steppe
+    vec3 artWheatSage = vec3(0.64, 0.59, 0.34);   // warm golden-straw dry steppe grass
+    vec3 artAtlantic  = vec3(0.41, 0.54, 0.30);   // lush sunlit Atlantic meadows (Britain, Normandy, Ireland)
+    vec3 artEmpire    = vec3(0.49, 0.58, 0.32);   // vibrant painterly olive-chartreuse Central European valleys
+    vec3 artWoodland  = vec3(0.24, 0.38, 0.23);   // deep forest floor framing open meadows
+    vec3 artMoorHeath = vec3(0.44, 0.43, 0.32);   // cool Scottish/Nordic peat-heather tundra & moors
+    vec3 artFoothills = vec3(0.63, 0.56, 0.41);   // warm limestone-ochre foothills
+    vec3 artRidge     = vec3(0.80, 0.76, 0.69);   // sculpted sunlit alpine granite & pale limestone crags
+    vec3 artSummit    = vec3(0.95, 0.94, 0.90);   // crisp snowfields
 
     // Climate Zone Weights (Atlantic Maritime, Mediterranean Dry, Pontic/Puszta Steppe, Nordic/Highland Moor)
     float medZoneT   = smoothstep(45.2, 39.5, vLonLatDeg.y) * smoothstep(0.58, 0.14, bio);
@@ -1029,22 +1029,23 @@ void main() {
     biome = mix(biome, graniteRidge, smoothstep(0.30, 0.62, landElev));
     float tiltT = smoothstep(0.04, 0.48, uTiltRad);
 
-    // Native 3D Organic Cellular Voronoi Agricultural Parcels & Contour Vineyards (ZERO Excel square checkerboards!)
+    // Native 3D Organic Cellular Voronoi Agricultural Parcels & Contour Vineyards (Manor Lords / Illustrated Countryside!)
     float rawSlopeEst = length(vec2(td.g * 2.0 - 1.0, -(td.b * 2.0 - 1.0)));
-    if (uZoomRatio > 3.5 && landElev < 0.24) {
-      float agriT = smoothstep(3.5, 6.8, uZoomRatio);
+    float farmBlendWeight = 0.0;
+    if (uZoomRatio > 3.2 && landElev < 0.24) {
+      float agriT = smoothstep(3.2, 6.4, uZoomRatio);
       // 1. Domain-warped 2x2 Cellular Voronoi irregular European hedgerow fields clustered in lowland basins
-      if (landElev < 0.17 && landElev > 0.006 && bio < 0.66 && rawSlopeEst < 0.28 && vLonLatDeg.y < 61.5) {
-        float basinCluster = smoothstep(0.28, 0.72, vNoise(geoKm * 4.2 + vec2(3.7, 8.1)));
-        float farmMask = smoothstep(0.17, 0.06, landElev)
-                       * smoothstep(0.006, 0.022, landElev)
-                       * smoothstep(0.28, 0.12, rawSlopeEst)
-                       * smoothstep(0.66, 0.44, bio)
+      if (landElev < 0.18 && landElev > 0.005 && bio < 0.68 && rawSlopeEst < 0.28 && vLonLatDeg.y < 61.5) {
+        float basinCluster = smoothstep(0.22, 0.68, vNoise(geoKm * 4.2 + vec2(3.7, 8.1)));
+        float farmMask = smoothstep(0.18, 0.06, landElev)
+                       * smoothstep(0.005, 0.020, landElev)
+                       * smoothstep(0.28, 0.11, rawSlopeEst)
+                       * smoothstep(0.68, 0.42, bio)
                        * smoothstep(61.5, 56.5, vLonLatDeg.y)
-                       * (0.35 + 0.65 * basinCluster)
+                       * (0.42 + 0.58 * basinCluster)
                        * agriT;
-        vec2 warp = vec2(vNoise(geoKm * 11.0) - 0.5, vNoise(geoKm * 11.0 + vec2(17.3, 5.2)) - 0.5) * 0.42;
-        vec2 fp = geoKm * 24.0 + warp;
+        vec2 warp = vec2(vNoise(geoKm * 10.5) - 0.5, vNoise(geoKm * 10.5 + vec2(17.3, 5.2)) - 0.5) * 0.44;
+        vec2 fp = geoKm * 22.0 + warp;
         vec2 fi = floor(fp);
         vec2 ff = fract(fp);
         float d1 = 8.0;
@@ -1056,7 +1057,7 @@ void main() {
             vec2 cellP = fi + nb;
             float hA = hash2(cellP);
             float hB = hash2(cellP + vec2(19.7, 37.3));
-            vec2 pt = nb + vec2(0.16 + 0.68 * hA, 0.16 + 0.68 * hB) - ff;
+            vec2 pt = nb + vec2(0.15 + 0.70 * hA, 0.15 + 0.70 * hB) - ff;
             float dist = dot(pt, pt);
             if (dist < d1) {
               d2 = d1;
@@ -1068,19 +1069,22 @@ void main() {
           }
         }
         float hedgeEdge = sqrt(d2) - sqrt(d1);
-        float isCultivated = smoothstep(0.20, 0.30, bestId);
-        // Natural muted pre-industrial crop palette (pasture, golden winter wheat, sage fallow, warm plowed loam)
-        vec3 parcelCol = bestId < 0.44
-          ? vec3(0.41, 0.53, 0.29)
-          : (bestId < 0.68 ? vec3(0.66, 0.61, 0.38) : (bestId < 0.86 ? vec3(0.47, 0.57, 0.34) : vec3(0.42, 0.36, 0.26)));
+        float isCultivated = smoothstep(0.16, 0.28, bestId);
+        // Distinct painterly European patchwork: sunlit pasture, golden ripe wheat, lush clover meadow, dark plowed loam!
+        vec3 parcelCol = bestId < 0.42
+          ? vec3(0.46, 0.60, 0.30)
+          : (bestId < 0.66
+              ? vec3(0.75, 0.68, 0.40)
+              : (bestId < 0.84 ? vec3(0.55, 0.64, 0.34) : vec3(0.45, 0.37, 0.25)));
         // Unique organic plow-furrow orientation per irregular parcel!
         float fAng = bestId * 6.28318;
-        float furrow = sin(dot(geoKm * 260.0, vec2(cos(fAng), sin(fAng))));
-        parcelCol *= 0.94 + 0.08 * furrow;
-        // Soft dark hedgerow / dry-stone wall border between irregular parcels
-        float hedgeMask = 1.0 - smoothstep(0.015, 0.085, hedgeEdge);
-        parcelCol = mix(parcelCol, vec3(0.20, 0.29, 0.16), hedgeMask * 0.64);
-        biome = mix(biome, parcelCol, farmMask * isCultivated * 0.54);
+        float furrow = sin(dot(geoKm * 240.0, vec2(cos(fAng), sin(fAng))));
+        parcelCol *= 0.92 + 0.10 * furrow;
+        // Crisp dark-emerald hedgerow & dry-stone border separating irregular fields!
+        float hedgeMask = 1.0 - smoothstep(0.018, 0.095, hedgeEdge);
+        parcelCol = mix(parcelCol, vec3(0.16, 0.28, 0.14), hedgeMask * 0.78);
+        farmBlendWeight = farmMask * isCultivated;
+        biome = mix(biome, parcelCol, farmBlendWeight * 0.72);
       }
 
       // 2. Contour-Hugging Hillside Vineyards (France, Italy, Iberia, Rhine, Austria, Hungary, Balkans, Crimea)
@@ -1120,9 +1124,9 @@ void main() {
       biome = mix(biome, vec3(0.68, 0.60, 0.45), dikeLip * 0.42);
     }
 
-    // Gentle sculpted wooden/plaster bevel lip along smoothed coastlines dropping into turquoise shallows
-    float coastBevel = smoothstep(0.034, 0.002, landElev) * smoothstep(0.0, 0.0025, landElev);
-    biome = mix(biome, vec3(0.90, 0.84, 0.69), coastBevel * (0.20 + 0.18 * drawnT));
+    // Gentle warm sandy shoreline lip dropping softly into turquoise shallows (smooth isotropic blend, zero stipple!)
+    float coastBevel = smoothstep(0.025, 0.002, landElev) * smoothstep(0.0, 0.0025, landElev);
+    biome = mix(biome, vec3(0.86, 0.80, 0.64), coastBevel * (0.18 + 0.16 * drawnT));
 
     // 3-Scale World-Space Ground Material Synthesis (Macro patches + Meso rock/tufts + Fine 68x tactile grain!)
     float rockFbm = 0.5;
@@ -1204,19 +1208,28 @@ void main() {
       nrmBase = mix(nrmBase, nrmW, wBlend);
     }
 
-    // Blend Coastal Wet Sand & Pebbles (Layer 6) right along sea shorelines
+    // Blend Cultivated European Farmland plowed furrows (Layer 2) inside irregular lowland Voronoi fields!
+    if (farmBlendWeight > 0.02) {
+      vec4 albF, nrmF;
+      samplePbrLayer(2.0, pbrUvA * 1.15, pbrUvB * 1.05, antiTileMix, albF, nrmF);
+      float fBlend = farmBlendWeight * 0.68;
+      albBase = mix(albBase, albF, fBlend);
+      nrmBase = mix(nrmBase, nrmF, fBlend);
+    }
+
+    // Blend Smooth Coastal Sand & Pebbles (Layer 6) softly along sea shorelines
     if (coastBevel > 0.04) {
       vec4 albC, nrmC;
-      samplePbrLayer(6.0, pbrUvA * 1.15, pbrUvB, antiTileMix, albC, nrmC);
-      float cBlend = heightBlendFactor(albBase.a, albC.a, coastBevel * 0.78, 0.16);
+      samplePbrLayer(6.0, pbrUvA * 0.95, pbrUvB, antiTileMix, albC, nrmC);
+      float cBlend = heightBlendFactor(albBase.a, albC.a, coastBevel * 0.72, 0.34);
       albBase = mix(albBase, albC, cBlend);
       nrmBase = mix(nrmBase, nrmC, cBlend);
     }
 
     // 2. Sample CHISELED ALPINE GRANITE CLIFF ROCK (Layer 4) strictly on steep mountain cliffs & high ridges (keep rolling hills lush!)
     float rockWeight = clamp(
-      smoothstep(0.15, 0.38, slopeMag) * smoothstep(0.12, 0.28, landElev) * 0.94 +
-      smoothstep(0.34, 0.58, landElev) * 0.46,
+      smoothstep(0.14, 0.36, slopeMag) * smoothstep(0.11, 0.26, landElev) * 0.96 +
+      smoothstep(0.32, 0.56, landElev) * 0.52,
       0.0,
       1.0
     );
@@ -1225,7 +1238,7 @@ void main() {
     if (rockWeight > 0.01) {
       // Stretch slightly along slope contours + dual-scale fractured granite blocks (NO blobby foam!)
       samplePbrLayer(4.0, pbrUvA * 0.85, pbrUvB * 0.92, antiTileMix, albRock, nrmRock);
-      float rBlend = heightBlendFactor(albBase.a, albRock.a, rockWeight, 0.14);
+      float rBlend = heightBlendFactor(albBase.a, albRock.a, rockWeight, 0.13);
       albBase = mix(albBase, albRock, rBlend);
       nrmBase = mix(nrmBase, nrmRock, rBlend);
     }
@@ -1248,10 +1261,12 @@ void main() {
       nrmBase = mix(nrmBase, nrmS, snowMask);
     }
 
-    // Harmonize hand-painted PBR texture detail into the regional climate biome albedo (preserving Voronoi fields & polders!)
-    vec3 pbrModAlbedo = mix(biome, mix(albBase.rgb, biome * (albBase.rgb * 2.15), 0.38), pbrT * 0.82);
+    // Harmonize hand-painted PBR texture detail into the regional biome albedo while PRESERVING Voronoi fields & hedgerows!
+    float farmPreserve = clamp(farmBlendWeight * 0.85, 0.0, 0.72);
+    vec3 pbrTinted = mix(albBase.rgb, biome * (albBase.rgb * 2.08), mix(0.46, 0.86, farmPreserve));
+    vec3 pbrModAlbedo = mix(biome, pbrTinted, pbrT * mix(0.76, 0.54, farmPreserve));
     // Keep steep chiseled granite cliffs and crisp glacial snow strictly PBR-faithful!
-    pbrModAlbedo = mix(pbrModAlbedo, albBase.rgb, clamp(max(rockWeight * 0.78, snowMask * 0.86) * pbrT, 0.0, 0.92));
+    pbrModAlbedo = mix(pbrModAlbedo, albBase.rgb, clamp(max(rockWeight * 0.82, snowMask * 0.86) * pbrT, 0.0, 0.92));
     biome = pbrModAlbedo;
 
     // Combine macro Float64 terrain normal + crisp PBR tangent-space normal map + ultra-close grain
@@ -1290,27 +1305,27 @@ void main() {
     float totalShadow = min(castShadow, mix(0.42, 1.0, objShadow));
     float litFactor = clamp(diff * mix(0.42, 1.0, totalShadow), 0.0, 1.0);
 
-    // TW:WH3 Regional Climate Color Scripts (Nordic crisp azure-pine / Central golden-emerald / Mediterranean warm ochre)
+    // Painterly Regional Climate Color Scripts: warm sunlit gold highlights vs cool slate-indigo shadows!
     float medClimate = smoothstep(44.5, 38.0, vLonLatDeg.y);
     float nordicClimate = smoothstep(54.5, 63.0, vLonLatDeg.y);
-    vec3 climateSun = vec3(1.20, 1.11, 0.95);
-    climateSun = mix(climateSun, vec3(1.25, 1.11, 0.89), medClimate * 0.55);
-    climateSun = mix(climateSun, vec3(1.08, 1.11, 1.09), nordicClimate * 0.45);
+    vec3 climateSun = vec3(1.24, 1.14, 0.94);
+    climateSun = mix(climateSun, vec3(1.28, 1.13, 0.88), medClimate * 0.55);
+    climateSun = mix(climateSun, vec3(1.10, 1.13, 1.09), nordicClimate * 0.45);
 
-    vec3 lowShadow = mix(vec3(0.48, 0.56, 0.72), vec3(0.52, 0.59, 0.74), drawnT);
-    vec3 alpineShadow = vec3(0.32, 0.43, 0.66);
-    vec3 shadowTint = mix(lowShadow, alpineShadow, clamp(peakMask * 0.65 + rockWeight * 0.45, 0.0, 1.0));
+    vec3 lowShadow = mix(vec3(0.43, 0.52, 0.70), vec3(0.46, 0.55, 0.72), drawnT);
+    vec3 alpineShadow = vec3(0.28, 0.39, 0.64);
+    vec3 shadowTint = mix(lowShadow, alpineShadow, clamp(peakMask * 0.65 + rockWeight * 0.48, 0.0, 1.0));
     shadowTint = mix(shadowTint, shadowTint * vec3(1.06, 0.98, 0.92), medClimate * 0.35);
     vec3 imhofLight = mix(shadowTint, climateSun, litFactor) * ao;
     vec3 litBiome = biome * imhofLight;
 
     // PBR GGX-approximated directional specular (crisp glint on chiseled wet granite edges, glacial ice & damp marshes!)
     float specPow = mix(96.0, 12.0, pbrRough);
-    float specStrength = (1.0 - pbrRough) * (0.28 + 0.30 * snowMask + 0.20 * rockWeight) * pbrT * totalShadow;
+    float specStrength = (1.0 - pbrRough) * (0.28 + 0.32 * snowMask + 0.24 * rockWeight) * pbrT * totalShadow;
     float pbrSpec = pow(max(dot(nrm, halfDir), 0.0), specPow) * specStrength * (1.0 - 0.55 * uDayNightPhase);
     litBiome += vec3(1.00, 0.96, 0.88) * pbrSpec;
     // Crisp sculpted sunlit limestone ridge catch-light on NW mountain facets
-    litBiome += vec3(0.11, 0.095, 0.068) * pow(litFactor, 2.2) * slopeMag * peakMask * pbrAo;
+    litBiome += vec3(0.16, 0.14, 0.10) * pow(litFactor, 2.0) * slopeMag * max(peakMask, rockWeight * 0.65) * pbrAo;
 
     // Crisp sunlit wind-swept glacier snow with cool sapphire hollows
     vec3 snowLit = mix(vec3(0.46, 0.62, 0.85), vec3(1.00, 0.99, 0.96), smoothstep(0.12, 0.74, litFactor))
@@ -1358,14 +1373,16 @@ void main() {
     // Soft cool atmospheric cloud shadow gliding across mountains & plains at all zooms
     col = mix(col, col * vec3(0.74, 0.80, 0.90), cShadow * 0.42 * (1.0 - 0.35 * uDayNightPhase));
 
-    // Parallax sunlit cloud wisps offset NW above their ground shadows (fade cleanly past 18x so close-ups stay sharp!)
-    float wispZoomFade = (1.0 - smoothstep(9.0, 22.0, uZoomRatio)) * smoothstep(1.2, 2.8, uZoomRatio);
+    // Parallax sunlit fluffy cumulus wisps offset NW above their ground shadows (fade cleanly past 20x!)
+    float wispZoomFade = (1.0 - smoothstep(10.0, 24.0, uZoomRatio)) * smoothstep(1.2, 2.8, uZoomRatio);
     if (wispZoomFade > 0.01) {
       vec2 wPos = cPos + vec2(-0.11, 0.09);
-      float wBase = vNoise(wPos) * 0.58 + vNoise(wPos * 2.45 + vec2(3.1, 14.2)) * 0.42;
-      float wisp = smoothstep(0.62, 0.88, wBase) * wispZoomFade;
-      vec3 cloudCol = mix(vec3(0.98, 0.97, 0.94), vec3(0.72, 0.80, 0.92), uDayNightPhase * 0.7);
-      col = mix(col, cloudCol, wisp * 0.44);
+      float wBase = vNoise(wPos) * 0.56 + vNoise(wPos * 2.45 + vec2(3.1, 14.2)) * 0.30 + vNoise(wPos * 5.2 + vec2(8.7, 2.3)) * 0.14;
+      float wSun  = vNoise(wPos + vec2(-0.04, 0.04)) * 0.6 + vNoise(wPos * 2.45 + vec2(3.0, 14.3)) * 0.4;
+      float wisp = smoothstep(0.60, 0.85, wBase) * wispZoomFade;
+      vec3 cloudRim = mix(vec3(0.84, 0.88, 0.95), vec3(1.00, 0.99, 0.96), smoothstep(0.55, 0.82, wSun));
+      vec3 cloudCol = mix(cloudRim, vec3(0.70, 0.78, 0.92), uDayNightPhase * 0.7);
+      col = mix(col, cloudCol, wisp * 0.52);
     }
 
     // Gentle sunlit Alpine valley mist pooling in tilted mountain valleys for aerial depth
@@ -1842,9 +1859,9 @@ void main() {
       alb = mix(bed, alb, smoothstep(0.58, 0.82, r));
     }
   } else if (bridge < 0.5 && sub > 0.05 && tier < 1.5) {
-    // Near city gates, rural & post-roads transition organically into dressed cobblestones!
+    // Near city gates, rural & post-roads transition gently into warm sunlit sandstone cobbles!
     vec4 cobAlbH = texture(uRoadAlbedoTex, vec2((2.0 + clamp(vRoadUv.x * 0.5 + 0.5, 0.015, 0.985)) * 0.25, atlasV));
-    alb = mix(alb, cobAlbH.rgb, sub * 0.72);
+    alb = mix(alb, cobAlbH.rgb, sub * 0.46);
   }
 
   // Natural snow & scree dusting on alpine mountain passes (never bright grey tape over snow!)
@@ -1873,12 +1890,12 @@ void main() {
   col = applyAtmosphere(col, uDayNightPhase, 0.0);
   col = applyAcesGrade(col);
 
-  // Steady, uniform road verge with subtle earthy feathering (ZERO wild pinching/ballooning along the route!)
-  float heightEdge = (roadHeight - 0.35) * 0.055 * (1.0 - bridge);
-  float edgeNoise = (vnoise(p * 6.5 + 11.7) - 0.5) * 0.045 * (1.0 - bridge);
-  float edgePos = (bridge > 0.5 ? 0.92 : 0.82) + edgeNoise + heightEdge;
-  float feather = bridge > 0.5 ? max(0.06, fwR * 1.4) : max(0.16, fwR * 1.6);
-  float body = 1.0 - smoothstep(edgePos - feather, min(1.0, edgePos + feather * 0.70), r);
+  // Organic sandy-earth road verge blending seamlessly into grass (worn country roads, zero pasted tape!)
+  float heightEdge = (roadHeight - 0.38) * 0.075 * (1.0 - bridge);
+  float edgeNoise = (vnoise(p * 6.5 + 11.7) - 0.5) * 0.092 * (1.0 - bridge);
+  float edgePos = (bridge > 0.5 ? 0.92 : 0.78) + edgeNoise + heightEdge;
+  float feather = bridge > 0.5 ? max(0.06, fwR * 1.4) : max(0.22, fwR * 1.8);
+  float body = 1.0 - smoothstep(edgePos - feather, min(1.0, edgePos + feather * 0.78), r);
   float finalAlpha = body * zoomFade * modeMult;
   if (finalAlpha < 0.01) discard;
   fragColor = vec4(col, finalAlpha);
@@ -1923,6 +1940,7 @@ out float vIsLighthouse;
 out vec2 vShadowDir;
 out float vBldHeight;
 out vec3 vWorldPos;
+out float vDecalLandMask;
 
 ${DIORAMA_PROJ_GLSL}
 
@@ -2048,13 +2066,22 @@ void main() {
   float cz;
   float persp;
 
-  // Ground decal (part 4 ONLY, not part 5 windmill sails!): painted cobblestone city skirt (fortressRing) OR contact AO
+  // Ground decal (part 4 ONLY, not part 5 windmill sails!): painted sandy-ochre village plaza / city skirt OR contact AO
   if (aPart > 3.5 && aPart < 4.5) {
-    vec2 decLp = uCityMeshKind == 2 ? lp.xy * 1.14 : lp.xy * 1.55;
+    vec2 decLp = uCityMeshKind == 2 ? lp.xy * 1.18 : (uCityMeshKind == 1 ? lp.xy * 2.55 : lp.xy * 1.55);
     vec2 decRot = vec2(decLp.x * cy - decLp.y * sy, decLp.x * sy + decLp.y * cy);
     vec3 dPos = normalize(upVec + eastVec * (decRot.x * sc.x) + northVec * (decRot.y * sc.y));
     vec2 dLonLat = aInstLonLat + vec2(decRot.x * sc.x / max(cLat, 0.2), decRot.y * sc.y) * 57.2957795;
-    float he = uHasEuropeTerrain > 0.5 ? cityHElev(dLonLat) * reliefAmpV : 0.0;
+    float he = 0.0;
+    float landM = 1.0;
+    if (uHasEuropeTerrain > 0.5) {
+      he = cityHElev(dLonLat) * reliefAmpV;
+      vec2 dTuv = clamp(vec2(
+        (dLonLat.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
+        (uEuropeBounds.w - dLonLat.y) / (uEuropeBounds.w - uEuropeBounds.z)
+      ), 0.0, 1.0);
+      landM = smoothstep(uEuropeSeaNorm - 0.002, uEuropeSeaNorm + 0.012, texture(uEuropeTerrainTex, dTuv).r);
+    }
     dPos *= 1.0 + he + 0.00014;
     gl_Position = projectDiorama(dPos, 0.00028, cz, persp);
     vCamZ = cz;
@@ -2070,6 +2097,7 @@ void main() {
     vShadowDir = vec2(seWorld.x * cy + seWorld.y * sy, -seWorld.x * sy + seWorld.y * cy);
     vBldHeight = clamp(sc.z / max(min(sc.x, sc.y), 1e-5), 0.45, 2.4);
     vWorldPos = dPos;
+    vDecalLandMask = landM;
     return;
   }
 
@@ -2096,6 +2124,7 @@ void main() {
   vShadowDir = vec2(0.7, -0.7);
   vBldHeight = 1.0;
   vWorldPos = worldPos;
+  vDecalLandMask = 1.0;
 }
 `;
 
@@ -2205,6 +2234,7 @@ in float vIsLighthouse;
 in vec2 vShadowDir;
 in float vBldHeight;
 in vec3 vWorldPos;
+in float vDecalLandMask;
 out vec4 fragColor;
 
 uniform float uZoomRatio;
@@ -2225,25 +2255,26 @@ void main() {
 
   if (vPart > 3.5 && vPart < 4.5) {
     vec2 d = vLocalCoords.xy;
-    // Fortress Ring Painted City Skirt: organic feathered earthy-cobble urban apron (NO sterile grey circle!)
+    // Fortress Ring Painted City Skirt: warm sunlit sandy-ochre cobbled urban apron & feathered dusty glacis!
     if (uCityMeshKind == 2) {
+      if (vDecalLandMask < 0.05) discard;
       float rad = length(d);
       float ang = atan(d.y, d.x);
-      float edgeWob = sin(ang * 5.0 + 0.7) * 0.045 + cos(ang * 9.0 - 0.4) * 0.025;
+      float edgeWob = sin(ang * 5.0 + 0.7) * 0.055 + cos(ang * 9.0 - 0.4) * 0.030;
       float rOrg = rad + edgeWob;
-      if (rOrg > 0.76) discard;
-      float innerPlaza = 1.0 - smoothstep(0.42, 0.56, rOrg);
-      float outerGlacis = smoothstep(0.46, 0.56, rOrg) * (1.0 - smoothstep(0.58, 0.75, rOrg));
-      // Warm sandstone cobbles + radial market dirt wear inside the curtain walls
+      if (rOrg > 0.80) discard;
+      float innerPlaza = 1.0 - smoothstep(0.42, 0.58, rOrg);
+      float outerGlacis = smoothstep(0.46, 0.58, rOrg) * (1.0 - smoothstep(0.60, 0.79, rOrg));
+      // Warm sunlit sandstone cobbles + worn sandy-ochre dirt plaza inside curtain walls (matches warm roads!)
       float cobU = fract(d.x * 13.0);
       float cobV = fract(d.y * 13.0);
       float cob = 0.90 + 0.14 * sin(cobU * 6.28318) * sin(cobV * 6.28318);
-      vec3 plazaCol = mix(vec3(0.48, 0.44, 0.35), vec3(0.61, 0.55, 0.44), cob - 0.85) * (0.88 + 0.12 * (1.0 - rad));
-      vec3 glacisCol = vec3(0.23, 0.24, 0.18);
+      vec3 plazaCol = mix(vec3(0.66, 0.58, 0.43), vec3(0.79, 0.71, 0.54), cob - 0.84) * (0.90 + 0.10 * (1.0 - rad));
+      vec3 glacisCol = vec3(0.56, 0.52, 0.36);
       vec3 skirtCol = mix(glacisCol, plazaCol, innerPlaza);
       skirtCol = applyAtmosphere(skirtCol, uDayNightPhase, 0.0);
       skirtCol = applyAcesGrade(skirtCol);
-      float alpha = max(innerPlaza * 0.78, outerGlacis * 0.44) * stageAlpha * modeMult;
+      float alpha = max(innerPlaza * 0.84, outerGlacis * 0.46) * vDecalLandMask * stageAlpha * modeMult;
       if (alpha < 0.01) discard;
       fragColor = vec4(skirtCol, alpha);
       return;
@@ -2263,11 +2294,37 @@ void main() {
                    * (1.0 - smoothstep(shadowLen * 0.72, shadowLen, along))
                    * (1.0 - smoothstep(shadowHalfW * 0.74, shadowHalfW + 0.14, across));
     float contactAo = 1.0 - smoothstep(0.50, 0.78, md);
-    float shadowAlpha = max(inShadow * 0.46, contactAo * 0.40) * (1.0 - 0.35 * uDayNightPhase);
-    // Cool atmospheric shadow color (deep alpine blue-slate tint matching terrain shadow fill!)
+    float shadowAlpha = max(inShadow * 0.46, contactAo * 0.40) * (1.0 - 0.35 * uDayNightPhase) * outside;
     vec3 shadowCol = mix(vec3(0.14, 0.18, 0.26), vec3(0.08, 0.10, 0.15), contactAo * 0.75);
-    shadowCol = applyAtmosphere(shadowCol, uDayNightPhase, 0.0);
-    fragColor = vec4(shadowCol, shadowAlpha * outside * stageAlpha * modeMult);
+
+    // Warm sandy-ochre village plaza / town-center packed-earth clearing for EVERY settlement (Cathedrals = kind 1, Townhouses = kind 0)!
+    float yardAlpha = 0.0;
+    vec3 yardCol = vec3(0.75, 0.67, 0.49);
+    if (uCityMeshKind == 1 && vDecalLandMask > 0.05) {
+      float rad = length(d);
+      float ang = atan(d.y, d.x);
+      float wob = sin(ang * 3.0 + 1.1) * 0.24 + cos(ang * 5.0 - 0.6) * 0.15 + sin(ang * 8.0 + 2.3) * 0.08;
+      float rOrg = rad + wob;
+      float dirtNoise = 0.93 + 0.14 * sin(d.x * 9.5 + d.y * 6.2) * cos(d.y * 8.3 - d.x * 5.1);
+      float coreDirt = 1.0 - smoothstep(1.05, 2.35, rOrg);
+      yardCol = mix(vec3(0.68, 0.60, 0.43), vec3(0.80, 0.72, 0.54), clamp(1.0 - rOrg * 0.38, 0.0, 1.0)) * dirtNoise;
+      yardAlpha = coreDirt * 0.72 * vDecalLandMask;
+    } else if (uCityMeshKind == 0 && vDecalLandMask > 0.05) {
+      float rad = length(d);
+      float ang = atan(d.y, d.x);
+      float rOrg = rad + sin(ang * 4.0 + 0.5) * 0.09;
+      float yard = 1.0 - smoothstep(0.52, 0.96, rOrg);
+      yardCol = vec3(0.72, 0.64, 0.46) * (0.94 + 0.10 * sin(d.x * 11.0 + d.y * 9.0));
+      yardAlpha = yard * 0.36 * vDecalLandMask;
+    }
+
+    float outAlpha = max(yardAlpha, shadowAlpha);
+    if (outAlpha < 0.01) discard;
+    // Composite crisp dark SE cast shadow cleanly over the sunlit sandy-ochre village clearing!
+    vec3 combinedCol = mix(yardCol, mix(yardCol * 0.45, shadowCol, 0.72), clamp(shadowAlpha / max(outAlpha, 0.01), 0.0, 1.0));
+    combinedCol = applyAtmosphere(combinedCol, uDayNightPhase, 0.0);
+    combinedCol = applyAcesGrade(combinedCol);
+    fragColor = vec4(combinedCol, outAlpha * stageAlpha * modeMult);
     return;
   }
 
@@ -2561,12 +2618,12 @@ void main() {
   if (vCamZ < 0.04) discard;
   float modeAlpha = (uMapStyle == 2 || uMapStyle == 3) ? 0.24 : 1.0;
 
-  // Soft radial woodland ground shadow skirt (hardware MSAA alpha-to-coverage resolves smoothly!)
+  // Soft radial woodland ground shadow skirt (strong painterly ground anchor!)
   if (vIsShadow > 0.5) {
     float r2 = dot(vLocalPos.xy, vLocalPos.xy) / (1.18 * 1.18);
     if (r2 >= 1.0) discard;
-    float softAO = smoothstep(1.0, 0.14, r2) * 0.44;
-    vec3 scol = vec3(0.06, 0.09, 0.06);
+    float softAO = smoothstep(1.0, 0.12, r2) * 0.52;
+    vec3 scol = vec3(0.06, 0.10, 0.11);
     scol = applyAtmosphere(scol, uDayNightPhase, 0.0);
     scol = applyAcesGrade(scol);
     fragColor = vec4(scol, softAO * modeAlpha);
@@ -2591,17 +2648,17 @@ void main() {
     albedo = mix(albedo, albedo * vec3(1.26, 0.96, 0.68), 0.48);
   }
 
-  // Spherical-normal directional sunlight + grounded base AO + warm backlit crown subsurface scattering
+  // Painterly gouache directional lighting: cool slate-teal shaded base vs warm golden-olive sunlit upper crown!
   bool isGrassCard = vSpecies >= 4.5;
   float baseAO = isGrassCard
     ? mix(0.88, 1.16, smoothstep(0.0, 0.52, vHeightT))
-    : mix(0.64, 1.08, smoothstep(0.0, 0.46, vHeightT));
+    : mix(0.56, 1.12, smoothstep(0.0, 0.48, vHeightT));
   vec3 sunShadow = isGrassCard
-    ? mix(vec3(0.88, 0.91, 0.88), vec3(1.14, 1.12, 1.02), smoothstep(0.15, 0.88, vLight))
-    : mix(vec3(0.74, 0.80, 0.90), vec3(1.16, 1.12, 1.02), smoothstep(0.18, 0.86, vLight));
-  float sss = pow(clamp(vHeightT, 0.0, 1.0), 1.9) * smoothstep(0.50, 0.96, vLight) * (isGrassCard ? 0.22 : 0.16) * (1.0 - 0.55 * uDayNightPhase);
+    ? mix(vec3(0.82, 0.88, 0.90), vec3(1.18, 1.14, 0.98), smoothstep(0.14, 0.86, vLight))
+    : mix(vec3(0.54, 0.64, 0.80), vec3(1.26, 1.19, 0.95), smoothstep(0.16, 0.84, vLight));
+  float sss = pow(clamp(vHeightT, 0.0, 1.0), 1.7) * smoothstep(0.44, 0.95, vLight) * (isGrassCard ? 0.24 : 0.26) * (1.0 - 0.55 * uDayNightPhase);
   vec3 col = albedo * climateTint * sVar * baseAO * sunShadow;
-  col += albedo * vec3(0.55, 0.62, 0.25) * sss;
+  col += albedo * vec3(0.68, 0.72, 0.24) * sss;
 
   // Gentle distance aerial lift + day/night + ACES Filmic grade
   col *= (0.84 + 0.16 * pow(clamp(vCamZ, 0.0, 1.0), 0.5));
@@ -4917,9 +4974,14 @@ function buildForestInstances(
           species = inPontic || inPuszta || inIberiaDry ? 6.0 : inMoorWetland ? 7.0 : 5.0;
           scale = 0.48 + rand() * 0.22;
         }
-      } else if (clearForTree && bio >= 96 && landNorm < snowLine - 0.06) {
-        const bioNorm = (bio - 96) / 159;
-        const keepProb = 0.26 + 0.64 * bioNorm;
+      } else if (clearForTree && bio >= 90 && landNorm < snowLine - 0.06) {
+        const bioNorm = Math.max(0, (bio - 90) / 165);
+        // Natural woodland grove vs sunlit meadow clearing wave (clumps dense forest masses framing open valleys & farmland!)
+        const groveWave = 0.5 + 0.5 * Math.sin(lon * 3.1 + lat * 2.4) * Math.cos(lon * 1.9 - lat * 3.7);
+        const foothillBoost = landNorm >= 0.12 && landNorm < snowLine - 0.08 ? 0.22 : 0.0;
+        const riverEdgeBoost = rvClear >= 0.00145 && rvClear < 0.0040 ? 0.18 : 0.0;
+        const groveMult = groveWave > 0.34 ? 1.24 : 0.52;
+        const keepProb = Math.min(0.95, (0.24 + 0.66 * bioNorm + foothillBoost + riverEdgeBoost) * groveMult);
         if (rand() <= keepProb) {
           if (landNorm >= snowLine - 0.19 || (lat >= 62.5 && rand() < 0.52)) {
             species = 4.0; // Snow-Dusted Sub-Alpine Fir near snowlines & Arctic North
@@ -4936,7 +4998,7 @@ function buildForestInstances(
             const r = rand();
             species = r < 0.58 ? 1.0 : r < 0.84 ? 2.0 : 0.0;
           }
-          scale = (0.72 + bioNorm * 0.34 + rand() * 0.28) * treelineScale;
+          scale = (0.76 + bioNorm * 0.36 + rand() * 0.28) * treelineScale;
         }
       } else if (landNorm <= 0.19 && !onRoadsideVerge) {
         // Multi-Climate 3D Ground Grasses, Steppe Plumes, Marsh Reeds & Moorland Heather!
