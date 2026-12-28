@@ -798,15 +798,33 @@ void main() {
 `;
 
 // Hardware GPU Displaced-Terrain ID-Buffer Picking Fragment Shader (reuses LOCATIONS_VS 1:1 -> 0.00 px mountain parallax error!)
+// Impassable high mountain ranges & steep peaks discard cleanly -> NOT selectable provinces!
 const LOC_PICK_FS = `#version 300 es
 precision highp float;
 in float vCamZ;
+in vec2 vLonLatDeg;
 flat in int vLocId;
 flat in int vStateId;
 out vec4 fragColor;
 
+uniform sampler2D uEuropeTerrainTex;
+uniform vec4 uEuropeBounds;
+uniform float uEuropeSeaNorm;
+uniform float uHasEuropeTerrain;
+
 void main() {
   if (vCamZ < -0.002) discard;
+  if (uHasEuropeTerrain > 0.5) {
+    vec2 uv = clamp(vec2(
+      (vLonLatDeg.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
+      (uEuropeBounds.w - vLonLatDeg.y) / (uEuropeBounds.w - uEuropeBounds.z)
+    ), 0.0, 1.0);
+    vec4 td = texture(uEuropeTerrainTex, uv);
+    float landElev = clamp((td.r - uEuropeSeaNorm) / max(0.001, 1.0 - uEuropeSeaNorm), 0.0, 1.0);
+    float slopeMag = length(vec2(td.g * 2.0 - 1.0, -(td.b * 2.0 - 1.0)));
+    if (landElev <= 0.001) discard;
+    if (landElev >= 0.25 && (slopeMag >= 0.14 || landElev >= 0.34)) discard;
+  }
   uint lid = uint(max(0, vLocId + 1));
   uint sid = uint(max(0, vStateId + 1));
   fragColor = vec4(
@@ -1009,6 +1027,7 @@ void main() {
 
   vec3 col = polCol;
   float coastAlpha = 1.0;
+  float impassableMtn = 0.0;
 
   if (uHasEuropeTerrain > 0.5) {
     vec2 uv = clamp(vec2(
@@ -1335,11 +1354,15 @@ void main() {
     pbrModAlbedo = mix(pbrModAlbedo, albBase.rgb, clamp(max(rockWeight * 0.82, snowMask * 0.86) * pbrT, 0.0, 0.92));
     biome = pbrModAlbedo;
 
+    // Impassable high mountain massif mask (Alps, Pyrenees, Sistema Iberico, Carpathians, Caucasus, Norway):
+    // Mountains show pure raw sculpted rock & snow with ZERO province/political color fill or hover boxes!
+    impassableMtn = smoothstep(0.22, 0.28, landElev) * max(smoothstep(0.11, 0.19, slopeMag), smoothstep(0.31, 0.37, landElev));
+
     // Combine macro Float64 terrain normal + crisp PBR tangent-space normal map + ultra-close grain
-    vec2 pbrTanN = (nrmBase.rg * 2.0 - 1.0) * pbrT * mix(0.55, 1.15, clamp(rockWeight + snowMask * 0.5, 0.0, 1.0));
+    vec2 pbrTanN = (nrmBase.rg * 2.0 - 1.0) * pbrT * mix(0.55, 1.30, clamp(rockWeight + snowMask * 0.5, 0.0, 1.0));
     float pbrRough = mix(0.86, nrmBase.b, pbrT);
     float pbrAo = mix(1.0, nrmBase.a, pbrT * 0.88);
-    float reliefGain = 1.48 + clamp((uZoomRatio - 2.0) * 0.12, 0.0, 0.45) + tiltT * 0.44;
+    float reliefGain = 1.62 + clamp((uZoomRatio - 2.0) * 0.14, 0.0, 0.52) + tiltT * 0.50;
     float microAmp = closeMicroT * mix(0.14, 0.34, smoothstep(0.08, 0.42, landElev) + slopeMag * 0.5);
     vec3 nrm = normalize(vec3(
       nx * reliefGain + pbrTanN.x + microDx * microAmp,
@@ -1428,7 +1451,9 @@ void main() {
       }
 
       vec3 glazed = polCol * mix(vec3(1.0), imhofLight * 1.05, 0.74);
-      col = mix(glazed, litBiome, reliefShare);
+      // Impassable mountain peaks NEVER get painted with political realm colors — pure natural rock & snow wasteland!
+      float effReliefShare = mix(reliefShare, 1.0, impassableMtn);
+      col = mix(glazed, litBiome, effReliefShare);
 
       // Keep crisp sunlit glacier snow caps unmistakably legible across Stage 1–3!
       float snowPeekAmt = isLens ? 0.18 : (isPolitical ? mix(0.62, 0.78, drawnT) : 0.40);
@@ -1492,21 +1517,23 @@ void main() {
   col = applyAtmosphere(col, uDayNightPhase, 0.0);
   col = applyAcesGrade(col);
 
+  // Playable province highlights strictly exclude impassable mountain ranges (no bright boxes over mountain peaks!)
+  float playableMask = 1.0 - impassableMtn;
   if (vHoverCountry > 0.5 && !isLens) {
-    // Whole-country warm golden-ivory hover illumination across EVERY state of the hovered realm!
-    col = mix(col, col * 1.18 + vec3(0.06, 0.05, 0.02), 0.55);
+    // Whole-country warm golden-ivory hover illumination across playable terrain of the hovered realm!
+    col = mix(col, col * 1.18 + vec3(0.06, 0.05, 0.02), 0.55 * playableMask);
   }
   if (uSelectedStateId >= 0 && vStateId == uSelectedStateId && !isLens) {
-    col = mix(col, vec3(0.95, 0.80, 0.46), 0.16);
+    col = mix(col, vec3(0.95, 0.80, 0.46), 0.16 * playableMask);
   }
   if (uSelectedLocId >= 0 && vLocId == uSelectedLocId && !isLens) {
-    col = mix(col, vec3(0.97, 0.84, 0.52), 0.24);
+    col = mix(col, vec3(0.97, 0.84, 0.52), 0.24 * playableMask);
   }
   if (uHoveredStateId >= 0 && vStateId == uHoveredStateId) {
-    col = mix(col, isLens ? vec3(0.533, 0.843, 0.647) : vec3(0.96, 0.92, 0.82), isLens ? 0.24 : 0.11);
+    col = mix(col, isLens ? vec3(0.533, 0.843, 0.647) : vec3(0.96, 0.92, 0.82), (isLens ? 0.24 : 0.11) * playableMask);
   }
   if (uHoveredLocId >= 0 && vLocId == uHoveredLocId) {
-    col = mix(col, isLens ? vec3(0.94, 0.76, 0.42) : vec3(0.99, 0.96, 0.88), 0.22);
+    col = mix(col, isLens ? vec3(0.94, 0.76, 0.42) : vec3(0.99, 0.96, 0.88), 0.22 * playableMask);
   }
 
   fragColor = vec4(col, coastAlpha);

@@ -254,7 +254,6 @@ export function buildMapProp3dInstances(
   const watchtowers: number[] = [];
   const boulders: number[] = [];
   const abbeys: number[] = [];
-  const alpineCrags: number[] = [];
 
   const pushInst = (
     arr: number[],
@@ -342,61 +341,8 @@ export function buildMapProp3dInstances(
     }
   }
 
-  // Dedicated High-Resolution Alpine Ridge Crag Pass — STRICTLY clears every road pass & city valley!
-  const cragStepLat = 0.20;
-  for (let baseLat = minLat + 0.22; baseLat < maxLat - 0.22; baseLat += cragStepLat) {
-    const cosL = Math.max(0.28, Math.cos(baseLat * DEG2RAD));
-    const cragStepLon = cragStepLat / cosL;
-    for (let baseLon = minLon + 0.22; baseLon < maxLon - 0.22; baseLon += cragStepLon) {
-      if (alpineCrags.length >= 1650 * 14) break;
-      const lon = baseLon + (rand() - 0.5) * cragStepLon * 0.76;
-      const lat = baseLat + (rand() - 0.5) * cragStepLat * 0.76;
-      if (lon <= minLon || lon >= maxLon || lat <= minLat || lat >= maxLat) continue;
-      if (isInsideLakeFn && isInsideLakeFn(lon, lat)) continue;
-
-      const px = Math.min(width - 1, Math.max(0, Math.floor(((lon - minLon) / lonSpan) * width)));
-      const py = Math.min(height - 1, Math.max(0, Math.floor(((maxLat - lat) / latSpan) * height)));
-      const off = (py * width + px) * 4;
-      const elev = rgba[off];
-      if (elev <= seaLevel + 1) continue;
-      const landNorm = (elev - seaLevel) / landSpan;
-      const nx = rgba[off + 1] / 127.5 - 1.0;
-      const ny = -(rgba[off + 2] / 127.5 - 1.0);
-      const slope = Math.hypot(nx, ny);
-
-      // Strictly on true high mountain ridges (keeps lowland valleys & passes wide open!)
-      if (landNorm < 0.28 || (slope < 0.16 && landNorm < 0.42)) continue;
-
-      const elevGain = Math.min(1.32, 0.78 + (landNorm - 0.26) * 1.15);
-      const scW = (0.00145 + rand() * 0.00085) * elevGain;
-      const scD = scW * (0.80 + rand() * 0.34);
-      const scH = scW * (0.58 + rand() * 0.34) * (landNorm >= 0.42 ? 1.12 : 0.90);
-
-      // Full-footprint clearance: ZERO mountain crags can EVER cover, clip, or overhang a road pass, river, or city!
-      const rdClear = roadSdf ? roadSdf.signedDistanceRad(lon, lat) : 1.0;
-      const rvClear = riverSdf ? riverSdf.signedDistanceRad(lon, lat) : 1.0;
-      if (rdClear < scW * 2.4 + 0.0034 || rvClear < scW * 1.8 + 0.0020) continue;
-      if (occupancy && occupancy.clearanceFromUrbanRad(lon, lat) < scW * 2.5 + 0.0055) continue;
-
-      // Higher peaks spawn denser ridges; lower flanks stay uncluttered
-      const keepP = landNorm >= 0.40 ? 0.62 : 0.38;
-      if (rand() > keepP) continue;
-
-      const yaw = rand() * Math.PI * 2;
-      const latSnowT = Math.max(0, Math.min(1, (Math.abs(lat) - 37.0) / 29.0));
-      const snowLine = 0.54 + (0.24 - 0.54) * (latSnowT * latSnowT * (3 - 2 * latSnowT));
-      const snowAmt = Math.max(0, Math.min(1, (landNorm - (snowLine - 0.16)) / 0.22));
-      const rockCol: [number, number, number] =
-        lat < 43.8
-          ? [0.64, 0.59, 0.51]
-          : lat > 57.5
-            ? [0.46, 0.49, 0.54]
-            : [0.55, 0.54, 0.52];
-      const snowTint: [number, number, number] = [0.95, 0.95, 0.93];
-      pushInst(alpineCrags, lon, lat, scW, scD, scH, yaw, snowAmt, rockCol, snowTint);
-    }
-  }
-
+  // Keep mountain massifs pure continuous sculpted 3D terrain relief with Voronoi stochastic Nano Banana rock PBR
+  // (removes hexagonal low-poly frustum lumps that looked blocky from overhead angles).
   return {
     windmills: new Float32Array(windmills),
     windmillCount: windmills.length / 14,
@@ -406,7 +352,7 @@ export function buildMapProp3dInstances(
     boulderCount: boulders.length / 14,
     abbeys: new Float32Array(abbeys),
     abbeyCount: abbeys.length / 14,
-    alpineCrags: new Float32Array(alpineCrags),
-    alpineCragCount: alpineCrags.length / 14,
+    alpineCrags: new Float32Array(0),
+    alpineCragCount: 0,
   };
 }

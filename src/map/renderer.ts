@@ -2069,7 +2069,7 @@ export class GlobeRenderer {
       for (const lid of [this.selectedLocId, this.hoveredLocId]) {
         if (lid === null) continue;
         const loc = this.locationById.get(lid);
-        if (!loc) continue;
+        if (!loc || loc.terrain === 'mountains') continue;
         // Skip duplicate if Location has the exact same name as its parent State already queued above
         const parentState = this.stateById.get(loc.stateId);
         if (parentState && parentState.name === loc.name && (loc.stateId === this.selectedStateId || loc.stateId === this.hoveredStateId)) {
