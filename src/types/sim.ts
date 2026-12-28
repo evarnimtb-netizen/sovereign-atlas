@@ -64,6 +64,55 @@ export interface CreditBreakdown {
   effectiveApr: number;
 }
 
+export interface LegitimacyFactor {
+  label: string;
+  delta: number;
+  hint: string;
+}
+
+export interface LeaderBeliefInfo {
+  leaderId: number;
+  name: string;
+  age: number;
+  traitId: number;
+  traitName: string;
+  traitEffect: string;
+  personalIdeologyId: number;
+  supportsLaws: string[];
+  opposesLaws: string[];
+}
+
+export interface PartyPoliticsView {
+  partyId: number;
+  name: string;
+  seats: number;
+  inGov: boolean;
+  sizePct: number;
+  dominantIgId: number;
+  leader: LeaderBeliefInfo;
+}
+
+export interface RecommendedGovernmentView {
+  coalitionMask: number;
+  igIds: number[];
+  legitimacy: number;
+  deltaLegitimacy: number;
+  cloutPct: number;
+  clashPenalty: number;
+  summary: string;
+  isCurrent: boolean;
+}
+
+export interface EnvoySlotView {
+  slot: number;
+  unlocked: boolean;
+  taskMode: number;
+  targetCountryId: number;
+  targetName?: string | null;
+  monthlyDelta: number;
+  status: string;
+}
+
 export interface MarketBottleneck {
   primaryIssue: string;
   suggestedBuildingId: number;
@@ -180,6 +229,9 @@ export interface CountrySnapshot {
   tariffLevel: number;
   taxBreakdown?: TaxBreakdown;
   creditBreakdown?: CreditBreakdown;
+  legitimacyBreakdown?: LegitimacyFactor[];
+  envoyCount?: number;
+  envoys?: EnvoySlotView[];
 }
 
 export interface MarketGoodRow {
@@ -223,6 +275,7 @@ export interface IgView {
   marginalized: boolean;
   ideologyId: number;
   leaderId: number;
+  leader?: LeaderBeliefInfo;
 }
 
 export interface LeaderView {
@@ -231,6 +284,7 @@ export interface LeaderView {
   role: 'ruler' | 'chancellor' | 'treasurer' | 'marshal' | 'admiral' | 'ig_leader' | 'pool';
   igId: number;
   ideologyId: number;
+  personalIdeologyId?: number;
   age: number;
   admin: number;
   econ: number;
@@ -238,14 +292,20 @@ export interface LeaderView {
   military: number;
   loyalty: number;
   traitFlags: number;
+  traitId?: number;
+  traitName?: string;
+  traitEffect?: string;
   assignedCountryId: number;
 }
 
 export interface PoliticsView {
   countryId: number;
   legitimacy: number;
+  legitimacyBreakdown?: LegitimacyFactor[];
   laws: number[];
   igs: IgView[];
+  recommendedGovernments?: RecommendedGovernmentView[];
+  parties?: PartyPoliticsView[];
   activeEnactment: {
     category: number;
     targetLaw: number;
@@ -413,6 +473,8 @@ export interface DiplomacyView {
   targetCountryId: number;
   relations: CountryRelationRow[];
   plays: DiplomaticPlayView[];
+  envoyCount?: number;
+  envoys?: EnvoySlotView[];
 }
 
 export interface GoodDetailView {

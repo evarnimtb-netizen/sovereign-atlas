@@ -3,8 +3,6 @@
 //! endpoint building levels/PMs, wars, blockades, and embargoes.
 
 use std::cell::RefCell;
-use std::cmp::Ordering;
-use std::collections::BinaryHeap;
 
 use crate::catalog::{
     BLD_ADMIN_CENTER, BLD_CANAL_LOCK, BLD_PORT_DOCK, BLD_RAIL_DEPOT, BLD_ROAD_DEPOT,
@@ -16,28 +14,78 @@ const DISCONNECTED_COST: f32 = 40.0;
 const MIN_EDGE_COST: f32 = 0.05;
 const MAX_EDGE_COST: f32 = 500.0;
 
-#[derive(Clone, Copy, PartialEq)]
-struct HeapNode {
-    cost: f32,
-    node: u16,
+/// Fast packed min-heap for non-negative finite `f32` Dijkstra keys:
+/// IEEE-754 non-negative floats preserve strict ordering under `u32` bit reinterpretation,
+/// so packing `((cost.to_bits() as u64) << 16) | (node as u64)` reduces every heap
+/// comparison to a single integer compare with zero NaN branching.
+struct FastMinHeap {
+    data: Vec<u64>,
 }
 
-impl Eq for HeapNode {}
-
-impl Ord for HeapNode {
-    fn cmp(&self, other: &Self) -> Ordering {
-        // Min-heap by finite cost; reverse order.
-        other
-            .cost
-            .partial_cmp(&self.cost)
-            .unwrap_or(Ordering::Equal)
-            .then_with(|| other.node.cmp(&self.node))
+impl FastMinHeap {
+    const fn new() -> Self {
+        Self { data: Vec::new() }
     }
-}
 
-impl PartialOrd for HeapNode {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
+    #[inline]
+    fn clear(&mut self) {
+        self.data.clear();
+    }
+
+    #[inline]
+    fn push(&mut self, cost: f32, node: u16) {
+        let key = ((cost.to_bits() as u64) << 16) | (node as u64);
+        let mut idx = self.data.len();
+        self.data.push(key);
+        while idx > 0 {
+            let parent = (idx - 1) >> 1;
+            let pk = self.data[parent];
+            if key < pk {
+                self.data[idx] = pk;
+                idx = parent;
+            } else {
+                break;
+            }
+        }
+        self.data[idx] = key;
+    }
+
+    #[inline]
+    fn pop(&mut self) -> Option<(f32, u16)> {
+        let len = self.data.len();
+        if len == 0 {
+            return None;
+        }
+        let top = self.data[0];
+        let last = self.data.pop().unwrap();
+        let n = len - 1;
+        if n > 0 {
+            let mut idx = 0usize;
+            loop {
+                let left = (idx << 1) + 1;
+                if left >= n {
+                    break;
+                }
+                let right = left + 1;
+                let mut child = left;
+                let mut ck = self.data[left];
+                if right < n {
+                    let rk = self.data[right];
+                    if rk < ck {
+                        child = right;
+                        ck = rk;
+                    }
+                }
+                if ck < last {
+                    self.data[idx] = ck;
+                    idx = child;
+                } else {
+                    break;
+                }
+            }
+            self.data[idx] = last;
+        }
+        Some((f32::from_bits((top >> 16) as u32), (top & 0xFFFF) as u16))
     }
 }
 
@@ -48,10 +96,20 @@ struct LogisticsCache {
     edge_count: usize,
     valid: bool,
     dist: Vec<f32>,
-    heap: BinaryHeap<HeapNode>,
+    heap: FastMinHeap,
     state_to_capital: Vec<f32>,
     country_to_country: Vec<f32>,
+    country_ship_cost_cache: Vec<f32>,
     edge_costs: Vec<f32>,
+    prev_edge_costs: Vec<f32>,
+    prev_state_owner: Vec<i32>,
+    prev_capitals: Vec<u16>,
+    all_dist: Vec<f32>,
+    country_states_off: Vec<usize>,
+    country_states_cursor: Vec<usize>,
+    country_states_idx: Vec<u16>,
+    decreased_edges: Vec<(u16, u16, f32)>,
+    increased_edges: Vec<(u16, u16, f32)>,
     war_pair: Vec<u8>,
     embargo_pair: Vec<u8>,
     interdicted_state: Vec<u8>,
@@ -65,10 +123,20 @@ impl LogisticsCache {
             edge_count: 0,
             valid: false,
             dist: Vec::new(),
-            heap: BinaryHeap::new(),
+            heap: FastMinHeap::new(),
             state_to_capital: Vec::new(),
             country_to_country: Vec::new(),
+            country_ship_cost_cache: Vec::new(),
             edge_costs: Vec::new(),
+            prev_edge_costs: Vec::new(),
+            prev_state_owner: Vec::new(),
+            prev_capitals: Vec::new(),
+            all_dist: Vec::new(),
+            country_states_off: Vec::new(),
+            country_states_cursor: Vec::new(),
+            country_states_idx: Vec::new(),
+            decreased_edges: Vec::new(),
+            increased_edges: Vec::new(),
             war_pair: Vec::new(),
             embargo_pair: Vec::new(),
             interdicted_state: Vec::new(),
@@ -85,9 +153,24 @@ impl LogisticsCache {
         if self.interdicted_state.len() != n_states {
             self.interdicted_state.resize(n_states, 0);
         }
+        if self.country_states_idx.len() != n_states {
+            self.country_states_idx.resize(n_states, 0);
+        }
         let cc_len = n_countries.saturating_mul(n_countries);
         if self.country_to_country.len() != cc_len {
             self.country_to_country.resize(cc_len, DISCONNECTED_COST);
+        }
+        if self.country_ship_cost_cache.len() != n_countries {
+            self.country_ship_cost_cache.resize(n_countries, 1.0);
+        }
+        if self.country_states_off.len() != n_countries + 1 {
+            self.country_states_off.resize(n_countries + 1, 0);
+            self.country_states_cursor.resize(n_countries, 0);
+        }
+        let cn_len = n_countries.saturating_mul(n_states);
+        if self.all_dist.len() != cn_len {
+            self.all_dist.resize(cn_len, f32::INFINITY);
+            self.valid = false;
         }
         if self.war_pair.len() != cc_len {
             self.war_pair.resize(cc_len, 0);
@@ -97,6 +180,7 @@ impl LogisticsCache {
         }
         if self.edge_costs.len() != n_edges {
             self.edge_costs.resize(n_edges, DISCONNECTED_COST);
+            self.valid = false;
         }
     }
 }
@@ -310,14 +394,14 @@ fn compute_edge_cost_fast(
     sanitize_finite(base_cost * mult, DISCONNECTED_COST).clamp(MIN_EDGE_COST, MAX_EDGE_COST)
 }
 
-/// Runs Dijkstra from `source` using precomputed `edge_costs` (zero per-edge scans).
+/// Runs Dijkstra from `source` using precomputed `edge_costs` and fast u64 min-heap.
 fn dijkstra_cached(
     state: &SimState,
     source: usize,
     target: Option<usize>,
     edge_costs: &[f32],
     dist: &mut [f32],
-    heap: &mut BinaryHeap<HeapNode>,
+    heap: &mut FastMinHeap,
 ) {
     let n = state.n_states;
     if source >= n || state.adj_offset.len() < n + 1 {
@@ -327,34 +411,44 @@ fn dijkstra_cached(
     heap.clear();
 
     dist[source] = 0.0;
-    heap.push(HeapNode {
-        cost: 0.0,
-        node: source as u16,
-    });
+    heap.push(0.0, source as u16);
 
-    while let Some(HeapNode { cost, node }) = heap.pop() {
+    dijkstra_relax_heap(state, target, edge_costs, dist, heap);
+}
+
+/// Core Dijkstra heap-relaxation loop shared by full & incremental (edge-decrease) updates.
+#[inline]
+fn dijkstra_relax_heap(
+    state: &SimState,
+    target: Option<usize>,
+    edge_costs: &[f32],
+    dist: &mut [f32],
+    heap: &mut FastMinHeap,
+) {
+    let n = state.n_states;
+    let adj_off = &state.adj_offset;
+    let adj_nb = &state.adj_neighbors;
+    let adj_ei = &state.adj_edge_idx;
+
+    while let Some((cost, node)) = heap.pop() {
         let u = node as usize;
-        if cost > dist[u] + 1e-6 {
+        if cost > dist[u] {
             continue;
         }
         if target == Some(u) {
             break;
         }
-        let start = state.adj_offset[u];
-        let end = state.adj_offset[u + 1];
+        let start = adj_off[u];
+        let end = adj_off[u + 1];
         for ei in start..end {
-            let v = state.adj_neighbors[ei] as usize;
+            let v = adj_nb[ei] as usize;
             if v >= n {
                 continue;
             }
-            let w = edge_costs[state.adj_edge_idx[ei]];
-            let next = cost + w;
+            let next = cost + edge_costs[adj_ei[ei]];
             if next < dist[v] {
                 dist[v] = next;
-                heap.push(HeapNode {
-                    cost: next,
-                    node: v as u16,
-                });
+                heap.push(next, v as u16);
             }
         }
     }
@@ -366,7 +460,7 @@ fn dijkstra_into(
     source: usize,
     target: Option<usize>,
     dist: &mut [f32],
-    heap: &mut BinaryHeap<HeapNode>,
+    heap: &mut FastMinHeap,
 ) {
     let n = state.n_states;
     if source >= n || state.adj_offset.len() < n + 1 {
@@ -376,12 +470,9 @@ fn dijkstra_into(
     heap.clear();
 
     dist[source] = 0.0;
-    heap.push(HeapNode {
-        cost: 0.0,
-        node: source as u16,
-    });
+    heap.push(0.0, source as u16);
 
-    while let Some(HeapNode { cost, node }) = heap.pop() {
+    while let Some((cost, node)) = heap.pop() {
         let u = node as usize;
         if cost > dist[u] + 1e-6 {
             continue;
@@ -400,10 +491,7 @@ fn dijkstra_into(
             let next = cost + w;
             if next < dist[v] {
                 dist[v] = next;
-                heap.push(HeapNode {
-                    cost: next,
-                    node: v as u16,
-                });
+                heap.push(next, v as u16);
             }
         }
     }
@@ -447,21 +535,30 @@ fn recompute_state_infra(state: &mut SimState) {
                 .max(0.5);
         state.state_infra[s] = sanitize_finite(supplied, 1.0);
 
-        let mut used = (state.state_pop_total[s].max(0.0) / 25_000.0).max(0.1);
-        for b in 0..BUILDING_COUNT {
-            let lvl = state.bld_level[SimState::bld_idx(s, b)].max(0.0);
-            if lvl <= 0.0001 {
-                continue;
-            }
-            let weight = match b {
-                0..=5 => 1.1,   // extraction
-                6..=14 => 1.6,  // industry
-                15..=18 => 0.0, // logistics provides infra
-                19..=22 => 0.7, // commerce
-                _ => 0.5,       // civic
-            };
-            used += lvl * weight;
+        let mut used = (state.state_pop_total[s].max(0.0) * (1.0 / 25_000.0)).max(0.1);
+        let b_base = s * BUILDING_COUNT;
+        let b_lvls = &state.bld_level[b_base..b_base + BUILDING_COUNT];
+        let mut ext_sum = 0.0f32;
+        for b in 0..6 {
+            let lvl = b_lvls[b];
+            if lvl > 0.0001 { ext_sum += lvl; }
         }
+        let mut ind_sum = 0.0f32;
+        for b in 6..15 {
+            let lvl = b_lvls[b];
+            if lvl > 0.0001 { ind_sum += lvl; }
+        }
+        let mut com_sum = 0.0f32;
+        for b in 19..23 {
+            let lvl = b_lvls[b];
+            if lvl > 0.0001 { com_sum += lvl; }
+        }
+        let mut civ_sum = 0.0f32;
+        for b in 23..BUILDING_COUNT {
+            let lvl = b_lvls[b];
+            if lvl > 0.0001 { civ_sum += lvl; }
+        }
+        used += ext_sum * 1.1 + ind_sum * 1.6 + com_sum * 0.7 + civ_sum * 0.5;
         state.state_infra_used[s] = sanitize_finite(used.max(0.1), 1.0);
     }
 }
@@ -482,18 +579,33 @@ pub fn recompute_logistics_if_dirty(state: &mut SimState) {
     CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
         cache.ensure_dims(ns, nc, ne);
-        cache.state_to_capital.fill(DISCONNECTED_COST);
-        cache.country_to_country.fill(DISCONNECTED_COST);
         cache.war_pair.fill(0);
         cache.embargo_pair.fill(0);
         cache.interdicted_state.fill(0);
 
+        let can_incremental = cache.valid
+            && cache.n_states == ns
+            && cache.n_countries == nc
+            && cache.edge_count == ne
+            && cache.prev_edge_costs.len() == ne
+            && cache.prev_state_owner.as_slice() == state.state_owner.as_slice()
+            && cache.prev_capitals.as_slice() == state.country_capital_state.as_slice();
+
         let LogisticsCache {
-            ref mut dist,
             ref mut heap,
             ref mut state_to_capital,
             ref mut country_to_country,
+            ref mut country_ship_cost_cache,
             ref mut edge_costs,
+            ref mut prev_edge_costs,
+            ref mut prev_state_owner,
+            ref mut prev_capitals,
+            ref mut all_dist,
+            ref mut country_states_off,
+            ref mut country_states_cursor,
+            ref mut country_states_idx,
+            ref mut decreased_edges,
+            ref mut increased_edges,
             ref mut war_pair,
             ref mut embargo_pair,
             ref mut interdicted_state,
@@ -544,54 +656,191 @@ pub fn recompute_logistics_if_dirty(state: &mut SimState) {
             }
         }
 
-        // Precompute every edge cost exactly ONCE before running per-capital Dijkstras.
+        // Precompute every edge cost once and diff against cached edge costs.
+        decreased_edges.clear();
+        increased_edges.clear();
         for ei in 0..ne {
-            edge_costs[ei] =
+            let new_w =
                 compute_edge_cost_fast(state, ei, nc, war_pair, embargo_pair, interdicted_state);
+            edge_costs[ei] = new_w;
+            if can_incremental {
+                let old_w = prev_edge_costs[ei];
+                if new_w.to_bits() != old_w.to_bits() {
+                    let e = &state.edges[ei];
+                    if new_w < old_w {
+                        decreased_edges.push((e.from, e.to, new_w));
+                    } else {
+                        increased_edges.push((e.from, e.to, old_w));
+                    }
+                }
+            }
         }
 
-        for c in 0..nc {
-            let cap = state.country_capital_state[c] as usize;
-            if cap >= ns {
-                continue;
-            }
-            dijkstra_cached(state, cap, None, edge_costs, dist, heap);
+        let need_any_dijkstra =
+            !can_incremental || !decreased_edges.is_empty() || !increased_edges.is_empty();
 
-            // Cache shipping costs from country c capital to all other capitals.
-            let mut sum_ship = 0.0f32;
-            let mut cnt_ship = 0u32;
-            for other in 0..nc {
-                let idx = c * nc + other;
-                if c == other {
-                    country_to_country[idx] = 0.0;
+        if !need_any_dijkstra {
+            // Zero edge costs, owners, or capitals changed -> all shortest paths are bit-exact unchanged!
+            state.country_ship_cost[..nc].copy_from_slice(&country_ship_cost_cache[..nc]);
+        } else {
+            // Build O(ns) CSR country -> owned states index (eliminates O(nc * ns) scan).
+            country_states_off.fill(0);
+            for s in 0..ns {
+                let o = state.state_owner[s];
+                if o >= 0 && (o as usize) < nc {
+                    country_states_off[o as usize + 1] += 1;
+                }
+            }
+            for c in 0..nc {
+                country_states_off[c + 1] += country_states_off[c];
+                country_states_cursor[c] = country_states_off[c];
+            }
+            for s in 0..ns {
+                let o = state.state_owner[s];
+                if o >= 0 && (o as usize) < nc {
+                    let c = o as usize;
+                    let p = country_states_cursor[c];
+                    country_states_idx[p] = s as u16;
+                    country_states_cursor[c] = p + 1;
+                }
+            }
+
+            if !can_incremental {
+                state_to_capital.fill(DISCONNECTED_COST);
+                country_to_country.fill(DISCONNECTED_COST);
+            }
+
+            let decrease_only = can_incremental && increased_edges.is_empty();
+
+            for c in 0..nc {
+                let cap = state.country_capital_state[c] as usize;
+                if cap >= ns {
                     continue;
                 }
-                let ocap = state.country_capital_state[other] as usize;
-                let d = if ocap < ns && dist[ocap].is_finite() {
-                    dist[ocap].min(DISCONNECTED_COST)
-                } else {
-                    DISCONNECTED_COST
-                };
-                country_to_country[idx] = d;
-                sum_ship += d;
-                cnt_ship += 1;
-            }
-            state.country_ship_cost[c] = if cnt_ship > 0 {
-                (sum_ship / cnt_ship as f32).clamp(0.25, DISCONNECTED_COST)
-            } else {
-                1.0
-            };
+                let d_slice = &mut all_dist[c * ns..(c + 1) * ns];
 
-            // Record distance-to-capital for every state owned by c.
-            for s in 0..ns {
-                if state.state_owner[s] == c as i32 {
-                    state_to_capital[s] = if dist[s].is_finite() {
-                        dist[s].min(DISCONNECTED_COST)
+                if decrease_only {
+                    // Pure edge-decrease incremental Dijkstra: push ONLY the endpoints of
+                    // decreased edges that strictly improve `d_slice`. Touches only the small
+                    // downstream cone (typically 0..15 nodes instead of all `ns` nodes)!
+                    heap.clear();
+                    for &(u, v, new_w) in decreased_edges.iter() {
+                        let uu = u as usize;
+                        let vv = v as usize;
+                        let du = d_slice[uu];
+                        let dv = d_slice[vv];
+                        if du + new_w < dv {
+                            let nd = du + new_w;
+                            d_slice[vv] = nd;
+                            heap.push(nd, v);
+                        } else if dv + new_w < du {
+                            let nd = dv + new_w;
+                            d_slice[uu] = nd;
+                            heap.push(nd, u);
+                        }
+                    }
+                    if heap.data.is_empty() {
+                        state.country_ship_cost[c] = country_ship_cost_cache[c];
+                        continue;
+                    }
+                    dijkstra_relax_heap(state, None, edge_costs, d_slice, heap);
+                } else if can_incremental {
+                    // Mixed or edge-increase update: check if any increased edge was tight on a
+                    // shortest path from `cap` or any decreased edge improves `d_slice`.
+                    let mut need_full = false;
+                    for &(u, v, old_w) in increased_edges.iter() {
+                        let du = d_slice[u as usize];
+                        let dv = d_slice[v as usize];
+                        if (du.is_finite() && du + old_w <= dv + 1e-4)
+                            || (dv.is_finite() && dv + old_w <= du + 1e-4)
+                        {
+                            need_full = true;
+                            break;
+                        }
+                    }
+                    if need_full {
+                        dijkstra_cached(state, cap, None, edge_costs, d_slice, heap);
+                    } else {
+                        heap.clear();
+                        for &(u, v, new_w) in decreased_edges.iter() {
+                            let uu = u as usize;
+                            let vv = v as usize;
+                            let du = d_slice[uu];
+                            let dv = d_slice[vv];
+                            if du + new_w < dv {
+                                let nd = du + new_w;
+                                d_slice[vv] = nd;
+                                heap.push(nd, v);
+                            } else if dv + new_w < du {
+                                let nd = dv + new_w;
+                                d_slice[uu] = nd;
+                                heap.push(nd, u);
+                            }
+                        }
+                        if heap.data.is_empty() {
+                            state.country_ship_cost[c] = country_ship_cost_cache[c];
+                            continue;
+                        }
+                        dijkstra_relax_heap(state, None, edge_costs, d_slice, heap);
+                    }
+                } else {
+                    dijkstra_cached(state, cap, None, edge_costs, d_slice, heap);
+                }
+
+                // Cache shipping costs from country c capital to all other capitals.
+                let mut sum_ship = 0.0f32;
+                let mut cnt_ship = 0u32;
+                let row_off = c * nc;
+                for other in 0..nc {
+                    let idx = row_off + other;
+                    if c == other {
+                        country_to_country[idx] = 0.0;
+                        continue;
+                    }
+                    let ocap = state.country_capital_state[other] as usize;
+                    let d = if ocap < ns && d_slice[ocap].is_finite() {
+                        d_slice[ocap].min(DISCONNECTED_COST)
+                    } else {
+                        DISCONNECTED_COST
+                    };
+                    country_to_country[idx] = d;
+                    sum_ship += d;
+                    cnt_ship += 1;
+                }
+                let ship_c = if cnt_ship > 0 {
+                    (sum_ship / cnt_ship as f32).clamp(0.25, DISCONNECTED_COST)
+                } else {
+                    1.0
+                };
+                state.country_ship_cost[c] = ship_c;
+                country_ship_cost_cache[c] = ship_c;
+
+                // Record distance-to-capital ONLY for states owned by c via CSR index.
+                let st_start = country_states_off[c];
+                let st_end = country_states_off[c + 1];
+                for &su in &country_states_idx[st_start..st_end] {
+                    let s = su as usize;
+                    let ds = d_slice[s];
+                    state_to_capital[s] = if ds.is_finite() {
+                        ds.min(DISCONNECTED_COST)
                     } else {
                         DISCONNECTED_COST
                     };
                 }
             }
+
+            if prev_edge_costs.len() != ne {
+                prev_edge_costs.resize(ne, 0.0);
+            }
+            prev_edge_costs.copy_from_slice(edge_costs);
+            if prev_state_owner.len() != ns {
+                prev_state_owner.resize(ns, 0);
+            }
+            prev_state_owner.copy_from_slice(&state.state_owner[..ns]);
+            if prev_capitals.len() != nc {
+                prev_capitals.resize(nc, 0);
+            }
+            prev_capitals.copy_from_slice(&state.country_capital_state[..nc]);
         }
 
         // Compute per-state EU5 proximity, effective control, and market access.
@@ -701,6 +950,14 @@ pub fn rebuild_rail_edges(state: &mut SimState) {
 #[inline]
 pub fn mark_dirty(state: &mut SimState) {
     state.logistics_dirty = true;
+}
+
+/// Invalidates the thread-local shortest-path cache (called on `init_from_binary` and
+/// `load_full_bytes` so independent worlds/saves never reuse stale incremental distances).
+pub fn invalidate_cache() {
+    CACHE.with(|cell| {
+        cell.borrow_mut().valid = false;
+    });
 }
 
 /// Returns cached shortest-path shipping cost between two countries' capitals.

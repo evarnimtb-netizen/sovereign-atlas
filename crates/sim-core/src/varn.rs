@@ -1126,14 +1126,39 @@ impl VarnCountry {
             Some((old_tier, omil, ox, op)) if matches!(old_tier, Tier::Standard | Tier::Micro) => {
                 // cohort -> citizens (or cohort -> cohort) hydration
                 let _ = omil;
+                let need_pole = matches!(self.tier, Tier::Full | Tier::High) && old_tier == Tier::Standard;
+                let mut pole_dir = [[0.0f32; K]; N_MIL];
+                if need_pole {
+                    for m in 0..N_MIL {
+                        for a in 0..K {
+                            pole_dir[m][a] =
+                                hash_normal(self.ws, self.id as u64, 0x9000 + m as u64, a as u64);
+                        }
+                    }
+                }
                 for i in 0..n {
                     let m = self.mil[i] as usize;
+                    let dev_seed = self.agent_dev_seed(i, m);
+                    let dev_scale = if self.tier == Tier::Micro {
+                        0.0
+                    } else if self.tier == Tier::Standard {
+                        (if i & 1 == 0 { 0.8 } else { -0.8 }) * MIL_SPREAD[m]
+                    } else {
+                        MIL_SPREAD[m]
+                    };
+                    let mut dev_row = [0.0f32; K];
+                    if need_pole || matches!(self.tier, Tier::Full | Tier::High) {
+                        for a in 0..K {
+                            dev_row[a] = hash_normal_from(mix64(
+                                dev_seed ^ (a as u64).wrapping_mul(0x9E37_79B9),
+                            )) * dev_scale;
+                        }
+                    }
                     let (ci, resid_scale) = match (self.tier, old_tier) {
                         (Tier::Full | Tier::High, Tier::Standard) => {
                             let mut dot = 0.0;
                             for a in 0..K {
-                                dot += self.dev(i, a)
-                                    * hash_normal(self.ws, self.id as u64, 0x9000 + m as u64, a as u64);
+                                dot += dev_row[a] * pole_dir[m][a];
                             }
                             (m * 2 + if dot >= 0.0 { 0 } else { 1 }, 0.5)
                         }
@@ -1141,25 +1166,41 @@ impl VarnCountry {
                         (_, Tier::Standard) => (i.min(19), 0.0),
                         (_, _) => ((i / 2).min(9), 0.0),
                     };
-                    let mut ci = ci;
-                    if old_tier == Tier::Micro {
-                        ci = ci.min(9);
-                    }
+                    let ci = if old_tier == Tier::Micro { ci.min(9) } else { ci };
+                    let dst_base = i * K;
+                    let src_base = ci * K;
                     for a in 0..K {
-                        let cx = uq(ox[ci * K + a]);
-                        let cp = uq(op[ci * K + a]);
-                        let resid = if resid_scale > 0.0 { self.dev(i, a) * resid_scale } else { 0.0 };
-                        self.x[i * K + a] = q(cx + resid * 0.6);
-                        self.p[i * K + a] = q(cp + resid);
+                        let cx = uq(ox[src_base + a]);
+                        let cp = uq(op[src_base + a]);
+                        let resid = if resid_scale > 0.0 { dev_row[a] * resid_scale } else { 0.0 };
+                        self.x[dst_base + a] = q(cx + resid * 0.6);
+                        self.p[dst_base + a] = q(cp + resid);
                     }
                 }
             }
             _ => {
                 for i in 0..n {
+                    let m = self.mil[i] as usize;
+                    let dev_seed = self.agent_dev_seed(i, m);
+                    let dev_scale = if self.tier == Tier::Micro {
+                        0.0
+                    } else if self.tier == Tier::Standard {
+                        (if i & 1 == 0 { 0.8 } else { -0.8 }) * MIL_SPREAD[m]
+                    } else {
+                        MIL_SPREAD[m]
+                    };
+                    let base = i * K;
                     for a in 0..K {
-                        let m = self.material(i, a, self.s[a]);
-                        self.p[i * K + a] = q(m);
-                        self.x[i * K + a] = q(0.9 * m);
+                        let dv = if dev_scale == 0.0 {
+                            0.0
+                        } else {
+                            hash_normal_from(mix64(
+                                dev_seed ^ (a as u64).wrapping_mul(0x9E37_79B9),
+                            )) * dev_scale
+                        };
+                        let mat = (self.stakes[m][a] + dv * (1.0 + 2.1 * self.s[a])).clamp(-1.35, 1.35);
+                        self.p[base + a] = q(mat);
+                        self.x[base + a] = q(0.9 * mat);
                     }
                 }
             }
@@ -1384,24 +1425,29 @@ impl VarnCountry {
 
     #[inline]
     fn transformed(&self, class: usize, xv: &[f32; K_LIVE], ac: &Active) -> [f32; K_LIVE] {
+        let xv8 = [xv[0], xv[1], xv[2], xv[3], xv[4], xv[5], 0.0, 0.0];
         let mut out = [
-            1.54 * xv[0],
-            1.54 * xv[1],
-            1.54 * xv[2],
-            1.54 * xv[3],
-            1.54 * xv[4],
-            1.54 * xv[5],
+            1.54 * xv8[0],
+            1.54 * xv8[1],
+            1.54 * xv8[2],
+            1.54 * xv8[3],
+            1.54 * xv8[4],
+            1.54 * xv8[5],
+            0.0,
+            0.0,
         ];
-        let n_edges = ac.ne[class] as usize;
-        let cls_edges = &ac.edges[class];
-        for e in 0..n_edges {
-            let (r, c, w) = cls_edges[e];
-            out[r as usize] += w * xv[c as usize];
+        let n_edges = (ac.ne[class] as usize).min(MAX_EDGES);
+        for &(r, c, w) in &ac.edges[class][..n_edges] {
+            out[(r as usize) & 7] += w * xv8[(c as usize) & 7];
         }
-        for j in 0..K_LIVE {
-            out[j] = tanh_pade(out[j]);
-        }
-        out
+        [
+            tanh_pade(out[0]),
+            tanh_pade(out[1]),
+            tanh_pade(out[2]),
+            tanh_pade(out[3]),
+            tanh_pade(out[4]),
+            tanh_pade(out[5]),
+        ]
     }
 
     fn step_opinions_cohort(&mut self, ac: &Active, elapsed: u32) {
@@ -1415,12 +1461,13 @@ impl VarnCountry {
         let mut x_live = [[0.0f32; K_LIVE]; 20];
         let mut cen = [0.0f32; K_LIVE];
         let mut cen_w = 0.0f32;
+        let n_over_rep = n as f32 / REPRESENTATIVE_CITIZENS;
         for i in 0..n {
             let base = i * K;
             let x_row = &self.x[base..base + K];
             let mut xv = [0.0f32; K_LIVE];
             for j in 0..K_LIVE {
-                xv[j] = uq(x_row[ac.ax[j] as usize]);
+                xv[j] = uq(x_row[(ac.ax[j] as usize) & 15]);
             }
             x_live[i] = xv;
             let w = self.w[i];
@@ -1440,15 +1487,16 @@ impl VarnCountry {
             }
         }
 
-        let n_over_rep = n as f32 / REPRESENTATIVE_CITIZENS;
         let mut rng = self.rng;
         let camp = self.campaign;
         let noise_scale = 3.464_1 * 0.12 * sq_dt * (1.0 / 1024.0);
         let mut s_live = [0.0f32; K_LIVE];
         let mut stakes_live = [[0.0f32; K_LIVE]; N_MIL];
+        let mut a_mix = [0u64; K_LIVE];
         for j in 0..K_LIVE {
-            let a = ac.ax[j] as usize;
+            let a = (ac.ax[j] as usize) & 15;
             s_live[j] = self.s[a];
+            a_mix[j] = (a as u64).wrapping_mul(0x9E37_79B9);
             for m in 0..N_MIL {
                 stakes_live[m][j] = self.stakes[m][a];
             }
@@ -1509,12 +1557,12 @@ impl VarnCountry {
             let x_row = &mut self.x[base..base + K];
 
             for j in 0..K_LIVE {
-                let a = ac.ax[j] as usize;
+                let a = (ac.ax[j] as usize) & 15;
                 let s_a = s_live[j];
                 let dv = if is_micro {
                     0.0
                 } else {
-                    hash_normal_from(mix64(dev_seed ^ (a as u64).wrapping_mul(0x9E37_79B9))) * dev_scale
+                    hash_normal_from(mix64(dev_seed ^ a_mix[j])) * dev_scale
                 };
                 let mat = (stakes_m[j] + dv * (1.0 + 2.1 * s_a)).clamp(-1.35, 1.35);
                 let xa = xi[j];
@@ -1548,17 +1596,17 @@ impl VarnCountry {
         let m_peers = self.tier.peers();
         let wn = ac.w_norm;
 
-        // Stack-cached active-subspace opinions: avoids 5x scattered i16->f32 gathers per agent.
         let mut x_live = [[0.0f32; K_LIVE]; 320];
         let mut cen = [[0.0f32; K_LIVE]; PARTY_CAP + 1];
         let mut cen_w = [0.0f32; PARTY_CAP + 1];
         let mut cen_t = [[[0.0f32; K_LIVE]; N_CLASS]; PARTY_CAP + 1];
+        let n_over_rep = n as f32 / REPRESENTATIVE_CITIZENS;
         for i in 0..n {
             let base = i * K;
             let x_row = &self.x[base..base + K];
             let mut xv = [0.0f32; K_LIVE];
             for j in 0..K_LIVE {
-                xv[j] = uq(x_row[ac.ax[j] as usize]);
+                xv[j] = uq(x_row[(ac.ax[j] as usize) & 15]);
             }
             x_live[i] = xv;
             let slot = if self.pid[i] >= 0 { self.pid[i] as usize } else { PARTY_CAP };
@@ -1580,15 +1628,16 @@ impl VarnCountry {
             }
         }
 
-        let n_over_rep = n as f32 / REPRESENTATIVE_CITIZENS;
         let mut rng = self.rng;
         let camp = self.campaign;
         let noise_scale = 3.464_1 * 0.12 * sq_dt * (1.0 / 1024.0);
         let mut s_live = [0.0f32; K_LIVE];
         let mut stakes_live = [[0.0f32; K_LIVE]; N_MIL];
+        let mut a_mix = [0u64; K_LIVE];
         for j in 0..K_LIVE {
-            let a = ac.ax[j] as usize;
+            let a = (ac.ax[j] as usize) & 15;
             s_live[j] = self.s[a];
+            a_mix[j] = (a as u64).wrapping_mul(0x9E37_79B9);
             for m in 0..N_MIL {
                 stakes_live[m][j] = self.stakes[m][a];
             }
@@ -1603,7 +1652,6 @@ impl VarnCountry {
             let xi = x_live[i];
             let pid = self.pid[i];
 
-            // co-partisan (or global) centroid pull
             let slot = if pid >= 0 { pid as usize } else { PARTY_CAP };
             let mut sum_v = 0.0f32;
             let mut acc = [0.0f32; K_LIVE];
@@ -1621,7 +1669,6 @@ impl VarnCountry {
                     acc[j] += v * ctb[j];
                 }
             }
-            // M random cross-society peers (1 SplitMix64 yields 4x 16-bit indices)
             let peer_bits = rng.next_u64();
             for p_idx in 0..m_peers {
                 let jx = ((((peer_bits >> (p_idx * 16)) & 0xFFFF) as usize) * n) >> 16;
@@ -1642,7 +1689,6 @@ impl VarnCountry {
             }
             let inv = if sum_v > 0.0 { 1.0 / sum_v } else { 0.0 };
 
-            // press target (zero-copy reference)
             let press: Option<(f32, &[f32; K])> = if pid >= 0 {
                 let pa = &self.parties[pid as usize];
                 let tw = self.tid[i];
@@ -1665,9 +1711,9 @@ impl VarnCountry {
             let x_row = &mut self.x[base..base + K];
 
             for j in 0..K_LIVE {
-                let a = ac.ax[j] as usize;
+                let a = (ac.ax[j] as usize) & 15;
                 let s_a = s_live[j];
-                let dv = hash_normal_from(mix64(dev_seed ^ (a as u64).wrapping_mul(0x9E37_79B9))) * dev_scale;
+                let dv = hash_normal_from(mix64(dev_seed ^ a_mix[j])) * dev_scale;
                 let mat = (stakes_m[j] + dv * (1.0 + 2.1 * s_a)).clamp(-1.35, 1.35);
                 let xa = xi[j];
                 let pa_old = uq(p_row[a]);
@@ -1723,6 +1769,17 @@ impl VarnCountry {
     /// Formal party name from a program: strongest deviation pole whose banner word is free.
     fn formal_name(&self, prog: &[f32; K], members_class: Option<usize>, hunt: f32, cadre: bool) -> OrgName {
         let mean = self.mean_vec();
+        self.formal_name_with_mean(prog, &mean, members_class, hunt, cadre)
+    }
+
+    fn formal_name_with_mean(
+        &self,
+        prog: &[f32; K],
+        mean: &[f32; K],
+        members_class: Option<usize>,
+        hunt: f32,
+        cadre: bool,
+    ) -> OrgName {
         let mut scored: [(f32, u8); K * 2] = [(0.0, 0); K * 2];
         let mut cnt = 0;
         for d in 0..K {
@@ -1738,7 +1795,7 @@ impl VarnCountry {
             scored[cnt] = (dev.abs() * mult, (d as u8) * 2 + pole);
             cnt += 1;
         }
-        let mut order: Vec<(f32, u8)> = scored[..cnt].to_vec();
+        let order = &mut scored[..cnt];
         order.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
         let mut banner = order[0].1;
         let mut need_town = true;
@@ -1876,7 +1933,7 @@ impl VarnCountry {
                 RegimeMode::Constitutional => 0.66,
                 RegimeMode::Mass => 0.72,
             } + 0.1 * hash_unit(hash4(self.ws, self.id as u64, 0x94, c as u64));
-            let name = self.formal_name(&prog, Some(c), hunt, sig < 0.58);
+            let name = self.formal_name_with_mean(&prog, &mean, Some(c), hunt, sig < 0.58);
             if self.spawn_party(prog, -1, name, sig, hunt).is_some() {
                 created += 1;
             }
@@ -1894,14 +1951,15 @@ impl VarnCountry {
     }
 
     fn choose_leader(&mut self, pi: usize, ac: &Active) {
-        let prog = self.parties[pi].prog;
-        let mut cen = [0.0f32; K];
+        let mut cen = [0.0f32; K_LIVE];
         let mut wt = 0.0;
         for i in 0..self.n {
             if self.pid[i] as i32 == pi as i32 {
-                wt += self.w[i];
-                for a in 0..K {
-                    cen[a] += self.w[i] * uq(self.x[i * K + a]);
+                let wi = self.w[i];
+                wt += wi;
+                let base = i * K;
+                for j in 0..K_LIVE {
+                    cen[j] += wi * uq(self.x[base + ac.ax[j] as usize]);
                 }
             }
         }
@@ -1909,16 +1967,22 @@ impl VarnCountry {
             self.parties[pi].leader = -1;
             return;
         }
-        for a in 0..K {
-            cen[a] /= wt;
+        let inv_wt = 1.0 / wt;
+        for j in 0..K_LIVE {
+            cen[j] *= inv_wt;
         }
-        let _ = prog;
+        let inv_wsum = 1.0 / ac.wsum;
         let mut best = -1i32;
         let mut bs = f32::MAX;
         for i in 0..self.n {
             if self.pid[i] as i32 == pi as i32 {
-                let v = self.full_vec(i);
-                let sc = wrms(&v, &cen, ac) - 0.25 * (self.amb[i] as f32 / 255.0);
+                let base = i * K;
+                let mut acc = 0.0f32;
+                for j in 0..K_LIVE {
+                    let t = uq(self.x[base + ac.ax[j] as usize]) - cen[j];
+                    acc += ac.w[j] * t * t;
+                }
+                let sc = (acc * inv_wsum).sqrt() - 0.25 * (self.amb[i] as f32 * (1.0 / 255.0));
                 if sc < bs {
                     bs = sc;
                     best = i as i32;
@@ -3098,7 +3162,7 @@ impl VarnCountry {
         }
     }
 
-    fn coalition_strain(&self) -> f32 {
+    pub fn coalition_strain(&self) -> f32 {
         if self.gov.mask.count_ones() < 2 {
             return 0.0;
         }

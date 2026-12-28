@@ -185,10 +185,9 @@ export class TransportRenderer {
     this.rebuildRoadNetwork();
   }
 
-  /** Updates live per-state development scores to classify roads into Tiers 0 / 1 / 2. */
+  /** Updates live per-state development scores to classify roads into Tiers 0 / 1 / 2 (with hysteresis to prevent weekly flapping). */
   setDevelopment(dev: Float32Array | null): void {
     this.liveDev = dev;
-    this.roadMeshVersion++;
     this.recomputeRoadTiers();
   }
 
@@ -692,19 +691,26 @@ export class TransportRenderer {
       }
     }
 
+    // Apply ±0.05 hysteresis bands around 0.38 and 0.72 so weekly percentile micro-jitter during Speed 5 NEVER flaps road tiers!
+    const hasLive = Boolean(dev && nDev > 4);
     let anyTierChanged = false;
     for (let i = 0; i < this.roads.length; i++) {
       const r = this.roads[i];
       const dA = r.fromId < norm.length ? norm[r.fromId] : 0.25;
       const dB = r.toId < norm.length ? norm[r.toId] : 0.25;
       const avg = 0.5 * (dA + dB);
-      let nextTier: 0 | 1 | 2;
-      if (avg >= 0.72) {
-        nextTier = 2;
-      } else if (avg >= 0.38) {
-        nextTier = 1;
+      let nextTier: 0 | 1 | 2 = r.tier;
+      if (!hasLive) {
+        nextTier = avg >= 0.72 ? 2 : avg >= 0.38 ? 1 : 0;
+      } else if (r.tier === 0) {
+        if (avg >= 0.77) nextTier = 2;
+        else if (avg >= 0.43) nextTier = 1;
+      } else if (r.tier === 1) {
+        if (avg >= 0.77) nextTier = 2;
+        else if (avg < 0.33) nextTier = 0;
       } else {
-        nextTier = 0;
+        if (avg < 0.33) nextTier = 0;
+        else if (avg < 0.67) nextTier = 1;
       }
       if (r.tier !== nextTier) {
         r.tier = nextTier;
@@ -1358,7 +1364,7 @@ export class TransportRenderer {
     this.prepareFastOrtho(projection, camX, camY, camZ, camera);
     // Exact squeezed mountain reliefAmp matching WebGLGlobe LOCATIONS_VS
     const tiltT = smoothstep(0.04, 0.48, this.tiltRad);
-    this.reliefAmp = 0.0055 + tiltT * 0.0060;
+    this.reliefAmp = 0.0036 + tiltT * 0.0040;
 
     // Lazy one-time elevation factor bake when called with elevationBoostFn (zero per-frame lookups!)
     if (!this.elevFactorsBaked) {

@@ -19,12 +19,46 @@ interface GarrisonAnchor {
   coastal: boolean;
   shipLon: number;
   shipLat: number;
+  flagSpec: FlagSpec | null;
 }
+
+const FRONT_LINE_DASH: number[] = [4, 3];
+const EMPTY_DASH: number[] = [];
+const SOLDIER_OX: readonly number[] = [-4.2, 3.8, 0];
+const SOLDIER_OY: readonly number[] = [0.2, 0.5, -0.4];
+const TROOP_FONT = '700 8.5px "Source Code Pro", monospace';
+const NAVAL_PROBE_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [-0.42, -0.18],
+  [0.42, -0.22],
+  [-0.36, 0.26],
+  [0.36, 0.26],
+  [0, -0.45],
+  [0, 0.45],
+  [-0.65, 0],
+  [0.65, 0],
+];
+
+const TROOP_LABEL_CACHE = new Map<number, string>();
 
 function fmtTroops(strength: number): string {
   const men = Math.max(1000, Math.round(strength * 140));
-  if (men >= 1000000) return `${(men / 1000000).toFixed(1)}M`;
-  return `${Math.round(men / 1000)}k`;
+  if (men >= 1000000) {
+    const tenthsM = Math.round(men / 100000);
+    const key = 1000000 + tenthsM;
+    let cached = TROOP_LABEL_CACHE.get(key);
+    if (!cached) {
+      cached = `${(tenthsM / 10).toFixed(1)}M`;
+      TROOP_LABEL_CACHE.set(key, cached);
+    }
+    return cached;
+  }
+  const k = Math.round(men / 1000);
+  let cached = TROOP_LABEL_CACHE.get(k);
+  if (!cached) {
+    cached = `${k}k`;
+    TROOP_LABEL_CACHE.set(k, cached);
+  }
+  return cached;
 }
 
 /**
@@ -42,6 +76,8 @@ export class ArmyRenderer {
   private warRoom: WarRoomView | null = null;
   private govByCountry: Map<number, number> = new Map();
   private garrisons: GarrisonAnchor[] = [];
+  private readonly flagCache = new Map<number, FlagSpec>();
+  private readonly activeTheaterStates = new Set<number>();
 
   constructor(
     states: readonly StateNode[],
@@ -51,8 +87,18 @@ export class ArmyRenderer {
     this.oceanProbe = oceanProbe;
   }
 
+  private invalidateFlagCache(): void {
+    this.flagCache.clear();
+    for (let i = 0; i < this.garrisons.length; i++) {
+      this.garrisons[i].flagSpec = null;
+    }
+  }
+
   setBookmark(bookmark: BookmarkId): void {
-    this.bookmark = bookmark;
+    if (this.bookmark !== bookmark) {
+      this.bookmark = bookmark;
+      this.invalidateFlagCache();
+    }
   }
 
   setEra(techLevel: number): void {
@@ -61,9 +107,10 @@ export class ArmyRenderer {
 
   setGovernanceOverrides(overrides: ReadonlyMap<number, number>): void {
     this.govByCountry = new Map(overrides);
+    this.invalidateFlagCache();
   }
 
-  setCapitals(capitalStateIds: ReadonlySet<number>, owners: Int32Array): void {
+  setCapitals(capitalStateIds: ReadonlySet<number>, owners: Int32Array | Uint16Array | number[]): void {
     const seen = new Set<number>();
     const list: GarrisonAnchor[] = [];
 
@@ -83,19 +130,10 @@ export class ArmyRenderer {
       let shipLat = st.lat;
       let hasCoastalWater = false;
       if (st.coastal && this.oceanProbe) {
-        const dirs: Array<[number, number]> = [
-          [-0.42, -0.18],
-          [0.42, -0.22],
-          [-0.36, 0.26],
-          [0.36, 0.26],
-          [0, -0.45],
-          [0, 0.45],
-          [-0.65, 0],
-          [0.65, 0],
-        ];
-        for (const [dlon, dlat] of dirs) {
-          const testLon = st.lon + dlon;
-          const testLat = st.lat + dlat;
+        for (let d = 0; d < NAVAL_PROBE_DIRS.length; d++) {
+          const dir = NAVAL_PROBE_DIRS[d];
+          const testLon = st.lon + dir[0];
+          const testLat = st.lat + dir[1];
           if (this.oceanProbe(testLon, testLat)) {
             shipLon = testLon;
             shipLat = testLat;
@@ -114,6 +152,7 @@ export class ArmyRenderer {
         coastal: hasCoastalWater,
         shipLon,
         shipLat,
+        flagSpec: null,
       });
     }
 
@@ -132,10 +171,15 @@ export class ArmyRenderer {
   }
 
   private flagForCountry(countryId: number): FlagSpec {
-    const seed = getCountryById(countryId);
-    const gov = this.govByCountry.get(countryId) ?? seed?.laws[0] ?? 0;
-    const econ = seed?.laws[2] ?? 1;
-    return getRegimeFlagSpec(seed?.key ?? 'france', gov, this.bookmark, econ);
+    let spec = this.flagCache.get(countryId);
+    if (!spec) {
+      const seed = getCountryById(countryId);
+      const gov = this.govByCountry.get(countryId) ?? seed?.laws[0] ?? 0;
+      const econ = seed?.laws[2] ?? 1;
+      spec = getRegimeFlagSpec(seed?.key ?? 'france', gov, this.bookmark, econ);
+      this.flagCache.set(countryId, spec);
+    }
+    return spec;
   }
 
   private drawMiniatureBanner(
@@ -165,13 +209,9 @@ export class ArmyRenderer {
 
     // Miniature 3-soldier silhouette cluster (tricorn/shako & coat in national primary color)
     const coatColor = spec.colors[0] === '#f6f1e1' || spec.colors[0] === '#f5f2ea' ? spec.colors[2] : spec.colors[0];
-    const offsets: Array<[number, number]> = [
-      [-4.2 * scale, 0.2 * scale],
-      [3.8 * scale, 0.5 * scale],
-      [0, -0.4 * scale],
-    ];
-    for (let i = 0; i < offsets.length; i++) {
-      const [ox, oy] = offsets[i];
+    for (let i = 0; i < 3; i++) {
+      const ox = SOLDIER_OX[i] * scale;
+      const oy = SOLDIER_OY[i] * scale;
       // Torso
       ctx.fillStyle = coatColor;
       ctx.beginPath();
@@ -269,7 +309,7 @@ export class ArmyRenderer {
     ctx.stroke();
 
     ctx.fillStyle = '#f6ecd2';
-    ctx.font = '700 8.5px "Source Code Pro", monospace';
+    ctx.font = TROOP_FONT;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(label, 0, py + pillH * 0.52);
@@ -380,31 +420,37 @@ export class ArmyRenderer {
     ctx.save();
     ctx.translate(x, y);
 
-    // Rising translucent black-powder cannon smoke puffs
+    // Rising translucent black-powder cannon smoke puffs (zero string allocations!)
+    ctx.fillStyle = '#dad4ca';
     for (let i = 0; i < 4; i++) {
       const phase = (timeSec * 0.55 + i * 0.25) % 1;
       const sx = Math.sin(i * 2.3 + timeSec * 0.9) * 6.5 * scale + (phase * 7 - 3.5) * scale;
       const sy = -phase * 22 * scale - 2 * scale;
       const rad = (3.4 + phase * 6.2) * scale;
-      const alpha = Math.sin(phase * Math.PI) * 0.42;
-      ctx.fillStyle = `rgba(218, 212, 202, ${alpha.toFixed(3)})`;
+      ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.42;
       ctx.beginPath();
       ctx.arc(sx, sy, rad, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Intermittent warm artillery muzzle flash spark
+    // Intermittent warm artillery muzzle flash spark (2-layer crisp bloom, zero CanvasGradient allocation!)
     const flash = Math.pow(Math.max(0, Math.sin(timeSec * 7.4 + x * 0.13)), 10);
     if (flash > 0.08) {
-      const grad = ctx.createRadialGradient(0, -3 * scale, 0.5, 0, -3 * scale, 10 * scale);
-      grad.addColorStop(0, `rgba(255, 232, 148, ${(flash * 0.92).toFixed(3)})`);
-      grad.addColorStop(0.55, `rgba(235, 112, 42, ${(flash * 0.55).toFixed(3)})`);
-      grad.addColorStop(1, 'rgba(235, 112, 42, 0)');
-      ctx.fillStyle = grad;
+      const fy = -3 * scale;
+      ctx.fillStyle = '#eb702a';
+      ctx.globalAlpha = flash * 0.46;
       ctx.beginPath();
-      ctx.arc(0, -3 * scale, 10 * scale, 0, Math.PI * 2);
+      ctx.arc(0, fy, 9.2 * scale, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#ffe894';
+      ctx.globalAlpha = flash * 0.88;
+      ctx.beginPath();
+      ctx.arc(0, fy, 4.6 * scale, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    ctx.globalAlpha = 1;
 
     // Animated crimson & brass crossed-swords battle emblem
     const pulse = 1 + Math.sin(timeSec * 5.2) * 0.08;
@@ -456,48 +502,54 @@ export class ArmyRenderer {
   ): void {
     if (lensActive || fastSpin) return;
 
-    // 1. Active Wartime Theaters (always visible from macro zoomRatio >= 1.3 so wars stand out immediately!)
-    const theaters = this.warRoom?.theaters ?? [];
-    const activeTheaterStates = new Set<number>();
-    if (theaters.length > 0 && zoomRatio >= 1.25) {
+    const cx = camVec[0];
+    const cy = camVec[1];
+    const cz = camVec[2];
+
+    // 1. Active Wartime Theaters (always visible from macro zoomRatio >= 1.25 so wars stand out immediately!)
+    const theaters = this.warRoom ? this.warRoom.theaters : null;
+    const hasTheaters = theaters !== null && theaters.length > 0;
+    const activeTheaterStates = this.activeTheaterStates;
+    if (activeTheaterStates.size > 0) activeTheaterStates.clear();
+
+    if (hasTheaters && zoomRatio >= 1.25) {
+      ctx.save();
       const warScale = Math.max(0.88, Math.min(1.25, 0.78 + zoomRatio * 0.065));
+      const spreadPx = Math.max(24, Math.min(44, 18 + zoomRatio * 3.4));
       for (let i = 0; i < theaters.length; i++) {
         const th = theaters[i];
         const st = this.stateById.get(th.focusStateId);
         if (!st) continue;
         activeTheaterStates.add(th.focusStateId);
-        const dot =
-          st.centroid3d[0] * camVec[0] +
-          st.centroid3d[1] * camVec[1] +
-          st.centroid3d[2] * camVec[2];
+        const c3 = st.centroid3d;
+        const dot = c3[0] * cx + c3[1] * cy + c3[2] * cz;
         if (dot < cosCone) continue;
 
         const pt = projectLonLat(st.lon, st.lat);
         if (!pt) continue;
-        if (pt[0] < -40 || pt[0] > width + 40 || pt[1] < -40 || pt[1] > height + 40) continue;
+        const px = pt[0];
+        const py = pt[1];
+        if (px < -40 || px > width + 40 || py < -40 || py > height + 40) continue;
 
-        const spreadPx = Math.max(24, Math.min(44, 18 + zoomRatio * 3.4));
         const shiftPx = (th.frontProgress - 0.5) * 14;
         const atkSpec = this.flagForCountry(th.attackerId);
         const defSpec = this.flagForCountry(th.defenderId);
 
-        // Frontline dashed engagement line between opposing field armies
-        ctx.save();
+        // Frontline dashed engagement line between opposing field armies (zero array allocations!)
         ctx.strokeStyle = 'rgba(214, 72, 58, 0.65)';
         ctx.lineWidth = 1.6;
-        ctx.setLineDash([4, 3]);
+        ctx.setLineDash(FRONT_LINE_DASH);
         ctx.beginPath();
-        ctx.moveTo(pt[0] - spreadPx + shiftPx, pt[1]);
-        ctx.lineTo(pt[0] + spreadPx + shiftPx, pt[1]);
+        ctx.moveTo(px - spreadPx + shiftPx, py);
+        ctx.lineTo(px + spreadPx + shiftPx, py);
         ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
+        ctx.setLineDash(EMPTY_DASH);
 
         // Attacker field army (west flank)
         this.drawMiniatureBanner(
           ctx,
-          pt[0] - spreadPx + shiftPx,
-          pt[1],
+          px - spreadPx + shiftPx,
+          py,
           atkSpec,
           fmtTroops(Math.max(10, th.attackerStrength)),
           timeSec,
@@ -509,8 +561,8 @@ export class ArmyRenderer {
         // Defender field army (east flank)
         this.drawMiniatureBanner(
           ctx,
-          pt[0] + spreadPx + shiftPx,
-          pt[1],
+          px + spreadPx + shiftPx,
+          py,
           defSpec,
           fmtTroops(Math.max(10, th.defenderStrength)),
           timeSec + 0.8,
@@ -520,32 +572,37 @@ export class ArmyRenderer {
         );
 
         // Crossed swords + rising black-powder cannon smoke at frontline center
-        this.drawBattleClashFx(ctx, pt[0] + shiftPx, pt[1] - 4, timeSec, warScale);
+        this.drawBattleClashFx(ctx, px + shiftPx, py - 4, timeSec, warScale);
       }
+      ctx.restore();
     }
 
     // 2. Offshore Coastal Naval Squadrons ONLY during peacetime (peacetime capital army badges & stick-figure
     //    garrison clutter removed so cities stay clean; field armies appear dynamically on active wartime fronts!)
-    if (zoomRatio < 2.8 || this.garrisons.length === 0) return;
+    const garrisons = this.garrisons;
+    if (zoomRatio < 2.8 || garrisons.length === 0) return;
 
     const fleetAlpha = Math.min(0.92, (zoomRatio - 2.8) / 1.1);
     const scale = Math.max(0.76, Math.min(1.06, 0.68 + zoomRatio * 0.04));
+    const checkTheaters = activeTheaterStates.size > 0;
 
     ctx.save();
     ctx.globalAlpha = fleetAlpha;
 
-    for (let i = 0; i < this.garrisons.length; i++) {
-      const g = this.garrisons[i];
-      if (!g.coastal || activeTheaterStates.has(g.stateId)) continue;
-      const dot =
-        g.centroid3d[0] * camVec[0] +
-        g.centroid3d[1] * camVec[1] +
-        g.centroid3d[2] * camVec[2];
+    for (let i = 0; i < garrisons.length; i++) {
+      const g = garrisons[i];
+      if (!g.coastal || (checkTheaters && activeTheaterStates.has(g.stateId))) continue;
+      const c3 = g.centroid3d;
+      const dot = c3[0] * cx + c3[1] * cy + c3[2] * cz;
       if (dot < cosCone) continue;
 
       const spt = projectLonLat(g.shipLon, g.shipLat);
       if (spt && spt[0] >= 12 && spt[0] <= width - 12 && spt[1] >= 12 && spt[1] <= height - 12) {
-        const spec = this.flagForCountry(g.countryId);
+        let spec = g.flagSpec;
+        if (!spec) {
+          spec = this.flagForCountry(g.countryId);
+          g.flagSpec = spec;
+        }
         this.drawNavalSquadron(ctx, spt[0], spt[1], spec, timeSec + i * 0.71, scale);
       }
     }

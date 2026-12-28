@@ -605,8 +605,25 @@ export function drawCurvedRealmLabels(
 
     for (let d = 0; d < chosen.discs.length; d++) placedDiscs.push(chosen.discs[d]);
 
-    // Ensure cumLen matches the winning curved path
-    buildArcTable(chosen.ax, chosen.ay, chosen.bx, chosen.by, chosen.cx, chosen.cy, SAMPLES, cumLen);
+    // Ensure cumLen matches the winning curved path and ALWAYS traverses in natural reading order:
+    // - Predominantly vertical labels (e.g. ENGLAND, ITALY, SWEDEN): bottom-to-top (finalAy > finalCy -> angle ~ -PI/2)
+    // - Horizontal/diagonal labels: strictly left-to-right (finalCx >= finalAx)
+    // NEVER flip individual glyph angles by +/-PI opposite to curve traversal (prevents "DNALGNE" backwards text!).
+    let finalAx = chosen.ax, finalAy = chosen.ay;
+    const finalBx = chosen.bx, finalBy = chosen.by;
+    let finalCx = chosen.cx, finalCy = chosen.cy;
+    const fdx = finalCx - finalAx;
+    const fdy = finalCy - finalAy;
+    const shouldSwap =
+      Math.abs(fdx) < Math.abs(fdy) * 0.35
+        ? fdy > 0 // vertical: must march upward (finalCy < finalAy)
+        : fdx < 0; // horizontal/diagonal: must march rightward (finalCx >= finalAx)
+    if (shouldSwap) {
+      const tx = finalAx, ty = finalAy;
+      finalAx = finalCx; finalAy = finalCy;
+      finalCx = tx; finalCy = ty;
+    }
+    buildArcTable(finalAx, finalAy, finalBx, finalBy, finalCx, finalCy, SAMPLES, cumLen);
 
     const sizeFade = clamp((chosen.arcLen - 26) / 48, 0.28, 1.0);
     const alpha = baseAlpha * sizeFade * (lbl.stateCount <= 1 ? 0.80 : 0.94);
@@ -622,7 +639,7 @@ export function drawCurvedRealmLabels(
 
       if (ch === ' ') continue;
       const t = distToT(centerDist, chosen.arcLen, cumLen, SAMPLES);
-      const [gx, gy, angle] = evalQuad(chosen.ax, chosen.ay, chosen.bx, chosen.by, chosen.cx, chosen.cy, t);
+      const [gx, gy, angle] = evalQuad(finalAx, finalAy, finalBx, finalBy, finalCx, finalCy, t);
 
       ctx.save();
       ctx.translate(gx, gy);

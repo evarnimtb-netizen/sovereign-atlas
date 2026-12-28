@@ -8,6 +8,12 @@ import { Delaunay } from 'd3-delaunay';
 import polygonClipping, { type MultiPolygon, type Polygon, type Ring } from 'polygon-clipping';
 import earcut from 'earcut';
 import { EXTRA_GAZETTEER } from './gazetteer.ts';
+import {
+  HISTORICAL_REGIONS,
+  NATURAL_BARRIER_WALLS,
+  type HistoricalRegionDef,
+  type LandZone,
+} from './historicalRegions.ts';
 import type {
   EdgeKind,
   EuropeGraphData,
@@ -72,7 +78,7 @@ const RELIEF_SEA_LEVEL = 64;
 
 const SOVEREIGN_CITY_STATES = new Set([
   'Venice', 'Genoa', 'Ragusa', 'Lucca', 'Geneva',
-  'Malta', 'Hamburg', 'Lubeck', 'Frankfurt', 'Danzig',
+  'Malta', 'Hamburg', 'Lübeck', 'Frankfurt', 'Danzig',
 ]);
 
 const MARSH_OVERRIDES = new Set([
@@ -149,9 +155,9 @@ const PINNED_SEEDS: SeedDef[] = [
   // Malta
   { name: 'Malta', lon: 14.44, lat: 35.89, pinned: true, isCityState: true, isSovereignSingle: true, countryId: 'malta', harborQuality: 0.90, minClearanceKm: 25, isoHint: '470' },
 
-  // Hamburg & Lubeck
+  // Hamburg & Lübeck
   { name: 'Hamburg', lon: 9.99, lat: 53.55, pinned: true, isCityState: true, isSovereignSingle: true, countryId: 'hamburg', terrain: 'marsh', riverId: 'Elbe', harborQuality: 0.96, minClearanceKm: 16, isoHint: '276' },
-  { name: 'Lubeck', lon: 10.69, lat: 53.87, pinned: true, isCityState: true, isSovereignSingle: true, countryId: 'lubeck', harborQuality: 0.88, minClearanceKm: 16, isoHint: '276' },
+  { name: 'Lübeck', lon: 10.69, lat: 53.87, pinned: true, isCityState: true, isSovereignSingle: true, countryId: 'lubeck', harborQuality: 0.88, minClearanceKm: 16, isoHint: '276' },
   { name: 'Altona', lon: 9.80, lat: 53.70, pinned: true, isCityState: false, isSovereignSingle: false, countryId: 'denmark', riverId: 'Elbe', minClearanceKm: 16, isoHint: '276' },
   { name: 'Stade', lon: 9.48, lat: 53.60, pinned: true, isCityState: false, isSovereignSingle: false, countryId: 'sweden', terrain: 'marsh', riverId: 'Elbe', minClearanceKm: 18, isoHint: '276' },
   { name: 'Lauenburg', lon: 10.56, lat: 53.37, pinned: true, isCityState: false, isSovereignSingle: false, countryId: 'prussia', riverId: 'Elbe', minClearanceKm: 18, isoHint: '276' },
@@ -422,67 +428,118 @@ const RIVERS: RiverPath[] = [
   { id: 'Volga', coords: [[34.4, 56.9], [36.5, 56.9], [38.9, 57.5], [40.0, 57.6], [42.0, 56.8], [43.0, 56.2]] },
 ];
 
-// Extra river for valley carving in heightmap only (Loire)
+// Extra rivers for valley carving in heightmap only (Loire, Inn, Adige)
 const LOIRE_VALLEY: Array<[number, number]> = [[4.0, 44.9], [3.9, 45.5], [3.3, 46.5], [2.9, 47.3], [1.9, 47.9], [0.7, 47.4], [-0.5, 47.4], [-1.6, 47.2], [-2.2, 47.28]];
+const ALPINE_VALLEYS: Array<Array<[number, number]>> = [
+  // Inn Valley (Chur/Engadin -> Innsbruck -> Kufstein -> Passau)
+  [[9.85, 46.55], [10.65, 47.12], [11.40, 47.26], [12.17, 47.58], [12.60, 48.20]],
+  // Adige / Eisack Valley (Brenner -> Bolzano -> Trento -> Verona)
+  [[11.50, 47.00], [11.43, 46.72], [11.35, 46.50], [11.12, 46.07], [10.99, 45.44]],
+  // Upper Rhone / Valais Valley (Brig -> Sion -> Lake Geneva)
+  [[8.00, 46.32], [7.36, 46.23], [6.96, 46.24], [6.88, 46.40]],
+  // Drava Valley (Lienz -> Villach -> Klagenfurt -> Maribor)
+  [[12.77, 46.83], [13.85, 46.61], [14.31, 46.62], [15.65, 46.56]],
+];
 
-// Georeferenced European Mountain Ridge Spines: [heightAdd (0..190), widthDeg, coords[]]
+// Explicit Historic Mountain Pass Corridors carved directly into ETM1 (2–3 texels wide,
+// lowering pass floor to valley saddle height ~0.24..0.34 above sea level while peaks stay impassable!)
+interface HistoricPassDef {
+  id: string;
+  widthDeg: number;
+  floorElev: number; // raw elev above seaLevel (48..62 -> byte ~112..126 -> norm ~0.25..0.32)
+  coords: Array<[number, number]>;
+}
+
+const HISTORIC_PASSES: HistoricPassDef[] = [
+  // 1. Brenner Pass (Innsbruck <-> Bolzano / Verona)
+  { id: 'Brenner', widthDeg: 0.16, floorElev: 50, coords: [[11.40, 47.26], [11.50, 47.00], [11.52, 46.76], [11.35, 46.50]] },
+  // 2. Gotthard Pass (Lucerne / Altdorf <-> Bellinzona / Milan)
+  { id: 'Gotthard', widthDeg: 0.15, floorElev: 54, coords: [[8.64, 46.88], [8.58, 46.65], [8.56, 46.55], [8.80, 46.36], [9.02, 46.19]] },
+  // 3. Simplon Pass (Brig / Valais <-> Domodossola / Milan)
+  { id: 'Simplon', widthDeg: 0.15, floorElev: 54, coords: [[7.98, 46.32], [8.03, 46.25], [8.29, 46.11], [8.55, 45.92]] },
+  // 4. Mont Cenis Pass (Chambéry / Maurienne <-> Susa / Turin)
+  { id: 'MontCenis', widthDeg: 0.16, floorElev: 52, coords: [[6.45, 45.27], [6.75, 45.25], [6.90, 45.25], [7.05, 45.14], [7.45, 45.08]] },
+  // 5. Semmering Pass (Vienna / Wiener Neustadt <-> Graz / Venice)
+  { id: 'Semmering', widthDeg: 0.17, floorElev: 46, coords: [[16.10, 47.72], [15.83, 47.64], [15.65, 47.55], [15.35, 47.38]] },
+  // 6. Roncesvalles & Somport Passes (Bayonne / Pau <-> Pamplona / Zaragoza)
+  { id: 'Roncesvalles', widthDeg: 0.16, floorElev: 48, coords: [[-1.25, 43.16], [-1.32, 43.01], [-1.48, 42.88], [-1.65, 42.82]] },
+  { id: 'Somport', widthDeg: 0.14, floorElev: 52, coords: [[-0.55, 42.96], [-0.53, 42.80], [-0.55, 42.57]] },
+  // 7. Le Perthus Pass (Perpignan <-> Girona / Barcelona)
+  { id: 'LePerthus', widthDeg: 0.16, floorElev: 44, coords: [[2.89, 42.70], [2.86, 42.46], [2.95, 42.26], [2.82, 41.98]] },
+  // 8. Iron Gates (Danube Gorge: Banat <-> Wallachia / Serbia)
+  { id: 'IronGates', widthDeg: 0.18, floorElev: 38, coords: [[21.65, 44.68], [22.15, 44.60], [22.52, 44.67], [22.66, 44.63]] },
+  // 9. Dukla Pass (Galicia <-> Upper Hungary / Košice)
+  { id: 'Dukla', widthDeg: 0.16, floorElev: 46, coords: [[21.68, 49.55], [21.70, 49.42], [21.56, 49.30], [21.24, 49.00]] },
+  // 10. Shipka Pass (Northern Bulgaria <-> Plovdiv / Rumelia)
+  { id: 'Shipka', widthDeg: 0.15, floorElev: 48, coords: [[25.32, 42.87], [25.32, 42.74], [25.39, 42.62], [25.40, 42.45]] },
+];
+
+type MountainStyle = 'alpine' | 'wooded' | 'cordillera' | 'fjord_plateau' | 'basalt';
+
+// Georeferenced European Mountain Ridge Spines:
+// ~25–30% slimmer footprints so valleys breathe naturally + distinct regional styles!
 interface MountainSpine {
   height: number;
   widthDeg: number;
+  style?: MountainStyle;
   coords: Array<[number, number]>;
 }
 
 const MOUNTAIN_SPINES: MountainSpine[] = [
-  // Alps (Maritime -> Mont Blanc -> Pennine/Bernese -> Dolomites -> Hohe Tauern -> Julian Alps)
-  { height: 155, widthDeg: 1.05, coords: [[7.4, 44.0], [6.9, 44.8], [6.86, 45.83], [7.8, 46.05], [8.5, 46.55], [9.8, 46.45], [11.2, 46.85], [12.7, 47.08], [13.8, 46.5], [14.7, 46.3]] },
-  { height: 95, widthDeg: 0.72, coords: [[6.4, 46.4], [7.2, 47.0], [8.1, 47.3], [9.3, 47.1], [10.6, 47.25]] }, // Bernese / Pre-Alps
-  { height: 80, widthDeg: 0.65, coords: [[10.8, 46.2], [11.9, 46.55], [12.9, 46.65]] }, // Dolomites
-  // Pyrenees
-  { height: 132, widthDeg: 0.72, coords: [[-1.6, 43.15], [-0.4, 42.85], [0.7, 42.68], [1.9, 42.5], [3.0, 42.42]] },
-  // Carpathian Arc
-  { height: 112, widthDeg: 0.90, coords: [[17.6, 48.6], [19.4, 49.2], [21.3, 49.1], [23.3, 48.5], [24.8, 47.4], [25.9, 46.2], [25.4, 45.45], [23.6, 45.28], [22.1, 45.15]] },
-  // Apennines
-  { height: 92, widthDeg: 0.62, coords: [[8.5, 44.48], [9.6, 44.4], [10.8, 44.15], [11.7, 43.75], [12.7, 43.05], [13.55, 42.4], [14.2, 41.7], [15.4, 40.8], [16.2, 39.5], [15.85, 38.25]] },
-  // Sicily, Corsica, Sardinia, Crete
-  { height: 105, widthDeg: 0.55, coords: [[13.2, 37.85], [14.3, 37.85], [15.0, 37.75], [15.35, 38.05]] }, // Sicily / Etna
-  { height: 96, widthDeg: 0.42, coords: [[8.95, 42.5], [9.05, 42.05], [9.15, 41.65]] }, // Corsica
-  { height: 74, widthDeg: 0.55, coords: [[9.0, 40.8], [9.3, 40.0], [9.2, 39.3]] }, // Sardinia
-  { height: 95, widthDeg: 0.42, coords: [[23.85, 35.38], [24.8, 35.22], [25.7, 35.15]] }, // Crete
-  // Dinaric Alps
-  { height: 92, widthDeg: 0.78, coords: [[14.5, 45.45], [15.6, 44.5], [17.0, 43.75], [18.2, 43.1], [19.4, 42.65], [20.1, 41.8]] },
+  // Alps (cragged multifractal peaks + glacial cirques; slimmer footprint so Inn/Adige/Rhone/Po valleys breathe!)
+  { height: 212, widthDeg: 0.72, style: 'alpine', coords: [[7.4, 44.0], [6.9, 44.8], [6.86, 45.83], [7.8, 46.05], [8.5, 46.55], [9.8, 46.45], [11.2, 46.85], [12.7, 47.08], [13.8, 46.5], [14.7, 46.3]] },
+  { height: 112, widthDeg: 0.48, style: 'alpine', coords: [[6.4, 46.4], [7.2, 47.0], [8.1, 47.3], [9.3, 47.1], [10.6, 47.25]] }, // Bernese / Pre-Alps
+  { height: 96, widthDeg: 0.44, style: 'alpine', coords: [[10.8, 46.2], [11.9, 46.55], [12.9, 46.65]] }, // Dolomites
+  // Pyrenees (sharp alpine crest, slimmer)
+  { height: 158, widthDeg: 0.50, style: 'alpine', coords: [[-1.6, 43.15], [-0.4, 42.85], [0.7, 42.68], [1.9, 42.5], [3.0, 42.42]] },
+  // Carpathian Arc (gentler wooded arc + High Tatras accent)
+  { height: 108, widthDeg: 0.62, style: 'wooded', coords: [[17.6, 48.6], [19.4, 49.2], [21.3, 49.1], [23.3, 48.5], [24.8, 47.4], [25.9, 46.2], [25.4, 45.45], [23.6, 45.28], [22.1, 45.15]] },
+  { height: 55, widthDeg: 0.28, style: 'alpine', coords: [[19.8, 49.18], [20.3, 49.16]] }, // High Tatras crest
+  // Apennines (wooded Tuscan/Umbrian & central spine)
+  { height: 90, widthDeg: 0.44, style: 'wooded', coords: [[8.5, 44.48], [9.6, 44.4], [10.8, 44.15], [11.7, 43.75], [12.7, 43.05], [13.55, 42.4], [14.2, 41.7], [15.4, 40.8], [16.2, 39.5], [15.85, 38.25]] },
+  // Sicily, Corsica, Sardinia, Crete (Mediterranean cordilleras)
+  { height: 108, widthDeg: 0.38, style: 'cordillera', coords: [[13.2, 37.85], [14.3, 37.85], [15.0, 37.75], [15.35, 38.05]] }, // Sicily / Etna
+  { height: 102, widthDeg: 0.30, style: 'cordillera', coords: [[8.95, 42.5], [9.05, 42.05], [9.15, 41.65]] }, // Corsica
+  { height: 72, widthDeg: 0.38, style: 'cordillera', coords: [[9.0, 40.8], [9.3, 40.0], [9.2, 39.3]] }, // Sardinia
+  { height: 96, widthDeg: 0.30, style: 'cordillera', coords: [[23.85, 35.38], [24.8, 35.22], [25.7, 35.15]] }, // Crete
+  // Dinaric Alps (wooded karst ridges)
+  { height: 92, widthDeg: 0.54, style: 'wooded', coords: [[14.5, 45.45], [15.6, 44.5], [17.0, 43.75], [18.2, 43.1], [19.4, 42.65], [20.1, 41.8]] },
   // Balkan / Stara Planina, Rhodope, Pindus
-  { height: 88, widthDeg: 0.65, coords: [[22.6, 43.3], [24.4, 42.75], [26.2, 42.75], [27.3, 42.8]] }, // Balkan Mts
-  { height: 96, widthDeg: 0.68, coords: [[23.2, 41.9], [24.5, 41.6], [25.5, 41.45]] }, // Rhodope
-  { height: 94, widthDeg: 0.62, coords: [[20.5, 40.6], [21.0, 39.7], [21.8, 38.9], [22.2, 37.9], [22.4, 37.1]] }, // Pindus / Peloponnese
-  // Scandinavian Mountains / Kjølen
-  { height: 112, widthDeg: 1.35, coords: [[6.2, 59.0], [6.8, 60.5], [7.8, 61.8], [9.4, 62.7], [11.8, 63.8], [13.5, 65.2], [15.2, 66.8]] },
-  // Massif Central, Jura, Vosges, Black Forest, Harz
-  { height: 68, widthDeg: 1.15, coords: [[2.4, 45.5], [3.2, 45.2], [3.8, 44.6], [3.4, 44.1]] }, // Massif Central
-  { height: 58, widthDeg: 0.45, coords: [[5.85, 46.1], [6.45, 46.8], [7.2, 47.4]] }, // Jura
-  { height: 56, widthDeg: 0.45, coords: [[6.8, 47.8], [7.2, 48.5], [7.5, 49.0]] }, // Vosges
-  { height: 58, widthDeg: 0.48, coords: [[7.85, 47.75], [8.25, 48.4], [8.6, 48.9]] }, // Black Forest
-  { height: 48, widthDeg: 0.50, coords: [[10.2, 51.78], [10.9, 51.72]] }, // Harz
-  // Bohemian Rim: Ore Mountains, Sudeten, Bohemian Forest
-  { height: 66, widthDeg: 0.55, coords: [[12.3, 50.3], [13.4, 50.7], [14.3, 50.85], [15.7, 50.75], [17.0, 50.2]] },
-  { height: 58, widthDeg: 0.52, coords: [[12.6, 49.8], [13.2, 49.1], [14.0, 48.7]] },
-  // Iberian Chains (Cantabrian, Iberian System, Sierra Nevada, Central System)
-  { height: 92, widthDeg: 0.72, coords: [[-6.8, 43.0], [-4.8, 43.05], [-3.0, 42.9], [-1.8, 42.8]] },
-  { height: 64, widthDeg: 0.75, coords: [[-2.8, 42.0], [-1.7, 41.2], [-0.9, 40.3]] },
-  { height: 76, widthDeg: 0.65, coords: [[-6.2, 40.25], [-4.4, 40.65], [-3.0, 41.0]] }, // Central System
-  { height: 118, widthDeg: 0.62, coords: [[-4.8, 36.8], [-3.3, 37.08], [-2.2, 37.2]] }, // Sierra Nevada
-  // British Isles
-  { height: 74, widthDeg: 0.85, coords: [[-5.2, 56.6], [-4.4, 57.1], [-3.8, 57.5], [-4.8, 58.1]] }, // Scottish Highlands
-  { height: 42, widthDeg: 0.52, coords: [[-2.3, 53.3], [-2.2, 54.1], [-2.4, 54.8]] }, // Pennines
-  { height: 48, widthDeg: 0.52, coords: [[-4.0, 53.0], [-3.8, 52.3], [-3.4, 51.8]] }, // Cambrian Mts
-  // Icelandic highlands (Vatnajökull / Hofsjökull)
-  { height: 112, widthDeg: 1.45, coords: [[-20.0, 64.6], [-18.2, 64.7], [-16.6, 64.45]] },
-  // Northern Scandinavian Arctic ridge (Troms / Finnmark)
-  { height: 92, widthDeg: 1.35, coords: [[15.2, 66.8], [18.5, 68.5], [22.0, 69.5], [26.5, 70.1]] },
-  // Crimea Yaila & Valdai Hills
-  { height: 66, widthDeg: 0.42, coords: [[33.7, 44.45], [34.4, 44.7], [35.3, 44.95]] },
-  { height: 28, widthDeg: 1.50, coords: [[32.4, 57.2], [33.5, 57.8], [34.8, 58.2]] }, // Valdai Hills
-  // Ardennes / Eifel
-  { height: 42, widthDeg: 0.65, coords: [[4.8, 50.0], [5.8, 50.2], [6.8, 50.35]] },
+  { height: 88, widthDeg: 0.46, style: 'wooded', coords: [[22.6, 43.3], [24.4, 42.75], [26.2, 42.75], [27.3, 42.8]] },
+  { height: 96, widthDeg: 0.48, style: 'wooded', coords: [[23.2, 41.9], [24.5, 41.6], [25.5, 41.45]] },
+  { height: 98, widthDeg: 0.44, style: 'cordillera', coords: [[20.5, 40.6], [21.0, 39.7], [21.8, 38.9], [22.2, 37.9], [22.4, 37.1]] },
+  // Scandinavian Mountains / Kjølen (fjord-cut Norwegian plateau!)
+  { height: 118, widthDeg: 0.96, style: 'fjord_plateau', coords: [[6.2, 59.0], [6.8, 60.5], [7.8, 61.8], [9.4, 62.7], [11.8, 63.8], [13.5, 65.2], [15.2, 66.8]] },
+  // Northern Scandinavian Arctic ridge (Troms / Finnmark fjord plateau)
+  { height: 96, widthDeg: 0.96, style: 'fjord_plateau', coords: [[15.2, 66.8], [18.5, 68.5], [22.0, 69.5], [26.5, 70.1]] },
+  // Massif Central, Jura, Vosges, Black Forest, Harz (gentler wooded uplands)
+  { height: 64, widthDeg: 0.80, style: 'wooded', coords: [[2.4, 45.5], [3.2, 45.2], [3.8, 44.6], [3.4, 44.1]] },
+  { height: 54, widthDeg: 0.32, style: 'wooded', coords: [[5.85, 46.1], [6.45, 46.8], [7.2, 47.4]] },
+  { height: 54, widthDeg: 0.32, style: 'wooded', coords: [[6.8, 47.8], [7.2, 48.5], [7.5, 49.0]] },
+  { height: 56, widthDeg: 0.34, style: 'wooded', coords: [[7.85, 47.75], [8.25, 48.4], [8.6, 48.9]] },
+  { height: 46, widthDeg: 0.36, style: 'wooded', coords: [[10.2, 51.78], [10.9, 51.72]] },
+  // Bohemian Rim: Ore Mountains, Sudeten, Bohemian Forest (wooded)
+  { height: 64, widthDeg: 0.38, style: 'wooded', coords: [[12.3, 50.3], [13.4, 50.7], [14.3, 50.85], [15.7, 50.75], [17.0, 50.2]] },
+  { height: 56, widthDeg: 0.36, style: 'wooded', coords: [[12.6, 49.8], [13.2, 49.1], [14.0, 48.7]] },
+  // Iberian Chains (arid Mediterranean cordilleras)
+  { height: 94, widthDeg: 0.50, style: 'cordillera', coords: [[-6.8, 43.0], [-4.8, 43.05], [-3.0, 42.9], [-1.8, 42.8]] },
+  { height: 64, widthDeg: 0.52, style: 'cordillera', coords: [[-2.8, 42.0], [-1.7, 41.2], [-0.9, 40.3]] },
+  { height: 78, widthDeg: 0.45, style: 'cordillera', coords: [[-6.2, 40.25], [-4.4, 40.65], [-3.0, 41.0]] },
+  { height: 122, widthDeg: 0.44, style: 'cordillera', coords: [[-4.8, 36.8], [-3.3, 37.08], [-2.2, 37.2]] },
+  // British Isles (basalt Scottish Highlands + gentler wooded Pennines / Cambrian Mts)
+  { height: 78, widthDeg: 0.62, style: 'basalt', coords: [[-5.2, 56.6], [-4.4, 57.1], [-3.8, 57.5], [-4.8, 58.1]] },
+  { height: 40, widthDeg: 0.38, style: 'wooded', coords: [[-2.3, 53.3], [-2.2, 54.1], [-2.4, 54.8]] },
+  { height: 46, widthDeg: 0.38, style: 'basalt', coords: [[-4.0, 53.0], [-3.8, 52.3], [-3.4, 51.8]] },
+  // Iceland: 3 distinct compact glacier massifs + volcanic headlands (NO single radial island-wide cone!)
+  { height: 124, widthDeg: 0.46, style: 'alpine', coords: [[-17.35, 64.28], [-16.65, 64.45], [-16.05, 64.58]] }, // Vatnajökull
+  { height: 96, widthDeg: 0.30, style: 'alpine', coords: [[-19.05, 64.80], [-18.62, 64.84]] },                     // Hofsjökull
+  { height: 92, widthDeg: 0.30, style: 'alpine', coords: [[-20.38, 64.58], [-19.95, 64.78]] },                     // Langjökull
+  { height: 64, widthDeg: 0.32, style: 'basalt', coords: [[-18.85, 65.85], [-18.25, 65.62]] },                     // Tröllaskagi headland
+  { height: 54, widthDeg: 0.34, style: 'basalt', coords: [[-23.25, 65.85], [-22.45, 66.05]] },                     // Westfjords headland
+  // Crimea Yaila, Valdai Hills & Ardennes
+  { height: 64, widthDeg: 0.30, style: 'cordillera', coords: [[33.7, 44.45], [34.4, 44.7], [35.3, 44.95]] },
+  { height: 26, widthDeg: 1.15, style: 'wooded', coords: [[32.4, 57.2], [33.5, 57.8], [34.8, 58.2]] },
+  { height: 40, widthDeg: 0.48, style: 'wooded', coords: [[4.8, 50.0], [5.8, 50.2], [6.8, 50.35]] },
 ];
 
 // ---- Helpers ----
@@ -1372,7 +1429,7 @@ function buildEuropeTerrainPack(landMp: MultiPolygon): {
     };
   });
 
-  const allValleys = [...RIVERS.map((r) => r.coords), LOIRE_VALLEY].map((coords) => {
+  const allValleys = [...RIVERS.map((r) => r.coords), LOIRE_VALLEY, ...ALPINE_VALLEYS].map((coords) => {
     let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
     for (const [lon, lat] of coords) {
       if (lon < minLon) minLon = lon; if (lon > maxLon) maxLon = lon;
@@ -1382,6 +1439,21 @@ function buildEuropeTerrainPack(landMp: MultiPolygon): {
       coords,
       minLon: minLon - 1.5, maxLon: maxLon + 1.5,
       minLat: minLat - 1.5, maxLat: maxLat + 1.5,
+      cosMid: Math.cos(((minLat + maxLat) * 0.5) * DEG2RAD),
+    };
+  });
+
+  const passMeta = HISTORIC_PASSES.map((p) => {
+    let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
+    for (const [lon, lat] of p.coords) {
+      if (lon < minLon) minLon = lon; if (lon > maxLon) maxLon = lon;
+      if (lat < minLat) minLat = lat; if (lat > maxLat) maxLat = lat;
+    }
+    const pad = p.widthDeg * 3.0;
+    return {
+      ...p,
+      minLon: minLon - pad, maxLon: maxLon + pad,
+      minLat: minLat - pad, maxLat: maxLat + pad,
       cosMid: Math.cos(((minLat + maxLat) * 0.5) * DEG2RAD),
     };
   });
@@ -1492,43 +1564,100 @@ function buildEuropeTerrainPack(landMp: MultiPolygon): {
       elev += 12.0 * rotGauss(lon, lat, 15.1, 49.7, 2.1, 1.0, -12) * coastFade * lakeBasinFade;  // Bohemian upland
       elev += 16.0 * rotGauss(lon, lat, 31.5, 39.2, 4.5, 1.8, -5) * coastFade * lakeBasinFade;   // Anatolian edge
 
-      // Georeferenced mountain spines modulated by crisp 3-band ridged fractals (crystalline crags, zero smooth toothpaste!)
-      const ridgeCrag =
-        ridgedFbm2D(lon * 1.8, lat * 1.8, 3) * 0.50 +
-        ridgedFbm2D(lon * 4.2, lat * 4.2, 2) * 0.32 +
-        ridgedFbm2D(lon * 8.5, lat * 8.5, 2) * 0.18;
+      // Georeferenced mountain spines with distinct regional mountain styles + glacial cirques
+      // (sharp multifractal Alps/Pyrenees, gentler wooded Carpathians/Apennines, arid Iberian cordilleras,
+      //  fjord-cut Norwegian plateau, dark basalt Scottish Highlands — ~25–30% slimmer footprints!)
+      const r1 = ridgedFbm2D(lon * 1.9, lat * 1.9, 3);
+      const r2 = ridgedFbm2D(lon * 4.5, lat * 4.5, 2);
+      const r3 = ridgedFbm2D(lon * 9.2, lat * 9.2, 2);
+      const sharpCrag = r1 * 0.44 + r2 * 0.34 + r3 * 0.22;
+      const glacialCirque = Math.pow(Math.max(0.0, fbm2D(lon * 5.8 + 4.2, lat * 5.8 - 3.1, 2)), 1.6);
+      const gentleFold = fbm2D(lon * 1.4, lat * 1.4, 3) * 0.58 + r1 * 0.42;
+      const fjordCut = ridgedFbm2D(lon * 3.1 + 7.5, lat * 3.1 - 2.4, 3);
+
       let mountainWeight = 0.0;
+      let woodedSlopeBoost = 0.0;
       for (const sp of spineMeta) {
         if (lon < sp.minLon || lon > sp.maxLon || lat < sp.minLat || lat > sp.maxLat) continue;
         const d = pointToPolylineDist(lon, lat, sp.coords, sp.cosMid);
         const w = sp.widthDeg;
-        if (d < w * 3.0) {
+        if (d < w * 2.8) {
           const g = Math.exp(-(d * d) / (w * w));
-          const sculpted = g * (0.38 + 0.78 * ridgeCrag);
+          const style = sp.style ?? 'alpine';
+          let sculpted: number;
+          if (style === 'alpine') {
+            // Sharp multifractal crests + glacial cirque pockets (varied peaks, zero flat dome!)
+            const peakDetail = 0.32 + 0.92 * sharpCrag - 0.16 * glacialCirque;
+            sculpted = Math.pow(g, 1.12) * Math.max(0.14, peakDetail);
+          } else if (style === 'wooded') {
+            // Gentler rounded wooded slopes (Carpathians, Apennines, Dinarics, Black Forest, Pennines)
+            sculpted = g * (0.42 + 0.56 * gentleFold);
+            woodedSlopeBoost = Math.max(woodedSlopeBoost, g * 0.42);
+          } else if (style === 'cordillera') {
+            // Sculpted dry rocky Iberian / Greek cordilleras with crisp narrow ridges
+            sculpted = Math.pow(g, 1.18) * (0.34 + 0.80 * (r1 * 0.55 + r2 * 0.45));
+          } else if (style === 'fjord_plateau') {
+            // Rugged Norwegian plateau deeply incised along western fjords
+            const fjordIncision = 1.0 - Math.max(0, 1.0 - coastFade) * 0.45 * fjordCut;
+            const plateauShape = Math.pow(g, 0.85) * (0.48 + 0.58 * (gentleFold * 0.5 + r2 * 0.5));
+            sculpted = plateauShape * fjordIncision;
+          } else {
+            // Dark terraced basalt Scottish Highlands & Welsh glens
+            const terrace = Math.floor((0.40 + 0.65 * sharpCrag) * 4.5) / 4.5;
+            sculpted = g * (0.35 + 0.42 * sharpCrag + 0.28 * terrace);
+          }
           mountainWeight = Math.max(mountainWeight, Math.min(1.0, sculpted * (sp.height / 145.0) * lakeBasinFade));
-          elev += sp.height * sculpted * (0.12 + 0.88 * coastFade) * lakeBasinFade;
+          elev += sp.height * sculpted * (0.14 + 0.86 * coastFade) * lakeBasinFade;
         }
+      }
+
+      // Realistic varied Icelandic terrain (replaces giant single dome with volcanic interior plains,
+      // low Reykjavik / South Coast fjord lowlands, & 3 separate glacier massifs above!)
+      const isIceland = lon < -12.0 && lat > 62.5;
+      if (isIceland) {
+        const interiorPlains = rotGauss(lon, lat, -18.5, 64.9, 3.1, 1.05, 8) * coastFade;
+        const basaltRough = (r1 * 0.5 + r2 * 0.5) * 14.0;
+        // Keep SW Reykjavik lowlands & South Coast sandy flats low and green
+        const swLowland = rotGauss(lon, lat, -21.2, 64.0, 1.35, 0.55, -10);
+        const southFlat = rotGauss(lon, lat, -19.2, 63.65, 1.65, 0.35, 0);
+        const lowMask = Math.max(swLowland, southFlat);
+        elev = elev * (1.0 - lowMask * 0.62) + (interiorPlains * 24.0 + basaltRough * interiorPlains) * (1.0 - lowMask * 0.75);
       }
 
       // Fine secondary foothill & ridge relief
       const ridge = ridgedFbm2D(lon * 0.95, lat * 0.95, 3);
       const fine = ridgedFbm2D(lon * 2.8, lat * 2.8, 2);
-      elev += (ridge * 0.65 + fine * 0.35) * (5.0 + mountainWeight * 36.0) * coastFade;
+      elev += (ridge * 0.65 + fine * 0.35) * (4.5 + mountainWeight * 28.0) * coastFade;
 
-      // Carve real river valleys — damped in high mountains so Rhone/Rhine never gouge dark trenches through Alpine peaks!
+      // Carve real river valleys — gently damped in high mountains so Alpine valleys breathe cleanly!
       let carve = 1.0;
       let valleyLush = 0.0;
-      const maxValleyCut = 0.56 * (1.0 - 0.78 * Math.min(1.0, mountainWeight));
+      const maxValleyCut = 0.58 * (1.0 - 0.65 * Math.min(1.0, mountainWeight));
       for (const rv of allValleys) {
         if (lon < rv.minLon || lon > rv.maxLon || lat < rv.minLat || lat > rv.maxLat) continue;
         const d = pointToPolylineDist(lon, lat, rv.coords, rv.cosMid);
-        if (d < 0.52) {
-          const f = d / 0.52;
+        if (d < 0.44) {
+          const f = d / 0.44;
           carve = Math.min(carve, 1.0 - maxValleyCut * (1.0 - f * f));
           valleyLush = Math.max(valleyLush, (1.0 - f * f) * 0.85);
         }
       }
       elev *= carve;
+
+      // Carve explicit Historic Mountain Pass Valleys directly into ETM1 (2–3 texels wide!)
+      // Lowers saddle floor cleanly to pass height ~44..54 above seaLevel (~0.24..0.32 norm)
+      // while leaving flanking peaks high & impassable for authentic roads & future railroads!
+      for (const pass of passMeta) {
+        if (lon < pass.minLon || lon > pass.maxLon || lat < pass.minLat || lat > pass.maxLat) continue;
+        const d = pointToPolylineDist(lon, lat, pass.coords, pass.cosMid);
+        const w = pass.widthDeg;
+        if (d < w * 2.4) {
+          const t = Math.exp(-(d * d) / (w * w));
+          const passTarget = Math.min(elev, pass.floorElev + (r2 - 0.5) * 6.0);
+          elev = elev * (1.0 - t * 0.92) + passTarget * (t * 0.92);
+          valleyLush = Math.max(valleyLush, t * 0.65);
+        }
+      }
 
       // Authentic ultra-lowland Dutch polders (lon 3.4..6.9, lat 51.25..53.45): smooth flat elevation
       // (elev ~ 0.006..0.024 normalized) right beside carved Zuiderzee & Zeeland bays so the terrain
@@ -1545,7 +1674,11 @@ function buildEuropeTerrainPack(landMp: MultiPolygon): {
         }
       }
 
-      const finalElev = Math.max(RELIEF_SEA_LEVEL, Math.min(255.0, RELIEF_SEA_LEVEL + elev));
+      // Smooth asymptotic peak compression: NEVER clips flat at 255!
+      // Preserves lowlands 1:1 while keeping high Alpine peaks crisp & varied up to ~246–251.
+      const MAX_LAND_ADD = 188.0; // 64 + 188 = 252 asymptotic ceiling (zero 255 flat plateau!)
+      const compressedElev = MAX_LAND_ADD * Math.tanh(Math.max(0.0, elev) / 146.0);
+      const finalElev = Math.max(RELIEF_SEA_LEVEL, Math.min(252.0, RELIEF_SEA_LEVEL + compressedElev));
       elevF64[idx] = finalElev;
 
       // Biome / Forest canopy density (A channel: 0..255)
@@ -1566,10 +1699,11 @@ function buildEuropeTerrainPack(landMp: MultiPolygon): {
         rotGauss(lon, lat, -3.5, 38.8, 4.5, 2.5, 5) * 0.75 +    // Dry Iberia
         rotGauss(lon, lat, 15.5, 39.0, 4.0, 2.4, -20) * 0.55 +  // Southern Italy / Sicily
         rotGauss(lon, lat, 24.0, 38.0, 4.8, 2.8, 0) * 0.65 +    // Greece / Crete / Cyprus
-        rotGauss(lon, lat, 37.0, 47.8, 6.5, 2.8, 10) * 0.85,    // Pontic Steppe
+        rotGauss(lon, lat, 37.0, 47.8, 6.5, 2.8, 10) * 0.85 +   // Pontic Steppe
+        (isIceland ? 0.42 : 0.0),                                // Volcanic tundra / lava fields in Iceland
       );
-      const alpineBare = Math.max(0.0, Math.min(1.0, (finalElev - 150.0) / 55.0));
-      let canopy = 0.36 + forestBelts * 0.48 + valleyLush * 0.24 - medArid * 0.34 + (forestNoise - 0.5) * 0.24;
+      const alpineBare = Math.max(0.0, Math.min(1.0, (finalElev - 156.0) / 52.0));
+      let canopy = 0.36 + forestBelts * 0.46 + woodedSlopeBoost * 0.32 + valleyLush * 0.24 - medArid * 0.34 + (forestNoise - 0.5) * 0.24;
       canopy = canopy * (1.0 - alpineBare * 0.88);
       biomeU8[idx] = Math.max(8, Math.min(250, Math.round(canopy * 255)));
     }
@@ -2083,10 +2217,85 @@ function organicWarp(lon: number, lat: number, strengthDeg: number): [number, nu
   return [lon + wLon, lat + wLat];
 }
 
-// Smooth interior watershed arcs AND gently Chaikin-smooth open-sea coastal arcs (`refs.length === 1`
-// with `arcIsOceanCoast[i] === 1`, endpoints pinned!) — NEVER touching shared multi-state interior
-// vertices or misaligned non-ocean inland country frontiers so borders remain 100% crack-free!
-function smoothInteriorWatershedArcs(topo: any, locIso: string[], arcIsOceanCoast?: Uint8Array): void {
+// 2D segment-segment intersection check (for natural barrier walls like Pyrenees, Alps, Carpathians, Scandes)
+function segmentsIntersect(
+  ax: number, ay: number, bx: number, by: number,
+  cx: number, cy: number, dx: number, dy: number,
+): boolean {
+  const ccw = (px: number, py: number, qx: number, qy: number, rx: number, ry: number) =>
+    (ry - py) * (qx - px) > (qy - py) * (rx - px);
+  return (
+    ccw(ax, ay, cx, cy, dx, dy) !== ccw(bx, by, cx, cy, dx, dy) &&
+    ccw(ax, ay, bx, by, cx, cy) !== ccw(ax, ay, bx, by, dx, dy)
+  );
+}
+
+function segmentCrossesPolyline(
+  ax: number, ay: number, bx: number, by: number,
+  coords: ReadonlyArray<readonly [number, number]>,
+): boolean {
+  for (let i = 0; i < coords.length - 1; i++) {
+    if (segmentsIntersect(ax, ay, bx, by, coords[i][0], coords[i][1], coords[i + 1][0], coords[i + 1][1])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Classify a unified European landmass polygon into its natural body-of-water zone
+// (ZERO modern 2024 political borders — ONLY real seas & straits!).
+function classifyPolyZone(lon: number, lat: number, areaSqDeg: number): LandZone {
+  if (areaSqDeg > 100) return 'mainland';
+  if (lon < -11.5 && lat > 62.0) return 'iceland';
+  if (lon >= -8.5 && lon <= -5.5 && lat >= 61.0 && lat <= 63.0) return 'faroes';
+  if (lon >= -11.0 && lon <= -5.2 && lat >= 51.2 && lat <= 55.6) return 'ireland';
+  if (lon >= -8.8 && lon <= 2.2 && lat >= 49.5 && lat <= 61.2) return 'britain';
+  if (lon >= 14.0 && lon <= 14.7 && lat >= 35.6 && lat <= 36.2) return 'malta';
+  if (lon >= 12.1 && lon <= 15.8 && lat >= 36.4 && lat <= 38.5) return 'sicily';
+  if (lon >= 7.8 && lon <= 10.0 && lat >= 38.7 && lat <= 41.35) return 'sardinia';
+  if (lon >= 8.2 && lon <= 9.7 && lat >= 41.35 && lat <= 43.2) return 'corsica';
+  if (lon >= 1.0 && lon <= 4.6 && lat >= 38.5 && lat <= 40.3) return 'balearics';
+  if (lon >= 23.2 && lon <= 26.6 && lat >= 34.7 && lat <= 35.9) return 'crete';
+  if (lon >= 31.8 && lon <= 35.0 && lat >= 34.3 && lat <= 36.0) return 'cyprus';
+  if (lon >= 17.8 && lon <= 19.6 && lat >= 56.8 && lat <= 58.1) return 'gotland';
+  if (lon >= 9.75 && lon <= 15.3 && lat >= 54.65 && lat <= 56.3) return 'zealand';
+  return 'mainland';
+}
+
+// Nearest point on a river polyline (in lon/lat degrees) + distance in km + unit tangent
+function nearestRiverSnap(
+  lon: number,
+  lat: number,
+  riverCurves: ReadonlyArray<ReadonlyArray<readonly [number, number]>>,
+  maxKm: number,
+): { rx: number; ry: number; tx: number; ty: number; distKm: number } | null {
+  const cos = Math.max(0.3, Math.cos(lat * DEG2RAD));
+  let bestD = maxKm;
+  let best: { rx: number; ry: number; tx: number; ty: number; distKm: number } | null = null;
+  for (const coords of riverCurves) {
+    for (let i = 0; i < coords.length - 1; i++) {
+      const [ax, ay] = coords[i], [bx, by] = coords[i + 1];
+      const dx = (bx - ax) * cos, dy = by - ay;
+      const len2 = dx * dx + dy * dy;
+      if (len2 < 1e-9) continue;
+      const t = Math.max(0, Math.min(1, (((lon - ax) * cos) * dx + (lat - ay) * dy) / len2));
+      const rx = ax + (bx - ax) * t;
+      const ry = ay + (by - ay) * t;
+      const dKm = Math.hypot((lon - rx) * cos, lat - ry) * 111.32;
+      if (dKm < bestD) {
+        bestD = dKm;
+        const len = Math.sqrt(len2);
+        best = { rx, ry, tx: dx / len, ty: dy / len, distKm: dKm };
+      }
+    }
+  }
+  return best;
+}
+
+// Smooth interior province/state arcs with natural river-alignment + organic multi-frequency warp
+// + 2-pass Chaikin corner-rounding (endpoints pinned -> 100% watertight TopoJSON!), AND gently
+// Chaikin-smooth open-sea coastal arcs while preserving exact 50m coastlines & 3-pass alpine lakes.
+function smoothOrganicCartographicArcs(topo: any, arcIsOceanCoast?: Uint8Array): void {
   const arcs: number[][][] = topo.arcs;
   const arcRefs: number[][] = Array.from({ length: arcs.length }, () => []);
   const addRef = (locIdx: number, ring: number[]) => {
@@ -2103,6 +2312,10 @@ function smoothInteriorWatershedArcs(topo: any, locIso: string[], arcIsOceanCoas
 
   const [sx, sy] = topo.transform.scale;
   const [tx, ty] = topo.transform.translate;
+  const riverCurves: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
+    ...RIVERS.map((r) => r.coords),
+    LOIRE_VALLEY,
+  ];
 
   for (let i = 0; i < arcs.length; i++) {
     const refs = arcRefs[i];
@@ -2111,7 +2324,7 @@ function smoothInteriorWatershedArcs(topo: any, locIso: string[], arcIsOceanCoas
 
     // Open-sea coastal arcs (`refs.length === 1 && arcIsOceanCoast[i] === 1`):
     // Gentle Chaikin corner-smoothing with pinned endpoints (or closed-loop Chaikin for standalone islands)
-    // so Frisian Islands and spiky coastal peninsulas have silky artisanal curves.
+    // so Frisian Islands and coastal peninsulas have silky artisanal curves. Carved lakes stay untouched!
     if (refs.length < 2) {
       if (!arcIsOceanCoast || arcIsOceanCoast[i] !== 1) continue;
       const pts: Array<[number, number]> = [];
@@ -2128,7 +2341,6 @@ function smoothInteriorWatershedArcs(topo: any, locIso: string[], arcIsOceanCoas
       if (isClosedLoop) {
         cur = chaikinSmoothClosedRing(pts, pts.length <= 18 ? 2 : 1, 0.22);
       } else {
-        // Check if arc lies in the Frisian / North Sea archipelago for an extra silky pass
         const mid = pts[Math.floor(pts.length / 2)];
         const isFrisianCoast = mid[0] >= 4.5 && mid[0] <= 7.6 && mid[1] >= 52.9 && mid[1] <= 53.75;
         const passes = isFrisianCoast ? 2 : 1;
@@ -2164,65 +2376,79 @@ function smoothInteriorWatershedArcs(topo: any, locIso: string[], arcIsOceanCoas
       continue;
     }
 
+    // Shared interior province/state boundary arc (`refs.length >= 2`)
     const pts: Array<[number, number]> = [];
     let qx = 0, qy = 0;
     for (const [dx, dy] of rawArc) {
       qx += dx; qy += dy;
       pts.push([qx * sx + tx, qy * sy + ty]);
     }
+    if (pts.length < 2) continue;
 
-    let cur: Array<[number, number]>;
-    if (locIso[refs[0]] !== locIso[refs[1]]) {
-      // Subtle 1-pass corner micro-fillet (0.84/0.16, endpoints pinned) on land-only inter-country arcs
-      if (pts.length < 3) continue;
-      const filleted: Array<[number, number]> = [pts[0]];
-      for (let k = 0; k < pts.length - 1; k++) {
-        const p = pts[k], q = pts[k + 1];
-        if (k > 0) filleted.push([0.84 * p[0] + 0.16 * q[0], 0.84 * p[1] + 0.16 * q[1]]);
-        if (k < pts.length - 2) filleted.push([0.16 * p[0] + 0.84 * q[0], 0.16 * p[1] + 0.84 * q[1]]);
+    // Chord length & unit direction of the arc (for safe proportional warping & parallel-river detection)
+    const pStart = pts[0], pEnd = pts[pts.length - 1];
+    const midLat = 0.5 * (pStart[1] + pEnd[1]);
+    const cosMid = Math.max(0.3, Math.cos(midLat * DEG2RAD));
+    const arcDx = (pEnd[0] - pStart[0]) * cosMid;
+    const arcDy = pEnd[1] - pStart[1];
+    const arcChordDeg = Math.hypot(arcDx, arcDy);
+    const arcTx = arcChordDeg > 1e-6 ? arcDx / arcChordDeg : 1;
+    const arcTy = arcChordDeg > 1e-6 ? arcDy / arcChordDeg : 0;
+
+    // Subdivide straight Voronoi segments cleanly into ~0.14° steps
+    const warped: Array<[number, number]> = [pts[0]];
+    for (let k = 0; k < pts.length - 1; k++) {
+      const [x0, y0] = pts[k];
+      const [x1, y1] = pts[k + 1];
+      const segLen = Math.hypot((x1 - x0) * cosMid, y1 - y0);
+      const sub = segLen > 0.12 ? Math.min(4, Math.max(2, Math.ceil(segLen / 0.14))) : 1;
+      for (let s = 1; s < sub; s++) {
+        const t = s / sub;
+        warped.push([x0 + (x1 - x0) * t, y0 + (y1 - y0) * t]);
       }
-      filleted.push(pts[pts.length - 1]);
-      cur = filleted;
-    } else {
-      // Subdivide straight Voronoi segments & apply smooth domain warp tapering to 0 at endpoints
-      const warped: Array<[number, number]> = [pts[0]];
-      const totalPts = pts.length;
-      const stepsPerSeg = totalPts <= 3 ? 3 : 2;
-      for (let k = 0; k < pts.length - 1; k++) {
-        const [x0, y0] = pts[k];
-        const [x1, y1] = pts[k + 1];
-        const segLen = Math.hypot((x1 - x0) * COS_REF, y1 - y0);
-        const sub = segLen > 0.10 ? stepsPerSeg : 1;
-        for (let s = 1; s < sub; s++) {
-          const t = s / sub;
-          warped.push([x0 + (x1 - x0) * t, y0 + (y1 - y0) * t]);
+      warped.push([x1, y1]);
+    }
+
+    // Proportional organic warp + natural river alignment (strictly 0 at endpoints -> 100% watertight!)
+    const n = warped.length;
+    const warpAmp = Math.min(0.068, Math.max(0.012, arcChordDeg * 0.135));
+    for (let k = 1; k < n - 1; k++) {
+      const u = k / (n - 1);
+      const taper = Math.sin(u * Math.PI);
+      const taperPow = taper * taper;
+      let [px, py] = warped[k];
+
+      // Softly hug nearby parallel major rivers (Rhine, Danube, Po, Loire, Seine, Rhone, Elbe, Vistula, Volga)
+      const rSnap = nearestRiverSnap(px, py, riverCurves, 14);
+      if (rSnap) {
+        const align = Math.abs(arcTx * rSnap.tx + arcTy * rSnap.ty);
+        if (align > 0.52) {
+          const pull = 0.36 * taperPow * (1.0 - rSnap.distKm / 14.0) * align;
+          const dLon = rSnap.rx - px, dLat = rSnap.ry - py;
+          const dMag = Math.hypot(dLon * cosMid, dLat);
+          const maxStep = arcChordDeg * 0.18;
+          const clampScale = dMag > maxStep ? maxStep / dMag : 1.0;
+          px += dLon * pull * clampScale;
+          py += dLat * pull * clampScale;
         }
-        warped.push([x1, y1]);
       }
 
-      const n = warped.length;
-      const warpAmp = Math.min(0.085, Math.max(0.035, 0.055));
-      for (let k = 1; k < n - 1; k++) {
-        const u = k / (n - 1);
-        // Smoothly taper displacement to 0 at both junction endpoints so topology stays 100% watertight
-        const taper = Math.sin(u * Math.PI);
-        const [wx, wy] = organicWarp(warped[k][0], warped[k][1], warpAmp * taper * taper);
-        warped[k] = [wx, wy];
-      }
+      const [wx, wy] = organicWarp(px, py, warpAmp * taperPow);
+      warped[k] = [wx, wy];
+    }
 
-      // 2 passes of gentle Chaikin corner-rounding (endpoints pinned!)
-      cur = warped;
-      for (let pass = 0; pass < 2; pass++) {
-        if (cur.length < 3) break;
-        const next: Array<[number, number]> = [cur[0]];
-        for (let k = 0; k < cur.length - 1; k++) {
-          const p = cur[k], q = cur[k + 1];
-          if (k > 0) next.push([0.75 * p[0] + 0.25 * q[0], 0.75 * p[1] + 0.25 * q[1]]);
-          if (k < cur.length - 2) next.push([0.25 * p[0] + 0.75 * q[0], 0.25 * p[1] + 0.75 * q[1]]);
-        }
-        next.push(cur[cur.length - 1]);
-        cur = next;
+    // 1 pass of Chaikin corner-rounding with endpoints strictly pinned (keeps curves silky & EGM3 <= 11 MB!)
+    let cur: Array<[number, number]> = warped;
+    for (let pass = 0; pass < 1; pass++) {
+      if (cur.length < 3) break;
+      const next: Array<[number, number]> = [cur[0]];
+      for (let k = 0; k < cur.length - 1; k++) {
+        const p = cur[k], q = cur[k + 1];
+        if (k > 0) next.push([0.75 * p[0] + 0.25 * q[0], 0.75 * p[1] + 0.25 * q[1]]);
+        if (k < cur.length - 2) next.push([0.25 * p[0] + 0.75 * q[0], 0.25 * p[1] + 0.75 * q[1]]);
       }
+      next.push(cur[cur.length - 1]);
+      cur = next;
     }
 
     const encoded: number[][] = [];
@@ -2403,50 +2629,96 @@ function buildEuropeV4() {
   const anatoliaMask = ANATOLIA_MASK;
   const africaMask = AFRICA_MASK;
 
-  // Extract individual real European country containers (merging microstates & N. Cyprus cleanly!)
-  const rawPolysByKey = new Map<string, MultiPolygon>();
-  const allCleanPolys: MultiPolygon = [];
-  for (const g of euroGeoms) {
-    const iso = normalizeIsoKey(g);
+  // ---- 0. Unified Continuous European Landmass (ZERO Modern 2024 ISO Borders!) ----
+  // Merge all non-Russia European geometries along exact shared 50m TopoJSON arcs first,
+  // then union with antimeridian-sanitized European Russia so coastlines stay 100% accurate
+  // while modern 2024 borders (Oder-Neisse, Kaliningrad, Trianon, Curzon, Benelux) vanish completely!
+  const nonRussiaGeoms = euroGeoms.filter((g: any) => normalizeIsoKey(g) !== '643');
+  const russiaGeoms = euroGeoms.filter((g: any) => normalizeIsoKey(g) === '643');
+
+  const mergedNonRus = topojson.merge(raw, nonRussiaGeoms) as any;
+  let nonRusMp = geoToMultiPolygon(mergedNonRus);
+  nonRusMp = polygonClipping.intersection(nonRusMp, europeClip);
+  nonRusMp = polygonClipping.difference(nonRusMp, anatoliaMask);
+  nonRusMp = polygonClipping.difference(nonRusMp, africaMask);
+
+  let rusMp: MultiPolygon = [];
+  for (const g of russiaGeoms) {
     const feat = topojson.feature(raw, g) as any;
-    let mp = geoToMultiPolygon(feat.geometry);
-    if (iso === '643') mp = sanitizeAntimeridianMp(mp);
+    let mp = sanitizeAntimeridianMp(geoToMultiPolygon(feat.geometry));
     mp = polygonClipping.intersection(mp, europeClip);
     mp = polygonClipping.difference(mp, anatoliaMask);
     mp = polygonClipping.difference(mp, africaMask);
-    // Carve real 1667 Flooded Netherlands (Zuiderzee, Zeeland estuaries, Haarlemmermeer, Dollart)
-    // and 9 major European lakes directly out of playable country land polygons!
-    try {
-      mp = polygonClipping.difference(mp, ALL_CARVED_WATERS_MP);
-    } catch {
-      // Keep unclipped fallback only if a degenerate geometry ever throws
-    }
-    mp = sanitizeMultiPolygon(mp, iso === '470' || iso === '196' ? 0.0005 : 0.0010);
-    // Smooth small spiky coastal islands (West Frisian Islands, Mediterranean/Dalmatian islets)
-    mp = smoothSmallIslandsMp(mp);
-    if (!mp.length) continue;
-    const prev = rawPolysByKey.get(iso);
-    rawPolysByKey.set(iso, prev ? [...prev, ...mp] : mp);
-    allCleanPolys.push(...mp);
-  }
-  const countryContainers = new Map<string, { mp: MultiPolygon; idx: PolyBbox[] }>();
-  for (const [iso, mp] of rawPolysByKey) {
-    countryContainers.set(iso, { mp, idx: buildPolyIndex(mp) });
+    rusMp.push(...mp);
   }
 
-  // Bake silky Float64 RGBA8 Europe terrain pack ("ETM1") from exact sanitized country polygons!
-  const relief = buildEuropeTerrainPack(allCleanPolys);
+  let unifiedLandMp: MultiPolygon = rusMp.length > 0
+    ? polygonClipping.union(nonRusMp, rusMp)
+    : nonRusMp;
 
-  // Helper: find which real country container holds (lon, lat)
-  const findCountryIso = (lon: number, lat: number): string | null => {
-    for (const [iso, c] of countryContainers) {
-      if (pointInLand(lon, lat, c.idx)) return iso;
+  // Carve real 1667 Flooded Netherlands (Zuiderzee, Zeeland estuaries, Haarlemmermeer, Dollart)
+  // and ALL 3-pass Chaikin inland lakes (Geneva, Neuchatel, Constance, Ladoga, Onega, Balaton, etc.)!
+  try {
+    unifiedLandMp = polygonClipping.difference(unifiedLandMp, ALL_CARVED_WATERS_MP);
+  } catch {
+    // Keep unclipped fallback only if a degenerate geometry ever throws
+  }
+  unifiedLandMp = sanitizeMultiPolygon(unifiedLandMp, 0.0005);
+  unifiedLandMp = smoothSmallIslandsMp(unifiedLandMp);
+
+  // Partition unified landmass ONLY by natural bodies of water (LandZone) — never modern ISO borders!
+  const rawPolysByZone = new Map<LandZone, MultiPolygon>();
+  for (const poly of unifiedLandMp) {
+    if (!poly.length) continue;
+    const areaSqDeg = ringAreaSqDeg(poly[0]);
+    const [cx, cy] = multiPolygonCentroid([poly]);
+    const zone = classifyPolyZone(cx, cy, areaSqDeg);
+    const prev = rawPolysByZone.get(zone);
+    if (prev) prev.push(poly);
+    else rawPolysByZone.set(zone, [poly]);
+  }
+  const zoneContainers = new Map<LandZone, { mp: MultiPolygon; idx: PolyBbox[] }>();
+  for (const [zone, mp] of rawPolysByZone) {
+    zoneContainers.set(zone, { mp, idx: buildPolyIndex(mp) });
+  }
+
+  // Bake silky Float64 RGBA8 Europe terrain pack ("ETM1") from exact unified landmass polygons!
+  const relief = buildEuropeTerrainPack(unifiedLandMp);
+
+  const findLandZone = (lon: number, lat: number): LandZone | null => {
+    for (const [zone, c] of zoneContainers) {
+      if (pointInLand(lon, lat, c.idx)) return zone;
     }
     return null;
   };
 
-  // ---- 1. Organic non-hexagonal seed placement (NO uniform Lloyd relaxation!) ----
-  const seeds: Array<SeedDef & { iso: string }> = [];
+  // Snap a coordinate onto strict dry land within its zone (handles coastal ports right on shoreline pixels)
+  const snapToStrictLandInZone = (lon: number, lat: number, zone: LandZone): [number, number] | null => {
+    const c = zoneContainers.get(zone);
+    if (!c) return null;
+    if (pointInLand(lon, lat, c.idx) && relief.isStrictLandPx(lon, lat)) return [lon, lat];
+    const cos = Math.max(0.35, Math.cos(lat * DEG2RAD));
+    for (const r of [0.03, 0.06, 0.11, 0.18, 0.28, 0.42]) {
+      for (let k = 0; k < 16; k++) {
+        const a = (k * Math.PI) / 8;
+        const tx = lon + (Math.cos(a) * r) / cos;
+        const ty = lat + Math.sin(a) * r;
+        if (pointInLand(tx, ty, c.idx) && relief.isStrictLandPx(tx, ty)) return [tx, ty];
+      }
+    }
+    // Fallback: centroid of largest polygon in zone
+    const [cx, cy] = multiPolygonCentroid(c.mp);
+    return pointInLand(cx, cy, c.idx) ? [cx, cy] : null;
+  };
+
+  // ---- 1. Historical Seed Placement (Sovereign City-States + 286 Region Capitals + Gazetteer + Poisson) ----
+  interface WorkSeed extends SeedDef {
+    zone: LandZone;
+    hardPinned: boolean;
+    regionIdx: number; // >= 0 if pinned as a HistoricalRegionDef capital/city-state
+  }
+
+  const seeds: WorkSeed[] = [];
   const usedNames = new Set<string>();
   const cellDeg = 0.8;
   const grid = new Map<string, number[]>();
@@ -2456,7 +2728,7 @@ function buildEuropeV4() {
     const l = grid.get(k);
     if (l) l.push(idx); else grid.set(k, [idx]);
   };
-  const hasClearance = (lon: number, lat: number, spacingKm: number): boolean => {
+  const hasClearance = (lon: number, lat: number, spacingKm: number, zone: LandZone): boolean => {
     const gx = Math.floor(lon / cellDeg), gy = Math.floor(lat / cellDeg);
     const sc = Math.ceil((spacingKm / 65) / cellDeg) + 1;
     for (let dx = -sc; dx <= sc; dx++) {
@@ -2465,6 +2737,7 @@ function buildEuropeV4() {
         if (!list) continue;
         for (const idx of list) {
           const s = seeds[idx];
+          if (s.zone !== zone) continue;
           const d = haversineKm(lon, lat, s.lon, s.lat);
           const minD = s.pinned ? Math.max(spacingKm * 0.56, s.minClearanceKm ?? 18) : spacingKm * 0.72;
           if (d < minD) return false;
@@ -2474,81 +2747,220 @@ function buildEuropeV4() {
     return true;
   };
 
+  // Index PINNED_SEEDS by normalized name so city-state buffer rings preserve tight area caps
+  const normKey = (s: string) =>
+    s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/ł/g, 'l');
+  const pinnedByNorm = new Map<string, SeedDef>();
+  for (const ps of PINNED_SEEDS) pinnedByNorm.set(normKey(ps.name), ps);
+
+  // 1a. First seed all 10 Sovereign City-States (in exact HISTORICAL_REGIONS order so Venice = state 0!)
+  //     and their tight immediate buffer towns (hardPinned so Lloyd relaxation preserves Venice/Ragusa/Genoa areas)
+  const regionIndexByCapNorm = new Map<string, number>();
+  for (let ri = 0; ri < HISTORICAL_REGIONS.length; ri++) {
+    regionIndexByCapNorm.set(normKey(HISTORICAL_REGIONS[ri].capitalName), ri);
+  }
+
+  for (let ri = 0; ri < HISTORICAL_REGIONS.length; ri++) {
+    const reg = HISTORICAL_REGIONS[ri];
+    if (!reg.isSovereignCityState) continue;
+    const ps = pinnedByNorm.get(normKey(reg.capitalName));
+    const snapped = snapToStrictLandInZone(reg.lon, reg.lat, reg.zone) ?? [reg.lon, reg.lat];
+    usedNames.add(reg.capitalName);
+    const idx = seeds.length;
+    seeds.push({
+      name: reg.capitalName,
+      lon: snapped[0],
+      lat: snapped[1],
+      pinned: true,
+      hardPinned: true,
+      isCityState: true,
+      isSovereignSingle: true,
+      countryId: reg.owner1667,
+      terrain: ps?.terrain,
+      riverId: ps?.riverId,
+      harborQuality: ps?.harborQuality,
+      minClearanceKm: ps?.minClearanceKm ?? 16,
+      zone: reg.zone,
+      regionIdx: ri,
+    });
+    insertSeed(idx, snapped[0], snapped[1]);
+  }
+
+  // 1b. Seed tight buffer ring towns around sovereign city-states (minClearanceKm <= 20 in PINNED_SEEDS)
   for (const ps of PINNED_SEEDS) {
-    const iso = ps.isoHint && countryContainers.has(ps.isoHint)
-      ? ps.isoHint
-      : findCountryIso(ps.lon, ps.lat) ?? '380';
-    usedNames.add(ps.name);
+    if (ps.isSovereignSingle || usedNames.has(ps.name)) continue;
+    if ((ps.minClearanceKm ?? 30) > 20) continue;
+    const z = findLandZone(ps.lon, ps.lat) ?? 'mainland';
+    const snapped = snapToStrictLandInZone(ps.lon, ps.lat, z);
+    if (!snapped) continue;
+    const matchedReg = regionIndexByCapNorm.get(normKey(ps.name)) ?? -1;
+    const finalName = matchedReg >= 0 ? HISTORICAL_REGIONS[matchedReg].capitalName : ps.name;
+    if (usedNames.has(finalName)) continue;
+    usedNames.add(finalName);
     const idx = seeds.length;
-    seeds.push({ ...ps, iso });
-    insertSeed(idx, ps.lon, ps.lat);
+    seeds.push({
+      ...ps,
+      name: finalName,
+      lon: snapped[0],
+      lat: snapped[1],
+      pinned: true,
+      hardPinned: true,
+      isSovereignSingle: false,
+      zone: z,
+      regionIdx: matchedReg,
+    });
+    insertSeed(idx, snapped[0], snapped[1]);
   }
 
+  // 1c. Seed ALL remaining Historical Region Capitals so every one of the 286 historical states is guaranteed!
+  for (let ri = 0; ri < HISTORICAL_REGIONS.length; ri++) {
+    const reg = HISTORICAL_REGIONS[ri];
+    if (reg.isSovereignCityState) continue;
+    if (seeds.some((s) => s.regionIdx === ri)) continue;
+    const snapped = snapToStrictLandInZone(reg.lon, reg.lat, reg.zone);
+    if (!snapped) continue;
+    const ps = pinnedByNorm.get(normKey(reg.capitalName));
+    // Check if an existing non-sovereign seed sits within 12 km in the same zone
+    let existingIdx = -1;
+    for (let si = 0; si < seeds.length; si++) {
+      if (seeds[si].zone !== reg.zone || seeds[si].regionIdx >= 0 || seeds[si].isSovereignSingle) continue;
+      if (haversineKm(snapped[0], snapped[1], seeds[si].lon, seeds[si].lat) < 12) {
+        existingIdx = si;
+        break;
+      }
+    }
+    if (existingIdx >= 0) {
+      seeds[existingIdx].regionIdx = ri;
+      seeds[existingIdx].pinned = true;
+      continue;
+    }
+    usedNames.add(reg.capitalName);
+    const idx = seeds.length;
+    seeds.push({
+      name: reg.capitalName,
+      lon: snapped[0],
+      lat: snapped[1],
+      pinned: true,
+      hardPinned: false,
+      isCityState: Boolean(reg.isHubCity || ps?.isCityState),
+      isSovereignSingle: false,
+      countryId: reg.owner1667,
+      terrain: ps?.terrain,
+      riverId: ps?.riverId,
+      harborQuality: ps?.harborQuality,
+      minClearanceKm: ps?.minClearanceKm ?? 22,
+      zone: reg.zone,
+      regionIdx: ri,
+    });
+    insertSeed(idx, snapped[0], snapped[1]);
+  }
+
+  // 1d. Seed remaining PINNED_SEEDS & authentic towns from GAZETTEER + EXTRA_GAZETTEER
   const ALL_GAZETTEER = [...GAZETTEER, ...EXTRA_GAZETTEER];
-  for (const g of ALL_GAZETTEER) {
-    if (seeds.length >= 1840) break;
-    if (usedNames.has(g.name)) continue;
-    const iso = findCountryIso(g.lon, g.lat);
-    if (!iso) continue;
-    const sp = targetSpacingKm(g.lon, g.lat);
-    if (!hasClearance(g.lon, g.lat, sp)) continue;
-    usedNames.add(g.name);
+  const usedNorm = new Set<string>(Array.from(usedNames).map(normKey));
+  for (const ps of PINNED_SEEDS) {
+    if (usedNorm.has(normKey(ps.name))) continue;
+    const z = findLandZone(ps.lon, ps.lat);
+    if (!z || z === 'malta') continue;
+    const sp = Math.min(targetSpacingKm(ps.lon, ps.lat), ps.minClearanceKm ?? 26);
+    if (!hasClearance(ps.lon, ps.lat, sp, z)) continue;
+    const snapped = snapToStrictLandInZone(ps.lon, ps.lat, z);
+    if (!snapped) continue;
+    usedNames.add(ps.name);
+    usedNorm.add(normKey(ps.name));
     const idx = seeds.length;
-    seeds.push({ name: g.name, lon: g.lon, lat: g.lat, pinned: false, isCityState: false, isSovereignSingle: false, iso });
-    insertSeed(idx, g.lon, g.lat);
+    seeds.push({
+      ...ps,
+      lon: snapped[0],
+      lat: snapped[1],
+      pinned: true,
+      hardPinned: false,
+      isSovereignSingle: false,
+      zone: z,
+      regionIdx: -1,
+    });
+    insertSeed(idx, snapped[0], snapped[1]);
   }
 
-  // Organic jittered Poisson dart-throwing across expanded Europe (incl. Iceland, Arctic Norway/Lapland/Kola!)
-  const TARGET_LOCS = 1780;
+  for (const g of ALL_GAZETTEER) {
+    if (seeds.length >= 1820) break;
+    if (usedNorm.has(normKey(g.name))) continue;
+    const z = findLandZone(g.lon, g.lat);
+    if (!z || z === 'malta' || z === 'faroes') continue;
+    const sp = targetSpacingKm(g.lon, g.lat);
+    if (!hasClearance(g.lon, g.lat, sp, z)) continue;
+    const snapped = snapToStrictLandInZone(g.lon, g.lat, z);
+    if (!snapped) continue;
+    usedNames.add(g.name);
+    usedNorm.add(normKey(g.name));
+    const idx = seeds.length;
+    seeds.push({
+      name: g.name,
+      lon: snapped[0],
+      lat: snapped[1],
+      pinned: false,
+      hardPinned: false,
+      isCityState: false,
+      isSovereignSingle: false,
+      zone: z,
+      regionIdx: -1,
+    });
+    insertSeed(idx, snapped[0], snapped[1]);
+  }
+
+  // 1e. Density-weighted Poisson dart-throwing across all European landmass zones
+  const TARGET_LOCS = 1750;
   let attempts = 0;
   while (seeds.length < TARGET_LOCS && attempts < 180000) {
     attempts++;
     const lon = -24.5 + rng() * 69.5;
     const lat = 34.8 + rng() * 36.6;
-    const iso = findCountryIso(lon, lat);
-    if (!iso) continue;
-    const jitter = 0.80 + rng() * 0.36;
+    const z = findLandZone(lon, lat);
+    if (!z || z === 'malta' || z === 'faroes') continue;
+    if (!relief.isStrictLandPx(lon, lat)) continue;
+    const jitter = 0.82 + rng() * 0.34;
     const scale = attempts > 80000 ? 0.86 : 0.96;
     const sp = targetSpacingKm(lon, lat) * scale * jitter;
-    if (!hasClearance(lon, lat, sp)) continue;
+    if (!hasClearance(lon, lat, sp, z)) continue;
     const idx = seeds.length;
-    seeds.push({ name: '', lon, lat, pinned: false, isCityState: false, isSovereignSingle: false, iso });
+    seeds.push({
+      name: '',
+      lon,
+      lat,
+      pinned: false,
+      hardPinned: false,
+      isCityState: false,
+      isSovereignSingle: false,
+      zone: z,
+      regionIdx: -1,
+    });
     insertSeed(idx, lon, lat);
   }
 
-  // Ensure every real country container has at least 1 seed
-  for (const [iso, container] of countryContainers) {
-    if (seeds.some((s) => s.iso === iso)) continue;
-    const [cx, cy] = multiPolygonCentroid(container.mp);
-    seeds.push({ name: `Region ${iso}`, lon: cx, lat: cy, pinned: false, isCityState: false, isSovereignSingle: false, iso });
-  }
-
-  // Assign authentic unique names to unnamed Poisson seeds using ONLY natural land-appropriate qualifiers!
-  // NEVER emit "Outer ...", "Inner ...", "Lower ...", "Upper ...", "North Candia", "... March", or inland "... Coast"!
+  // Assign authentic unique names to unnamed Poisson seeds (preferring unused gazetteer towns within 140 km)
   const GEO_QUALIFIERS = [
     'Hills', 'Vale', 'Uplands', 'Downs', 'Plains', 'Forest', 'Basin',
     'Fells', 'Moor', 'Meadows', 'Ridge', 'Highlands', 'Lowlands', 'Woods',
     'Heath', 'Weald', 'Heights', 'Wolds', 'Pastures', 'Glens', 'Fields', 'Bank',
   ];
-  const unusedExtraGaz = ALL_GAZETTEER.filter((g) => !usedNames.has(g.name));
+  const unusedExtraGaz = ALL_GAZETTEER.filter((g) => !usedNorm.has(normKey(g.name)));
   const namedSeeds = seeds.filter((s) => s.name.length > 0);
   for (let i = 0; i < seeds.length; i++) {
     if (seeds[i].name) continue;
-    // First try claiming any unused real town within 120 km!
-    let bestGazIdx = -1, bestGazD = 120;
+    let bestGazIdx = -1, bestGazD = 140;
     for (let gi = 0; gi < unusedExtraGaz.length; gi++) {
-      if (usedNames.has(unusedExtraGaz[gi].name)) continue;
+      if (usedNorm.has(normKey(unusedExtraGaz[gi].name))) continue;
       const d = haversineKm(seeds[i].lon, seeds[i].lat, unusedExtraGaz[gi].lon, unusedExtraGaz[gi].lat);
       if (d < bestGazD) { bestGazD = d; bestGazIdx = gi; }
     }
     if (bestGazIdx >= 0) {
       const nm = unusedExtraGaz[bestGazIdx].name;
       usedNames.add(nm);
+      usedNorm.add(normKey(nm));
       seeds[i].name = nm;
       continue;
     }
 
-    // Otherwise use a crisp contextual natural geographic qualifier anchored to nearest real town
     let nearest = namedSeeds[0], nd = Infinity;
     for (const ns of namedSeeds) {
       const d = (seeds[i].lon - ns.lon) ** 2 * 0.45 + (seeds[i].lat - ns.lat) ** 2;
@@ -2564,49 +2976,109 @@ function buildEuropeV4() {
       if (step < GEO_QUALIFIERS.length) {
         candidate = `${base} ${GEO_QUALIFIERS[(startIdx + step) % GEO_QUALIFIERS.length]}`;
       } else {
-        // Fallback to second-nearest real town + qualifier before ever adding numbers
         const alt = namedSeeds[(i * 7 + step) % namedSeeds.length].name.split(' & ')[0];
         candidate = `${alt} ${GEO_QUALIFIERS[step % GEO_QUALIFIERS.length]}`;
         if (step > 80) candidate = `${base} Shire ${step}`;
       }
     }
     usedNames.add(candidate);
+    usedNorm.add(normKey(candidate));
     seeds[i].name = candidate;
   }
 
-  // ---- 2. Per-Country Container Voronoi Clipping (ZERO provinces cross real countries/Pyrenees/Alps/Scandes!) ----
-  const seedsByIso = new Map<string, typeof seeds>();
+  // ---- 2. Constrained Lloyd Relaxation (3 Passes) + Per-LandZone Voronoi Clipping ----
+  // Eliminates spiky Voronoi polygons & thin geometric slivers while keeping sovereign city-states
+  // compact and region capitals anchored to their authentic historic cities!
+  const seedsByZone = new Map<LandZone, WorkSeed[]>();
   for (const s of seeds) {
-    const l = seedsByIso.get(s.iso);
-    if (l) l.push(s); else seedsByIso.set(s.iso, [s]);
+    const l = seedsByZone.get(s.zone);
+    if (l) l.push(s); else seedsByZone.set(s.zone, [s]);
   }
 
   const bounds: [number, number, number, number] = [-27 * COS_REF, 33, 50 * COS_REF, 73];
+  const sovereignPts = seeds.filter((s) => s.isSovereignSingle);
+  const LLOYD_ALPHAS = [0.58, 0.46, 0.34];
+  const CAPITAL_ALPHAS = [0.20, 0.14, 0.08];
+
+  for (const [zone, zSeeds] of seedsByZone) {
+    const container = zoneContainers.get(zone);
+    if (!container || zSeeds.length <= 2) continue;
+
+    for (let iter = 0; iter < LLOYD_ALPHAS.length; iter++) {
+      const pts = zSeeds.map((s) => [s.lon * COS_REF, s.lat] as [number, number]);
+      const vor = Delaunay.from(pts).voronoi(bounds);
+      const baseAlpha = LLOYD_ALPHAS[iter];
+      const capAlpha = CAPITAL_ALPHAS[iter];
+
+      for (let i = 0; i < zSeeds.length; i++) {
+        const s = zSeeds[i];
+        if (s.hardPinned || s.isSovereignSingle) continue;
+        const cell = vor.cellPolygon(i);
+        if (!cell) continue;
+        const ring: Ring = ensureClosed(cell.map(([x, y]) => [x / COS_REF, y] as [number, number]));
+        let rMinX = Infinity, rMaxX = -Infinity, rMinY = Infinity, rMaxY = -Infinity;
+        for (const [x, y] of ring) {
+          if (x < rMinX) rMinX = x; if (x > rMaxX) rMaxX = x;
+          if (y < rMinY) rMinY = y; if (y > rMaxY) rMaxY = y;
+        }
+        const localPolys: Polygon[] = [];
+        for (const pb of container.idx) {
+          if (pb.maxX < rMinX || pb.minX > rMaxX || pb.maxY < rMinY || pb.minY > rMaxY) continue;
+          localPolys.push(pb.poly);
+        }
+        if (!localPolys.length) continue;
+        let clipped: MultiPolygon = [];
+        try { clipped = polygonClipping.intersection(localPolys, [ring]); } catch { continue; }
+        if (!clipped.length) continue;
+
+        const [cx, cy] = multiPolygonCentroid(clipped);
+        const alpha = s.regionIdx >= 0 ? capAlpha : baseAlpha;
+        const nx = s.lon + (cx - s.lon) * alpha;
+        const ny = s.lat + (cy - s.lat) * alpha;
+
+        if (!pointInLand(nx, ny, container.idx) || !relief.isStrictLandPx(nx, ny)) continue;
+        // Keep relaxed seeds clear of sovereign city-state cores
+        let tooCloseSov = false;
+        for (const sov of sovereignPts) {
+          if (sov.zone !== zone) continue;
+          if (haversineKm(nx, ny, sov.lon, sov.lat) < (sov.minClearanceKm ?? 16) * 0.88) {
+            tooCloseSov = true;
+            break;
+          }
+        }
+        if (tooCloseSov) continue;
+        s.lon = nx;
+        s.lat = ny;
+      }
+    }
+  }
+
+  // Final Voronoi clip per LandZone + Universal Mainland Shard Reassignment Pass
   const features: any[] = [];
   const locations: LocationNode[] = [];
-  const locCountry: string[] = [];
-  const locIso: string[] = [];
+  const locZone: LandZone[] = [];
   const locRiver: Array<RiverName | null> = [];
   const locIsSovereignSingle: boolean[] = [];
+  const locPinnedRegionIdx: number[] = [];
 
-  for (const [iso, cSeeds] of seedsByIso) {
-    const container = countryContainers.get(iso);
+  for (const [zone, zSeeds] of seedsByZone) {
+    const container = zoneContainers.get(zone);
     if (!container) continue;
 
-    // Single-seed countries (e.g. Malta, Cyprus) take their exact real Natural Earth geometry!
-    if (cSeeds.length === 1) {
-      const seed = cSeeds[0];
-      const clipped = sanitizeMultiPolygon(container.mp, iso === '470' ? 0.0005 : 0.0012);
+    // Single-seed island zones (Malta, Faroes, Gotland) take their exact real Natural Earth geometry!
+    if (zSeeds.length === 1) {
+      const seed = zSeeds[0];
+      const clipped = sanitizeMultiPolygon(container.mp, zone === 'malta' ? 0.0004 : 0.0010);
       if (!clipped.length) continue;
-      emitLocation(seed, iso, clipped);
+      emitLocation(seed, clipped);
       continue;
     }
 
-    const pts = cSeeds.map((s) => [s.lon * COS_REF, s.lat] as [number, number]);
+    const pts = zSeeds.map((s) => [s.lon * COS_REF, s.lat] as [number, number]);
     const vor = Delaunay.from(pts).voronoi(bounds);
-    const countryClipped: Array<{ seed: SeedDef; mp: MultiPolygon }> = [];
-    for (let i = 0; i < cSeeds.length; i++) {
-      const seed = cSeeds[i];
+    const zoneClipped: Array<{ seed: WorkSeed; mp: MultiPolygon }> = [];
+    for (let i = 0; i < zSeeds.length; i++) {
+      const seed = zSeeds[i];
       const cell = vor.cellPolygon(i);
       if (!cell) continue;
       const ring: Ring = ensureClosed(cell.map(([x, y]) => [x / COS_REF, y] as [number, number]));
@@ -2623,24 +3095,20 @@ function buildEuropeV4() {
       if (!localPolys.length) continue;
       let clipped: MultiPolygon = [];
       try { clipped = polygonClipping.intersection(localPolys, [ring]); } catch { continue; }
-      clipped = sanitizeMultiPolygon(clipped, seed.name === 'Malta' ? 0.0005 : 0.0015);
+      clipped = sanitizeMultiPolygon(clipped, zone === 'malta' ? 0.0004 : 0.0012);
       if (!clipped.length) continue;
-      // Sort polygons largest-first so mp[0] is always the primary body of this location
       if (clipped.length > 1) {
         clipped.sort((a, b) => ringAreaSqDeg(b[0]) - ringAreaSqDeg(a[0]));
       }
-      countryClipped.push({ seed, mp: clipped });
+      zoneClipped.push({ seed, mp: clipped });
     }
 
-    // Universal Mainland Shard Reassignment Pass:
-    // If a Voronoi cell clipped a concave border, estuary (e.g. Mykolaiv/Kinburn), strait (e.g. Kerch),
-    // or carved lake into 2+ disconnected polygons, reassign any secondary polygon that touches a
-    // neighbor location's primary body in the same country container (keeping genuine offshore islands!).
-    if (countryClipped.length > 1) {
+    // Universal Mainland Shard Reassignment Pass (eliminates disconnected coastal/estuary/lake slivers!)
+    if (zoneClipped.length > 1) {
       const quantKey = (x: number, y: number) => `${Math.round(x * 2000)},${Math.round(y * 2000)}`;
       const primaryVertMap = new Map<string, number[]>();
-      for (let i = 0; i < countryClipped.length; i++) {
-        const primaryOuter = countryClipped[i].mp[0][0];
+      for (let i = 0; i < zoneClipped.length; i++) {
+        const primaryOuter = zoneClipped[i].mp[0][0];
         for (const [vx, vy] of primaryOuter) {
           const k = quantKey(vx, vy);
           const list = primaryVertMap.get(k);
@@ -2653,8 +3121,8 @@ function buildEuropeV4() {
       }
 
       const pendingMerges: Array<{ targetIdx: number; poly: Polygon }> = [];
-      for (let i = 0; i < countryClipped.length; i++) {
-        const mp = countryClipped[i].mp;
+      for (let i = 0; i < zoneClipped.length; i++) {
+        const mp = zoneClipped[i].mp;
         if (mp.length <= 1) continue;
         const kept: MultiPolygon = [mp[0]];
         for (let k = 1; k < mp.length; k++) {
@@ -2664,7 +3132,7 @@ function buildEuropeV4() {
             const list = primaryVertMap.get(quantKey(vx, vy));
             if (!list) continue;
             for (const j of list) {
-              if (j === i) continue;
+              if (j === i || zoneClipped[j].seed.isSovereignSingle) continue;
               hits.set(j, (hits.get(j) ?? 0) + 1);
             }
           }
@@ -2684,32 +3152,31 @@ function buildEuropeV4() {
           }
           kept.push(shard);
         }
-        countryClipped[i].mp = kept;
+        zoneClipped[i].mp = kept;
       }
 
       for (const { targetIdx, poly } of pendingMerges) {
         try {
-          const merged = polygonClipping.union(countryClipped[targetIdx].mp, [poly]);
-          const clean = sanitizeMultiPolygon(merged, 0.0012);
+          const merged = polygonClipping.union(zoneClipped[targetIdx].mp, [poly]);
+          const clean = sanitizeMultiPolygon(merged, 0.0010);
           if (clean.length > 0) {
             clean.sort((a, b) => ringAreaSqDeg(b[0]) - ringAreaSqDeg(a[0]));
-            countryClipped[targetIdx].mp = clean;
+            zoneClipped[targetIdx].mp = clean;
           }
         } catch {
-          countryClipped[targetIdx].mp.push(poly);
+          zoneClipped[targetIdx].mp.push(poly);
         }
       }
     }
 
-    for (const item of countryClipped) {
-      emitLocation(item.seed, iso, item.mp);
+    for (const item of zoneClipped) {
+      emitLocation(item.seed, item.mp);
     }
   }
 
-  function emitLocation(seed: SeedDef, iso: string, clipped: MultiPolygon) {
+  function emitLocation(seed: WorkSeed, clipped: MultiPolygon) {
     const id = locations.length;
     let [cx, cy] = multiPolygonCentroid(clipped);
-    // Guarantee centroid sits strictly inside its largest polygon ring AND on real land (fixes island/crescent labels floating at sea!)
     let bestRing = clipped[0][0];
     let bestArea = ringAreaSqDeg(bestRing);
     for (const poly of clipped) {
@@ -2720,14 +3187,12 @@ function buildEuropeV4() {
       if (pointInRing(seed.lon, seed.lat, bestRing) && relief.isStrictLandPx(seed.lon, seed.lat)) {
         cx = seed.lon; cy = seed.lat;
       } else {
-        // Snap toward interior of largest ring
         let avgX = 0, avgY = 0;
         for (const [rx, ry] of bestRing) { avgX += rx; avgY += ry; }
         avgX /= bestRing.length; avgY /= bestRing.length;
         if (pointInRing(avgX, avgY, bestRing) && relief.isStrictLandPx(avgX, avgY)) {
           cx = avgX; cy = avgY;
         } else {
-          // Sample midpoint between ring center and vertex on land
           for (const [rx, ry] of bestRing) {
             const tx = 0.5 * (avgX + rx), ty = 0.5 * (avgY + ry);
             if (pointInRing(tx, ty, bestRing) && relief.isStrictLandPx(tx, ty)) {
@@ -2741,7 +3206,6 @@ function buildEuropeV4() {
     const elev = relief.sample(cx, cy);
     const terrain = seed.terrain ?? classifyTerrainFromRelief(seed.name, cx, cy, elev);
     const riverId = seed.riverId !== undefined ? seed.riverId : detectRiver(cx, cy);
-    const countryId = seed.countryId ?? assignCountry1667(cx, cy, seed.name, iso);
     const rgoGoodId = pickRgoGoodId(cx, cy, terrain, rng);
 
     features.push({
@@ -2762,13 +3226,13 @@ function buildEuropeV4() {
       harborQuality: seed.harborQuality ?? 0,
       rgoGoodId, isCityState: seed.isCityState,
     });
-    locCountry.push(countryId);
-    locIso.push(iso);
+    locZone.push(seed.zone);
     locRiver.push(riverId);
     locIsSovereignSingle.push(seed.isSovereignSingle);
+    locPinnedRegionIdx.push(seed.regionIdx);
   }
 
-  // ---- 3. Global Watertight TopoJSON (1e5 precision!) + Organic Watershed & Smooth Coastal Arcs ----
+  // ---- 3. Global Watertight TopoJSON (1e5 precision!) + Organic Cartographic Border Smoothing ----
   const fc = { type: 'FeatureCollection', features };
   const rawTopo = toTopology({ locations: fc }, 1e5) as any;
 
@@ -2784,8 +3248,6 @@ function buildEuropeV4() {
     if (g.type === 'Polygon') for (const ring of g.arcs) collectRefs(i, ring);
     else if (g.type === 'MultiPolygon') for (const p of g.arcs) for (const ring of p) collectRefs(i, ring);
   }
-  // Accurate ocean-water coastal detection: an arc with refs.length===1 only counts as coastal
-  // when its vertices actually border real saltwater ocean (excludes freshwater lakes & inland seams!).
   const [rawSx, rawSy] = rawTopo.transform.scale;
   const [rawTx, rawTy] = rawTopo.transform.translate;
   const arcIsOceanCoast = new Uint8Array(rawTopo.arcs.length);
@@ -2807,8 +3269,8 @@ function buildEuropeV4() {
     }
   }
 
-  // Smooth interior watershed arcs AND gently Chaikin-smooth open-sea coastal arcs (endpoints pinned!)
-  smoothInteriorWatershedArcs(rawTopo, locIso, arcIsOceanCoast);
+  // Smooth interior arcs with river-alignment + organic noise warp + 2-pass Chaikin (100% watertight!)
+  smoothOrganicCartographicArcs(rawTopo, arcIsOceanCoast);
   for (let i = 0; i < locations.length; i++) {
     if (locations[i].harborQuality > 0) continue;
     const g = rawTopo.objects.locations.geometries[i];
@@ -2823,8 +3285,9 @@ function buildEuropeV4() {
   }
 
   const preTopo = presimplify(rawTopo);
-  // Ultra-light simplify preserving real 50m coastlines, fjords & smooth 3-pass Chaikin alpine lake curves!
-  const simTopo = simplify(preTopo, 0.000004) as any;
+  // Light simplify preserving real 50m coastlines, fjords & smooth 3-pass Chaikin alpine lake curves
+  // while removing redundant micro-collinear interior vertices so public/maps/ stays comfortably <= 11 MB!
+  const simTopo = simplify(preTopo, 0.000010) as any;
 
   const simpArcLocRefs: number[][] = Array.from({ length: simTopo.arcs.length }, () => []);
   for (let i = 0; i < simTopo.objects.locations.geometries.length; i++) {
@@ -2841,11 +3304,8 @@ function buildEuropeV4() {
 
   const locNeighbors: number[][] = topojson.neighbors(simTopo.objects.locations.geometries);
 
-  // ---- 4. Group Locations into ~280–330 Contiguous Tier-2 States (respecting real country containers!) ----
-  const assignedState = new Int32Array(locations.length).fill(-1);
-  const states: StateNode[] = [];
-  const stateNameUsed = new Set<string>();
-
+  // ---- 4. Group Locations into Authentic Historical European States (HISTORICAL_REGIONS) ----
+  // Barrier-aware multi-anchor assignment + strict land contiguity enforcement (ZERO split states!).
   function buildStateResources(members: LocationNode[]): StateResourceCaps {
     let g = 0, w = 0, c = 0, ir = 0, f = 0, o = 0;
     for (const m of members) {
@@ -2866,168 +3326,249 @@ function buildEuropeV4() {
     };
   }
 
-  // First: 1-location sovereign city-states
-  for (let i = 0; i < locations.length; i++) {
-    if (!locIsSovereignSingle[i] || !SOVEREIGN_CITY_STATES.has(locations[i].name)) continue;
-    const loc = locations[i];
-    const sid = states.length;
-    assignedState[i] = sid;
-    locations[i].stateId = sid;
-    stateNameUsed.add(loc.name);
-    states.push({
-      id: sid, name: loc.name, lon: loc.lon, lat: loc.lat, centroid3d: loc.centroid3d,
-      areaKm2: loc.areaKm2, terrain: loc.terrain, coastal: loc.coastal,
-      harborQuality: loc.harborQuality, riverId: locRiver[i],
-      resources: buildStateResources([loc]), initialCountryId: locCountry[i],
-      isCityState: true, locationIds: [loc.id],
-    });
+  // Precompute all anchor lists per HistoricalRegionDef
+  const regionAnchors: Array<Array<readonly [number, number]>> = HISTORICAL_REGIONS.map((r) => [
+    [r.lon, r.lat] as const,
+    ...(r.anchors ?? []),
+  ]);
+  const regionsByZone = new Map<LandZone, number[]>();
+  for (let ri = 0; ri < HISTORICAL_REGIONS.length; ri++) {
+    const z = HISTORICAL_REGIONS[ri].zone;
+    const l = regionsByZone.get(z);
+    if (l) l.push(ri); else regionsByZone.set(z, [ri]);
   }
 
-  const TRUE_CAPITALS = new Set([
-    'Venice', 'Genoa', 'Holland', 'Paris', 'London', 'Madrid', 'Lisbon', 'Vienna',
-    'Berlin', 'Munich', 'Dresden', 'Stockholm', 'Copenhagen', 'Warsaw', 'Moscow',
-    'Constantinople', 'Rome', 'Turin', 'Zurich', 'Ragusa', 'Hamburg', 'Lubeck',
-    'Florence', 'Frankfurt', 'Danzig', 'Lucca', 'Geneva', 'Malta',
-  ]);
-  const CAPITAL_PRIORITY = new Set([
-    ...TRUE_CAPITALS, 'Marseille', 'Lyon', 'Milan', 'Naples', 'Prague', 'Krakow', 'Kyiv', 'Novgorod',
-    'Bern', 'Antwerp', 'Brussels', 'Bruges', 'Middelburg', 'Leeuwarden', 'Rotterdam', 'Palermo', 'Messina', 'Cagliari', 'Ajaccio', 'Basel',
-    'Bremen', 'Breslau', 'Konigsberg', 'Bristol', 'Norwich', 'York', 'Manchester', 'Edinburgh', 'Dublin',
-    'Rouen', 'Bordeaux', 'Nantes', 'Toulouse', 'Lille', 'Porto', 'Valencia', 'Bilbao', 'Budapest',
-    'Vilnius', 'Riga', 'Gothenburg', 'Oslo', 'Thessalonica', 'Athens', 'Belgrade', 'Bucharest',
-    'Nuremberg', 'Augsburg', 'Strasbourg', 'Cologne', 'Pisa', 'Siena', 'Bologna', 'Padua', 'Verona',
-  ]);
+  // Assign each location i -> region index (0..HISTORICAL_REGIONS.length-1)
+  const locRegion = new Int32Array(locations.length).fill(-1);
+  const regionCapitalLoc = new Int32Array(HISTORICAL_REGIONS.length).fill(-1);
 
-  // Group remaining locations strictly within same 1667 polity AND same real country container!
-  const groupBuckets = new Map<string, number[]>();
+  // 4a. Bind pinned sovereign city-states & historical region capitals first
   for (let i = 0; i < locations.length; i++) {
-    if (assignedState[i] >= 0) continue;
-    const key = `${locCountry[i]}::${locIso[i]}`;
-    const list = groupBuckets.get(key);
-    if (list) list.push(i); else groupBuckets.set(key, [i]);
+    const ri = locPinnedRegionIdx[i];
+    if (ri >= 0) {
+      locRegion[i] = ri;
+      regionCapitalLoc[ri] = i;
+    }
   }
 
-  for (const [, locs] of groupBuckets) {
-    const ordered = [...locs].sort((a, b) => {
-      const ta = TRUE_CAPITALS.has(locations[a].name) ? 0 : CAPITAL_PRIORITY.has(locations[a].name) ? 1 : locations[a].isCityState ? 2 : 3;
-      const tb = TRUE_CAPITALS.has(locations[b].name) ? 0 : CAPITAL_PRIORITY.has(locations[b].name) ? 1 : locations[b].isCityState ? 2 : 3;
-      return ta - tb || locations[a].id - locations[b].id;
-    });
-    const targetGroupSize = 7;
+  // 4b. Assign every remaining location to its best historical region in the same LandZone
+  const scoreLocationForRegion = (lon: number, lat: number, ri: number): number => {
+    const reg = HISTORICAL_REGIONS[ri];
+    const anchors = regionAnchors[ri];
+    let bestAnchor = anchors[0];
+    let bestD = Infinity;
+    for (const a of anchors) {
+      const d = haversineKm(lon, lat, a[0], a[1]);
+      if (d < bestD) { bestD = d; bestAnchor = a; }
+    }
+    let score = bestD / (reg.radiusScale ?? 1.0);
 
-    for (const seedIdx of ordered) {
-      if (assignedState[seedIdx] >= 0) continue;
-      const cid = locCountry[seedIdx];
-      const iso = locIso[seedIdx];
-      const group: number[] = [seedIdx];
-      assignedState[seedIdx] = -2;
-      const frontier = new Set<number>();
-      for (const n of locNeighbors[seedIdx]) {
-        if (assignedState[n] === -1 && locCountry[n] === cid && locIso[n] === iso) frontier.add(n);
+    // Natural geographic barrier penalty (Pyrenees, Alps, Carpathians, Scandes, Upper Rhine, Lower Danube, etc.)
+    for (const wall of NATURAL_BARRIER_WALLS) {
+      if (segmentCrossesPolyline(lon, lat, bestAnchor[0], bestAnchor[1], wall.coords)) {
+        score += wall.penaltyKm;
       }
-      while (group.length < targetGroupSize && frontier.size > 0) {
-        let bestN = -1, bestD = Infinity;
-        for (const n of frontier) {
-          if (TRUE_CAPITALS.has(locations[n].name) && TRUE_CAPITALS.has(locations[seedIdx].name)) continue;
-          const d = haversineKm(locations[seedIdx].lon, locations[seedIdx].lat, locations[n].lon, locations[n].lat);
-          if (d < bestD) { bestD = d; bestN = n; }
-        }
-        if (bestN < 0) break;
-        frontier.delete(bestN);
-        group.push(bestN);
-        assignedState[bestN] = -2;
-        for (const nn of locNeighbors[bestN]) {
-          if (assignedState[nn] === -1 && locCountry[nn] === cid && locIso[nn] === iso) frontier.add(nn);
+    }
+
+    // Open-water bay/gulf crossing penalty (prevents leaping across Adriatic/Bothnia/Biscay/Azov!)
+    if (bestD > 35) {
+      let wetSamples = 0;
+      for (const t of [0.28, 0.50, 0.72]) {
+        const mx = lon + (bestAnchor[0] - lon) * t;
+        const my = lat + (bestAnchor[1] - lat) * t;
+        if (!relief.isLandPx(mx, my) && !pointInLand(mx, my, CARVED_INLAND_LAKES_IDX)) {
+          wetSamples++;
         }
       }
+      if (wetSamples > 0) score += 170 * wetSamples;
+    }
+    return score;
+  };
 
-      // Absorb tiny leftover pockets (<= 3 locs) into adjacent State in same country container
-      if (group.length <= 3) {
-        let absorbSid = -1, absorbSize = Infinity;
-        for (const li of group) {
-          for (const nn of locNeighbors[li]) {
-            const sid = assignedState[nn];
-            if (
-              sid >= 0 &&
-              states[sid].initialCountryId === cid &&
-              locIso[states[sid].locationIds![0]] === iso &&
-              !(states[sid].locationIds?.length === 1 && SOVEREIGN_CITY_STATES.has(states[sid].name)) &&
-              (states[sid].locationIds?.length ?? 0) < absorbSize
-            ) {
-              absorbSid = sid; absorbSize = states[sid].locationIds?.length ?? 0;
+  for (let i = 0; i < locations.length; i++) {
+    if (locRegion[i] >= 0) continue;
+    const z = locZone[i];
+    const candidates = (regionsByZone.get(z) ?? []).filter((ri) => !HISTORICAL_REGIONS[ri].isSovereignCityState);
+    if (!candidates.length) {
+      // Fallback for single-region island zones (e.g. Malta)
+      const allZ = regionsByZone.get(z) ?? [0];
+      locRegion[i] = allZ[0];
+      continue;
+    }
+    let bestRi = candidates[0];
+    let bestScore = Infinity;
+    for (const ri of candidates) {
+      const sc = scoreLocationForRegion(locations[i].lon, locations[i].lat, ri);
+      if (sc < bestScore) { bestScore = sc; bestRi = ri; }
+    }
+    locRegion[i] = bestRi;
+  }
+
+  // Ensure every single HistoricalRegionDef has >= 1 location (if any capital was clipped out, claim nearest non-pinned loc)
+  for (let ri = 0; ri < HISTORICAL_REGIONS.length; ri++) {
+    let hasLoc = false;
+    for (let i = 0; i < locations.length; i++) {
+      if (locRegion[i] === ri) { hasLoc = true; break; }
+    }
+    if (hasLoc) continue;
+    const reg = HISTORICAL_REGIONS[ri];
+    let bestI = -1, bestD = Infinity;
+    for (let i = 0; i < locations.length; i++) {
+      if (locZone[i] !== reg.zone || locIsSovereignSingle[i] || locPinnedRegionIdx[i] >= 0) continue;
+      const d = haversineKm(reg.lon, reg.lat, locations[i].lon, locations[i].lat);
+      if (d < bestD) { bestD = d; bestI = i; }
+    }
+    if (bestI >= 0) {
+      locRegion[bestI] = ri;
+      regionCapitalLoc[ri] = bestI;
+    }
+  }
+
+  // 4c. STRICT LAND CONTIGUITY ENFORCEMENT PASS (ZERO split two-piece states!)
+  // For every territorial region, keep its primary land-connected component (containing its capital
+  // or largest area) and reassign any detached mainland enclave to its best touching neighbor region!
+  let contiguityReassigned = 0;
+  for (let pass = 0; pass < 12; pass++) {
+    let movedThisPass = 0;
+    const membersByReg: number[][] = Array.from({ length: HISTORICAL_REGIONS.length }, () => []);
+    for (let i = 0; i < locations.length; i++) {
+      if (locRegion[i] >= 0) membersByReg[locRegion[i]].push(i);
+    }
+
+    for (let ri = 0; ri < HISTORICAL_REGIONS.length; ri++) {
+      if (HISTORICAL_REGIONS[ri].isSovereignCityState) continue;
+      const mems = membersByReg[ri];
+      if (mems.length <= 1) continue;
+      const memSet = new Set(mems);
+      const seen = new Set<number>();
+      const comps: number[][] = [];
+      for (const start of mems) {
+        if (seen.has(start)) continue;
+        const comp: number[] = [];
+        const q = [start];
+        seen.add(start);
+        while (q.length) {
+          const cur = q.shift()!;
+          comp.push(cur);
+          for (const nb of locNeighbors[cur]) {
+            if (memSet.has(nb) && !seen.has(nb)) {
+              seen.add(nb);
+              q.push(nb);
             }
           }
         }
-        if (absorbSid >= 0) {
-          const target = states[absorbSid];
-          for (const li of group) {
-            assignedState[li] = absorbSid;
-            locations[li].stateId = absorbSid;
-            target.locationIds!.push(li);
+        comps.push(comp);
+      }
+      if (comps.length <= 1) continue;
+
+      // Choose primary component: prefer the one containing regionCapitalLoc[ri], else largest area
+      const capLoc = regionCapitalLoc[ri];
+      comps.sort((a, b) => {
+        const aHasCap = capLoc >= 0 && a.includes(capLoc) ? 1 : 0;
+        const bHasCap = capLoc >= 0 && b.includes(capLoc) ? 1 : 0;
+        if (aHasCap !== bHasCap) return bHasCap - aHasCap;
+        const aArea = a.reduce((s, li) => s + locations[li].areaKm2, 0);
+        const bArea = b.reduce((s, li) => s + locations[li].areaKm2, 0);
+        return bArea - aArea;
+      });
+
+      const curReg = HISTORICAL_REGIONS[ri];
+      for (let ci = 1; ci < comps.length; ci++) {
+        for (const li of comps[ci]) {
+          // Find adjacent non-sovereign neighbor region in locNeighbors[li]
+          const adjCounts = new Map<number, number>();
+          for (const nb of locNeighbors[li]) {
+            const nri = locRegion[nb];
+            if (nri < 0 || nri === ri || HISTORICAL_REGIONS[nri].isSovereignCityState) continue;
+            adjCounts.set(nri, (adjCounts.get(nri) ?? 0) + 1);
           }
-          const members = target.locationIds!.map((id) => locations[id]);
-          const totalArea = members.reduce((s, m) => s + m.areaKm2, 0);
-          let wLon = members.reduce((s, m) => s + m.lon * m.areaKm2, 0) / totalArea;
-          let wLat = members.reduce((s, m) => s + m.lat * m.areaKm2, 0) / totalArea;
-          if (!relief.isStrictLandPx(wLon, wLat)) {
-            const largest = members.reduce((a, b) => (b.areaKm2 > a.areaKm2 ? b : a), members[0]);
-            wLon = largest.lon; wLat = largest.lat;
+          if (adjCounts.size === 0) continue; // genuine standalone offshore island -> stays with coastal state
+          let bestTarget = -1;
+          let bestRank = -Infinity;
+          for (const [nri, count] of adjCounts) {
+            const nr = HISTORICAL_REGIONS[nri];
+            const sameBoth = nr.owner1667 === curReg.owner1667 && nr.owner1836 === curReg.owner1836 ? 1000 : 0;
+            const same1667 = nr.owner1667 === curReg.owner1667 ? 300 : 0;
+            const dPenalty = haversineKm(locations[li].lon, locations[li].lat, nr.lon, nr.lat) * 0.5;
+            const rank = sameBoth + same1667 + count * 40 - dPenalty;
+            if (rank > bestRank) { bestRank = rank; bestTarget = nri; }
           }
-          const [ux, uy, uz] = lonLatToUnit3D(wLon, wLat);
-          target.areaKm2 = Math.round(totalArea);
-          target.lon = Number(wLon.toFixed(3)); target.lat = Number(wLat.toFixed(3));
-          target.centroid3d = [Number(ux.toFixed(6)), Number(uy.toFixed(6)), Number(uz.toFixed(6))];
-          target.coastal = members.some((m) => m.coastal);
-          target.harborQuality = Number(members.reduce((mx, m) => Math.max(mx, m.harborQuality), 0).toFixed(2));
-          target.resources = buildStateResources(members);
-          continue;
+          if (bestTarget >= 0) {
+            locRegion[li] = bestTarget;
+            movedThisPass++;
+            contiguityReassigned++;
+          }
         }
       }
-
-      const sid = states.length;
-      for (const li of group) {
-        assignedState[li] = sid;
-        locations[li].stateId = sid;
-      }
-      let nameLoc = locations[group[0]];
-      for (const li of group) {
-        if (TRUE_CAPITALS.has(locations[li].name) && !stateNameUsed.has(locations[li].name)) { nameLoc = locations[li]; break; }
-      }
-      let sName = nameLoc.name;
-      if (stateNameUsed.has(sName)) {
-        sName = group.map((li) => locations[li].name).find((n) => !stateNameUsed.has(n)) ?? `${nameLoc.name} Region`;
-      }
-      let suffix = 2;
-      while (stateNameUsed.has(sName)) { sName = `${nameLoc.name} ${suffix}`; suffix++; }
-      stateNameUsed.add(sName);
-
-      const members = group.map((li) => locations[li]);
-      const totalArea = members.reduce((s, m) => s + m.areaKm2, 0);
-      let wLon = members.reduce((s, m) => s + m.lon * m.areaKm2, 0) / totalArea;
-      let wLat = members.reduce((s, m) => s + m.lat * m.areaKm2, 0) / totalArea;
-      if (!relief.isStrictLandPx(wLon, wLat)) {
-        const largest = members.reduce((a, b) => (b.areaKm2 > a.areaKm2 ? b : a), members[0]);
-        wLon = largest.lon; wLat = largest.lat;
-      }
-      const [ux, uy, uz] = lonLatToUnit3D(wLon, wLat);
-      const tCounts = new Map<TerrainKind, number>();
-      for (const m of members) tCounts.set(m.terrain, (tCounts.get(m.terrain) ?? 0) + 1);
-      const domTerrain = [...tCounts.entries()].sort((a, b) => b[1] - a[1])[0][0];
-      let riverId: RiverName | null = null;
-      for (const li of group) if (locRiver[li]) { riverId = locRiver[li]; break; }
-
-      states.push({
-        id: sid, name: sName, lon: Number(wLon.toFixed(3)), lat: Number(wLat.toFixed(3)),
-        centroid3d: [Number(ux.toFixed(6)), Number(uy.toFixed(6)), Number(uz.toFixed(6))],
-        areaKm2: Math.round(totalArea), terrain: domTerrain,
-        coastal: members.some((m) => m.coastal),
-        harborQuality: Number(members.reduce((mx, m) => Math.max(mx, m.harborQuality), 0).toFixed(2)),
-        riverId, resources: buildStateResources(members), initialCountryId: cid,
-        isCityState: members.some((m) => m.isCityState && CAPITAL_PRIORITY.has(m.name)),
-        locationIds: group,
-      });
     }
+    if (movedThisPass === 0) break;
   }
+
+  // 4d. Emit final StateNodes in HISTORICAL_REGIONS order (Venice = state 0!)
+  const assignedState = new Int32Array(locations.length).fill(-1);
+  const states: StateNode[] = [];
+  const membersByFinalReg: number[][] = Array.from({ length: HISTORICAL_REGIONS.length }, () => []);
+  for (let i = 0; i < locations.length; i++) {
+    if (locRegion[i] >= 0) membersByFinalReg[locRegion[i]].push(i);
+  }
+
+  for (let ri = 0; ri < HISTORICAL_REGIONS.length; ri++) {
+    const group = membersByFinalReg[ri];
+    if (!group.length) continue;
+    const reg: HistoricalRegionDef = HISTORICAL_REGIONS[ri];
+    const sid = states.length;
+    for (const li of group) {
+      assignedState[li] = sid;
+      locations[li].stateId = sid;
+    }
+
+    const members = group.map((li) => locations[li]);
+    const totalArea = members.reduce((s, m) => s + m.areaKm2, 0);
+    let wLon = members.reduce((s, m) => s + m.lon * m.areaKm2, 0) / totalArea;
+    let wLat = members.reduce((s, m) => s + m.lat * m.areaKm2, 0) / totalArea;
+    const capLocId = regionCapitalLoc[ri];
+    const capLoc = capLocId >= 0 && assignedState[capLocId] === sid ? locations[capLocId] : null;
+
+    // Guarantee every state hub sits strictly on dry ETM1 land (never in bays, fjords, or carved lakes!)
+    const isCoastal = members.some((m) => m.coastal);
+    if (!relief.isStrictLandPx(wLon, wLat) || (!isCoastal && relief.sample(wLon, wLat) <= RELIEF_SEA_LEVEL)) {
+      if (capLoc && relief.isStrictLandPx(capLoc.lon, capLoc.lat)) {
+        wLon = capLoc.lon;
+        wLat = capLoc.lat;
+      } else {
+        const dryMember =
+          members.find((m) => relief.isStrictLandPx(m.lon, m.lat)) ??
+          members.reduce((a, b) => (b.areaKm2 > a.areaKm2 ? b : a), members[0]);
+        wLon = dryMember.lon;
+        wLat = dryMember.lat;
+      }
+    }
+
+    const [ux, uy, uz] = lonLatToUnit3D(wLon, wLat);
+    const tCounts = new Map<TerrainKind, number>();
+    for (const m of members) tCounts.set(m.terrain, (tCounts.get(m.terrain) ?? 0) + 1);
+    const domTerrain = [...tCounts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    let riverId: RiverName | null = null;
+    for (const li of group) if (locRiver[li]) { riverId = locRiver[li]; break; }
+
+    states.push({
+      id: sid,
+      name: reg.name,
+      lon: Number(wLon.toFixed(3)),
+      lat: Number(wLat.toFixed(3)),
+      centroid3d: [Number(ux.toFixed(6)), Number(uy.toFixed(6)), Number(uz.toFixed(6))],
+      areaKm2: Math.round(totalArea),
+      terrain: domTerrain,
+      coastal: isCoastal,
+      harborQuality: Number(members.reduce((mx, m) => Math.max(mx, m.harborQuality), 0).toFixed(2)),
+      riverId,
+      resources: buildStateResources(members),
+      initialCountryId: reg.owner1667,
+      isCityState: Boolean(reg.isSovereignCityState || reg.isHubCity),
+      locationIds: group,
+    });
+  }
+  console.log(`Historical regions assembled: ${states.length}/${HISTORICAL_REGIONS.length} states, ${locations.length} locs, contiguityReassigned=${contiguityReassigned}`);
 
   // ---- 5. Build State Adjacency Graph & Bridge Islands ----
   const edgeMap = new Map<string, GraphEdge>();
@@ -3435,10 +3976,61 @@ function buildEuropeV4() {
   if (badNames.length > 0) {
     throw new Error(`Synthetic/inland-coast location names detected: ${badNames.slice(0, 8).map((l) => l.name).join(', ')}`);
   }
-  const debrecen = states.find((s) => s.name === 'Debrecen');
-  if (debrecen && debrecen.coastal) {
-    throw new Error(`Landlocked Debrecen (state ${debrecen.id}) falsely marked coastal!`);
+  // Verify ZERO 255-clipped Alpine plateau texels in ETM1 (#356)
+  let maxLandByte = 0;
+  let clipped255Count = 0;
+  for (let p = 32; p < relief.bytes.byteLength; p += 4) {
+    const r = relief.bytes[p];
+    if (r > maxLandByte) maxLandByte = r;
+    if (r >= 255) clipped255Count++;
   }
+  if (clipped255Count > 0) {
+    throw new Error(`ETM1 heightmap has ${clipped255Count} clipped 255 plateau texels!`);
+  }
+
+  // Verify explicit landlocked states are never marked coastal
+  for (const landlockedName of ['Alföld', 'Central Hungary', 'Muscovy', 'Central Bohemia', 'Zürich', 'Frankfurt', 'Geneva']) {
+    const st = states.find((s) => s.name === landlockedName);
+    if (st && st.coastal) {
+      throw new Error(`Landlocked ${landlockedName} (state ${st.id}) falsely marked coastal!`);
+    }
+  }
+
+  // Verify zero split mainland states (ignoring genuine standalone offshore islets with 0 land neighbors)
+  const splitStates: string[] = [];
+  for (const st of states) {
+    const mems = st.locationIds ?? [];
+    if (mems.length <= 1) continue;
+    const memSet = new Set(mems);
+    const seen = new Set<number>();
+    const comps: number[][] = [];
+    for (const start of mems) {
+      if (seen.has(start)) continue;
+      const comp: number[] = [];
+      const q = [start];
+      seen.add(start);
+      while (q.length) {
+        const cur = q.shift()!;
+        comp.push(cur);
+        for (const nb of locNeighbors[cur]) {
+          if (memSet.has(nb) && !seen.has(nb)) { seen.add(nb); q.push(nb); }
+        }
+      }
+      comps.push(comp);
+    }
+    if (comps.length > 1) {
+      // A genuine mainland split has a secondary component touching a DIFFERENT state by land
+      // (whereas self-contained offshore islands like Funen, Bornholm, Euboea only touch locations inside st.id!).
+      const landSplit = comps.slice(1).some((c) =>
+        c.some((li) => locNeighbors[li].some((nb) => assignedState[nb] !== st.id)),
+      );
+      if (landSplit) splitStates.push(`${st.name}(${comps.length} comps)`);
+    }
+  }
+  if (splitStates.length > 0) {
+    throw new Error(`Split mainland states detected: ${splitStates.slice(0, 8).join(', ')}`);
+  }
+
   const seaStates = states.filter((s) => !relief.isLandPx(s.lon, s.lat));
   if (seaStates.length > 0) {
     throw new Error(`States with sea-floating centroids: ${seaStates.slice(0, 8).map((s) => `${s.name}(${s.lon},${s.lat})`).join(', ')}`);
@@ -3446,12 +4038,12 @@ function buildEuropeV4() {
   const terrainCounts: Record<string, number> = {};
   for (const l of locations) terrainCounts[l.terrain] = (terrainCounts[l.terrain] ?? 0) + 1;
 
-  const franceLocs = locations.filter((l, i) => locIso[i] === '250').length;
+  const franceLocs = states.filter((s) => s.initialCountryId === 'france').reduce((a, s) => a + (s.locationIds?.length ?? 0), 0);
   const sampleRegions = {
-    greece: locations.filter((l, i) => locIso[i] === '300').slice(0, 8).map((l) => l.name),
-    balkans: locations.filter((l, i) => ['688', '100', '642', '070'].includes(locIso[i])).slice(0, 8).map((l) => l.name),
-    italy: locations.filter((l, i) => locIso[i] === '380').slice(0, 8).map((l) => l.name),
-    france: locations.filter((l, i) => locIso[i] === '250').slice(0, 8).map((l) => l.name),
+    greece: states.filter((s) => ['Attica & Boeotia', 'Peloponnese', 'Thessaly', 'Epirus', 'Macedonia', 'Crete'].includes(s.name)).map((s) => s.name),
+    balkans: states.filter((s) => ['Bosnia', 'Northern Serbia', 'Wallachia', 'Moldavia', 'Dalmatia', 'Croatia'].includes(s.name)).map((s) => s.name),
+    italy: states.filter((s) => ['Piedmont', 'Lombardy', 'Veneto', 'Tuscany', 'Lazio', 'Campania'].includes(s.name)).map((s) => s.name),
+    france: states.filter((s) => ['Île-de-France', 'Normandy', 'Upper Normandy', 'Upper Brittany', 'Burgundy', 'Provence', 'Aquitaine', 'Alsace'].includes(s.name)).map((s) => s.name),
   };
   return {
     locationsCount: locations.length,
@@ -3465,6 +4057,8 @@ function buildEuropeV4() {
     terrainCounts,
     reliefSize: relief.bytes.byteLength,
     reliefAlpinePeak: relief.sample(6.865, 45.833),
+    reliefMaxByte: maxLandByte,
+    reliefBrennerPass: relief.sample(11.50, 47.00),
     reliefPoPlain: relief.sample(11.0, 45.0),
     reliefAtlantic: relief.sample(-9.5, 43.0),
     sizes: {
@@ -3492,13 +4086,13 @@ function main() {
     ...eu.sizes,
   };
   const totalBytes = Object.values(allSizes).reduce((a, b) => a + b, 0);
-  console.log(`Built v5 Smooth-Terrain + Authentic-Gazetteer Map Pipeline:`);
+  console.log(`Built v6 Historical-Regions + Organic-Borders + Smooth-Pass-Terrain Map Pipeline:`);
   console.log(`  Locations: ${eu.locationsCount} (France: ${eu.franceLocs}), States: ${eu.statesCount}, Edges: ${eu.edgesCount}, DroppedWaterSegs: ${eu.droppedWaterSegs}`);
   console.log(`  Coverage checks: ${Object.entries(eu.coverageReport).map(([k, v]) => `${k}=${v}`).join(', ')}`);
   console.log(`  City-states: ${Object.entries(eu.areaChecks).map(([k, v]) => `${k}=${v} km²`).join(', ')}`);
-  console.log(`  Sample names: Greece=[${eu.sampleRegions.greece.join(', ')}] | Balkans=[${eu.sampleRegions.balkans.join(', ')}] | Italy=[${eu.sampleRegions.italy.join(', ')}] | France=[${eu.sampleRegions.france.join(', ')}]`);
+  console.log(`  Sample states: Greece=[${eu.sampleRegions.greece.join(', ')}] | Balkans=[${eu.sampleRegions.balkans.join(', ')}] | Italy=[${eu.sampleRegions.italy.join(', ')}] | France=[${eu.sampleRegions.france.join(', ')}]`);
   console.log(`  Terrain from ETM1: ${JSON.stringify(eu.terrainCounts)}`);
-  console.log(`  ETM1 (${RELIEF_W}x${RELIEF_H} RGBA8, [-25..48E, 34..72N], seaLevel=${RELIEF_SEA_LEVEL}): Mont Blanc=${eu.reliefAlpinePeak}, Po Plain=${eu.reliefPoPlain}, Atlantic=${eu.reliefAtlantic}`);
+  console.log(`  ETM1 (${RELIEF_W}x${RELIEF_H} RGBA8, [-25..48E, 34..72N], seaLevel=${RELIEF_SEA_LEVEL}): maxByte=${eu.reliefMaxByte} (0 clipped@255!), Mont Blanc=${eu.reliefAlpinePeak}, BrennerPass=${eu.reliefBrennerPass}, Po Plain=${eu.reliefPoPlain}, Atlantic=${eu.reliefAtlantic}`);
   console.log(`  WTM1 (1024x512 RGBA8, [-180..180E, -85..85N], seaLevel=${RELIEF_SEA_LEVEL}): Anatolia elev=${wtm.anatoliaElev}, Sahara canopy=${wtm.saharaBiome}`);
   console.log(`  EGM3: ${eu.meshStats.vCount} verts, ${eu.meshStats.tCount / 3} tris, ${eu.meshStats.lbCount / 2} locSegs, ${eu.meshStats.sbSegCount} stateSegs, ${eu.meshStats.cbCount / 2} coastSegs`);
   console.log(`  WCM3: ${wcm.verts} verts, ${wcm.tris} tris, ${wcm.coastVerts / 2} coastSegs, maxTriChord=${wcm.maxTriChord.toFixed(3)} (Arctic clean!)`);

@@ -28,6 +28,8 @@ pub const V5_TRAILER_MAGIC: [u8; 4] = *b"V5T1";
 pub const V8_TRAILER_MAGIC: [u8; 4] = *b"V8T1";
 pub const V9_TRAILER_MAGIC: [u8; 4] = *b"V9E1";
 pub const V9P_TRAILER_MAGIC: [u8; 4] = *b"V9P1";
+pub const V9M_TRAILER_MAGIC: [u8; 4] = *b"V9M1";
+pub const V9C_TRAILER_MAGIC: [u8; 4] = *b"V9C1";
 
 // Command opcodes strictly matching `src/types/commands.ts`
 pub const OP_BUILD: i32 = 1;
@@ -72,6 +74,8 @@ pub const OP_FUND_RIVAL_WING: i32 = 39;
 pub const OP_SPONSOR_PRESS_ON_ISSUE: i32 = 40;
 pub const OP_CALL_EARLY_ASSEMBLY: i32 = 41;
 pub const OP_ENFORCE_DISCIPLINE_PURGE: i32 = 42;
+pub const OP_SET_ENVOY_TASK: i32 = 43;
+pub const OP_SET_GOVERNMENT_COALITION: i32 = 44;
 
 #[inline]
 fn read_u8(buf: &[u8], off: &mut usize) -> Result<u8, &'static str> {
@@ -330,13 +334,15 @@ pub fn init_from_binary(bytes: &[u8]) -> Result<SimState, &'static str> {
 
         if (cid as usize) < n_countries && (role as usize) < MAX_CABINET_ROLES {
             let lid = st.alloc_id();
+            let clamped_ig = ig_id.min((IG_COUNT - 1) as u8);
             st.leaders.push(Leader {
                 id: lid,
                 name_seed,
                 assigned_country: cid as i16,
                 role,
-                ig_id: ig_id.min((IG_COUNT - 1) as u8),
+                ig_id: clamped_ig,
                 ideology_id: ideology_id.min(11),
+                personal_ideology: leaders::roll_personal_ideology_for_ig(clamped_ig, name_seed),
                 age,
                 admin,
                 econ,
@@ -379,9 +385,13 @@ pub fn init_from_binary(bytes: &[u8]) -> Result<SimState, &'static str> {
         }
     }
 
-    // Seed universal baseline bilateral relations & warm start all derived caches.
+    // Seed universal baseline bilateral relations & default automated envoys.
     warfare::init_baseline_relations(&mut st);
+    for c in 0..n_countries {
+        st.envoy_tasks[c] = [1, 6, 0, 0];
+    }
     st.varn.hydrate_to_full(st.player_country_id as usize);
+    logistics::invalidate_cache();
     st.logistics_dirty = true;
     logistics::recompute_logistics_if_dirty(&mut st);
     let init_treasury = st.country_treasury.clone();
@@ -393,12 +403,14 @@ pub fn init_from_binary(bytes: &[u8]) -> Result<SimState, &'static str> {
     politics::tick_politics_week(&mut st);
     politics::tick_varn_week(&mut st);
     warfare::tick_warfare_week(&mut st);
+    warfare::refresh_envoy_targets_no_tick(&mut st);
     // Re-evaluate steady-state weekly income/expense once bureaucracy & trade are live, preserving exact Day-1 treasury.
     economy::recompute_aggregates(&mut st);
     budget::tick_budget_week(&mut st);
     for c in 0..n_countries {
         st.country_treasury[c] = init_treasury[c];
         st.country_debt[c] = 0.0;
+        st.country_legitimacy[c] = politics::compute_legitimacy_breakdown(&st, c).0;
     }
     politics::tick_journal_month(&mut st);
     budget::record_history_snapshot(&mut st);
@@ -539,6 +551,7 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
             let cid = arg1 as usize;
             if cid < state.n_countries {
                 state.country_tax_rate[cid] = val.clamp(0.05, 0.55);
+                state.country_legitimacy[cid] = politics::compute_legitimacy_breakdown(state, cid).0;
             }
         }
         OP_SET_TARIFF => {
@@ -598,6 +611,7 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
             let ig = arg2 as usize;
             if cid < state.n_countries && ig < IG_COUNT {
                 state.ig_in_gov[SimState::ig_idx(cid, ig)] = if val >= 0.5 { 1 } else { 0 };
+                state.country_legitimacy[cid] = politics::compute_legitimacy_breakdown(state, cid).0;
             }
         }
         OP_APPOINT_LEADER => {
@@ -987,7 +1001,9 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
             if cid < state.n_countries {
                 if let Some(vc) = state.varn.countries.get_mut(cid) {
                     if let crate::varn::VerbResult::Ok { cost } = vc.call_early_assembly(pid) {
-                        state.country_authority[cid] = (state.country_authority[cid] - cost * 0.4).max(10.0);
+                        // Zero-mana: realistic administrative treasury expense instead of authority mana.
+                        let fee = (cost * 2.5).clamp(15.0, 140.0);
+                        state.country_treasury[cid] = (state.country_treasury[cid] - fee).max(0.0);
                     }
                 }
             }
@@ -1003,10 +1019,23 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
                         target_id
                     };
                     if let crate::varn::VerbResult::Ok { cost } = vc.enforce_discipline(party_id) {
-                        state.country_authority[cid] = (state.country_authority[cid] - cost * 0.35).max(10.0);
+                        // Zero-mana: realistic organizational/treasury expense instead of authority mana.
+                        let fee = (cost * 2.0).clamp(12.0, 110.0);
+                        state.country_treasury[cid] = (state.country_treasury[cid] - fee).max(0.0);
                     }
                 }
             }
+        }
+        OP_SET_ENVOY_TASK => {
+            let cid = arg1 as usize;
+            let slot = arg2 as usize;
+            let mode = val.round().clamp(0.0, 6.0) as u8;
+            warfare::set_envoy_task(state, cid, slot, mode);
+        }
+        OP_SET_GOVERNMENT_COALITION => {
+            let cid = arg1 as usize;
+            let mask = (arg2 & 0xFF) as u8;
+            politics::set_government_coalition(state, cid, mask);
         }
         _ => {}
     }
@@ -1021,6 +1050,9 @@ fn def_is_logistics(bid: usize) -> bool {
 /// Advances the entire simulation by exactly one week.
 /// Staggers AI into 4 weekly slices so zero monthly CPU spike ever occurs.
 pub fn step_week(state: &mut SimState) {
+    if state.has_any_monument {
+        state.recompute_country_monuments();
+    }
     logistics::recompute_logistics_if_dirty(state);
     economy::tick_economy_week(state);
     trade::tick_trade_week(state);
@@ -1601,6 +1633,61 @@ pub fn save_full_bytes(state: &SimState) -> Vec<u8> {
     out.extend_from_slice(&V9P_TRAILER_MAGIC);
     state.varn.write_save_bytes(&mut out);
 
+    // Optional Historical Monuments sub-trailer ("V9M1"): only emitted when monuments are registered
+    if state.has_any_monument {
+        out.extend_from_slice(&V9M_TRAILER_MAGIC);
+        let mut count = 0u32;
+        for m in &state.state_monuments {
+            if m.prestige_pct != 0.0
+                || m.research_pct != 0.0
+                || m.authority_pct != 0.0
+                || m.trade_pct != 0.0
+                || m.mil_quality_pct != 0.0
+                || m.state_gdp_pct != 0.0
+                || m.defense_pct != 0.0
+                || m.literacy_gain != 0.0
+            {
+                count += 1;
+            }
+        }
+        out.extend_from_slice(&count.to_le_bytes());
+        for (s, m) in state.state_monuments.iter().enumerate() {
+            if m.prestige_pct != 0.0
+                || m.research_pct != 0.0
+                || m.authority_pct != 0.0
+                || m.trade_pct != 0.0
+                || m.mil_quality_pct != 0.0
+                || m.state_gdp_pct != 0.0
+                || m.defense_pct != 0.0
+                || m.literacy_gain != 0.0
+            {
+                out.extend_from_slice(&(s as u16).to_le_bytes());
+                out.extend_from_slice(&m.prestige_pct.to_le_bytes());
+                out.extend_from_slice(&m.research_pct.to_le_bytes());
+                out.extend_from_slice(&m.authority_pct.to_le_bytes());
+                out.extend_from_slice(&m.trade_pct.to_le_bytes());
+                out.extend_from_slice(&m.mil_quality_pct.to_le_bytes());
+                out.extend_from_slice(&m.state_gdp_pct.to_le_bytes());
+                out.extend_from_slice(&m.defense_pct.to_le_bytes());
+                out.extend_from_slice(&m.literacy_gain.to_le_bytes());
+            }
+        }
+    }
+
+    // Optional Core Systems sub-trailer ("V9C1"): Automated Envoys & Leader personal ideologies
+    out.extend_from_slice(&V9C_TRAILER_MAGIC);
+    for c in 0..state.n_countries {
+        for slot in 0..crate::state::MAX_ENVOYS {
+            out.push(state.envoy_tasks[c][slot]);
+            out.extend_from_slice(&state.envoy_targets[c][slot].to_le_bytes());
+            out.extend_from_slice(&state.envoy_monthly_delta[c][slot].to_le_bytes());
+        }
+    }
+    out.extend_from_slice(&(state.leaders.len() as u32).to_le_bytes());
+    for l in &state.leaders {
+        out.push(l.personal_ideology);
+    }
+
     out
 }
 
@@ -1763,7 +1850,9 @@ pub fn load_full_bytes(state: &mut SimState, bytes: &[u8]) -> Result<(), &'stati
         let trait_flags = read_u32(bytes, &mut off)?;
         let alive = read_u8(bytes, &mut off)? != 0;
         state.leaders.push(Leader {
-            id, name_seed, assigned_country, role, ig_id, ideology_id, age,
+            id, name_seed, assigned_country, role, ig_id, ideology_id,
+            personal_ideology: leaders::roll_personal_ideology_for_ig(ig_id, name_seed),
+            age,
             admin, econ, diplo, military, loyalty, trait_flags, alive,
         });
     }
@@ -1789,10 +1878,15 @@ pub fn load_full_bytes(state: &mut SimState, bytes: &[u8]) -> Result<(), &'stati
         });
     }
 
+    // Always invalidate thread-local shortest-path cache on load so incremental Dijkstra
+    // never reuses another session's distances.
+    logistics::invalidate_cache();
+
     // Optional v3 trailer: state_control, state_proximity, & cached logistics/market/occupancy state
     let full_trailer_bytes =
         state.n_states * 20 + state.bld_occupancy.len() * 4 + state.mkt_prev_price.len() * 4 + 1;
-    if off + full_trailer_bytes <= bytes.len() {
+    let has_full_trailer = off + full_trailer_bytes <= bytes.len();
+    if has_full_trailer {
         for s in &mut state.state_control { *s = read_f32(bytes, &mut off)?.clamp(0.0, 1.0); }
         for s in &mut state.state_proximity { *s = read_f32(bytes, &mut off)?.clamp(0.0, 1.0); }
         for s in &mut state.state_market_access { *s = read_f32(bytes, &mut off)?.clamp(0.0, 1.0); }
@@ -1809,7 +1903,9 @@ pub fn load_full_bytes(state: &mut SimState, bytes: &[u8]) -> Result<(), &'stati
         state.logistics_dirty = true;
     }
 
-    if state.logistics_dirty {
+    // Only recompute logistics eagerly for legacy saves lacking the full v3 trailer; full saves
+    // preserve exact `state_control` & pending `logistics_dirty` until the next `step_week`.
+    if !has_full_trailer && state.logistics_dirty {
         logistics::recompute_logistics_if_dirty(state);
     }
 
@@ -1951,6 +2047,63 @@ pub fn load_full_bytes(state: &mut SimState, bytes: &[u8]) -> Result<(), &'stati
         state.varn.read_save_bytes(bytes, &mut off)?;
     }
 
+    // Optional Historical Monuments sub-trailer ("V9M1")
+    for m in &mut state.state_monuments {
+        *m = crate::state::StateMonumentBuffs::default();
+    }
+    state.has_any_monument = false;
+    if off + 4 <= bytes.len() && &bytes[off..off + 4] == &V9M_TRAILER_MAGIC {
+        off += 4;
+        let count = read_u32(bytes, &mut off)? as usize;
+        for _ in 0..count {
+            let sid = read_u16(bytes, &mut off)? as usize;
+            let prestige_pct = read_f32(bytes, &mut off)?;
+            let research_pct = read_f32(bytes, &mut off)?;
+            let authority_pct = read_f32(bytes, &mut off)?;
+            let trade_pct = read_f32(bytes, &mut off)?;
+            let mil_quality_pct = read_f32(bytes, &mut off)?;
+            let state_gdp_pct = read_f32(bytes, &mut off)?;
+            let defense_pct = read_f32(bytes, &mut off)?;
+            let literacy_gain = read_f32(bytes, &mut off)?;
+            state.register_state_monument(
+                sid,
+                prestige_pct,
+                research_pct,
+                authority_pct,
+                trade_pct,
+                mil_quality_pct,
+                state_gdp_pct,
+                defense_pct,
+                literacy_gain,
+            );
+        }
+    }
+    state.recompute_country_monuments();
+
+    // Optional Core Systems sub-trailer ("V9C1"): Automated Envoys & Leader personal ideologies
+    if off + 4 <= bytes.len() && &bytes[off..off + 4] == &V9C_TRAILER_MAGIC {
+        off += 4;
+        if state.envoy_tasks.len() != state.n_countries {
+            state.envoy_tasks.resize(state.n_countries, [0; crate::state::MAX_ENVOYS]);
+            state.envoy_targets.resize(state.n_countries, [-1; crate::state::MAX_ENVOYS]);
+            state.envoy_monthly_delta.resize(state.n_countries, [0.0; crate::state::MAX_ENVOYS]);
+        }
+        for c in 0..state.n_countries {
+            for slot in 0..crate::state::MAX_ENVOYS {
+                state.envoy_tasks[c][slot] = read_u8(bytes, &mut off)?.min(6);
+                state.envoy_targets[c][slot] = read_i16(bytes, &mut off)?;
+                state.envoy_monthly_delta[c][slot] = read_f32(bytes, &mut off)?;
+            }
+        }
+        let n_pidg = read_u32(bytes, &mut off)? as usize;
+        for i in 0..n_pidg {
+            let pidg = read_u8(bytes, &mut off)? % crate::catalog::PERSONAL_IDEOLOGY_COUNT as u8;
+            if i < state.leaders.len() {
+                state.leaders[i].personal_ideology = pidg;
+            }
+        }
+    }
+
     logistics::rebuild_rail_edges(state);
     economy::recompute_aggregates(state);
     trade::rebuild_trade_arcs(state);
@@ -2073,5 +2226,404 @@ mod tests {
         let factors = compute_state_richness(&st, 0);
         let share_sum: f32 = factors.iter().map(|f| f.2).sum();
         assert!((share_sum - 1.0).abs() < 1e-3, "share sum {}", share_sum);
+    }
+
+    #[test]
+    fn monument_buffs_scale_outputs_and_follow_conquest() {
+        let mut st_base = build_synthetic_world(8, 2, 1667);
+        let mut st_mon = build_synthetic_world(8, 2, 1667);
+
+        // Register a rich monument on state 0 (owned by country 0)
+        assert!(st_mon.register_state_monument(0, 0.25, 0.30, 0.20, 0.25, 0.20, 0.20, 0.25, 0.05));
+        for _ in 0..8 {
+            step_week(&mut st_base);
+            step_week(&mut st_mon);
+        }
+        assert!(st_mon.state_gdp[0] > st_base.state_gdp[0] * 1.10, "state GDP buff");
+        assert!(st_mon.country_innovation[0] > st_base.country_innovation[0] * 1.20, "research buff");
+        assert!(st_mon.country_prestige[0] > st_base.country_prestige[0], "prestige buff");
+        assert!(st_mon.country_authority[0] > st_base.country_authority[0] * 1.15, "authority buff");
+        assert!(st_mon.country_military_power[0] > st_base.country_military_power[0] * 1.15, "mil quality buff");
+
+        // Save/Load preserves monument buffs cleanly
+        let saved = save_full_bytes(&st_mon);
+        let mut loaded = build_synthetic_world(8, 2, 1);
+        load_full_bytes(&mut loaded, &saved).expect("monument save/load");
+        assert!(loaded.has_any_monument);
+        assert!((loaded.state_monuments[0].state_gdp_pct - 0.20).abs() < 1e-5);
+        assert!((loaded.state_monuments[0].literacy_gain - 0.05).abs() < 1e-5);
+
+        // Conquest of state 0 by country 1 dynamically transfers monument buffs on next week!
+        loaded.state_owner[0] = 1;
+        step_week(&mut loaded);
+        assert_eq!(loaded.country_monument_research_pct[0], 0.0);
+        assert!((loaded.country_monument_research_pct[1] - 0.30).abs() < 1e-5);
+    }
+
+    #[test]
+    fn legitimacy_climbs_above_70_with_clout_and_low_taxes() {
+        let mut st = build_synthetic_world(8, 2, 1836);
+        for _ in 0..4 {
+            step_week(&mut st);
+        }
+        // Start with high taxes and tiny coalition -> low legitimacy
+        apply_command(&mut st, OP_SET_TAX_RATE, 0, 0, 0.50);
+        for ig in 0..IG_COUNT {
+            apply_command(&mut st, OP_SET_IG_GOV, 0, ig as i32, if ig == 0 { 1.0 } else { 0.0 });
+        }
+        let (low_leg, low_bd) = politics::compute_legitimacy_breakdown(&st, 0);
+        assert!(low_leg < 0.70, "expected strained high-tax single-IG gov < 70%, got {low_leg}");
+        assert_eq!(low_bd.len(), 5);
+
+        // Seat top clout IGs and lower taxes -> legitimacy climbs >= 70%
+        let mut ig_order: Vec<(usize, f32)> = (0..IG_COUNT)
+            .map(|ig| (ig, st.ig_clout[SimState::ig_idx(0, ig)]))
+            .collect();
+        ig_order.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        for (rank, &(ig, _)) in ig_order.iter().enumerate() {
+            apply_command(&mut st, OP_SET_IG_GOV, 0, ig as i32, if rank < 3 { 1.0 } else { 0.0 });
+        }
+        apply_command(&mut st, OP_SET_TAX_RATE, 0, 0, 0.16);
+        let (high_leg, high_bd) = politics::compute_legitimacy_breakdown(&st, 0);
+        assert!(
+            high_leg >= 0.70,
+            "expected coherent coalition + low tax legitimacy >= 70%, got {:.1}% (factors: {:?})",
+            high_leg * 100.0,
+            high_bd.iter().map(|f| (f.label, f.delta)).collect::<Vec<_>>()
+        );
+        assert!(high_leg > low_leg + 0.12);
+        // Verify weekly tick preserves high legitimacy (no downward Varn override!)
+        for _ in 0..8 {
+            step_week(&mut st);
+        }
+        assert!(
+            st.country_legitimacy[0] >= 0.68,
+            "legitimacy stayed healthy after 8 weeks: {:.3}",
+            st.country_legitimacy[0]
+        );
+    }
+
+    #[test]
+    fn technocrat_leader_flips_intelligentsia_against_democracy() {
+        let mut st = build_synthetic_world(8, 2, 1836);
+        // Ensure Intelligentsia (ig 3) leader has Reformer vs Technocrat personal ideology
+        let ig3_idx = SimState::ig_idx(0, 3);
+        let lid = st.ig_leader_id[ig3_idx] as u32;
+        assert!(lid > 0, "Intelligentsia must have a live leader");
+
+        // Under Reformer (1), Intelligentsia strongly supports Universal Suffrage (cat 1, law 4)
+        let base_idg = st.ig_ideology[ig3_idx] as usize;
+        if let Some(l) = st.leaders.iter_mut().find(|l| l.id == lid) {
+            l.personal_ideology = 1; // Reformer
+        }
+        let pidg_ref = politics::ig_leader_personal_ideology(&st, 0, 3);
+        let stance_reformer = politics::effective_ig_law_stance(base_idg, pidg_ref, 1, 4);
+        assert!(
+            stance_reformer > 0.4,
+            "Reformer Intelligentsia should back Universal Suffrage, got {stance_reformer}"
+        );
+
+        // Under Technocrat (0), Intelligentsia flips AGAINST Universal Suffrage (cat 1, law 4)
+        // and Wealth Voting (cat 1, law 3), while strongly backing Public Schools (cat 12, law 3)!
+        if let Some(l) = st.leaders.iter_mut().find(|l| l.id == lid) {
+            l.personal_ideology = 0; // Technocrat
+        }
+        let pidg_tech = politics::ig_leader_personal_ideology(&st, 0, 3);
+        let stance_tech_uni = politics::effective_ig_law_stance(base_idg, pidg_tech, 1, 4);
+        let stance_tech_wealth = politics::effective_ig_law_stance(base_idg, pidg_tech, 1, 3);
+        let stance_tech_schools = politics::effective_ig_law_stance(base_idg, pidg_tech, 12, 3);
+        assert!(
+            stance_tech_uni < 0.0,
+            "Technocrat must flip Intelligentsia AGAINST Universal Suffrage, got {stance_tech_uni}"
+        );
+        assert!(
+            stance_tech_wealth < 0.0,
+            "Technocrat must flip Intelligentsia AGAINST Wealth Voting, got {stance_tech_wealth}"
+        );
+        assert!(
+            stance_tech_schools > 0.6,
+            "Technocrat Intelligentsia should strongly support Public Schools, got {stance_tech_schools}"
+        );
+    }
+
+    #[test]
+    fn recommended_governments_distinct_unique_and_apply_exact_legitimacy() {
+        let mut st = build_synthetic_world(8, 2, 1836);
+        for _ in 0..4 {
+            step_week(&mut st);
+        }
+        let recs = politics::recommend_governments(&st, 0);
+        assert!(
+            !recs.is_empty() && recs.len() <= 3,
+            "expected 1..=3 recommendations, got {}",
+            recs.len()
+        );
+        // Zero duplicate coalition masks across options & zero duplicate IGs inside any option
+        for i in 0..recs.len() {
+            let r = &recs[i];
+            let n = r.ig_count as usize;
+            assert!(n >= 1 && n <= 4);
+            let mut seen_ig = 0u8;
+            for k in 0..n {
+                let bit = 1u8 << r.ig_ids[k];
+                assert_eq!(seen_ig & bit, 0, "duplicate IG {} in recommendation {}", r.ig_ids[k], i);
+                seen_ig |= bit;
+            }
+            assert_eq!(seen_ig, r.coalition_mask);
+            for j in (i + 1)..recs.len() {
+                assert_ne!(
+                    recs[i].coalition_mask, recs[j].coalition_mask,
+                    "duplicate coalitionMask between option {i} and {j}"
+                );
+            }
+        }
+        // Applying option #1 via atomic command immediately matches predicted legitimacy!
+        let best = recs[0];
+        apply_command(&mut st, OP_SET_GOVERNMENT_COALITION, 0, best.coalition_mask as i32, 0.0);
+        assert!(
+            (st.country_legitimacy[0] - best.legitimacy).abs() < 1e-4,
+            "expected live legitimacy {:.4} == predicted {:.4}",
+            st.country_legitimacy[0],
+            best.legitimacy
+        );
+        assert_eq!(politics::current_coalition_mask(&st, 0), best.coalition_mask);
+    }
+
+    #[test]
+    fn automated_envoys_dispatch_shift_relations_and_roundtrip_save() {
+        let mut st = build_synthetic_world(12, 4, 1667);
+        for _ in 0..2 {
+            step_week(&mut st);
+        }
+        // Assign Slot 0 = Improve with Neighbors (1), Slot 1 = Undermine Rivals (5)
+        apply_command(&mut st, OP_SET_ENVOY_TASK, 0, 0, 1.0);
+        apply_command(&mut st, OP_SET_ENVOY_TASK, 0, 1, 5.0);
+        let t0 = st.envoy_targets[0][0];
+        let t1 = st.envoy_targets[0][1];
+        assert!(t0 >= 0 && t0 < 4, "Envoy 0 should pick a neighbor target, got {t0}");
+        assert!(t1 >= 0 && t1 < 4 && t1 != t0, "Envoy 1 should pick a distinct target, got {t1}");
+        assert!(st.envoy_monthly_delta[0][0] >= 1.5);
+        assert!(st.envoy_monthly_delta[0][1] <= -1.5);
+
+        let rel0_before = warfare::get_relation(&st, 0, t0 as usize);
+        let rel1_before = warfare::get_relation(&st, 0, t1 as usize);
+
+        for _ in 0..26 {
+            step_week(&mut st);
+        }
+
+        let rel0_after = warfare::get_relation(&st, 0, t0 as usize);
+        let rel1_after = warfare::get_relation(&st, 0, t1 as usize);
+        assert!(
+            rel0_after > rel0_before + 6.0,
+            "Envoy 0 should raise relations over 26w: {rel0_before} -> {rel0_after}"
+        );
+        assert!(
+            rel1_after < rel1_before - 6.0,
+            "Envoy 1 should lower relations over 26w: {rel1_before} -> {rel1_after}"
+        );
+
+        // Save/Load preserves envoys AND leader personal_ideology bit-exact
+        st.leaders[0].personal_ideology = 9; // Socialist
+        let saved = save_full_bytes(&st);
+        let mut loaded = build_synthetic_world(12, 4, 999);
+        load_full_bytes(&mut loaded, &saved).expect("V9C1 save/load roundtrip");
+        assert_eq!(loaded.envoy_tasks[0], st.envoy_tasks[0]);
+        assert_eq!(loaded.envoy_targets[0], st.envoy_targets[0]);
+        assert!((loaded.envoy_monthly_delta[0][0] - st.envoy_monthly_delta[0][0]).abs() < 1e-5);
+        assert_eq!(loaded.leaders[0].personal_ideology, 9);
+    }
+
+    fn build_synthetic_world(n_states: usize, n_countries: usize, seed: u64) -> SimState {
+        let mut st = SimState::new(n_states, n_countries, seed);
+        for s in 0..n_states {
+            let owner = s % n_countries;
+            st.state_owner[s] = owner as i32;
+            st.state_initial_owner[s] = owner as i32;
+            st.state_terrain[s] = (s % 6) as u8;
+            st.state_coastal[s] = if s % 3 == 0 { 1 } else { 0 };
+            st.state_harbor[s] = if s % 3 == 0 { 0.7 } else { 0.0 };
+            st.state_river[s] = if s % 4 == 0 { 1 } else { 0 };
+            st.state_res_caps[s * 6] = 6.0;
+            st.state_res_caps[s * 6 + 1] = 5.0;
+            st.state_res_caps[s * 6 + 2] = 3.0;
+            st.state_res_caps[s * 6 + 3] = 3.0;
+            st.state_res_caps[s * 6 + 4] = 4.0;
+            st.state_res_caps[s * 6 + 5] = 1.0;
+            st.bld_level[SimState::bld_idx(s, 0)] = 2.5;
+            st.bld_level[SimState::bld_idx(s, 1)] = 2.0;
+            st.bld_level[SimState::bld_idx(s, 4)] = 1.5;
+            st.bld_level[SimState::bld_idx(s, 6)] = 1.0;
+            st.bld_level[SimState::bld_idx(s, 7)] = 1.0;
+            st.bld_level[SimState::bld_idx(s, BLD_ROAD_DEPOT)] = 1.0;
+            if s < n_countries {
+                st.country_capital_state[s] = s as u16;
+                st.bld_level[SimState::bld_idx(s, BLD_URBAN_MARKET)] = 2.0;
+                st.bld_level[SimState::bld_idx(s, BLD_ADMIN_CENTER)] = 2.0;
+                st.bld_level[SimState::bld_idx(s, BLD_UNIVERSITY)] = 1.0;
+                st.bld_level[SimState::bld_idx(s, BLD_BANK_EXCHANGE)] = 1.0;
+                st.bld_level[SimState::bld_idx(s, BLD_TRADE_COMPANY)] = 1.0;
+                if st.state_coastal[s] != 0 {
+                    st.bld_level[SimState::bld_idx(s, BLD_PORT_DOCK)] = 2.0;
+                }
+            }
+            for p in 0..PROFESSION_COUNT {
+                let pi = SimState::pop_idx(s, p);
+                st.pop_count[pi] = 200_000.0 / PROFESSION_COUNT as f32;
+                st.pop_wage[pi] = PROFESSIONS[p].base_wage;
+                st.pop_sol[pi] = 9.0;
+                st.pop_literacy[pi] = 0.30;
+                st.pop_unrest[pi] = 0.06;
+                st.pop_wealth[pi] = 20.0;
+            }
+        }
+        // Ring + chord graph (~2.3 edges per state like Europe)
+        for s in 0..n_states {
+            let n1 = (s + 1) % n_states;
+            st.edges.push(GraphEdge {
+                from: s as u16,
+                to: n1 as u16,
+                distance_km: 150.0,
+                terrain_mult: 1.0,
+                kind: EdgeKind::Land,
+            });
+            let n2 = (s + 7) % n_states;
+            st.edges.push(GraphEdge {
+                from: s as u16,
+                to: n2 as u16,
+                distance_km: 220.0,
+                terrain_mult: 1.1,
+                kind: if s % 3 == 0 { EdgeKind::Sea } else { EdgeKind::River },
+            });
+        }
+        st.rebuild_adjacency();
+        economy::seed_regional_good_endowments(&mut st);
+        economy::seed_initial_building_ownership(&mut st);
+        leaders::ensure_country_leadership(&mut st);
+        leaders::seed_talent_pool(&mut st, 22);
+        for c in 0..n_countries.min(40) {
+            let rid = st.alloc_id();
+            st.trade_routes.push(TradeRoute {
+                id: rid,
+                from_country: c as u16,
+                to_country: ((c + 1) % n_countries) as u16,
+                good_id: (c % 12) as u8,
+                volume: 8.0,
+                profit: 0.0,
+                tariff_paid: 0.0,
+                active: true,
+                embargoed: false,
+            });
+        }
+        warfare::init_baseline_relations(&mut st);
+        st.logistics_dirty = true;
+        st
+    }
+
+    #[test]
+    #[ignore] // Heavy subsystem profiler: run via `cargo test --release --lib perf_profile_subsystems_europe_and_world -- --ignored --nocapture`
+    fn perf_profile_subsystems_europe_and_world() {
+        use std::time::Instant;
+        fn profile_world(label: &str, mut st: SimState, weeks: usize) {
+            let mut t_log = 0u128;
+            let mut t_econ = 0u128;
+            let mut t_trade = 0u128;
+            let mut t_const = 0u128;
+            let mut t_bud = 0u128;
+            let mut t_pol = 0u128;
+            let mut t_varn = 0u128;
+            let mut t_war = 0u128;
+            let mut t_ai = 0u128;
+            let mut t_month = 0u128;
+            let mut t_year = 0u128;
+            let mut t_agg = 0u128;
+
+            // Warmup 4 weeks
+            for _ in 0..4 {
+                step_week(&mut st);
+            }
+            let total_t0 = Instant::now();
+            for _ in 0..weeks {
+                let t0 = Instant::now();
+                logistics::recompute_logistics_if_dirty(&mut st);
+                t_log += t0.elapsed().as_nanos();
+
+                let t0 = Instant::now();
+                economy::tick_economy_week(&mut st);
+                t_econ += t0.elapsed().as_nanos();
+
+                let t0 = Instant::now();
+                trade::tick_trade_week(&mut st);
+                t_trade += t0.elapsed().as_nanos();
+
+                let t0 = Instant::now();
+                economy::tick_construction_week(&mut st);
+                t_const += t0.elapsed().as_nanos();
+
+                let t0 = Instant::now();
+                budget::tick_budget_week(&mut st);
+                t_bud += t0.elapsed().as_nanos();
+
+                let t0 = Instant::now();
+                politics::tick_politics_week(&mut st);
+                t_pol += t0.elapsed().as_nanos();
+
+                let t0 = Instant::now();
+                politics::tick_varn_week(&mut st);
+                t_varn += t0.elapsed().as_nanos();
+
+                let t0 = Instant::now();
+                warfare::tick_warfare_week(&mut st);
+                t_war += t0.elapsed().as_nanos();
+
+                let t0 = Instant::now();
+                let sl = (st.total_weeks % 4) as usize;
+                ai::tick_ai_slice(&mut st, sl, 4);
+                t_ai += t0.elapsed().as_nanos();
+
+                st.total_weeks = st.total_weeks.wrapping_add(1);
+
+                let t0 = Instant::now();
+                if st.total_weeks % 4 == 0 {
+                    economy::tick_pops_month(&mut st);
+                    budget::tick_research_month(&mut st);
+                    politics::tick_enactments_month(&mut st);
+                    politics::tick_journal_month(&mut st);
+                }
+                t_month += t0.elapsed().as_nanos();
+
+                let t0 = Instant::now();
+                if st.total_weeks % 13 == 0 {
+                    budget::record_history_snapshot(&mut st);
+                }
+                if st.total_weeks % 52 == 0 {
+                    leaders::tick_leaders_year(&mut st);
+                    st.trade_routes.retain(|r| r.active);
+                    st.agreements.retain(|a| a.active);
+                }
+                t_year += t0.elapsed().as_nanos();
+
+                let t0 = Instant::now();
+                economy::recompute_aggregates(&mut st);
+                trade::rebuild_trade_arcs(&mut st);
+                t_agg += t0.elapsed().as_nanos();
+            }
+            let tot_ms = total_t0.elapsed().as_secs_f64() * 1000.0;
+            let w = weeks as f64;
+            let us = |ns: u128| (ns as f64 / 1000.0) / w;
+            println!(
+                "[{label} ({weeks}w, {}s, {}c)] total={:.4} ms/wk | log={:.1}us econ={:.1}us trade={:.1}us const={:.1}us bud={:.1}us pol={:.1}us varn={:.1}us war={:.1}us ai={:.1}us month={:.1}us year={:.1}us agg={:.1}us",
+                st.n_states, st.n_countries,
+                tot_ms / w,
+                us(t_log), us(t_econ), us(t_trade), us(t_const), us(t_bud),
+                us(t_pol), us(t_varn), us(t_war), us(t_ai), us(t_month), us(t_year), us(t_agg)
+            );
+        }
+
+        let eur = build_synthetic_world(291, 28, 1667);
+        profile_world("Europe-scale", eur, 520);
+
+        let world = build_synthetic_world(1540, 220, 1667);
+        profile_world("World-220c", world, 104);
     }
 }

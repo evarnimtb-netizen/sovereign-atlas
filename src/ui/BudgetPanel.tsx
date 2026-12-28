@@ -144,7 +144,7 @@ export const BudgetPanel = memo(function BudgetPanel({
               <button type="button" className="atlas-inline-link" onClick={() => openEntityRef({ kind: 'ig', igId: 3 })}>
                 Intelligentsia
               </button>
-              {' · Bureaucracy capacity & tax collection'}
+              {' · Tax collection & state control'}
             </div>
             <input
               type="range"

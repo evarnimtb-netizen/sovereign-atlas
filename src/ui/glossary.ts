@@ -80,53 +80,53 @@ export const GLOSSARY: Readonly<Record<string, GlossaryEntry>> = {
   },
   bureaucracy: {
     key: 'bureaucracy',
-    title: 'Bureaucracy Capacity',
+    title: 'Tax Administration',
     description:
-      'Surplus funds institutions, trade routes, and low Tax Waste. Negative balance causes nationwide revenue leakage.',
+      'Admin Centers collect provincial taxes efficiently and cut revenue waste.',
     relatedTerms: ['tax_waste'],
   },
   legitimacy: {
     key: 'legitimacy',
     title: 'Government Legitimacy',
     description:
-      'Coalition support weighted by Interest Group clout, Voting Law, and Head of State standing.',
+      'Coalition support from clout, approval, and fair taxes. Speeds up laws and lowers unrest.',
   },
   gdp_per_capita: {
     key: 'gdp_per_capita',
     title: 'GDP per Capita (£/cap)',
     description:
-      'Annualized real value-added per inhabitant across extraction, industry, logistics, commerce, and civic institutions.',
+      'Annual economic output per person from local farms, factories, ports, and trade.',
   },
   sol: {
     key: 'sol',
     title: 'Standard of Living',
     description:
-      'Household prosperity index (1–30) derived from wages, dividends, tax burden, and local goods prices.',
+      'Household comfort (1–30) from wages minus taxes and local prices. Higher SoL cuts unrest.',
   },
   literacy: {
     key: 'literacy',
     title: 'Literacy',
     description:
-      'Share of adults able to read and train into skilled professions. Raised by Universities, Press, and Education.',
+      'Share of people who can read. Speeds up research and staffs skilled factories.',
   },
   supply_health: {
     key: 'supply_health',
     title: 'Theater Supply Health',
     description:
-      'Fraction of required Arms, Grain, Steel, and Convoys reaching the front along the live logistics graph.',
+      'Share of Arms, Grain, and Steel reaching your frontline armies.',
   },
   control: {
     key: 'control',
     title: 'State Control',
     description:
-      'Effective crown/republican reach over a state. Higher Control raises tax collection efficiency and cuts Tax Waste; driven by Proximity and local Administration.',
+      'Share of local taxes collected by your capital. Raised by Roads, Ports, and Admin Centers.',
     relatedTerms: ['proximity', 'tax_waste'],
   },
   proximity: {
     key: 'proximity',
     title: 'Capital Proximity',
     description:
-      'Distance-decay reach from the capital along land, rivers, and sea lanes. Building Roads, Canals, Ports, and Railways slashes transit cost and raises Proximity.',
+      'How fast orders and taxes travel from your capital. Raised by Roads, Ports, and Rails.',
     relatedTerms: ['control', 'market_access'],
   },
 };

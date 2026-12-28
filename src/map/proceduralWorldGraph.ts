@@ -219,10 +219,14 @@ export class PolylineSdfGrid {
             }
           }
           if (!dup) angles.push(ang);
-          if (angles.length >= 6) return angles;
+          if (angles.length >= 6) {
+            angles.sort((a, b) => a - b);
+            return angles;
+          }
         }
       }
     }
+    angles.sort((a, b) => a - b);
     return angles;
   }
 }

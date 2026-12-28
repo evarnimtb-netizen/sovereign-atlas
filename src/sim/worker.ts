@@ -143,6 +143,18 @@ self.onmessage = async (ev: MessageEvent<WorkerInboundMessage>) => {
         pushTick(true);
         break;
       }
+      case 'set_envoy_task': {
+        if (!bridge) return;
+        bridge.setEnvoyTask(msg.countryId, msg.slot, msg.taskMode);
+        pushTick(true);
+        break;
+      }
+      case 'set_government_coalition': {
+        if (!bridge) return;
+        bridge.setGovernmentCoalition(msg.countryId, msg.coalitionMask);
+        pushTick(true);
+        break;
+      }
       case 'set_map_mode': {
         currentMode = msg.mode;
         if (!bridge) return;

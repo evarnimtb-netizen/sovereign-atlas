@@ -5,6 +5,7 @@ import {
   type LawDomainId,
 } from '../data/laws.ts';
 import {
+  getPersonalIdeology,
   IDEOLOGIES,
   INSTITUTIONS,
   INTEREST_GROUPS,
@@ -13,16 +14,19 @@ import {
   type InstitutionStance,
 } from '../data/politics.ts';
 import { CommandOpcode } from '../types/commands.ts';
+import type { LeaderBeliefInfo } from '../types/sim.ts';
 import type { VarnView } from '../types/simV9.ts';
 import {
   fmtPct,
   openEntityRef,
   pushToast,
   sendCommand,
+  setGovernmentCoalition,
   setInstitutionLocal,
   useStoreSlice,
 } from '../store/gameStore.ts';
 import { AtlasButton } from './AtlasButton.tsx';
+import { openLeaderDossier } from './EntityInspectorModal.tsx';
 import { NestedTooltip, type TooltipContent, type TooltipRow } from './NestedTooltip.tsx';
 
 const CABINET_ROLES: readonly { code: number; key: string; label: string }[] = [
@@ -511,17 +515,17 @@ function buildInstitutionTooltip(
       tone: (e.warning ? 'neg' : e.positive ? 'pos' : 'muted') as TooltipRow['tone'],
     })),
     {
-      label: 'Bureaucracy Upkeep',
-      value: `${cur.bureaucracyCost} pts`,
+      label: 'Treasury Upkeep',
+      value: `£${cur.weeklyUpkeep}/wk`,
       tone: 'muted',
     },
   ];
   if (target && target.level !== lvl) {
-    const burDelta = target.bureaucracyCost - cur.bureaucracyCost;
+    const costDelta = target.weeklyUpkeep - cur.weeklyUpkeep;
     rows.push({
       label: `Next: Lv.${target.level} ${target.name}`,
-      value: `${burDelta >= 0 ? '+' : ''}${burDelta} Bureaucracy`,
-      tone: burDelta > 0 ? 'warn' : 'pos',
+      value: `${costDelta >= 0 ? '+' : '-'}£${Math.abs(costDelta)}/wk`,
+      tone: costDelta > 0 ? 'warn' : 'pos',
     });
     for (const eff of target.effects) {
       rows.push({
@@ -536,7 +540,7 @@ function buildInstitutionTooltip(
     value: `Lv.${target ? target.level : lvl}/5`,
     description: target ? target.summary : cur.summary,
     rows,
-    termKeys: ['bureaucracy', 'control'],
+    termKeys: ['control'],
   };
 }
 
@@ -564,12 +568,63 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
     return <div className="empty-state">Waiting for Council Chamber snapshot…</div>;
   }
 
+  const toPct100 = (v: number) => Math.round(Math.abs(v) <= 1.001 ? v * 100 : v);
+  const legPct = Math.max(0, Math.min(100, toPct100(politics.legitimacy)));
   const legColor =
-    politics.legitimacy >= 70
-      ? '#1f5937'
-      : politics.legitimacy >= 45
-        ? '#824f0e'
-        : '#8c241d';
+    legPct >= 70
+      ? 'var(--laurel)'
+      : legPct >= 45
+        ? 'var(--ochre)'
+        : 'var(--oxblood)';
+
+  const legBreakdown = politics.legitimacyBreakdown ?? [];
+  const legActionHint =
+    legBreakdown.find((f) => f.delta < -0.02)?.hint ??
+    legBreakdown.find((f) => f.label.toLowerCase().includes('clout') && f.delta < 0.25)?.hint ??
+    (legPct < 65
+      ? 'Choose a higher-legitimacy coalition below or lower taxes in Economy.'
+      : 'Strong mandate — laws debate quickly and unrest stays low.');
+
+  // Strictly deduplicated Top-3 Recommended Government Coalitions
+  const recommendedGovs = (() => {
+    const raw = politics.recommendedGovernments ?? [];
+    const seenMasks = new Set<number>();
+    const out: Array<NonNullable<typeof politics.recommendedGovernments>[number] & { uniqueIgIds: number[] }> = [];
+    for (const rec of raw) {
+      if (seenMasks.has(rec.coalitionMask)) continue;
+      const uniqueIgIds = Array.from(new Set(rec.igIds)).filter((id) => id >= 0 && id < INTEREST_GROUPS.length);
+      if (uniqueIgIds.length === 0) continue;
+      seenMasks.add(rec.coalitionMask);
+      out.push({ ...rec, uniqueIgIds });
+      if (out.length >= 3) break;
+    }
+    return out;
+  })();
+
+  const openBeliefLeader = (
+    info: LeaderBeliefInfo,
+    igId: number,
+    partyName?: string,
+  ) => {
+    const match = allLeaders.find((l) => l.leaderId === info.leaderId);
+    openLeaderDossier({
+      leaderId: info.leaderId,
+      name: info.name,
+      age: info.age,
+      role: match?.role ?? 'ig_leader',
+      igId,
+      partyName,
+      personalIdeologyId: info.personalIdeologyId,
+      traitName: info.traitName,
+      traitEffect: info.traitEffect,
+      admin: match?.admin,
+      econ: match?.econ,
+      diplo: match?.diplo,
+      military: match?.military,
+      supportsLaws: info.supportsLaws,
+      opposesLaws: info.opposesLaws,
+    });
+  };
 
   const activeEnact = politics.activeEnactment;
   const activeCat = activeEnact ? LAW_GROUPS_16[activeEnact.category] ?? LAW_CATEGORIES[activeEnact.category] : null;
@@ -577,7 +632,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
   const varn: VarnView =
     liveVarn && liveVarn.countryId === playerCountryId
       ? liveVarn
-      : buildFallbackVarnView(playerCountryId, politics.laws, politics.legitimacy, politics.igs);
+      : buildFallbackVarnView(playerCountryId, politics.laws, legPct, politics.igs);
 
   const visibleLawGroups =
     lawDomain === 'all'
@@ -638,16 +693,27 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
     const displayName = igDisplayName(ig.igId);
     const apprCls =
       ig.approval >= 5 ? 'badge-sage' : ig.approval <= -5 ? 'badge-terracotta' : 'badge-ochre';
+    const ldr = ig.leader;
+    const pIdeo = ldr ? getPersonalIdeology(ldr.personalIdeologyId) : null;
+    const backs = ldr?.supportsLaws?.[0] ?? pIdeo?.supports[0] ?? null;
+    const opposes = ldr?.opposesLaws?.[0] ?? pIdeo?.opposes[0] ?? null;
     return (
-      <button
+      <div
         key={ig.igId}
-        type="button"
+        role="button"
+        tabIndex={0}
         className={`ig-tile ${ig.inGovernment ? 'in-gov' : ''} ${ig.marginalized ? 'marginalized' : ''}`}
         onClick={() => setSelectedIgId(ig.igId)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setSelectedIgId(ig.igId);
+          }
+        }}
         title={`Inspect ${displayName} — view leader, ideology stances, traits & coalition controls`}
       >
         <div className="ig-tile-top">
-          <IgEmblem igId={ig.igId} size={28} />
+          <IgEmblem igId={ig.igId} size={26} />
           <div className="ig-tile-meta">
             <div className="ig-tile-name">{displayName}</div>
             <div className="ig-tile-nums">
@@ -668,7 +734,48 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
             }}
           />
         </div>
-      </button>
+        {ldr && pIdeo && (
+          <div className="ig-leader-row">
+            <button
+              type="button"
+              className="ig-leader-link"
+              onClick={(e) => {
+                e.stopPropagation();
+                openBeliefLeader(ldr, ig.igId);
+              }}
+              title={`${ldr.name} (${ldr.age}) · ${pIdeo.name}: ${pIdeo.shortSummary}`}
+            >
+              {ldr.name} ({ldr.age})
+            </button>
+            <button
+              type="button"
+              className="ideo-pill ideo-pill-btn"
+              style={{ background: pIdeo.color }}
+              onClick={(e) => {
+                e.stopPropagation();
+                openBeliefLeader(ldr, ig.igId);
+              }}
+              title={`Inspect ${ldr.name}'s ${pIdeo.name} beliefs & law stances`}
+            >
+              {pIdeo.icon} {pIdeo.name}
+            </button>
+          </div>
+        )}
+        {(backs || opposes) && (
+          <div className="badge-row" style={{ gap: 2 }}>
+            {backs && (
+              <span className="badge badge-sage" style={{ fontSize: 8.5, padding: '0 4px', minHeight: 14 }}>
+                ▲ {backs}
+              </span>
+            )}
+            {opposes && (
+              <span className="badge badge-terracotta" style={{ fontSize: 8.5, padding: '0 4px', minHeight: 14 }}>
+                ▼ {opposes}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
     );
   };
 
@@ -769,17 +876,58 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
               </button>
             </div>
 
-            {/* IG Leader Card */}
+            {/* IG Leader Card (with Personal Ideology & clickable Leader Dossier) */}
             <div className="card">
               <div className="card-title">
-                <span>Faction Spokesperson</span>
-                {selectedLeader && (
+                <span>Faction Leader</span>
+                {(selectedIg.leader || selectedLeader) && (
                   <span className="badge num" style={{ fontSize: 9.5 }}>
-                    Age {selectedLeader.age}
+                    Age {selectedIg.leader?.age ?? selectedLeader?.age}
                   </span>
                 )}
               </div>
-              {selectedLeader ? (
+              {selectedIg.leader ? (() => {
+                const ldr = selectedIg.leader;
+                const pIdeo = getPersonalIdeology(ldr.personalIdeologyId);
+                return (
+                  <div className="col-gap-sm">
+                    <div className="row-between" style={{ gap: 6 }}>
+                      <div style={{ minWidth: 0 }}>
+                        <button
+                          type="button"
+                          className="atlas-inline-link"
+                          style={{ fontFamily: 'var(--font-display)', fontSize: 14, fontWeight: 700 }}
+                          onClick={() => openBeliefLeader(ldr, selectedIg.igId)}
+                        >
+                          {ldr.name} ›
+                        </button>
+                        <div className="muted" style={{ fontSize: 10 }}>
+                          {pIdeo.shortSummary}
+                        </div>
+                      </div>
+                      <span className="ideo-pill" style={{ background: pIdeo.color, fontSize: 9.5, padding: '2px 6px' }}>
+                        {pIdeo.icon} {pIdeo.name}
+                      </span>
+                    </div>
+                    <div className="badge-row" style={{ gap: 3 }}>
+                      {(ldr.supportsLaws.length > 0 ? ldr.supportsLaws : pIdeo.supports).slice(0, 3).map((s) => (
+                        <span key={s} className="badge badge-sage" style={{ fontSize: 9 }}>▲ {s}</span>
+                      ))}
+                      {(ldr.opposesLaws.length > 0 ? ldr.opposesLaws : pIdeo.opposes).slice(0, 2).map((o) => (
+                        <span key={o} className="badge badge-terracotta" style={{ fontSize: 9 }}>▼ {o}</span>
+                      ))}
+                    </div>
+                    {selectedLeader && (
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <SkillBar label="ADM" value={selectedLeader.admin} color="#1f4c66" />
+                        <SkillBar label="FIN" value={selectedLeader.econ} color="#9d7738" />
+                        <SkillBar label="TRD" value={selectedLeader.diplo} color="#2b6b70" />
+                        <SkillBar label="MIL" value={selectedLeader.military} color="#8c241d" />
+                      </div>
+                    )}
+                  </div>
+                );
+              })() : selectedLeader ? (
                 <div className="col-gap-sm">
                   <div className="row-between">
                     <div>
@@ -915,7 +1063,111 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
           </>
         ) : (
           <>
-            {/* Living Chamber / Royal Court Bar + Coalition Strain + 4 Player Verbs */}
+            {/* TOP OF COL 1: Government Legitimacy Breakdown + One-Click Top-3 Coalitions (Zero Scroll!) */}
+            <div className="card">
+              <div className="row-between" style={{ marginBottom: 4 }}>
+                <span className="card-title" style={{ margin: 0, border: 'none', padding: 0 }}>
+                  Government Legitimacy
+                </span>
+                <span className="num" style={{ color: legColor, fontWeight: 700, fontSize: 14 }}>
+                  {legPct}%
+                </span>
+              </div>
+              <div className="meter" style={{ height: 7, marginBottom: 6 }}>
+                <div
+                  className="meter-fill"
+                  style={{ width: `${legPct}%`, background: legColor }}
+                />
+              </div>
+              {legBreakdown.length > 0 ? (
+                <div className="badge-row" style={{ gap: 3, marginBottom: 5 }}>
+                  {legBreakdown.map((f) => {
+                    const pct = toPct100(f.delta);
+                    const cls = pct > 0 ? 'badge-sage' : pct < 0 ? 'badge-terracotta' : '';
+                    return (
+                      <span key={f.label} className={`badge num ${cls}`} style={{ fontSize: 9 }} title={f.hint}>
+                        {f.label} {pct >= 0 ? '+' : ''}
+                        {pct}%
+                      </span>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="row-between" style={{ fontSize: 10, marginBottom: 5 }}>
+                  <span className="badge badge-sage num">Gov {fmtPct(govClout)}</span>
+                  <span className="badge num">Opp {fmtPct(oppClout)}</span>
+                </div>
+              )}
+              <div className="muted" style={{ fontSize: 10, lineHeight: 1.25 }}>
+                {legActionHint}
+              </div>
+            </div>
+
+            {/* One-Click "Choose Government" — Top 3 Distinct Recommended Coalitions */}
+            {recommendedGovs.length > 0 && (
+              <div className="card card-brass">
+                <div className="card-title">
+                  <span>Choose Government (Top 3)</span>
+                  <span className="badge badge-brass num">{recommendedGovs.length}</span>
+                </div>
+                <div className="coalition-rec-list">
+                  {recommendedGovs.map((rec) => {
+                    const predPct = toPct100(rec.legitimacy);
+                    const deltaPct = toPct100(rec.deltaLegitimacy);
+                    return (
+                      <div
+                        key={rec.coalitionMask}
+                        className={`coalition-rec-card ${rec.isCurrent ? 'is-current' : ''}`}
+                      >
+                        <div className="row-between" style={{ gap: 6 }}>
+                          <div className="row-center" style={{ gap: 4 }}>
+                            <strong className="num" style={{ fontSize: 12.5, color: predPct >= 65 ? 'var(--laurel)' : 'var(--ochre)' }}>
+                              {predPct}% Legit.
+                            </strong>
+                            {!rec.isCurrent && deltaPct !== 0 && (
+                              <span className={`badge num ${deltaPct > 0 ? 'badge-sage' : 'badge-terracotta'}`} style={{ fontSize: 9 }}>
+                                {deltaPct > 0 ? '+' : ''}
+                                {deltaPct}%
+                              </span>
+                            )}
+                          </div>
+                          {rec.isCurrent ? (
+                            <span className="badge badge-sage" style={{ fontSize: 9.5 }}>
+                              ✓ Current
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-xs btn-primary"
+                              onClick={() => setGovernmentCoalition(rec.coalitionMask)}
+                            >
+                              Form Government
+                            </button>
+                          )}
+                        </div>
+                        <div className="badge-row" style={{ gap: 3 }}>
+                          {rec.uniqueIgIds.map((igId) => {
+                            const liveIg = politics.igs.find((g) => g.igId === igId);
+                            const pIdeo = liveIg?.leader ? getPersonalIdeology(liveIg.leader.personalIdeologyId) : null;
+                            return (
+                              <span key={igId} className="badge" style={{ fontSize: 9, gap: 3 }}>
+                                {igDisplayName(igId)}
+                                {pIdeo ? ` · ${pIdeo.icon} ${pIdeo.name}` : ''}
+                              </span>
+                            );
+                          })}
+                        </div>
+                        <div className="muted" style={{ fontSize: 9.5, lineHeight: 1.2 }}>
+                          {rec.summary} · Clout {toPct100(rec.cloutPct)}%
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Living Chamber / Royal Court Bar + Coalition Strain + Party Leaders */}
             <div className="card card-brass">
               <div className="row-between" style={{ marginBottom: 4 }}>
                 <strong style={{ fontFamily: 'var(--font-display)', fontSize: 14 }}>
@@ -985,6 +1237,44 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                   Sponsor Press
                 </AtlasButton>
               </div>
+
+              {/* Political Parties & Party Leaders with Personal Beliefs */}
+              {politics.parties && politics.parties.length > 0 && (
+                <div className="party-leader-list">
+                  {politics.parties.slice(0, 4).map((party) => {
+                    const pIdeo = getPersonalIdeology(party.leader.personalIdeologyId);
+                    return (
+                      <div key={party.partyId} className="party-leader-row">
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div className="row-center" style={{ gap: 4 }}>
+                            <strong style={{ fontSize: 10.5 }}>{party.name}</strong>
+                            <span className={`badge num ${party.inGov ? 'badge-sage' : ''}`} style={{ fontSize: 8.5, padding: '0 4px', minHeight: 14 }}>
+                              {party.seats} seats
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="ig-leader-link"
+                            style={{ fontSize: 9.5 }}
+                            onClick={() => openBeliefLeader(party.leader, party.dominantIgId, party.name)}
+                          >
+                            {party.leader.name} ({party.leader.age}) ›
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          className="ideo-pill ideo-pill-btn"
+                          style={{ background: pIdeo.color }}
+                          onClick={() => openBeliefLeader(party.leader, party.dominantIgId, party.name)}
+                          title={`Inspect ${party.leader.name}'s ${pIdeo.name} beliefs`}
+                        >
+                          {pIdeo.icon} {pIdeo.name}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Top 4-5 Live Flashpoints */}
@@ -1101,54 +1391,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
             </div>
             )}
 
-            {/* Layer 1: Compact Legitimacy + Active Enactment + Clean 2-Column IG Tile Grid */}
-            <NestedTooltip
-              content={{
-                title: 'Government Legitimacy',
-                value: `${Math.round(politics.legitimacy)}/100`,
-                description:
-                  'Measures how broadly your ruling coalition represents the realm’s political clout and governance laws.',
-                rows: [
-                  {
-                    label: 'Coalition Clout',
-                    value: fmtPct(govClout),
-                    tone: govClout >= 0.45 ? 'pos' : 'warn',
-                  },
-                  {
-                    label: 'High (≥70)',
-                    value: 'Faster law passage · calmer pops',
-                    tone: 'pos',
-                  },
-                  {
-                    label: 'Low (<45)',
-                    value: 'Stalled parliament · rising radicalism',
-                    tone: 'neg',
-                  },
-                ],
-                termKeys: ['legitimacy'],
-              }}
-            >
-              <div className="card" style={{ width: '100%', cursor: 'help' }}>
-                <div className="row-between" style={{ marginBottom: 4 }}>
-                  <span className="card-title nt-term" style={{ margin: 0, border: 'none', padding: 0 }}>
-                    Government Legitimacy
-                  </span>
-                  <span className="num" style={{ color: legColor, fontWeight: 700, fontSize: 13.5 }}>
-                    {Math.round(politics.legitimacy)} / 100
-                  </span>
-                </div>
-                <div className="meter" style={{ height: 7, marginBottom: 6 }}>
-                  <div
-                    className="meter-fill"
-                    style={{ width: `${Math.min(100, politics.legitimacy)}%`, background: legColor }}
-                  />
-                </div>
-                <div className="row-between" style={{ fontSize: 10 }}>
-                  <span className="badge badge-sage num">Gov {fmtPct(govClout)}</span>
-                  <span className="badge num">Opp {fmtPct(oppClout)}</span>
-                </div>
-              </div>
-            </NestedTooltip>
+            {/* Active Enactment + Clean 2-Column IG Tile Grid */}
 
             {activeEnact && activeCat && activeLaw ? (
               <div className="card card-brass">
@@ -1287,6 +1530,19 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                         <div className="muted" style={{ fontSize: 9.5, lineHeight: 1.2 }}>
                           {currentOpt.summary}
                         </div>
+                        {currentOpt.effects && currentOpt.effects.length > 0 && (
+                          <div className="badge-row" style={{ gap: 3, marginTop: 3 }}>
+                            {currentOpt.effects.map((ef) => (
+                              <span
+                                key={ef.label}
+                                className={`badge ${ef.tone === 'pos' ? 'badge-sage' : ef.tone === 'neg' ? 'badge-terracotta' : ''}`}
+                                style={{ fontSize: 8.5, padding: '0 4px', minHeight: 14 }}
+                              >
+                                {ef.label}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1333,11 +1589,13 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                             tone: legacyOpt.mobilityMod > 0 ? 'pos' : 'neg',
                           });
                         }
-                        if (legacyOpt.authorityMod !== 0) {
+                      }
+                      if (opt.effects) {
+                        for (const ef of opt.effects) {
                           lawRows.push({
-                            label: 'Authority',
-                            value: `${legacyOpt.authorityMod > 0 ? '+' : ''}${legacyOpt.authorityMod}`,
-                            tone: legacyOpt.authorityMod > 0 ? 'pos' : 'muted',
+                            label: 'Effect',
+                            value: ef.label,
+                            tone: ef.tone === 'pos' ? 'pos' : ef.tone === 'neg' ? 'neg' : 'neutral',
                           });
                         }
                       }
@@ -1423,7 +1681,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                               Lv.{lvl}
                             </span>
                             <span className="muted num" style={{ fontSize: 9 }}>
-                              {tier.bureaucracyCost} Bur.
+                              £{tier.weeklyUpkeep}/wk
                             </span>
                           </div>
                           <div
@@ -1501,7 +1759,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                     title: `${slot.label}: ${leader ? leader.name : 'Vacant'}`,
                     value: leader ? `Age ${leader.age}` : 'Empty Seat',
                     description: leader
-                      ? 'Cabinet ratings multiply national bureaucracy, tax collection, trade throughput, and theater combat strength.'
+                      ? 'Cabinet ratings boost tax collection, trade profits, and army combat power.'
                       : 'Hire a candidate from the Talent Pool to fill this ministry.',
                     rows: leader
                       ? [

@@ -7,6 +7,7 @@ export interface ProvinceSceneArtProps {
   gdpPerCapita?: number;
   lat?: number;
   stateName: string;
+  height?: number;
 }
 
 type TerrainKind = 'mountains' | 'hills' | 'forest' | 'marsh' | 'steppe' | 'farmland';
@@ -68,6 +69,7 @@ export const ProvinceSceneArt: React.FC<ProvinceSceneArtProps> = memo(function P
   gdpPerCapita,
   lat = 48,
   stateName,
+  height = 94,
 }) {
   const kind = classifyTerrain(terrain);
   const seed = hashName(stateName || 'Province');
@@ -95,12 +97,12 @@ export const ProvinceSceneArt: React.FC<ProvinceSceneArtProps> = memo(function P
       style={{
         position: 'relative',
         width: '100%',
-        height: 94,
+        height,
         borderRadius: 6,
         overflow: 'hidden',
         border: '1px solid var(--border, rgba(180, 148, 92, 0.45))',
         boxShadow: 'inset 0 1px 0 rgba(255,244,214,0.22), 0 2px 6px rgba(0,0,0,0.28)',
-        marginBottom: 8,
+        marginBottom: 0,
         background: '#1e272e',
       }}
       aria-label={`${stateName}: ${tLabel}, ${tierLabel}`}

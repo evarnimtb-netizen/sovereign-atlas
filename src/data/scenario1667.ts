@@ -92,7 +92,7 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
   },
   {
     id: 3, key: 'france', name: 'Kingdom of France', shortName: 'France',
-    color: '#3e5f8a', capitalHubName: 'Paris', treasury: 3200, techLevel: 0,
+    color: '#3e5f8a', capitalHubName: 'Île-de-France', treasury: 3200, techLevel: 0,
     baseLiteracy: 0.28, popScale: 1.25,
     laws: [0, 0, 1, 1, 1, 1, 1], taxRate: 0.31, tariffLevel: 0.22,
     cabinet: [
@@ -105,7 +105,7 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
   },
   {
     id: 4, key: 'england', name: 'Kingdom of England', shortName: 'England',
-    color: '#8f343c', capitalHubName: 'London', treasury: 2900, techLevel: 0,
+    color: '#8f343c', capitalHubName: 'Home Counties', treasury: 2900, techLevel: 0,
     baseLiteracy: 0.36, popScale: 1.15,
     laws: [2, 1, 1, 1, 2, 2, 2], taxRate: 0.23, tariffLevel: 0.18,
     cabinet: [
@@ -118,7 +118,7 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
   },
   {
     id: 5, key: 'spain', name: 'Kingdom of Spain', shortName: 'Spain',
-    color: '#b8933d', capitalHubName: 'Madrid', treasury: 1900, techLevel: 0,
+    color: '#b8933d', capitalHubName: 'New Castile', treasury: 1900, techLevel: 0,
     baseLiteracy: 0.20, popScale: 1.00,
     laws: [0, 0, 0, 1, 0, 0, 1], taxRate: 0.24, tariffLevel: 0.24,
     cabinet: [
@@ -144,7 +144,7 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
   },
   {
     id: 7, key: 'austria', name: 'Habsburg Monarchy', shortName: 'Austria',
-    color: '#c2a96b', capitalHubName: 'Vienna', treasury: 2100, techLevel: 0,
+    color: '#c2a96b', capitalHubName: 'Lower Austria', treasury: 2100, techLevel: 0,
     baseLiteracy: 0.24, popScale: 1.05,
     laws: [1, 0, 0, 1, 1, 0, 0], taxRate: 0.24, tariffLevel: 0.20,
     cabinet: [
@@ -157,7 +157,7 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
   },
   {
     id: 8, key: 'prussia', name: 'Brandenburg-Prussia', shortName: 'Prussia',
-    color: '#4a5568', capitalHubName: 'Berlin', treasury: 1500, techLevel: 0,
+    color: '#4a5568', capitalHubName: 'Brandenburg', treasury: 1500, techLevel: 0,
     baseLiteracy: 0.30, popScale: 0.96,
     laws: [0, 0, 1, 1, 2, 3, 0], taxRate: 0.27, tariffLevel: 0.16,
     cabinet: [
@@ -170,7 +170,7 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
   },
   {
     id: 9, key: 'bavaria', name: 'Electorate of Bavaria', shortName: 'Bavaria',
-    color: '#5b84b1', capitalHubName: 'Munich', treasury: 1200, techLevel: 0,
+    color: '#5b84b1', capitalHubName: 'Upper Bavaria', treasury: 1200, techLevel: 0,
     baseLiteracy: 0.28, popScale: 0.95,
     laws: [1, 0, 0, 1, 1, 0, 1], taxRate: 0.22, tariffLevel: 0.18,
     cabinet: [
@@ -183,7 +183,7 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
   },
   {
     id: 10, key: 'saxony', name: 'Electorate of Saxony', shortName: 'Saxony',
-    color: '#6b7f52', capitalHubName: 'Dresden', treasury: 1300, techLevel: 0,
+    color: '#6b7f52', capitalHubName: 'Saxony', treasury: 1300, techLevel: 0,
     baseLiteracy: 0.34, popScale: 1.00,
     laws: [1, 1, 1, 2, 1, 1, 1], taxRate: 0.22, tariffLevel: 0.14,
     cabinet: [
@@ -196,7 +196,7 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
   },
   {
     id: 11, key: 'sweden', name: 'Kingdom of Sweden', shortName: 'Sweden',
-    color: '#486b94', capitalHubName: 'Stockholm', treasury: 1700, techLevel: 0,
+    color: '#486b94', capitalHubName: 'Svealand', treasury: 1700, techLevel: 0,
     baseLiteracy: 0.34, popScale: 0.78,
     laws: [1, 1, 1, 1, 2, 3, 1], taxRate: 0.25, tariffLevel: 0.16,
     cabinet: [
@@ -209,7 +209,7 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
   },
   {
     id: 12, key: 'denmark', name: 'Denmark-Norway', shortName: 'Denmark',
-    color: '#9c4347', capitalHubName: 'Copenhagen', treasury: 1800, techLevel: 0,
+    color: '#9c4347', capitalHubName: 'Zealand', treasury: 1800, techLevel: 0,
     baseLiteracy: 0.36, popScale: 0.90,
     laws: [0, 0, 1, 2, 2, 2, 1], taxRate: 0.24, tariffLevel: 0.14,
     cabinet: [
@@ -222,7 +222,7 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
   },
   {
     id: 13, key: 'poland', name: 'Polish-Lithuanian Commonwealth', shortName: 'Poland-Lith.',
-    color: '#9a4c6e', capitalHubName: 'Warsaw', treasury: 1100, techLevel: 0,
+    color: '#9a4c6e', capitalHubName: 'Mazovia', treasury: 1100, techLevel: 0,
     baseLiteracy: 0.18, popScale: 0.94,
     laws: [1, 1, 0, 2, 0, 0, 0], taxRate: 0.18, tariffLevel: 0.12,
     cabinet: [
@@ -235,7 +235,7 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
   },
   {
     id: 14, key: 'russia', name: 'Tsardom of Russia', shortName: 'Russia',
-    color: '#496b4e', capitalHubName: 'Moscow', treasury: 1400, techLevel: 0,
+    color: '#496b4e', capitalHubName: 'Muscovy', treasury: 1400, techLevel: 0,
     baseLiteracy: 0.10, popScale: 1.00,
     laws: [0, 0, 0, 1, 0, 0, 0], taxRate: 0.25, tariffLevel: 0.24,
     cabinet: [
@@ -248,7 +248,7 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
   },
   {
     id: 15, key: 'ottoman', name: 'Ottoman Empire', shortName: 'Ottomans',
-    color: '#587f68', capitalHubName: 'Constantinople', treasury: 2300, techLevel: 0,
+    color: '#587f68', capitalHubName: 'Thrace', treasury: 2300, techLevel: 0,
     baseLiteracy: 0.16, popScale: 0.96,
     laws: [0, 0, 1, 2, 1, 1, 1], taxRate: 0.24, tariffLevel: 0.14,
     cabinet: [
@@ -261,7 +261,7 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
   },
   {
     id: 16, key: 'papal', name: 'Papal States', shortName: 'Papal States',
-    color: '#8d7c66', capitalHubName: 'Rome', treasury: 1450, techLevel: 0,
+    color: '#8d7c66', capitalHubName: 'Lazio', treasury: 1450, techLevel: 0,
     baseLiteracy: 0.30, popScale: 0.92,
     laws: [0, 0, 0, 1, 1, 1, 2], taxRate: 0.22, tariffLevel: 0.16,
     cabinet: [
@@ -274,7 +274,7 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
   },
   {
     id: 17, key: 'savoy', name: 'Duchy of Savoy', shortName: 'Savoy',
-    color: '#657d99', capitalHubName: 'Turin', treasury: 1050, techLevel: 0,
+    color: '#657d99', capitalHubName: 'Piedmont', treasury: 1050, techLevel: 0,
     baseLiteracy: 0.28, popScale: 0.90,
     laws: [0, 0, 1, 1, 2, 1, 1], taxRate: 0.24, tariffLevel: 0.18,
     cabinet: [
@@ -287,7 +287,7 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
   },
   {
     id: 18, key: 'switzerland', name: 'Swiss Confederacy', shortName: 'Switzerland',
-    color: '#8b5a5a', capitalHubName: 'Zurich', treasury: 1650, techLevel: 0,
+    color: '#8b5a5a', capitalHubName: 'Zürich', treasury: 1650, techLevel: 0,
     baseLiteracy: 0.46, popScale: 1.05,
     laws: [3, 2, 1, 2, 2, 2, 2], taxRate: 0.19, tariffLevel: 0.10,
     cabinet: [
@@ -326,8 +326,8 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
     ],
   },
   {
-    id: 21, key: 'lubeck', name: 'Free City of Lubeck', shortName: 'Lubeck',
-    color: '#a3643d', capitalHubName: 'Lubeck', treasury: 1650, techLevel: 0,
+    id: 21, key: 'lubeck', name: 'Free City of Lübeck', shortName: 'Lübeck',
+    color: '#a3643d', capitalHubName: 'Lübeck', treasury: 1650, techLevel: 0,
     baseLiteracy: 0.54, popScale: 1.10,
     laws: [3, 2, 1, 2, 2, 3, 2], taxRate: 0.19, tariffLevel: 0.08,
     cabinet: [
@@ -340,7 +340,7 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
   },
   {
     id: 22, key: 'tuscany', name: 'Grand Duchy of Tuscany', shortName: 'Tuscany',
-    color: '#b67448', capitalHubName: 'Florence', treasury: 2150, techLevel: 0,
+    color: '#b67448', capitalHubName: 'Tuscany', treasury: 2150, techLevel: 0,
     baseLiteracy: 0.46, popScale: 1.12,
     laws: [0, 1, 1, 2, 2, 2, 2], taxRate: 0.21, tariffLevel: 0.10,
     cabinet: [
@@ -499,7 +499,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.RoadDepot, level: 2 },
     ],
   },
-  'Lubeck': {
+  'Lübeck': {
     literacy: 0.56, popMult: 1.45,
     buildings: [
       { buildingId: BuildingId.PortDock, level: 4 },
@@ -559,7 +559,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.Barracks, level: 2 },
     ],
   },
-  'London': {
+  'Home Counties': {
     literacy: 0.56, popMult: 1.85,
     buildings: [
       { buildingId: BuildingId.PortDock, level: 4 },
@@ -578,7 +578,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.Barracks, level: 2 },
     ],
   },
-  'Marseille': {
+  'Provence': {
     literacy: 0.46, popMult: 1.40,
     buildings: [
       { buildingId: BuildingId.PortDock, level: 4 },
@@ -592,10 +592,13 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.RoadDepot, level: 2 },
     ],
   },
-  'Florence': {
-    literacy: 0.52, popMult: 1.40,
+  'Tuscany': {
+    literacy: 0.52, popMult: 1.45,
     buildings: [
+      { buildingId: BuildingId.PortDock, level: 3 },
+      { buildingId: BuildingId.Warehouse, level: 3 },
       { buildingId: BuildingId.BankExchange, level: 3 },
+      { buildingId: BuildingId.TradeCompany, level: 2 },
       { buildingId: BuildingId.PrecisionGuild, level: 3 },
       { buildingId: BuildingId.TextileMill, level: 3 },
       { buildingId: BuildingId.University, level: 2 },
@@ -604,42 +607,25 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.AdminCenter, level: 2 },
     ],
   },
-  'Pisa & Livorno': {
-    literacy: 0.44, popMult: 1.25,
-    buildings: [
-      { buildingId: BuildingId.PortDock, level: 3 },
-      { buildingId: BuildingId.Warehouse, level: 3 },
-      { buildingId: BuildingId.TradeCompany, level: 2 },
-      { buildingId: BuildingId.UrbanMarket, level: 2 },
-    ],
-  },
-  'Antwerp': {
-    literacy: 0.52, popMult: 1.50,
+  'Brabant': {
+    literacy: 0.52, popMult: 1.55,
     buildings: [
       { buildingId: BuildingId.PortDock, level: 3 },
       { buildingId: BuildingId.Warehouse, level: 3 },
       { buildingId: BuildingId.BankExchange, level: 3 },
-      { buildingId: BuildingId.UrbanMarket, level: 3 },
-      { buildingId: BuildingId.TextileMill, level: 2 },
+      { buildingId: BuildingId.UrbanMarket, level: 4 },
+      { buildingId: BuildingId.TextileMill, level: 3 },
+      { buildingId: BuildingId.PrecisionGuild, level: 2 },
+      { buildingId: BuildingId.AdminCenter, level: 2 },
     ],
   },
-  'Bruges': {
-    literacy: 0.48, popMult: 1.40,
+  'Flanders': {
+    literacy: 0.48, popMult: 1.45,
     buildings: [
       { buildingId: BuildingId.PortDock, level: 2 },
       { buildingId: BuildingId.Warehouse, level: 2 },
       { buildingId: BuildingId.UrbanMarket, level: 3 },
       { buildingId: BuildingId.TextileMill, level: 3 },
-    ],
-  },
-  'Brussels': {
-    literacy: 0.48, popMult: 1.45,
-    buildings: [
-      { buildingId: BuildingId.UrbanMarket, level: 3 },
-      { buildingId: BuildingId.BankExchange, level: 2 },
-      { buildingId: BuildingId.TextileMill, level: 3 },
-      { buildingId: BuildingId.PrecisionGuild, level: 2 },
-      { buildingId: BuildingId.AdminCenter, level: 2 },
     ],
   },
   'Geneva': {
@@ -674,7 +660,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.PressHospital, level: 2 },
     ],
   },
-  'Basel': {
+  'Basel & Bern': {
     literacy: 0.54, popMult: 1.25,
     buildings: [
       { buildingId: BuildingId.BankExchange, level: 2 },
@@ -683,7 +669,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.UrbanMarket, level: 2 },
     ],
   },
-  'Nuremberg': {
+  'Franconia': {
     literacy: 0.48, popMult: 1.30,
     buildings: [
       { buildingId: BuildingId.ToolWorkshop, level: 3 },
@@ -692,7 +678,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.BankExchange, level: 2 },
     ],
   },
-  'Augsburg': {
+  'Swabia': {
     literacy: 0.48, popMult: 1.30,
     buildings: [
       { buildingId: BuildingId.BankExchange, level: 3 },
@@ -701,7 +687,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
     ],
   },
   // ---- Major Political & Industrial Capitals ----
-  'Paris': {
+  'Île-de-France': {
     literacy: 0.48, popMult: 1.95,
     buildings: [
       { buildingId: BuildingId.UrbanMarket, level: 4 },
@@ -716,7 +702,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.Barracks, level: 3 },
     ],
   },
-  'Lyon': {
+  'Lyonnais': {
     literacy: 0.44, popMult: 1.35,
     buildings: [
       { buildingId: BuildingId.TextileMill, level: 3 },
@@ -726,7 +712,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.AdminCenter, level: 2 },
     ],
   },
-  'Milan': {
+  'Lombardy': {
     literacy: 0.48, popMult: 1.55,
     buildings: [
       { buildingId: BuildingId.UrbanMarket, level: 3 },
@@ -737,7 +723,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.CanalLock, level: 2 },
     ],
   },
-  'Rome': {
+  'Lazio': {
     literacy: 0.40, popMult: 1.35,
     buildings: [
       { buildingId: BuildingId.AdminCenter, level: 3 },
@@ -746,7 +732,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.PressHospital, level: 2 },
     ],
   },
-  'Naples': {
+  'Campania': {
     literacy: 0.34, popMult: 1.55,
     buildings: [
       { buildingId: BuildingId.PortDock, level: 3 },
@@ -756,7 +742,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.TextileMill, level: 2 },
     ],
   },
-  'Constantinople': {
+  'Thrace': {
     literacy: 0.32, popMult: 1.80,
     buildings: [
       { buildingId: BuildingId.PortDock, level: 4 },
@@ -768,7 +754,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.TextileMill, level: 2 },
     ],
   },
-  'Vienna': {
+  'Lower Austria': {
     literacy: 0.38, popMult: 1.40,
     buildings: [
       { buildingId: BuildingId.AdminCenter, level: 3 },
@@ -778,7 +764,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.RoadDepot, level: 2 },
     ],
   },
-  'Prague': {
+  'Central Bohemia': {
     literacy: 0.40, popMult: 1.35,
     buildings: [
       { buildingId: BuildingId.UrbanMarket, level: 3 },
@@ -787,7 +773,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.TextileMill, level: 2 },
     ],
   },
-  'Berlin': {
+  'Brandenburg': {
     literacy: 0.40, popMult: 1.25,
     buildings: [
       { buildingId: BuildingId.AdminCenter, level: 3 },
@@ -796,7 +782,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.RoadDepot, level: 2 },
     ],
   },
-  'Stockholm': {
+  'Svealand': {
     literacy: 0.46, popMult: 1.25,
     buildings: [
       { buildingId: BuildingId.PortDock, level: 3 },
@@ -806,7 +792,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.AdminCenter, level: 2 },
     ],
   },
-  'Copenhagen': {
+  'Zealand': {
     literacy: 0.46, popMult: 1.30,
     buildings: [
       { buildingId: BuildingId.PortDock, level: 3 },
@@ -824,7 +810,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.AdminCenter, level: 2 },
     ],
   },
-  'Seville': {
+  'Western Andalusia': {
     literacy: 0.30, popMult: 1.35,
     buildings: [
       { buildingId: BuildingId.PortDock, level: 3 },
@@ -833,7 +819,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.UrbanMarket, level: 2 },
     ],
   },
-  'Madrid': {
+  'New Castile': {
     literacy: 0.28, popMult: 1.35,
     buildings: [
       { buildingId: BuildingId.AdminCenter, level: 3 },
@@ -842,7 +828,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.RoadDepot, level: 2 },
     ],
   },
-  'Barcelona': {
+  'Catalonia': {
     literacy: 0.38, popMult: 1.30,
     buildings: [
       { buildingId: BuildingId.PortDock, level: 3 },
@@ -850,7 +836,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.UrbanMarket, level: 3 },
     ],
   },
-  'Warsaw': {
+  'Mazovia': {
     literacy: 0.26, popMult: 1.25,
     buildings: [
       { buildingId: BuildingId.AdminCenter, level: 2 },
@@ -858,7 +844,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.Barracks, level: 2 },
     ],
   },
-  'Krakow': {
+  'Lesser Poland': {
     literacy: 0.34, popMult: 1.25,
     buildings: [
       { buildingId: BuildingId.University, level: 2 },
@@ -866,7 +852,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.CoalMine, level: 2 },
     ],
   },
-  'Moscow': {
+  'Muscovy': {
     literacy: 0.18, popMult: 1.50,
     buildings: [
       { buildingId: BuildingId.AdminCenter, level: 2 },
@@ -883,7 +869,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.TimberCamp, level: 2 },
     ],
   },
-  'Kyiv': {
+  'Ruthenia': {
     literacy: 0.24, popMult: 1.30,
     buildings: [
       { buildingId: BuildingId.UrbanMarket, level: 2 },
@@ -891,7 +877,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.Barracks, level: 2 },
     ],
   },
-  'Dresden': {
+  'Saxony': {
     literacy: 0.44, popMult: 1.25,
     buildings: [
       { buildingId: BuildingId.TextileMill, level: 2 },
@@ -900,7 +886,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.UrbanMarket, level: 2 },
     ],
   },
-  'Munich': {
+  'Upper Bavaria': {
     literacy: 0.36, popMult: 1.25,
     buildings: [
       { buildingId: BuildingId.AdminCenter, level: 2 },
@@ -908,7 +894,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.Barracks, level: 2 },
     ],
   },
-  'Turin': {
+  'Piedmont': {
     literacy: 0.36, popMult: 1.25,
     buildings: [
       { buildingId: BuildingId.AdminCenter, level: 2 },
@@ -916,7 +902,7 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.UrbanMarket, level: 2 },
     ],
   },
-  'Zurich': {
+  'Zürich': {
     literacy: 0.54, popMult: 1.25,
     buildings: [
       { buildingId: BuildingId.BankExchange, level: 2 },
@@ -925,14 +911,14 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.UrbanMarket, level: 2 },
     ],
   },
-  'Padua': {
+  'Veneto': {
     literacy: 0.48, popMult: 1.20,
     buildings: [
       { buildingId: BuildingId.University, level: 2 },
       { buildingId: BuildingId.GrainFarm, level: 2 },
     ],
   },
-  'Bologna': {
+  'Romagna': {
     literacy: 0.46, popMult: 1.20,
     buildings: [
       { buildingId: BuildingId.University, level: 2 },

@@ -29,6 +29,7 @@ struct BudgetScratch {
     control_weighted: Vec<f32>,
     pop_sum: Vec<f32>,
     neighbor_tech_mask: Vec<u32>,
+    cab_bonuses: Vec<[f32; 4]>,
 }
 
 impl BudgetScratch {
@@ -46,6 +47,7 @@ impl BudgetScratch {
             control_weighted: Vec::new(),
             pop_sum: Vec::new(),
             neighbor_tech_mask: Vec::new(),
+            cab_bonuses: Vec::new(),
         }
     }
 
@@ -62,6 +64,7 @@ impl BudgetScratch {
             self.control_weighted.resize(nc, 0.0);
             self.pop_sum.resize(nc, 0.0);
             self.neighbor_tech_mask.resize(nc, 0);
+            self.cab_bonuses.resize(nc, [1.0; 4]);
             self.n_countries = nc;
         }
         self.admin_cap.fill(12.0);
@@ -450,6 +453,9 @@ pub fn tick_budget_week(state: &mut SimState) {
         let mut sc = cell.borrow_mut();
         sc.prepare(nc);
 
+        // Single O(leaders) pass for all cabinet multipliers instead of O(nc * 5 * leaders).
+        leaders::compute_all_cabinet_bonuses(state, &mut sc.cab_bonuses);
+
         // Single pass across all states (instead of O(nc * ns)).
         for s in 0..ns {
             let owner = state.state_owner[s];
@@ -462,35 +468,55 @@ pub fn tick_budget_week(state: &mut SimState) {
             sc.unrest_weighted[c] += state.state_unrest[s].clamp(0.0, 1.0) * spop;
             sc.control_weighted[c] += state.state_control[s].clamp(0.0, 1.0) * spop;
 
-            for b in 0..BUILDINGS.len() {
-                let bi = SimState::bld_idx(s, b);
-                let lvl = state.bld_level[bi].max(0.0);
+            let b_base = s * BUILDINGS.len();
+            let b_lvls = &state.bld_level[b_base..b_base + BUILDINGS.len()];
+            // Buildings 0..15 only contribute to total_bld_lvl.
+            let mut lvl_acc = 0.0f32;
+            for b in 0..15 {
+                let lvl = b_lvls[b];
+                if lvl > 0.001 {
+                    lvl_acc += lvl;
+                }
+            }
+            for b in 15..BUILDINGS.len() {
+                let lvl = b_lvls[b];
                 if lvl <= 0.001 {
                     continue;
                 }
-                sc.total_bld_lvl[c] += lvl;
+                lvl_acc += lvl;
+                let bi = b_base + b;
                 let occ = 0.25 + 0.75 * state.bld_occupancy[bi].clamp(0.0, 1.0);
-                let pm = (state.bld_pm[bi] as usize).min(2);
-                let eff = lvl * BUILDINGS[b].pms[pm].effect_value * occ;
-
+                if b <= 18 || b >= 23 {
+                    sc.civic_log_upkeep[c] += lvl * occ * BUILDINGS[b].base_upkeep;
+                }
                 match b {
-                    BLD_ADMIN_CENTER => sc.admin_cap[c] += eff,
-                    BLD_BANK_EXCHANGE => sc.bank_liq[c] += eff,
-                    BLD_UNIVERSITY => sc.univ_score[c] += eff,
-                    BLD_PRESS_HOSPITAL => sc.health_press[c] += eff,
+                    BLD_ADMIN_CENTER => {
+                        let pm = (state.bld_pm[bi] as usize).min(2);
+                        sc.admin_cap[c] += lvl * BUILDINGS[b].pms[pm].effect_value * occ;
+                    }
+                    BLD_BANK_EXCHANGE => {
+                        let pm = (state.bld_pm[bi] as usize).min(2);
+                        sc.bank_liq[c] += lvl * BUILDINGS[b].pms[pm].effect_value * occ;
+                    }
+                    BLD_UNIVERSITY => {
+                        let pm = (state.bld_pm[bi] as usize).min(2);
+                        sc.univ_score[c] += lvl * BUILDINGS[b].pms[pm].effect_value * occ;
+                    }
+                    BLD_PRESS_HOSPITAL => {
+                        let pm = (state.bld_pm[bi] as usize).min(2);
+                        sc.health_press[c] += lvl * BUILDINGS[b].pms[pm].effect_value * occ;
+                    }
                     BLD_BARRACKS => sc.barracks_lvl[c] += lvl * occ,
                     _ => {}
                 }
-                if (15..=18).contains(&b) || b >= 23 {
-                    sc.civic_log_upkeep[c] += lvl * occ * BUILDINGS[b].base_upkeep;
-                }
             }
+            sc.total_bld_lvl[c] += lvl_acc;
         }
 
         for c in 0..nc {
             let laws = country_laws_arr(state, c);
             let law_fx = aggregate_law_effects(&laws);
-            let cab = leaders::cabinet_bonuses(state, c);
+            let cab = sc.cab_bonuses[c];
             let admin_skill = cab[0].clamp(0.6, 1.6);
             let econ_skill = cab[1].clamp(0.6, 1.6);
             let tech = state.country_tech_level[c];
@@ -652,22 +678,41 @@ pub fn tick_budget_week(state: &mut SimState) {
 
             let lit = state.country_literacy[c].clamp(0.02, 0.99);
             let univ_intensity = (univ_score / (1.0 + pop_sum / 400_000.0)).ln_1p() * 1.6;
+            let mon_res = if state.has_any_monument {
+                1.0 + state.country_monument_research_pct[c]
+            } else {
+                1.0
+            };
             let innov =
                 (0.35 + 0.90 * univ_intensity + 0.20 * edu_lvl + 0.02 * health_press)
-                    * (0.35 + 1.35 * lit);
+                    * (0.35 + 1.35 * lit)
+                    * mon_res;
             state.country_innovation[c] = if innov.is_finite() {
                 innov.max(0.1)
             } else {
                 0.5
             };
 
-            let prestige_target = 5.0
+            let mon_pres = if state.has_any_monument {
+                1.0 + state.country_monument_prestige_pct[c]
+            } else {
+                1.0
+            };
+            let mon_auth = if state.has_any_monument {
+                1.0 + state.country_monument_authority_pct[c]
+            } else {
+                1.0
+            };
+            let prestige_target = (5.0
                 + (state.country_gdp[c] / 1200.0).min(80.0)
                 + tech as f32 * 8.0
-                + state.country_military_power[c] * 0.25;
+                + state.country_military_power[c] * 0.25)
+                * mon_pres;
+            let pres_cap = if state.has_any_monument { 350.0 } else { 200.0 };
             state.country_prestige[c] =
-                (0.95 * state.country_prestige[c] + 0.05 * prestige_target).clamp(1.0, 200.0);
-            state.country_authority[c] = (100.0 + law_fx.authority_mod).clamp(10.0, 300.0);
+                (0.95 * state.country_prestige[c] + 0.05 * prestige_target).clamp(1.0, pres_cap);
+            let base_auth = (100.0 + law_fx.authority_mod).clamp(10.0, 300.0);
+            state.country_authority[c] = (base_auth * mon_auth).clamp(10.0, 450.0);
         }
     });
 }

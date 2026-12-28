@@ -15,16 +15,19 @@ import {
 } from '../store/gameStore.ts';
 import { Sparkline } from './Sparkline.tsx';
 
+const EMPTY_PRICE_HIST: readonly number[] = [];
+
 export const GoodsModal = memo(function GoodsModal() {
   const activeGoodId = useStoreSlice((s) => s.activeGoodModalId);
+  if (activeGoodId === null) return null;
+  return <GoodsModalInner activeGoodId={activeGoodId} />;
+});
+
+const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { activeGoodId: number }) {
   const detail = useStoreSlice((s) => s.goodDetailView);
-  const priceHistory = useStoreSlice((s) =>
-    activeGoodId !== null ? s.priceHistory[activeGoodId] ?? [] : [],
-  );
+  const priceHistory = useStoreSlice((s) => s.priceHistory[activeGoodId] ?? EMPTY_PRICE_HIST);
   const playerCountryId = useStoreSlice((s) => s.playerCountryId);
   const graph = useStoreSlice((s) => s.graph);
-
-  if (activeGoodId === null) return null;
 
   const def = GOODS[activeGoodId];
   const data = detail && detail.goodId === activeGoodId ? detail : null;

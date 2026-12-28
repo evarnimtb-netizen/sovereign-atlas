@@ -784,24 +784,8 @@ export const LobbyScreen = memo(function LobbyScreen() {
                   <button
                     key={c.id}
                     type="button"
+                    className={`lobby-country-row ${isSel ? 'is-selected' : ''}`}
                     onClick={() => handlePickNation(c.id)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 9,
-                      padding: '6px 8px',
-                      borderRadius: 'var(--radius-xs)',
-                      border: isSel
-                        ? '1.5px solid var(--brass-dark)'
-                        : '1px solid var(--parchment-line-soft)',
-                      background: isSel
-                        ? 'linear-gradient(180deg, #f3e4c0, #e6d09c)'
-                        : 'rgba(255, 250, 238, 0.58)',
-                      color: 'var(--ink)',
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                      flexShrink: 0,
-                    }}
                   >
                     <MiniRegimeFlag
                       spec={getRegimeFlagSpec(c.key, c.laws[0], bookmark, c.laws[2])}
@@ -1177,7 +1161,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
 
                   const effects = [
                     {
-                      label: `+${cab.admin * 2}% Bureaucracy Efficiency`,
+                      label: `+${cab.admin * 2}% Tax Efficiency`,
                       tone: (cab.admin >= 6 ? 'pos' : 'neutral') as 'pos' | 'neutral',
                     },
                     {

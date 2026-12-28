@@ -189,6 +189,7 @@ export const COUNTRIES_1836: readonly CountrySeed1836[] = COUNTRIES_1667.map((ba
         ...base,
         name: 'Russian Empire',
         shortName: 'Russia',
+        capitalHubName: 'Ingria',
         treasury: 3200,
         techLevel: 1,
         baseLiteracy: 0.18,
@@ -256,6 +257,7 @@ export const COUNTRIES_1836: readonly CountrySeed1836[] = COUNTRIES_1667.map((ba
         ...base,
         name: 'Free City of Krakow',
         shortName: 'Krakow',
+        capitalHubName: 'Lesser Poland',
         treasury: 1500,
         techLevel: 1,
         baseLiteracy: 0.44,
@@ -300,7 +302,7 @@ export const COUNTRIES_1836: readonly CountrySeed1836[] = COUNTRIES_1667.map((ba
  */
 export const STATE_ENDOWMENTS_1836: Readonly<Record<string, StateEndowmentSeed>> = {
   ...STATE_ENDOWMENTS_1667,
-  'London': {
+  'Home Counties': {
     literacy: 0.72, popMult: 2.35,
     buildings: [
       { buildingId: BuildingId.PortDock, level: 6, pm: 1 },
@@ -318,7 +320,15 @@ export const STATE_ENDOWMENTS_1836: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.Barracks, level: 3, pm: 1 },
     ],
   },
-  'Manchester': {
+  'East Midlands': {
+    literacy: 0.62, popMult: 1.55,
+    buildings: [
+      { buildingId: BuildingId.CoalMine, level: 3, pm: 1 },
+      { buildingId: BuildingId.TextileMill, level: 3, pm: 1 },
+      { buildingId: BuildingId.RailDepot, level: 2, pm: 0 },
+    ],
+  },
+  'Lancashire & Cheshire': {
     literacy: 0.64, popMult: 2.00,
     buildings: [
       { buildingId: BuildingId.CoalMine, level: 5, pm: 1 },
@@ -330,7 +340,7 @@ export const STATE_ENDOWMENTS_1836: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.CanalLock, level: 2, pm: 1 },
     ],
   },
-  'York': {
+  'Yorkshire': {
     literacy: 0.62, popMult: 1.70,
     buildings: [
       { buildingId: BuildingId.CoalMine, level: 4, pm: 1 },
@@ -339,7 +349,7 @@ export const STATE_ENDOWMENTS_1836: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.RailDepot, level: 2, pm: 0 },
     ],
   },
-  'Paris': {
+  'Île-de-France': {
     literacy: 0.68, popMult: 2.25,
     buildings: [
       { buildingId: BuildingId.UrbanMarket, level: 5, pm: 1 },
@@ -352,6 +362,14 @@ export const STATE_ENDOWMENTS_1836: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.RailDepot, level: 2, pm: 0 },
       { buildingId: BuildingId.RoadDepot, level: 4, pm: 1 },
       { buildingId: BuildingId.PressHospital, level: 3, pm: 1 },
+    ],
+  },
+  'Upper Normandy': {
+    literacy: 0.62, popMult: 1.50,
+    buildings: [
+      { buildingId: BuildingId.PortDock, level: 4, pm: 1 },
+      { buildingId: BuildingId.TextileMill, level: 3, pm: 1 },
+      { buildingId: BuildingId.RailDepot, level: 1, pm: 0 },
     ],
   },
   'Holland': {
@@ -368,7 +386,7 @@ export const STATE_ENDOWMENTS_1836: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.TextileMill, level: 3, pm: 1 },
     ],
   },
-  'Cologne': {
+  'Lower Rhineland': {
     literacy: 0.70, popMult: 1.85,
     buildings: [
       { buildingId: BuildingId.CoalMine, level: 5, pm: 1 },
@@ -380,7 +398,15 @@ export const STATE_ENDOWMENTS_1836: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.University, level: 2, pm: 1 },
     ],
   },
-  'Berlin': {
+  'Ruhr & Cleves': {
+    literacy: 0.68, popMult: 1.80,
+    buildings: [
+      { buildingId: BuildingId.CoalMine, level: 5, pm: 1 },
+      { buildingId: BuildingId.SteelFoundry, level: 4, pm: 1 },
+      { buildingId: BuildingId.RailDepot, level: 2, pm: 0 },
+    ],
+  },
+  'Brandenburg': {
     literacy: 0.74, popMult: 1.75,
     buildings: [
       { buildingId: BuildingId.AdminCenter, level: 4, pm: 1 },
@@ -391,7 +417,7 @@ export const STATE_ENDOWMENTS_1836: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.Barracks, level: 4, pm: 1 },
     ],
   },
-  'Milan': {
+  'Lombardy': {
     literacy: 0.62, popMult: 1.80,
     buildings: [
       { buildingId: BuildingId.BankExchange, level: 4, pm: 1 },
@@ -401,7 +427,7 @@ export const STATE_ENDOWMENTS_1836: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.UrbanMarket, level: 4, pm: 1 },
     ],
   },
-  'Turin': {
+  'Piedmont': {
     literacy: 0.58, popMult: 1.60,
     buildings: [
       { buildingId: BuildingId.AdminCenter, level: 3, pm: 1 },
@@ -411,7 +437,7 @@ export const STATE_ENDOWMENTS_1836: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.University, level: 2, pm: 1 },
     ],
   },
-  'Vienna': {
+  'Lower Austria': {
     literacy: 0.56, popMult: 1.70,
     buildings: [
       { buildingId: BuildingId.AdminCenter, level: 4, pm: 1 },
@@ -422,7 +448,7 @@ export const STATE_ENDOWMENTS_1836: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.Barracks, level: 4, pm: 1 },
     ],
   },
-  'Prague': {
+  'Central Bohemia': {
     literacy: 0.60, popMult: 1.65,
     buildings: [
       { buildingId: BuildingId.CoalMine, level: 3, pm: 1 },
@@ -432,7 +458,7 @@ export const STATE_ENDOWMENTS_1836: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.University, level: 3, pm: 1 },
     ],
   },
-  'Antwerp': {
+  'Brabant': {
     literacy: 0.64, popMult: 1.85,
     buildings: [
       { buildingId: BuildingId.PortDock, level: 5, pm: 1 },
@@ -453,106 +479,122 @@ export const STATE_ENDOWMENTS_1836: Readonly<Record<string, StateEndowmentSeed>>
       { buildingId: BuildingId.RailDepot, level: 1, pm: 0 },
     ],
   },
+  'Ingria': {
+    literacy: 0.44, popMult: 1.75,
+    buildings: [
+      { buildingId: BuildingId.PortDock, level: 5, pm: 1 },
+      { buildingId: BuildingId.Warehouse, level: 4, pm: 1 },
+      { buildingId: BuildingId.AdminCenter, level: 4, pm: 1 },
+      { buildingId: BuildingId.University, level: 3, pm: 1 },
+      { buildingId: BuildingId.Barracks, level: 4, pm: 1 },
+      { buildingId: BuildingId.ArmsFoundry, level: 2, pm: 1 },
+    ],
+  },
 };
 
 /**
- * Real 1836 Post-Congress of Vienna state ownership overrides (keyed by exact state names
- * in `public/maps/europe-graph.json`). Every single one of the 28 playable polities keeps
- * >= 1 state so switching `1667` <-> `1836` reshapes Europe authentically with zero empty realms.
+ * Real 1836 Post-Congress of Vienna state ownership overrides (keyed 1:1 to the exact
+ * historical state names in `scripts/historicalRegions.ts` & `public/maps/europe-graph.json`).
+ * Zero stale keys; every single one of the 28 playable polities keeps >= 1 state.
  */
 export const STATE_OWNER_OVERRIDES_1836: Readonly<Record<string, string>> = {
-  // ---- Austrian Empire: Hungary, Transylvania, Galicia, Lombardy, mainland Venetia, Dalmatia & Tyrol ----
-  'Budapest': 'austria',
-  'Pecs': 'austria',
-  'Debrecen': 'austria',
-  'Timisoara': 'austria',
-  'Cluj': 'austria',
-  'Sibiu': 'austria',
-  'Brasov': 'austria',
-  'Subotica': 'austria',
-  'Rzeszow': 'austria',
-  'Lviv': 'austria',
-  'Ternopil': 'austria',
-  'Milan': 'austria',
-  'Mantua': 'austria',
-  'Padua': 'austria',
-  'Verona': 'austria',
-  'Jesolo': 'austria',
-  'Bergamo': 'austria',
-  'Pola': 'austria',
-  'Osijek Vale': 'austria',
-  'Cattaro': 'austria',
-  'Bolzano Hills': 'austria',
-  'Sondrio Hills': 'austria',
-
-  // ---- Kingdom of Prussia: Silesia, West Prussia, Posen, Pomerania, Westphalia & Rhineland ----
-  'Breslau': 'prussia',
-  'Elbing': 'prussia',
-  'Stettin': 'prussia',
-  'Kolberg': 'prussia',
-  'Oppeln': 'prussia',
-  'Poznan': 'prussia',
-  'Torun': 'prussia',
-  'Allenstein Uplands': 'prussia',
-  'Aachen': 'prussia',
-  'Trier': 'prussia',
-  'Paderborn': 'prussia',
-  'Osnabruck': 'prussia',
-  'Arlon': 'prussia',
-  'Schwerin': 'prussia',
-
-  // ---- Russian Empire: Finland, Baltics, Congress Poland, Lithuania, Belarus, Odessa & Bessarabia ----
-  'Riga': 'russia',
-  'Daugavpils': 'russia',
-  'Rovaniemi': 'russia',
-  'Turku': 'russia',
-  'Kuopio': 'russia',
-  'Tartu': 'russia',
-  'Parnu Fells': 'russia',
-  'Warsaw': 'russia',
-  'Lodz': 'russia',
-  'Lublin': 'russia',
-  'Bialystok': 'russia',
-  'Vilnius': 'russia',
-  'Klaipeda': 'russia',
-  'Lutsk': 'russia',
-  'Minsk': 'russia',
-  'Grodno': 'russia',
-  'Vitebsk': 'russia',
-  'Pinsk': 'russia',
-  'Homel': 'russia',
-  'Odessa': 'russia',
-  'Chisinau': 'russia',
-
-  // ---- Union of Sweden & Norway (Treaty of Kiel 1814) ----
-  'Oslo': 'sweden',
-  'Tromso': 'sweden',
-  'Bergen': 'sweden',
-  'Stavanger': 'sweden',
-  'Trondheim': 'sweden',
-  'Hamar Uplands': 'sweden',
-
-  // ---- Kingdom of France: Corsica (1768) ----
-  'Ajaccio': 'france',
+  // ---- Kingdom of France: Franche-Comté (1678) & Corsica (1768) ----
+  'Franche-Comté': 'france',
+  'Corsica': 'france',
 
   // ---- Low Countries / United Kingdom of the Netherlands (Spain shrinks to Iberia) ----
-  'Antwerp': 'dutch',
-  'Bruges': 'dutch',
-  'Liege': 'dutch',
-  'Mons': 'dutch',
+  'Flanders': 'dutch',
+  'Brabant': 'dutch',
+  'Hainaut & Namur': 'dutch',
+  'Liège & Limburg': 'dutch',
   'Luxembourg': 'dutch',
 
-  // ---- Kingdom of Sardinia-Piedmont, Papal States, Switzerland, Britain & Ottoman Crete ----
-  'Cagliari': 'savoy',
-  'Cuneo': 'savoy',
-  'Naples': 'savoy',
-  'Palermo': 'savoy',
-  'Messina': 'savoy',
-  'Potenza': 'savoy',
-  'Bari': 'savoy',
-  'Ascoli': 'papal',
-  'Bellinzona': 'switzerland',
-  'Candia & Crete': 'ottoman',
+  // ---- Kingdom of Prussia: Silesia, Pomerania, Mecklenburg, Bremen-Verden, Rhineland, Saxony-Prussia, West Prussia, Posen ----
+  'Mecklenburg': 'prussia',
+  'Western Pomerania': 'prussia',
+  'Bremen-Verden': 'prussia',
+  'Middle Rhineland': 'prussia',
+  'Electoral Mainz': 'prussia',
+  'Hesse': 'prussia',
+  'Anhalt & Wittenberg': 'prussia',
+  'Lusatia': 'prussia',
+  'Lower Silesia': 'prussia',
+  'Upper Silesia': 'prussia',
+  'West Prussia': 'prussia',
+  'Greater Poland': 'prussia',
+  'Kuyavia': 'prussia',
+
+  // ---- Austrian Empire: Hungary, Transylvania, Banat, Vojvodina, Slavonia, Galicia, Bukovina, Lombardy-Venetia, Istria & Dalmatia ----
+  'Lombardy': 'austria',
+  'Mantua & Cremona': 'austria',
+  'Western Terraferma': 'austria',
+  'Veneto': 'austria',
+  'Friuli': 'austria',
+  'Western Galicia': 'austria',
+  'Eastern Galicia': 'austria',
+  'Bukovina': 'austria',
+  'Central Hungary': 'austria',
+  'Southern Transdanubia': 'austria',
+  'Alföld': 'austria',
+  'Banat': 'austria',
+  'Vojvodina & Bácska': 'austria',
+  'Northern Transylvania': 'austria',
+  'Southern Transylvania': 'austria',
+  'Slavonia': 'austria',
+  'Istria': 'austria',
+  'Dalmatia': 'austria',
+  'Cattaro': 'austria',
+
+  // ---- Kingdom of Sardinia-Piedmont & Italian Sphere (Genoese Riviera, Sardinia, Southern Italy & Sicily) ----
+  'Liguria': 'savoy',
+  'Abruzzo & Molise': 'savoy',
+  'Campania': 'savoy',
+  'Apulia': 'savoy',
+  'Basilicata': 'savoy',
+  'Calabria': 'savoy',
+  'Western Sicily': 'savoy',
+  'Eastern Sicily': 'savoy',
+  'Sardinia': 'savoy',
+
+  // ---- Union of Sweden & Norway (Treaty of Kiel 1814) ----
+  'Østlandet': 'sweden',
+  'Sørlandet': 'sweden',
+  'Vestlandet': 'sweden',
+  'Trøndelag': 'sweden',
+  'Nordland': 'sweden',
+  'Troms & Finnmark': 'sweden',
+
+  // ---- Russian Empire: Grand Duchy of Finland, Ingria, Baltics, Congress Poland, Lithuania, Belarus, Volhynia, Podolia, Bessarabia, Yedisan & Crimea ----
+  'Finland Proper': 'russia',
+  'Nyland & Tavastia': 'russia',
+  'Savonia & Finnish Karelia': 'russia',
+  'Ostrobothnia': 'russia',
+  'Finnish Lapland': 'russia',
+  'Ingria': 'russia',
+  'Livonia': 'russia',
+  'Estonia': 'russia',
+  'Courland': 'russia',
+  'Latgale': 'russia',
+  'Samogitia': 'russia',
+  'Lithuania': 'russia',
+  'Sieradz & Łęczyca': 'russia',
+  'Mazovia': 'russia',
+  'Sandomierz': 'russia',
+  'Lublin': 'russia',
+  'Podlasie': 'russia',
+  'Black Ruthenia': 'russia',
+  'Minsk': 'russia',
+  'Polotsk & Vitebsk': 'russia',
+  'Polesia': 'russia',
+  'Volhynia': 'russia',
+  'Podolia': 'russia',
+  'Bratslav': 'russia',
+  'Bessarabia': 'russia',
+  'Yedisan': 'russia',
+  'Crimea': 'russia',
+
+  // ---- Ottoman Empire: Crete (conquered from Venice in 1669) ----
+  'Crete': 'ottoman',
 };
 
 export function resolveStateOwnerKey(

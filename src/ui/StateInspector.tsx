@@ -1,6 +1,11 @@
-import { memo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { BUILDINGS, type BuildingPillar } from '../data/buildings.ts';
 import { GOODS } from '../data/goods.ts';
+import {
+  assignMonumentsToStates,
+  formatMonumentBuffBadges,
+  type HistoricalMonument,
+} from '../data/monuments.ts';
 import { PROFESSIONS } from '../data/politics.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
 import { CommandOpcode } from '../types/commands.ts';
@@ -18,8 +23,11 @@ import {
   toggleFreePortLocal,
   useStoreSlice,
 } from '../store/gameStore.ts';
+import { openMonumentDossier } from './EntityInspectorModal.tsx';
 import { NestedTooltip } from './NestedTooltip.tsx';
 import { ProvinceSceneArt } from './ProvinceSceneArt.tsx';
+
+const EMPTY_MONUMENTS: readonly HistoricalMonument[] = [];
 
 const PILLARS: readonly { id: BuildingPillar; label: string; color: string }[] = [
   { id: 'extraction', label: 'Extraction', color: '#b89242' },
@@ -29,13 +37,13 @@ const PILLARS: readonly { id: BuildingPillar; label: string; color: string }[] =
   { id: 'civic', label: 'Civic', color: '#3b70a3' },
 ];
 
-const DECREES = [
-  { id: 'none', label: 'No Decree' },
-  { id: 'road_maintenance', label: 'Road Maintenance (+Access)' },
-  { id: 'encourage_industry', label: 'Promote Manufactories' },
-  { id: 'social_mobility', label: 'Promote Literacy & Mobility' },
-  { id: 'emergency_relief', label: 'Emergency Relief' },
-  { id: 'violent_suppression', label: 'Garrison Suppression' },
+const DECREES: readonly { id: string; label: string; upkeep: number; chip: string }[] = [
+  { id: 'none', label: 'No Decree (£0/wk)', upkeep: 0, chip: '' },
+  { id: 'road_maintenance', label: 'Road Maintenance (+15% Access · £10/wk)', upkeep: 10, chip: '+15% Access · -£10/wk' },
+  { id: 'encourage_industry', label: 'Encourage Workshops (+12% Output · £12/wk)', upkeep: 12, chip: '+12% Output · -£12/wk' },
+  { id: 'social_mobility', label: 'Public Schooling (+25% Literacy · £10/wk)', upkeep: 10, chip: '+25% Literacy · -£10/wk' },
+  { id: 'emergency_relief', label: 'Grain Relief (+1.2 SoL · £15/wk)', upkeep: 15, chip: '+1.2 SoL · -£15/wk' },
+  { id: 'violent_suppression', label: 'Garrison Order (-25% Unrest · £12/wk)', upkeep: 12, chip: '-25% Unrest · -£12/wk' },
 ];
 
 const BOTTLENECK_LABELS: Readonly<Record<string, string>> = {
@@ -100,10 +108,17 @@ export const StateInspector = memo(function StateInspector() {
   const data = useStoreSlice((s) => s.stateInspector);
   const playerCountryId = useStoreSlice((s) => s.playerCountryId);
   const bookmark = useStoreSlice((s) => s.bookmark);
+  const year = useStoreSlice((s) => s.clock.year);
+  const graph = useStoreSlice((s) => s.graph);
   const techLevel = useStoreSlice((s) => s.snapshot?.country.techLevel ?? 0);
-  const stateNode = useStoreSlice((s) =>
-    data && s.graph ? s.graph.states[data.stateId] ?? null : null,
+  const stateNode = data && graph ? graph.states[data.stateId] ?? null : null;
+  const monumentsByState = useMemo(
+    () => (graph ? assignMonumentsToStates(graph.states, year) : null),
+    [graph, year],
   );
+  const stateMonuments = data
+    ? (monumentsByState?.get(data.stateId) ?? EMPTY_MONUMENTS)
+    : EMPTY_MONUMENTS;
   const ownerStateCount = useStoreSlice((s) => {
     if (!data || !s.mapBuffers?.stateOwners) return 2;
     let cnt = 0;
@@ -150,12 +165,12 @@ export const StateInspector = memo(function StateInspector() {
   const accessPct = Math.round(data.marketAccess * 100);
   const accessColor =
     hasInfraShortage
-      ? '#9f5216'
+      ? 'var(--ochre)'
       : data.marketAccess >= 0.8
-        ? '#1f5937'
+        ? 'var(--laurel)'
         : data.marketAccess >= 0.55
-          ? '#824f0e'
-          : '#8c241d';
+          ? 'var(--ochre)'
+          : 'var(--oxblood)';
   const hasBottleneckCta =
     isOwned &&
     !!data.marketBottleneck &&
@@ -183,10 +198,10 @@ export const StateInspector = memo(function StateInspector() {
   const clerksPop = data.pops.find((p) => p.professionId === 8)?.population ?? 0;
 
   return (
-    <div className="col-gap-sm" style={{ gap: 6 }}>
+    <div className="col-gap-sm state-inspector-compact">
       {/* Compact Header Card — always visible, zero scroll */}
-      <div className="card" style={{ padding: '8px 10px' }}>
-        <div className="row-between" style={{ marginBottom: 5 }}>
+      <div className="card state-header-card">
+        <div className="row-between" style={{ marginBottom: 4 }}>
           <button
             type="button"
             className="atlas-inline-link row-center"
@@ -214,7 +229,7 @@ export const StateInspector = memo(function StateInspector() {
           </div>
         </div>
 
-        <div className="badge-row" style={{ marginBottom: 6, gap: 4 }}>
+        <div className="badge-row" style={{ marginBottom: 5, gap: 4 }}>
           {isCapitalState && (
             <span className="badge badge-brass">Royal Capital</span>
           )}
@@ -316,10 +331,10 @@ export const StateInspector = memo(function StateInspector() {
         </button>
       </div>
 
-      {/* TAB 1: OVERVIEW (Compact, fits cleanly without scrolling) */}
+      {/* TAB 1: OVERVIEW (Compact, fits cleanly without scrolling on 900p/1080p) */}
       {sectionTab === 'overview' && (
-        <div className="card" style={{ padding: '8px 10px' }}>
-          <div style={{ marginBottom: 7 }}>
+        <div className="card state-overview-card">
+          <div className="state-scene-frame">
             <ProvinceSceneArt
               terrain={selectedLoc?.terrain ?? data.terrain}
               isCoastal={data.coastal}
@@ -327,22 +342,57 @@ export const StateInspector = memo(function StateInspector() {
               gdpPerCapita={data.gdpPerCapita}
               lat={stateNode?.lat}
               stateName={data.name}
+              height={stateMonuments.length > 0 ? 68 : 78}
             />
           </div>
 
+          {/* Historical Landmarks & Active Buffs (click to inspect in Dossier) */}
+          {stateMonuments.length > 0 && (
+            <div className="state-monument-strip" aria-label="Historical Landmarks">
+              {stateMonuments.map((mon) => {
+                const badges = formatMonumentBuffBadges(mon.buffs);
+                return (
+                  <NestedTooltip
+                    key={mon.id}
+                    content={{
+                      title: `${mon.name} (${mon.eraBuilt})`,
+                      value: 'Landmark',
+                      description: mon.lore,
+                      rows: badges.map((txt) => ({
+                        label: 'Active Buff',
+                        value: txt,
+                        tone: 'pos' as const,
+                      })),
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="state-monument-btn"
+                      onClick={() => openMonumentDossier(mon.id, data.stateId)}
+                      title={`Inspect ${mon.name} dossier`}
+                    >
+                      <span className="state-monument-head">
+                        <span className="state-monument-star" aria-hidden="true">★</span>
+                        <span className="state-monument-name">{mon.name}</span>
+                        <span className="state-monument-era">{mon.eraBuilt}</span>
+                      </span>
+                      <span className="state-monument-buffs">
+                        {badges.slice(0, 3).map((b) => (
+                          <span key={b} className="badge badge-sage state-monument-pill">
+                            {b}
+                          </span>
+                        ))}
+                      </span>
+                    </button>
+                  </NestedTooltip>
+                );
+              })}
+            </div>
+          )}
+
         {/* Selected EU5 Location Sub-Bar */}
         {selectedLoc && (
-          <div
-            style={{
-              padding: '5px 7px',
-              marginBottom: 8,
-              borderRadius: 2,
-              background: 'color-mix(in srgb, var(--surface-alt) 86%, var(--sage) 14%)',
-              border: '1px solid var(--border-strong)',
-              color: 'var(--ink)',
-              fontSize: 10.5,
-            }}
-          >
+          <div className="state-loc-strip">
             <div className="row-between" style={{ marginBottom: 2 }}>
               <strong style={{ color: 'var(--ink)' }}>
                 {selectedLoc.name}
@@ -374,108 +424,108 @@ export const StateInspector = memo(function StateInspector() {
           </div>
         )}
 
-        {/* EU5 Proximity & Control Meter */}
-        {(() => {
-          const ctrl = Math.max(0, Math.min(1, data.control ?? 0.85));
-          const prox = Math.max(0, Math.min(1, data.proximity ?? ctrl));
-          const ctrlPct = Math.round(ctrl * 100);
-          const proxPct = Math.round(prox * 100);
-          const ctrlColor = ctrl >= 0.8 ? '#1f5937' : ctrl >= 0.55 ? '#824f0e' : '#8c241d';
-          return (
-            <NestedTooltip
-              content={{
-                title: 'EU5 Control & Capital Proximity',
-                value: `${ctrlPct}%`,
-                description:
-                  'Roads, Canals, Ports, and Railways reduce transit distance from your capital to raise Proximity; local Admin Centers convert Proximity into higher tax Control.',
-                rows: [
-                  {
-                    label: 'State Control',
-                    value: `${ctrlPct}%`,
-                    tone: ctrl >= 0.75 ? 'pos' : ctrl >= 0.5 ? 'warn' : 'neg',
-                    termKey: 'control',
-                  },
-                  {
-                    label: 'Capital Proximity',
-                    value: `${proxPct}%`,
-                    tone: prox >= 0.7 ? 'pos' : 'muted',
-                    termKey: 'proximity',
-                  },
-                ],
-                termKeys: ['market_access', 'tax_waste'],
-              }}
-            >
-              <div style={{ width: '100%', cursor: 'help', marginBottom: 8 }}>
-                <div className="row-between" style={{ fontSize: 10.5, marginBottom: 3 }}>
-                  <span className="muted nt-term">Control & Proximity</span>
-                  <span className="num" style={{ color: ctrlColor, fontWeight: 600 }}>
-                    Ctrl {ctrlPct}% · Prox {proxPct}%
-                  </span>
-                </div>
-                <div className="meter" style={{ height: 5 }}>
-                  <div className="meter-fill" style={{ width: `${ctrlPct}%`, background: ctrlColor }} />
-                </div>
-              </div>
-            </NestedTooltip>
-          );
-        })()}
-
-        {/* Market Access Bar with Nested Tooltip */}
-        <NestedTooltip
-          content={{
-            title: 'Market Access & Bottlenecks',
-            value: `${accessPct}%`,
-            description:
-              data.marketBottleneck?.primaryIssue ??
-              'Local transport capacity connects goods prices to the national market.',
-            rows: [
-              {
-                label: 'Infra Balance',
-                value: `${Math.round(data.infrastructure - data.infrastructureUsed)}`,
-                tone: data.infrastructure >= data.infrastructureUsed ? 'pos' : 'neg',
-                termKey: 'infra_balance',
-              },
-              {
-                label: 'Qualification Ratio',
-                value: fmtPct(data.marketBottleneck?.qualRatio ?? data.literacy),
-                tone: 'neutral',
-                termKey: 'qual_ratio',
-              },
-            ],
-            termKeys: ['market_access'],
-          }}
-        >
-          <div style={{ width: '100%', cursor: 'help' }}>
-            <div className="row-between" style={{ fontSize: 10.5, marginBottom: 3 }}>
-              <span className="muted nt-term">Market Access</span>
-              <span className="num" style={{ color: accessColor, fontWeight: 600 }}>
-                {accessPct}% · Infra {Math.round(data.infrastructure)}/{Math.round(data.infrastructureUsed)} req
-                {hasInfraShortage ? ` (${infraDeficit})` : ''}
-              </span>
-            </div>
-            <div className="meter" style={{ marginBottom: 8 }}>
-              <div
-                className="meter-fill"
-                style={{
-                  width: `${hasInfraShortage ? Math.min(92, Math.max(18, Math.round((data.infrastructure / Math.max(1, data.infrastructureUsed)) * 100))) : accessPct}%`,
-                  background: accessColor,
+        {/* Dual-Column Compact Instrument Strip: Control/Proximity + Market Access */}
+        <div className="state-meter-grid">
+          {(() => {
+            const ctrl = Math.max(0, Math.min(1, data.control ?? 0.85));
+            const prox = Math.max(0, Math.min(1, data.proximity ?? ctrl));
+            const ctrlPct = Math.round(ctrl * 100);
+            const proxPct = Math.round(prox * 100);
+            const ctrlColor = ctrl >= 0.8 ? 'var(--laurel)' : ctrl >= 0.55 ? 'var(--ochre)' : 'var(--oxblood)';
+            return (
+              <NestedTooltip
+                content={{
+                  title: 'EU5 Control & Capital Proximity',
+                  value: `${ctrlPct}%`,
+                  description:
+                    'Roads, Canals, Ports, and Railways reduce transit distance from your capital to raise Proximity; local Admin Centers convert Proximity into higher tax Control.',
+                  rows: [
+                    {
+                      label: 'State Control',
+                      value: `${ctrlPct}%`,
+                      tone: ctrl >= 0.75 ? 'pos' : ctrl >= 0.5 ? 'warn' : 'neg',
+                      termKey: 'control',
+                    },
+                    {
+                      label: 'Capital Proximity',
+                      value: `${proxPct}%`,
+                      tone: prox >= 0.7 ? 'pos' : 'muted',
+                      termKey: 'proximity',
+                    },
+                  ],
+                  termKeys: ['market_access', 'tax_waste'],
                 }}
-              />
+              >
+                <div className="state-meter-cell">
+                  <div className="row-between" style={{ fontSize: 10, marginBottom: 3 }}>
+                    <span className="muted nt-term">Control</span>
+                    <span className="num" style={{ color: ctrlColor, fontWeight: 700 }}>
+                      {ctrlPct}% · {proxPct}%
+                    </span>
+                  </div>
+                  <div className="meter" style={{ height: 5 }}>
+                    <div className="meter-fill" style={{ width: `${ctrlPct}%`, background: ctrlColor }} />
+                  </div>
+                </div>
+              </NestedTooltip>
+            );
+          })()}
+
+          <NestedTooltip
+            content={{
+              title: 'Market Access & Bottlenecks',
+              value: `${accessPct}%`,
+              description:
+                data.marketBottleneck?.primaryIssue ??
+                'Local transport capacity connects goods prices to the national market.',
+              rows: [
+                {
+                  label: 'Infra Balance',
+                  value: `${Math.round(data.infrastructure - data.infrastructureUsed)}`,
+                  tone: data.infrastructure >= data.infrastructureUsed ? 'pos' : 'neg',
+                  termKey: 'infra_balance',
+                },
+                {
+                  label: 'Qualification Ratio',
+                  value: fmtPct(data.marketBottleneck?.qualRatio ?? data.literacy),
+                  tone: 'neutral',
+                  termKey: 'qual_ratio',
+                },
+              ],
+              termKeys: ['market_access'],
+            }}
+          >
+            <div className="state-meter-cell">
+              <div className="row-between" style={{ fontSize: 10, marginBottom: 3 }}>
+                <span className="muted nt-term">Access</span>
+                <span className="num" style={{ color: accessColor, fontWeight: 700 }}>
+                  {accessPct}% ({Math.round(data.infrastructure)}/{Math.round(data.infrastructureUsed)})
+                </span>
+              </div>
+              <div className="meter" style={{ height: 5 }}>
+                <div
+                  className="meter-fill"
+                  style={{
+                    width: `${hasInfraShortage ? Math.min(92, Math.max(18, Math.round((data.infrastructure / Math.max(1, data.infrastructureUsed)) * 100))) : accessPct}%`,
+                    background: accessColor,
+                  }}
+                />
+              </div>
             </div>
-          </div>
-        </NestedTooltip>
+          </NestedTooltip>
+        </div>
 
         {/* Live Bottleneck Suggestion CTA */}
         {hasBottleneckCta && data.marketBottleneck && (
             <div
               className="row-between"
               style={{
-                padding: '5px 7px',
-                marginBottom: 8,
+                padding: '4px 7px',
+                marginBottom: 6,
                 borderRadius: 2,
-                background: '#f1e1bf',
-                border: '1px solid #b37f32',
-                fontSize: 11,
+                background: 'var(--ochre-bg)',
+                border: '1px solid var(--ochre-border)',
+                fontSize: 10.5,
               }}
             >
               <span className="warn-txt">
@@ -492,7 +542,7 @@ export const StateInspector = memo(function StateInspector() {
           )}
 
         {/* Free Port Toggle, Decree & Single Primary Construction CTA */}
-        <div className="row-between" style={{ gap: 6 }}>
+        <div className="state-action-row">
           {data.coastal && (
             <button
               type="button"
@@ -511,6 +561,10 @@ export const StateInspector = memo(function StateInspector() {
             disabled={!isOwned}
             onChange={(e) => setStateDecreeLocal(data.stateId, e.target.value)}
             aria-label="State decree"
+            title={
+              DECREES.find((d) => d.id === activeDecree)?.chip ||
+              'Funded from weekly treasury — no mana cost'
+            }
           >
             {DECREES.map((d) => (
               <option key={d.id} value={d.id}>

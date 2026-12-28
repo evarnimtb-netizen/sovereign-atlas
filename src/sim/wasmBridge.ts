@@ -1,3 +1,4 @@
+import { assignMonumentsToStates } from '../data/monuments.ts';
 import {
   getBookmarkCountries,
   getBookmarkEndowments,
@@ -37,6 +38,29 @@ interface WasmExports {
   sim_init_binary(ptr: number, len: number): number;
   sim_step_week(): number;
   sim_apply_command(opcode: number, arg1: number, arg2: number, val: number): number;
+  sim_set_envoy_task?: (countryId: number, slot: number, taskMode: number) => number;
+  sim_set_government_coalition?: (countryId: number, coalitionMask: number) => number;
+  sim_register_state_monument?: (
+    stateId: number,
+    prestigePct: number,
+    researchPct: number,
+    authorityPct: number,
+    tradePct: number,
+    milQualityPct: number,
+    stateGdpPct: number,
+    defensePct: number,
+  ) => number;
+  sim_register_state_monument_ext?: (
+    stateId: number,
+    prestigePct: number,
+    researchPct: number,
+    authorityPct: number,
+    tradePct: number,
+    milQualityPct: number,
+    stateGdpPct: number,
+    defensePct: number,
+    literacyGain: number,
+  ) => number;
   sim_total_weeks(): number;
   sim_state_count(): number;
   sim_country_count(): number;
@@ -394,6 +418,33 @@ export class SimWasmBridge {
     } finally {
       this.exports.sim_free(ptr, initBuf.byteLength);
     }
+
+    // Register active Historical Monuments for the selected bookmark so their buffs
+    // apply genuinely inside the Rust/WASM simulation and transfer dynamically on conquest.
+    const registerExt = this.exports.sim_register_state_monument_ext;
+    const registerBase = this.exports.sim_register_state_monument;
+    if (registerExt || registerBase) {
+      const startYear = getBookmarkStartYear(bookmark);
+      const byState = assignMonumentsToStates(graph.states, startYear);
+      for (const [stateId, monuments] of byState) {
+        for (let i = 0; i < monuments.length; i++) {
+          const b = monuments[i].buffs;
+          const prestige = (b.prestigePct ?? 0) * 0.01;
+          const research = (b.researchPct ?? 0) * 0.01;
+          const authority = (b.authorityPct ?? 0) * 0.01;
+          const trade = (b.tradePct ?? 0) * 0.01;
+          const milQuality = (b.militaryQualityPct ?? 0) * 0.01;
+          const stateGdp = (b.stateGdpPct ?? 0) * 0.01;
+          const defense = (b.defensePct ?? 0) * 0.01;
+          const litGain = (b.literacyGain ?? 0) * 0.25;
+          if (registerExt) {
+            registerExt(stateId, prestige, research, authority, trade, milQuality, stateGdp, defense, litGain);
+          } else if (registerBase) {
+            registerBase(stateId, prestige, research, authority, trade, milQuality, stateGdp, defense);
+          }
+        }
+      }
+    }
   }
 
   get stateCount(): number {
@@ -418,6 +469,27 @@ export class SimWasmBridge {
 
   stepWeek(): number {
     return this.exports.sim_step_week();
+  }
+
+  setEnvoyTask(countryId: number, slot: number, taskMode: number): boolean {
+    if (this.exports.sim_set_envoy_task) {
+      return this.exports.sim_set_envoy_task(countryId, slot, taskMode) === 1;
+    }
+    return this.exports.sim_apply_command(CommandOpcode.SetEnvoyTask, countryId, slot, taskMode) === 1;
+  }
+
+  setGovernmentCoalition(countryId: number, coalitionMask: number): boolean {
+    if (this.exports.sim_set_government_coalition) {
+      return this.exports.sim_set_government_coalition(countryId, coalitionMask & 0xff) === 1;
+    }
+    return (
+      this.exports.sim_apply_command(
+        CommandOpcode.SetGovernmentCoalition,
+        countryId,
+        coalitionMask & 0xff,
+        0,
+      ) === 1
+    );
   }
 
   dispatchCommand(cmd: SimCommand): void {
@@ -607,6 +679,15 @@ export class SimWasmBridge {
         arg1 = cmd.countryId;
         arg2 = cmd.wingId;
         break;
+      case CommandOpcode.SetEnvoyTask:
+        arg1 = cmd.countryId;
+        arg2 = cmd.slot;
+        val = cmd.taskMode;
+        break;
+      case CommandOpcode.SetGovernmentCoalition:
+        arg1 = cmd.countryId;
+        arg2 = cmd.coalitionMask & 0xff;
+        break;
     }
     this.exports.sim_apply_command(cmd.op, arg1, arg2, val);
   }
@@ -629,6 +710,11 @@ export class SimWasmBridge {
     raw.country.key = cMeta.key;
     raw.country.name = cMeta.name;
     raw.country.color = cMeta.color;
+    if (raw.country.envoys) {
+      for (const e of raw.country.envoys) {
+        e.targetName = e.targetCountryId >= 0 ? (countries[e.targetCountryId]?.name ?? null) : null;
+      }
+    }
     return raw;
   }
 
@@ -676,6 +762,7 @@ export class SimWasmBridge {
         role: l.role,
         igId: l.igId,
         ideologyId: l.ideologyId,
+        personalIdeologyId: l.personalIdeologyId,
         age: l.age,
         admin: l.admin,
         econ: l.econ,
@@ -683,6 +770,9 @@ export class SimWasmBridge {
         military: l.military,
         loyalty: l.loyalty,
         traitFlags: l.traitFlags,
+        traitId: l.traitId,
+        traitName: l.traitName,
+        traitEffect: l.traitEffect,
         assignedCountryId: l.assignedCountryId,
       };
     };
@@ -706,9 +796,16 @@ export class SimWasmBridge {
   }
 
   getDiplomacy(actorCountryId: number, targetCountryId = -1): DiplomacyView {
-    return JSON.parse(
+    const raw = JSON.parse(
       this.readJson(this.exports.sim_get_diplomacy_json(actorCountryId, targetCountryId)),
     ) as DiplomacyView;
+    if (raw.envoys) {
+      const countries = getBookmarkCountries(this.bookmark);
+      for (const e of raw.envoys) {
+        e.targetName = e.targetCountryId >= 0 ? (countries[e.targetCountryId]?.name ?? null) : null;
+      }
+    }
+    return raw;
   }
 
   getGoodDetail(countryId: number, goodId: number): GoodDetailView {

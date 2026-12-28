@@ -713,6 +713,138 @@ pub const IDEOLOGIES: [IdeologyDef; IDEOLOGY_COUNT] = [
 /// Default primary ideology ID for each of the 8 Interest Groups.
 pub const IG_DEFAULT_IDEOLOGY: [u8; IG_COUNT] = [0, 2, 3, 4, 1, 8, 7, 6];
 
+// ---- LEADER PERSONAL IDEOLOGIES (0..11, locked to UI `PERSONAL_IDEOLOGIES`) ----
+// 0=Technocrat, 1=Reformer, 2=Absolutist, 3=Radical, 4=Market Liberal, 5=Protectionist,
+// 6=Traditionalist, 7=Jingoist, 8=Pacifist, 9=Socialist, 10=Theocrat, 11=Agrarian Populist.
+
+pub const PERSONAL_IDEOLOGY_COUNT: usize = 12;
+
+/// Returns how strongly a leader's Personal Ideology (`0..11`) approves (`-1.0..+1.0`) of
+/// `law_val` in `category` (`0..15`). Returns `0.0` when neutral on this category.
+#[inline]
+pub fn personal_ideology_law_stance(pidg: usize, category: usize, law_val: u8) -> f32 {
+    match pidg {
+        // 0: Technocrat — backs Technocracy/Meritocracy, Public Schools, Industrial Research;
+        //    strongly OPPOSES Universal Suffrage / Democracy & Autocracy!
+        0 => match category {
+            0 => match law_val { 0 => -0.9, 2 | 3 => 0.85, 4 => -0.4, _ => 0.0 },
+            1 => match law_val { 3 | 4 => -1.0, 2 => 0.65, 0 => -0.5, _ => 0.15 },
+            2 => match law_val { 2 => 0.85, 3 => 0.35, 0 => -0.7, _ => 0.0 },
+            5 => match law_val { 3 => 1.0, 0 => -1.0, _ => 0.0 },
+            12 => match law_val { 3 => 1.0, 2 => 0.6, 0 => -0.9, _ => 0.0 },
+            15 => match law_val { 2 => 0.8, 0 => -0.6, _ => 0.0 },
+            _ => 0.0,
+        },
+        // 1: Reformer — backs Voting, Free Press, Labor Rights; opposes Serfdom & Censorship
+        1 => match category {
+            0 => match law_val { 2 | 4 => 0.7, 0 => -0.8, _ => 0.0 },
+            1 => match law_val { 3 | 4 => 0.95, 0 => -0.9, _ => 0.1 },
+            6 => match law_val { 3 | 4 => 0.9, 0 => -0.95, _ => 0.0 },
+            10 => match law_val { 3 => 1.0, 2 => 0.5, 0 => -1.0, _ => 0.0 },
+            11 => match law_val { 3 => 1.0, 2 => 0.5, 0 => -1.0, _ => 0.0 },
+            _ => 0.0,
+        },
+        // 2: Absolutist — backs Monarchy/Autocracy & Censorship; opposes Parliament/Voting
+        2 => match category {
+            0 => match law_val { 0 => 1.0, 1 => 0.4, 2 | 3 | 4 => -0.95, _ => 0.0 },
+            1 => match law_val { 0 => 1.0, 3 | 4 => -1.0, 2 => -0.5, _ => 0.0 },
+            10 => match law_val { 0 => 0.95, 3 => -0.95, _ => 0.0 },
+            _ => 0.0,
+        },
+        // 3: Radical — backs Republic, Universal Suffrage, Free Speech; opposes Monarchy & State Church
+        3 => match category {
+            0 => match law_val { 4 => 1.0, 0 | 1 => -1.0, _ => 0.0 },
+            1 => match law_val { 4 => 1.0, 3 => 0.65, 0 | 1 => -1.0, _ => 0.0 },
+            8 => match law_val { 3 => 1.0, 0 => -1.0, _ => 0.0 },
+            10 => match law_val { 3 => 1.0, 0 => -1.0, _ => 0.0 },
+            11 => match law_val { 3 => 0.9, 0 => -1.0, _ => 0.0 },
+            _ => 0.0,
+        },
+        // 4: Market Liberal — backs Free Trade, Laissez-Faire, Free Labor; opposes Mercantilism & Command
+        4 => match category {
+            2 => match law_val { 3 => 1.0, 1 => -0.7, 4 => -1.0, 0 => -0.6, _ => 0.0 },
+            3 => match law_val { 3 => 1.0, 2 => 0.4, 0 | 1 => -0.95, _ => 0.0 },
+            11 => match law_val { 3 => 0.85, 0 => -0.9, _ => 0.0 },
+            15 => match law_val { 2 | 3 => 0.6, 0 => -0.5, _ => 0.0 },
+            _ => 0.0,
+        },
+        // 5: Protectionist — backs Tariffs/Mercantilism & Interventionism; opposes Free Trade
+        5 => match category {
+            2 => match law_val { 1 | 2 => 0.9, 3 => -0.65, _ => 0.0 },
+            3 => match law_val { 1 => 1.0, 0 => 0.6, 3 => -1.0, _ => 0.0 },
+            15 => match law_val { 2 => 0.65, _ => 0.0 },
+            _ => 0.0,
+        },
+        // 6: Traditionalist — backs State Church, Hereditary Bureaucracy, Agrarianism; opposes Secularism/Socialism
+        6 => match category {
+            2 => match law_val { 0 => 0.9, 4 => -1.0, _ => 0.0 },
+            5 => match law_val { 0 => 1.0, 3 => -0.85, _ => 0.0 },
+            7 => match law_val { 0 => 0.9, 3 => -0.8, _ => 0.0 },
+            8 => match law_val { 0 => 1.0, 3 => -1.0, _ => 0.0 },
+            11 => match law_val { 0 => 0.7, 3 => -0.6, _ => 0.0 },
+            _ => 0.0,
+        },
+        // 7: Jingoist — backs Professional/Mass Army & Colonialism; opposes Small Militia/Pacifism
+        7 => match category {
+            9 => match law_val { 2 | 3 => 1.0, 0 => -1.0, _ => 0.0 },
+            13 => match law_val { 2 | 3 => 1.0, 0 => -0.95, _ => 0.0 },
+            0 => match law_val { 0 => 0.5, _ => 0.0 },
+            _ => 0.0,
+        },
+        // 8: Pacifist — backs Small Militia & Free Trade; opposes Conscription & Colonial Expansion
+        8 => match category {
+            9 => match law_val { 0 => 1.0, 3 => -1.0, 2 => -0.6, _ => 0.0 },
+            13 => match law_val { 0 => 1.0, 3 => -1.0, 2 => -0.7, _ => 0.0 },
+            3 => match law_val { 3 => 0.8, 0 => -0.6, _ => 0.0 },
+            _ => 0.0,
+        },
+        // 9: Socialist — backs Cooperative Economy, Welfare, Labor Laws; opposes Laissez-Faire & Monarchy
+        9 => match category {
+            0 => match law_val { 4 => 0.8, 0 => -1.0, _ => 0.0 },
+            2 => match law_val { 4 => 1.0, 3 => -1.0, 0 => -0.7, _ => 0.0 },
+            4 => match law_val { 4 => 0.95, 0 => -0.95, _ => 0.0 },
+            6 => match law_val { 4 => 1.0, 3 => 0.6, 0 | 1 => -1.0, _ => 0.0 },
+            14 => match law_val { 3 => 1.0, 0 => -0.95, _ => 0.0 },
+            _ => 0.0,
+        },
+        // 10: Theocrat — backs State Religion, Religious Schools, Censorship; opposes Separation
+        10 => match category {
+            8 => match law_val { 0 => 1.0, 1 => 0.3, 3 => -1.0, 2 => -0.6, _ => 0.0 },
+            12 => match law_val { 1 => 1.0, 3 => -1.0, _ => 0.0 },
+            10 => match law_val { 0 => 0.9, 3 => -0.9, _ => 0.0 },
+            _ => 0.0,
+        },
+        // 11: Agrarian Populist — backs Homesteading, Peasant Relief, Low Taxes; opposes Serfdom & Monopolies
+        11 => match category {
+            2 => match law_val { 0 => 0.6, 3 => -0.85, _ => 0.0 },
+            4 => match law_val { 1 => 0.7, 0 => -0.7, _ => 0.0 },
+            7 => match law_val { 3 => 1.0, 2 => 0.6, 0 => -1.0, _ => 0.0 },
+            11 => match law_val { 3 => 1.0, 0 => -1.0, _ => 0.0 },
+            14 => match law_val { 2 | 3 => 0.85, 0 => -0.6, _ => 0.0 },
+            _ => 0.0,
+        },
+        _ => 0.0,
+    }
+}
+
+/// Returns `(supports_laws, opposes_laws)` plain-English law chips for a Personal Ideology (`0..11`).
+pub fn personal_ideology_law_chips(pidg: usize) -> (&'static [&'static str], &'static [&'static str]) {
+    match pidg {
+        0 => (&["Technocracy", "Public Schools", "Industrial Research"], &["Universal Suffrage", "Autocracy"]),
+        1 => (&["Broad Suffrage", "Free Press", "Labor Rights"], &["Serfdom", "Press Censorship"]),
+        2 => (&["Autocracy", "Monarchy", "State Censorship"], &["Parliamentary Republic", "Universal Suffrage"]),
+        3 => (&["Republic", "Universal Suffrage", "Free Speech"], &["Absolutism", "State Church"]),
+        4 => (&["Free Trade", "Laissez-Faire", "Free Labor"], &["Mercantilism", "State-Directed Economy"]),
+        5 => (&["Protective Tariffs", "Mercantilism", "Interventionism"], &["Free Trade"]),
+        6 => (&["State Church", "Hereditary Bureaucracy", "Agrarianism"], &["Secular State", "State Socialism"]),
+        7 => (&["Mass Army", "Colonial Expansion", "Professional Corps"], &["Small Militia", "Anti-Colonialism"]),
+        8 => (&["Small Militia", "Free Trade", "Diplomacy"], &["Mass Conscription", "Colonial Expansion"]),
+        9 => (&["Cooperative Economy", "Social Welfare", "Labor Laws"], &["Laissez-Faire", "Absolutism"]),
+        10 => (&["State Religion", "Religious Schools", "Censorship"], &["Church Separation", "Secular Schools"]),
+        _ => (&["Homesteading", "Peasant Relief", "Low Taxes"], &["Serfdom", "Industrial Monopolies"]),
+    }
+}
+
 // ---- LAWS (7 categories) ----
 
 #[derive(Clone, Copy, Debug)]

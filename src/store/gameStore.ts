@@ -1071,6 +1071,29 @@ export function sendCommand(command: SimCommand) {
   }, 45);
 }
 
+export function setEnvoyTask(slot: number, taskMode: number) {
+  playDiplomaticChime();
+  const cid = state.playerCountryId;
+  post({ type: 'set_envoy_task', countryId: cid, slot, taskMode });
+  window.setTimeout(() => {
+    post({
+      type: 'requestDiplomacy',
+      actorCountryId: cid,
+      targetCountryId: state.diplomacyTargetId,
+    });
+  }, 25);
+}
+
+export function setGovernmentCoalition(coalitionMask: number) {
+  playBrassClick();
+  const cid = state.playerCountryId;
+  post({ type: 'set_government_coalition', countryId: cid, coalitionMask });
+  pushToast('Formed new government coalition');
+  window.setTimeout(() => {
+    post({ type: 'request_politics', countryId: cid });
+  }, 25);
+}
+
 export function batchSetBuildingPm(buildingId: number, pm: 0 | 1 | 2) {
   sendCommand({
     op: CommandOpcode.BatchSetBuildingPm,

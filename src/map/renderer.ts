@@ -42,7 +42,7 @@ import {
   parseWcmMesh,
   type TerrainPackData,
 } from './pickBuffer.ts';
-import { WebGLGlobe } from './webglGlobe.ts';
+import { WebGLGlobe, type WebGLRenderParams } from './webglGlobe.ts';
 import { resolveVerifiedRealCityCoord } from './realCityCoords.ts';
 
 interface PrecomputedArc {
@@ -300,6 +300,7 @@ export class GlobeRenderer {
   // Era & development context for Victoria 3 procedural cities
   private activeBookmark: BookmarkId = '1667';
   private lastStateDevelopment: Float32Array | null = null;
+  private lastDevSyncYear = -1;
   private techLevel = 0;
   private simYear = 1667;
   private atmosphereMode: AtmosphereMode = 'day';
@@ -307,6 +308,36 @@ export class GlobeRenderer {
   private targetAtmoPhase = 0;
   private lastEmittedZoomStage: 1 | 2 | 3 = 1;
   private lastMeasuredFps = 60;
+  private avgFrameMs = 16.6;
+  private readonly perfTelemetry = {
+    avgFrameMs: 16.6,
+    fps: 60,
+    shadowSkipped: 0,
+    shadowDrawn: 0,
+    drawCalls: 0,
+    forestInstances: 0,
+    cityInstances: 0,
+  };
+  private readonly glRenderParams: WebGLRenderParams = {
+    width: 1280,
+    height: 720,
+    dpr: 1,
+    lonDeg: 12,
+    latDeg: 49,
+    scale: 1,
+    zoomRatio: 1,
+    hoveredLocId: null,
+    selectedLocId: null,
+    hoveredStateId: null,
+    selectedStateId: null,
+    hoveredCountryId: -1,
+    mapStyle: 0,
+    tiltRad: 0,
+    yawRad: 0,
+    perspFocalPx: 2000,
+    animTimeSec: 0,
+    dayNightPhase: 0,
+  };
   private startTimeMs = performance.now();
 
   // Static Europe-cropped 2048×2048 Location picker
@@ -379,7 +410,7 @@ export class GlobeRenderer {
     }
     this.ctx = ctx;
     this.callbacks = options;
-    this.mapBaseUrl = (options.mapBaseUrl ?? '/maps').replace(/\/+$/, '');
+    this.mapBaseUrl = (options.mapBaseUrl ?? `${import.meta.env.BASE_URL ?? '/'}maps`).replace(/\/+$/, '');
     this.mode = options.initialMode ? normalizeMapMode(options.initialMode) : 'political';
     if (options.initialBookmark) {
       this.activeBookmark = options.initialBookmark;
@@ -604,6 +635,19 @@ export class GlobeRenderer {
       try {
         const isLake = (lon: number, lat: number): boolean =>
           this.riverRenderer ? this.riverRenderer.isInsideLake(lon, lat) : false;
+        const lookupStateId = (lon: number, lat: number): number => {
+          if (!this.picker) return -1;
+          const hit = this.picker.pickLonLat(lon, lat);
+          if (hit) return hit.stateId;
+          const eps = 0.08;
+          return (
+            this.picker.pickLonLat(lon + eps, lat)?.stateId ??
+            this.picker.pickLonLat(lon - eps, lat)?.stateId ??
+            this.picker.pickLonLat(lon, lat + eps)?.stateId ??
+            this.picker.pickLonLat(lon, lat - eps)?.stateId ??
+            -1
+          );
+        };
         this.glGlobe = new WebGLGlobe(
           this.glCanvas,
           egm,
@@ -611,6 +655,7 @@ export class GlobeRenderer {
           europeTerrain,
           worldTerrain,
           isLake,
+          lookupStateId,
         );
         this.glGlobe.resize(this.cssWidth, this.cssHeight, this.dpr);
         this.glGlobe.updateOwnershipBorders(
@@ -711,6 +756,7 @@ export class GlobeRenderer {
    */
   setBookmark(bookmark: BookmarkId): void {
     this.activeBookmark = bookmark;
+    this.lastDevSyncYear = -1;
     setActiveBookmarkCountries(bookmark);
     this.simYear = bookmark === '1836' ? 1836 : 1667;
     this.techLevel = bookmark === '1836' ? 2 : 0;
@@ -905,19 +951,28 @@ export class GlobeRenderer {
           this.cityRenderer?.setCapitals(this.capitalStateIds);
           this.armyRenderer?.setCapitals(this.capitalStateIds, this.owners);
           this.syncPoliticalFlags();
+          this.syncCityMeshes(false);
           this.curvedRealmLabels = buildCurvedRealmLabels(this.stateNodes, this.owners, this.graphEdges);
         }
       }
     }
 
+    // Annual development visual tier sync (eliminates weekly GDP-noise road/city VBO churn & GC spikes at Speed 5!)
     if (stateDevelopment && stateDevelopment.length > 0) {
-      this.lastStateDevelopment = stateDevelopment.slice();
-      this.cityRenderer?.setDevelopment(this.lastStateDevelopment, this.techLevel, this.simYear);
-      this.transportRenderer?.setDevelopment(this.lastStateDevelopment);
-      this.countrysideRenderer?.setDevelopment(this.lastStateDevelopment);
+      if (this.lastDevSyncYear < 0 || this.simYear !== this.lastDevSyncYear) {
+        this.lastDevSyncYear = this.simYear;
+        if (!this.lastStateDevelopment || this.lastStateDevelopment.length !== stateDevelopment.length) {
+          this.lastStateDevelopment = stateDevelopment.slice();
+        } else {
+          this.lastStateDevelopment.set(stateDevelopment);
+        }
+        this.cityRenderer?.setDevelopment(this.lastStateDevelopment, this.techLevel, this.simYear);
+        this.transportRenderer?.setDevelopment(this.lastStateDevelopment);
+        this.countrysideRenderer?.setDevelopment(this.lastStateDevelopment);
+        this.syncCityMeshes(false);
+        this.syncRoadMeshes(false);
+      }
     }
-    this.syncCityMeshes(false);
-    this.syncRoadMeshes(false);
 
     if (metrics && metrics.length >= n && n > 0) {
       if (this.metrics.length !== n) {
@@ -1565,7 +1620,10 @@ export class GlobeRenderer {
     }
     if (shouldDraw) {
       this.lastIdleDrawMs = now;
+      const t0 = performance.now();
       this.drawFrame((now - this.startTimeMs) / 1000);
+      const frameCostMs = performance.now() - t0;
+      this.avgFrameMs = this.avgFrameMs * 0.88 + frameCostMs * 0.12;
       this.sceneDirty = false;
       this.camera.markClean();
 
@@ -1587,6 +1645,21 @@ export class GlobeRenderer {
           zoomStage,
         });
       }
+
+      if (typeof window !== 'undefined') {
+        const pt = this.perfTelemetry;
+        pt.avgFrameMs = Number(this.avgFrameMs.toFixed(2));
+        pt.fps = this.lastMeasuredFps;
+        if (this.glGlobe) {
+          const st = this.glGlobe.getPerfStats();
+          pt.shadowSkipped = st.shadowSkipped;
+          pt.shadowDrawn = st.shadowDrawn;
+          pt.drawCalls = st.drawCalls;
+          pt.forestInstances = st.forestInstances;
+          pt.cityInstances = st.cityInstances;
+        }
+        (window as unknown as { __SA_PERF__?: typeof pt }).__SA_PERF__ = pt;
+      }
     }
 
     if (this.camera.isAnimating() || atmoMoving || hasArcs || hasLivingAnim) {
@@ -1600,7 +1673,7 @@ export class GlobeRenderer {
     const elevFactor = sampleTerrainElevFactorFromPack(this.europeTerrain, lon, lat);
     if (elevFactor <= 0) return 0;
     const tiltT = smoothstep(0.04, 0.48, this.camera.getTiltRad());
-    const reliefAmp = 0.0055 + tiltT * 0.0060;
+    const reliefAmp = 0.0036 + tiltT * 0.0040;
     return elevFactor * reliefAmp;
   }
 
@@ -1688,27 +1761,29 @@ export class GlobeRenderer {
     const hoveredCountryId =
       this.hoveredStateId !== null ? (this.owners[this.hoveredStateId] ?? -1) : -1;
 
-    // 1. WebGL2 Sphere Globe (global relief, European Float64 relief, 1,780 Locations, colored ribbons, diorama tilt & yaw)
-    this.glGlobe?.render({
-      width: w,
-      height: h,
-      dpr: this.dpr,
-      lonDeg: camLon,
-      latDeg: camLat,
-      scale: this.camera.getScale(),
-      zoomRatio,
-      hoveredLocId: this.hoveredLocId,
-      selectedLocId: this.selectedLocId,
-      hoveredStateId: this.hoveredStateId,
-      selectedStateId: this.selectedStateId,
-      hoveredCountryId,
-      mapStyle,
-      tiltRad,
-      yawRad,
-      perspFocalPx,
-      animTimeSec: timeSec,
-      dayNightPhase: this.currentAtmoPhase,
-    });
+    // 1. WebGL2 Sphere Globe (zero-alloc reusable params struct)
+    if (this.glGlobe) {
+      const rp = this.glRenderParams;
+      rp.width = w;
+      rp.height = h;
+      rp.dpr = this.dpr;
+      rp.lonDeg = camLon;
+      rp.latDeg = camLat;
+      rp.scale = this.camera.getScale();
+      rp.zoomRatio = zoomRatio;
+      rp.hoveredLocId = this.hoveredLocId;
+      rp.selectedLocId = this.selectedLocId;
+      rp.hoveredStateId = this.hoveredStateId;
+      rp.selectedStateId = this.selectedStateId;
+      rp.hoveredCountryId = hoveredCountryId;
+      rp.mapStyle = mapStyle;
+      rp.tiltRad = tiltRad;
+      rp.yawRad = yawRad;
+      rp.perspFocalPx = perspFocalPx;
+      rp.animTimeSec = timeSec;
+      rp.dayNightPhase = this.currentAtmoPhase;
+      this.glGlobe.render(rp);
+    }
 
     // 2. Transparent Living World Canvas 2D Overlay
     const ctx = this.ctx;

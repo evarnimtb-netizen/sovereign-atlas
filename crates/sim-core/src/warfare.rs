@@ -2,12 +2,182 @@
 //! diplomatic actions, and Victoria 3-style escalating Diplomatic Plays.
 //! 100% universal, zero hardcoded country scripts.
 
+use std::cell::RefCell;
+
 use crate::catalog::{BLD_BARRACKS, GOOD_ARMS, GOOD_GRAIN, GOOD_GUNPOWDER, GOOD_STEEL};
-use crate::leaders::cabinet_bonuses;
+use crate::leaders::{cabinet_bonuses, compute_all_cabinet_bonuses};
 use crate::state::{
     Agreement, AgreementKind, ChronicleEntry, DiplomaticPlay, EdgeKind, Notification, SimState,
-    Theater, War, CHRONICLE_CAP,
+    Theater, War, CHRONICLE_CAP, MAX_ENVOYS,
 };
+
+struct WarfareScratch {
+    barracks: Vec<f32>,
+    pop: Vec<f32>,
+    officers: Vec<f32>,
+    soldiers: Vec<f32>,
+    cab_bonuses: Vec<[f32; 4]>,
+    supply_cache: Vec<f32>,
+    auto_peace: Vec<(u32, u16)>,
+    // Zero-allocation scratch buffers for automated envoys (scales to 220+ countries)
+    bit_stride: usize,
+    neighbor_bits: Vec<u64>,
+    ally_bits: Vec<u64>,
+    trade_bits: Vec<u64>,
+    gp_flags: Vec<u8>,
+    state_counts: Vec<u16>,
+    gp_scores: Vec<(f32, usize)>,
+}
+
+impl WarfareScratch {
+    const fn new() -> Self {
+        Self {
+            barracks: Vec::new(),
+            pop: Vec::new(),
+            officers: Vec::new(),
+            soldiers: Vec::new(),
+            cab_bonuses: Vec::new(),
+            supply_cache: Vec::new(),
+            auto_peace: Vec::new(),
+            bit_stride: 0,
+            neighbor_bits: Vec::new(),
+            ally_bits: Vec::new(),
+            trade_bits: Vec::new(),
+            gp_flags: Vec::new(),
+            state_counts: Vec::new(),
+            gp_scores: Vec::new(),
+        }
+    }
+
+    fn prepare(&mut self, nc: usize) {
+        if self.barracks.len() != nc {
+            self.barracks.resize(nc, 0.0);
+            self.pop.resize(nc, 0.0);
+            self.officers.resize(nc, 0.0);
+            self.soldiers.resize(nc, 0.0);
+            self.cab_bonuses.resize(nc, [1.0; 4]);
+            self.supply_cache.resize(nc, 0.5);
+        }
+        self.barracks.fill(0.0);
+        self.pop.fill(0.0);
+        self.officers.fill(0.0);
+        self.soldiers.fill(0.0);
+        self.auto_peace.clear();
+    }
+
+    fn prepare_envoy_tables(&mut self, state: &SimState) {
+        let nc = state.n_countries;
+        let stride = (nc + 63) / 64;
+        let total_words = nc * stride;
+        self.bit_stride = stride;
+        if self.neighbor_bits.len() != total_words {
+            self.neighbor_bits.resize(total_words, 0);
+            self.ally_bits.resize(total_words, 0);
+            self.trade_bits.resize(total_words, 0);
+        }
+        if self.gp_flags.len() != nc {
+            self.gp_flags.resize(nc, 0);
+            self.state_counts.resize(nc, 0);
+        }
+        self.neighbor_bits.fill(0);
+        self.ally_bits.fill(0);
+        self.trade_bits.fill(0);
+        self.gp_flags.fill(0);
+        self.state_counts.fill(0);
+        self.gp_scores.clear();
+
+        let ns = state.n_states;
+        for s in 0..ns {
+            let ow = state.state_owner[s];
+            if ow >= 0 && (ow as usize) < nc {
+                self.state_counts[ow as usize] = self.state_counts[ow as usize].saturating_add(1);
+            }
+        }
+
+        // Country land/river/strait neighbor adjacency from graph edges
+        for e in &state.edges {
+            if e.kind == EdgeKind::Sea {
+                continue;
+            }
+            let f = e.from as usize;
+            let t = e.to as usize;
+            if f < ns && t < ns {
+                let oa = state.state_owner[f];
+                let ob = state.state_owner[t];
+                if oa >= 0 && ob >= 0 && oa != ob && (oa as usize) < nc && (ob as usize) < nc {
+                    let a = oa as usize;
+                    let b = ob as usize;
+                    self.neighbor_bits[a * stride + (b >> 6)] |= 1u64 << (b & 63);
+                    self.neighbor_bits[b * stride + (a >> 6)] |= 1u64 << (a & 63);
+                }
+            }
+        }
+
+        // Allies & trade pacts from active agreements
+        for ag in &state.agreements {
+            if !ag.active {
+                continue;
+            }
+            let a = ag.country_a as usize;
+            let b = ag.country_b as usize;
+            if a >= nc || b >= nc || a == b {
+                continue;
+            }
+            match ag.kind {
+                AgreementKind::Alliance | AgreementKind::DefensivePact | AgreementKind::CustomsUnion => {
+                    self.ally_bits[a * stride + (b >> 6)] |= 1u64 << (b & 63);
+                    self.ally_bits[b * stride + (a >> 6)] |= 1u64 << (a & 63);
+                    if ag.kind == AgreementKind::CustomsUnion {
+                        self.trade_bits[a * stride + (b >> 6)] |= 1u64 << (b & 63);
+                        self.trade_bits[b * stride + (a >> 6)] |= 1u64 << (a & 63);
+                    }
+                }
+                AgreementKind::TradePact => {
+                    self.trade_bits[a * stride + (b >> 6)] |= 1u64 << (b & 63);
+                    self.trade_bits[b * stride + (a >> 6)] |= 1u64 << (a & 63);
+                }
+                AgreementKind::Embargo => {}
+            }
+        }
+
+        // Active trade route partners
+        for r in &state.trade_routes {
+            if !r.active || r.embargoed {
+                continue;
+            }
+            let a = r.from_country as usize;
+            let b = r.to_country as usize;
+            if a < nc && b < nc && a != b {
+                self.trade_bits[a * stride + (b >> 6)] |= 1u64 << (b & 63);
+                self.trade_bits[b * stride + (a >> 6)] |= 1u64 << (a & 63);
+            }
+        }
+
+        // Top-6 Great Powers by composite prestige + GDP score
+        for c in 0..nc {
+            if self.state_counts[c] == 0 {
+                continue;
+            }
+            let score = state.country_prestige[c] + state.country_gdp[c] * 0.004;
+            self.gp_scores.push((score, c));
+        }
+        self.gp_scores
+            .sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        let gp_n = self.gp_scores.len().min(6);
+        for i in 0..gp_n {
+            self.gp_flags[self.gp_scores[i].1] = 1;
+        }
+    }
+
+    #[inline]
+    fn has_bit(bits: &[u64], stride: usize, a: usize, b: usize) -> bool {
+        (bits[a * stride + (b >> 6)] & (1u64 << (b & 63))) != 0
+    }
+}
+
+thread_local! {
+    static WARFARE_SCRATCH: RefCell<WarfareScratch> = const { RefCell::new(WarfareScratch::new()) };
+}
 
 // War Goal kinds
 pub const GOAL_HUMILIATE: u8 = 0;
@@ -602,8 +772,13 @@ pub fn military_factors(state: &SimState, country_id: usize) -> (f32, f32, f32) 
     let cab = cabinet_bonuses(state, country_id);
     let mil_skill = cab[3].clamp(0.6, 1.6);
     let pay_mult = (0.55 + 0.45 * qual_scale) * (0.78 + 0.22 * mil_scale.clamp(0.5, 1.5));
-    let troop_quality = (tech_q * (0.72 + 0.38 * lit + officer_ratio * 0.9) * mil_skill * pay_mult)
-        .clamp(0.35, 3.8);
+    let mon_q = if state.has_any_monument {
+        1.0 + state.country_monument_mil_quality_pct[country_id]
+    } else {
+        1.0
+    };
+    let troop_quality = (tech_q * (0.72 + 0.38 * lit + officer_ratio * 0.9) * mil_skill * pay_mult * mon_q)
+        .clamp(0.35, 4.5);
 
     // 3. Supply & Logistics: strictly decoupled from soldier pay — depends ONLY on Arms/Grain/Gunpowder/Steel market
     //    production, national market access, and dedicated logistics allocation (`sup_scale`).
@@ -903,107 +1078,549 @@ pub fn river_crossing_attacker_mult(
     }
 }
 
-/// Advances all active Diplomatic Plays, wars, and strategic theaters.
-pub fn tick_warfare_week(state: &mut SimState) {
-    tick_diplomatic_plays_week(state);
+/// Computes supply & logistics factor for `country_id` directly in O(1) without scanning states.
+#[inline]
+fn supply_health_fast(state: &SimState, country_id: usize) -> f32 {
+    let sup_scale = state.country_mil_supply[country_id].clamp(0.4, 2.0);
+    let arms_i = SimState::mkt_idx(country_id, GOOD_ARMS);
+    let arms_s = state.mkt_supply[arms_i];
+    let arms_d = state.mkt_demand[arms_i].max(1.0);
+    let arms_stock = state.mkt_stockpile[arms_i];
+    let arms_ratio = ((arms_s + arms_stock * 0.15) / arms_d).clamp(0.15, 1.2);
 
-    for c in 0..state.n_countries {
-        state.country_military_power[c] = compute_military_power(state, c);
+    let grain_i = SimState::mkt_idx(country_id, GOOD_GRAIN);
+    let grain_s = state.mkt_supply[grain_i];
+    let grain_d = state.mkt_demand[grain_i].max(1.0);
+    let grain_stock = state.mkt_stockpile[grain_i];
+    let grain_ratio = ((grain_s + grain_stock * 0.08) / grain_d).clamp(0.25, 1.1);
+
+    let gp_s = state.mkt_supply[SimState::mkt_idx(country_id, GOOD_GUNPOWDER)];
+    let steel_i = SimState::mkt_idx(country_id, GOOD_STEEL);
+    let steel_s = state.mkt_supply[steel_i];
+    let steel_stock = state.mkt_stockpile[steel_i];
+    let ordnance_bonus = if steel_s + steel_stock + gp_s > 15.0 { 1.06 } else { 0.92 };
+
+    let access = state.country_avg_access[country_id].clamp(0.2, 1.0);
+    ((arms_ratio * 0.44 + grain_ratio * 0.28 + access * 0.28)
+        * ordnance_bonus
+        * (0.52 + 0.48 * sup_scale))
+        .clamp(0.15, 1.35)
+}
+
+/// Advances all active Diplomatic Plays, wars, and strategic theaters in O(n_states + n_countries + leaders).
+pub fn tick_warfare_week(state: &mut SimState) {
+    if !state.diplomatic_plays.is_empty() {
+        tick_diplomatic_plays_week(state);
     }
 
-    let mut auto_peace: Vec<(u32, u16)> = Vec::new();
-    let t_len = state.theaters.len();
+    let nc = state.n_countries;
+    let ns = state.n_states;
+    if nc == 0 {
+        return;
+    }
 
-    for i in 0..t_len {
-        if !state.theaters[i].active {
+    WARFARE_SCRATCH.with(|cell| {
+        let mut sc = cell.borrow_mut();
+        sc.prepare(nc);
+
+        // Single O(ns) pass for barracks, pop, officers, soldiers (replaces O(nc * ns)).
+        for s in 0..ns {
+            let owner = state.state_owner[s];
+            if owner < 0 || owner as usize >= nc {
+                continue;
+            }
+            let c = owner as usize;
+            sc.barracks[c] += state.bld_level[SimState::bld_idx(s, BLD_BARRACKS)];
+            sc.pop[c] += state.state_pop_total[s];
+            sc.officers[c] += state.pop_count[SimState::pop_idx(s, 4)];
+            sc.soldiers[c] += state.pop_count[SimState::pop_idx(s, 10)];
+        }
+
+        // Single O(leaders) pass for cabinet multipliers (replaces O(nc * 5 * leaders)).
+        compute_all_cabinet_bonuses(state, &mut sc.cab_bonuses);
+
+        for c in 0..nc {
+            let mp_scale = state.country_mil_manpower[c].clamp(0.4, 2.0);
+            let qual_scale = state.country_mil_quality[c].clamp(0.4, 2.0);
+            let mil_scale = state.country_military_scale[c].clamp(0.3, 1.8);
+
+            let pop_term = (sc.pop[c] / 450_000.0).sqrt().clamp(0.5, 14.0);
+            let manpower_size = ((10.0 + sc.barracks[c] * 8.0 + pop_term * 5.0) * mp_scale).max(4.0);
+
+            let tech_q = 1.0 + state.country_tech_level[c] as f32 * 0.22;
+            let lit = state.country_literacy[c].clamp(0.05, 1.0);
+            let officer_ratio = (sc.officers[c] / (sc.soldiers[c] + 100.0)).clamp(0.02, 0.25);
+            let mil_skill = sc.cab_bonuses[c][3].clamp(0.6, 1.6);
+            let pay_mult = (0.55 + 0.45 * qual_scale) * (0.78 + 0.22 * mil_scale.clamp(0.5, 1.5));
+            let mon_q = if state.has_any_monument {
+                1.0 + state.country_monument_mil_quality_pct[c]
+            } else {
+                1.0
+            };
+            let troop_quality = (tech_q * (0.72 + 0.38 * lit + officer_ratio * 0.9) * mil_skill * pay_mult * mon_q)
+                .clamp(0.35, 4.5);
+
+            state.country_military_power[c] = (manpower_size * troop_quality).max(5.0);
+        }
+
+        let t_len = state.theaters.len();
+        for i in 0..t_len {
+            if !state.theaters[i].active {
+                continue;
+            }
+            let a = state.theaters[i].attacker_id as usize;
+            let d = state.theaters[i].defender_id as usize;
+            if a >= nc || d >= nc {
+                continue;
+            }
+
+            let mut sup_a = supply_health_fast(state, a).clamp(0.10, 1.15);
+            let mut sup_d = supply_health_fast(state, d).clamp(0.10, 1.15);
+
+            if state.theaters[i].attacker_posture == POSTURE_RAID_BLOCKADE {
+                sup_d *= 0.80;
+            }
+            if state.theaters[i].defender_posture == POSTURE_RAID_BLOCKADE {
+                sup_a *= 0.80;
+            }
+
+            let posture_mult_a = match state.theaters[i].attacker_posture {
+                POSTURE_ADVANCE => 1.15,
+                POSTURE_RAID_BLOCKADE => 0.90,
+                _ => 1.0,
+            };
+            let posture_mult_d = match state.theaters[i].defender_posture {
+                POSTURE_ADVANCE => 1.12,
+                POSTURE_RAID_BLOCKADE => 0.90,
+                _ => 1.05,
+            };
+
+            let focus = state.theaters[i].focus_state_id as usize;
+            let river_mult = if state.theaters[i].attacker_posture == POSTURE_ADVANCE && focus < ns {
+                river_crossing_attacker_mult(state, focus, state.theaters[i].attacker_id)
+            } else {
+                1.0
+            };
+
+            let def_mon_mult = if state.has_any_monument {
+                let local_def = if focus < ns { state.state_monuments[focus].defense_pct } else { 0.0 };
+                1.0 + local_def + 0.35 * state.country_monument_defense_pct[d]
+            } else {
+                1.0
+            };
+            let str_a = state.country_military_power[a] * sup_a * posture_mult_a * river_mult;
+            let str_d = state.country_military_power[d] * sup_d * posture_mult_d * def_mon_mult;
+
+            state.mkt_stockpile[SimState::mkt_idx(a, GOOD_ARMS)] =
+                (state.mkt_stockpile[SimState::mkt_idx(a, GOOD_ARMS)] - 1.5).max(0.0);
+            state.mkt_stockpile[SimState::mkt_idx(d, GOOD_ARMS)] =
+                (state.mkt_stockpile[SimState::mkt_idx(d, GOOD_ARMS)] - 1.5).max(0.0);
+
+            let ratio = (str_a - str_d) / (str_a + str_d).max(1.0);
+            let swing = ratio * 6.5;
+
+            let th = &mut state.theaters[i];
+            th.attacker_supply = sup_a.clamp(0.0, 1.0);
+            th.defender_supply = sup_d.clamp(0.0, 1.0);
+            th.attacker_strength = str_a;
+            th.defender_strength = str_d;
+            th.front_progress = (th.front_progress + swing).clamp(-100.0, 100.0);
+
+            let cas_a = (str_d * 18.0 / sup_a.max(0.3)).clamp(20.0, 3500.0);
+            let cas_b = (str_a * 18.0 / sup_d.max(0.3)).clamp(20.0, 3500.0);
+            th.casualties_a += cas_a;
+            th.casualties_b += cas_b;
+
+            let focus = th.focus_state_id as usize;
+            if focus < ns {
+                state.state_devastation[focus] = (state.state_devastation[focus] + 0.02).min(1.0);
+            }
+
+            let wid = th.war_id;
+            let prog = th.front_progress;
+            if let Some(w) = state.wars.iter_mut().find(|w| w.id == wid && w.active) {
+                let drain_a = 0.65
+                    + (if prog < 0.0 { -prog * 0.04 } else { 0.0 })
+                    + (if sup_a < 0.5 { 1.2 } else { 0.0 });
+                let drain_b = 0.65
+                    + (if prog > 0.0 { prog * 0.04 } else { 0.0 })
+                    + (if sup_d < 0.5 { 1.2 } else { 0.0 });
+                w.war_support_a = (w.war_support_a - drain_a).clamp(0.0, 100.0);
+                w.war_support_b = (w.war_support_b - drain_b).clamp(0.0, 100.0);
+                if w.war_support_a <= 0.0 {
+                    sc.auto_peace.push((wid, w.defender_id));
+                } else if w.war_support_b <= 0.0 {
+                    sc.auto_peace.push((wid, w.attacker_id));
+                }
+            }
+        }
+
+        for idx in 0..sc.auto_peace.len() {
+            let (wid, winner_id) = sc.auto_peace[idx];
+            offer_peace(state, wid, winner_id, false);
+        }
+    });
+
+    tick_envoys_week(state);
+}
+
+// =============================================================================
+// Automated Diplomacy: 3+ Envoys per Country (Zero Mana, Auto-Targeting & Rotation)
+// Task Modes (0..=6):
+//   0 = Manual (Idle)
+//   1 = Improve with Neighbors
+//   2 = Improve with Allies & Subjects
+//   3 = Improve with Great Powers
+//   4 = Calm Outraged / Threatened Realms
+//   5 = Undermine Rivals
+//   6 = Promote Trade Partners
+// =============================================================================
+
+/// Number of unlocked envoy slots for `country_id` (3 default; 4th unlocked for Great Powers or Era >= 2).
+#[inline]
+pub fn active_envoy_count(state: &SimState, country_id: usize) -> usize {
+    if country_id >= state.n_countries {
+        return 3;
+    }
+    if state.country_tech_level[country_id] >= 2 || state.country_prestige[country_id] >= 55.0 {
+        return MAX_ENVOYS;
+    }
+    // Check if country is in top-5 composite prestige/GDP
+    let my_score = state.country_prestige[country_id] + state.country_gdp[country_id] * 0.004;
+    let mut higher = 0usize;
+    for other in 0..state.n_countries {
+        if other == country_id {
             continue;
         }
-        let a = state.theaters[i].attacker_id as usize;
-        let d = state.theaters[i].defender_id as usize;
-        if a >= state.n_countries || d >= state.n_countries {
+        let sc = state.country_prestige[other] + state.country_gdp[other] * 0.004;
+        if sc > my_score {
+            higher += 1;
+            if higher >= 5 {
+                return 3;
+            }
+        }
+    }
+    MAX_ENVOYS
+}
+
+#[inline]
+fn envoy_monthly_rate(diplo_bonus: f32, task_mode: u8) -> f32 {
+    let skill_adj = ((diplo_bonus - 0.75) * 1.45).clamp(0.0, 1.35);
+    if task_mode == 5 {
+        -(1.55 + skill_adj * 0.70).clamp(1.5, 2.5)
+    } else {
+        (1.65 + skill_adj).clamp(1.5, 3.0)
+    }
+}
+
+fn envoy_target_valid(
+    state: &SimState,
+    sc: &WarfareScratch,
+    c: usize,
+    other: usize,
+    task_mode: u8,
+) -> bool {
+    let nc = state.n_countries;
+    if other >= nc || other == c || sc.state_counts[other] == 0 {
+        return false;
+    }
+    if are_countries_at_war(state, c as u16, other as u16) {
+        return false;
+    }
+    let rel = get_relation(state, c, other);
+    if task_mode == 5 {
+        if rel <= -75.0 {
+            return false;
+        }
+        if WarfareScratch::has_bit(&sc.ally_bits, sc.bit_stride, c, other) {
+            return false;
+        }
+        true
+    } else {
+        if rel >= 75.0 {
+            return false;
+        }
+        match task_mode {
+            1 => WarfareScratch::has_bit(&sc.neighbor_bits, sc.bit_stride, c, other),
+            2 => {
+                WarfareScratch::has_bit(&sc.ally_bits, sc.bit_stride, c, other)
+                    || WarfareScratch::has_bit(&sc.trade_bits, sc.bit_stride, c, other)
+                    || rel >= 15.0
+            }
+            3 => sc.gp_flags[other] != 0,
+            4 => rel < 30.0,
+            6 => {
+                WarfareScratch::has_bit(&sc.trade_bits, sc.bit_stride, c, other)
+                    || (!is_rival(state, c, other) && state.country_gdp[other] > 10.0)
+            }
+            _ => false,
+        }
+    }
+}
+
+fn pick_best_envoy_target(
+    state: &SimState,
+    sc: &WarfareScratch,
+    c: usize,
+    task_mode: u8,
+    used: &[i16; MAX_ENVOYS],
+) -> i16 {
+    let nc = state.n_countries;
+    let mut best_id: i16 = -1;
+    let mut best_score = f32::NEG_INFINITY;
+
+    for other in 0..nc {
+        if other == c || sc.state_counts[other] == 0 {
             continue;
         }
-
-        let mut sup_a = supply_health(state, a).clamp(0.10, 1.15);
-        let mut sup_d = supply_health(state, d).clamp(0.10, 1.15);
-
-        if state.theaters[i].attacker_posture == POSTURE_RAID_BLOCKADE {
-            sup_d *= 0.80;
+        let oid = other as i16;
+        if used[0] == oid || used[1] == oid || used[2] == oid || used[3] == oid {
+            continue;
         }
-        if state.theaters[i].defender_posture == POSTURE_RAID_BLOCKADE {
-            sup_a *= 0.80;
+        if are_countries_at_war(state, c as u16, other as u16) {
+            continue;
         }
+        let rel = get_relation(state, c, other);
+        let is_nb = WarfareScratch::has_bit(&sc.neighbor_bits, sc.bit_stride, c, other);
+        let is_ally = WarfareScratch::has_bit(&sc.ally_bits, sc.bit_stride, c, other);
+        let is_trade = WarfareScratch::has_bit(&sc.trade_bits, sc.bit_stride, c, other);
+        let is_gp = sc.gp_flags[other] != 0;
+        let rival = is_rival(state, c, other);
+        let gdp_w = (state.country_gdp[other] * 0.0005).clamp(0.0, 25.0);
 
-        let posture_mult_a = match state.theaters[i].attacker_posture {
-            POSTURE_ADVANCE => 1.15,
-            POSTURE_RAID_BLOCKADE => 0.90,
-            _ => 1.0,
+        let score = match task_mode {
+            1 => {
+                if !is_nb || rel >= 75.0 {
+                    continue;
+                }
+                (75.0 - rel) + gdp_w + if rival { -15.0 } else { 10.0 }
+            }
+            2 => {
+                if rel >= 75.0 || rival {
+                    continue;
+                }
+                if is_ally {
+                    140.0 + (75.0 - rel)
+                } else if is_trade || rel >= 15.0 {
+                    60.0 + (75.0 - rel)
+                } else {
+                    continue;
+                }
+            }
+            3 => {
+                if !is_gp || rel >= 75.0 {
+                    continue;
+                }
+                (75.0 - rel) + state.country_prestige[other] * 0.35 + gdp_w
+            }
+            4 => {
+                if rel >= 50.0 {
+                    continue;
+                }
+                let urgency = if rel < 0.0 { 120.0 - rel * 2.0 } else { 60.0 - rel };
+                urgency + if is_nb { 35.0 } else { 0.0 } + if is_gp { 20.0 } else { 0.0 }
+            }
+            5 => {
+                if rel <= -75.0 || is_ally {
+                    continue;
+                }
+                let base = if rival {
+                    160.0
+                } else if is_nb && rel < 15.0 {
+                    70.0
+                } else if rel < 0.0 {
+                    40.0
+                } else {
+                    10.0
+                };
+                base + (rel + 75.0) * 0.35 + gdp_w
+            }
+            6 => {
+                if rel >= 75.0 || rival {
+                    continue;
+                }
+                let base = if is_trade { 130.0 } else { 30.0 };
+                base + (75.0 - rel) * 0.6 + gdp_w * 2.0
+            }
+            _ => continue,
         };
-        let posture_mult_d = match state.theaters[i].defender_posture {
-            POSTURE_ADVANCE => 1.12,
-            POSTURE_RAID_BLOCKADE => 0.90,
-            _ => 1.05,
-        };
 
-        let focus = state.theaters[i].focus_state_id as usize;
-        let river_mult = if state.theaters[i].attacker_posture == POSTURE_ADVANCE
-            && focus < state.n_states
-        {
-            river_crossing_attacker_mult(state, focus, state.theaters[i].attacker_id)
-        } else {
-            1.0
-        };
-
-        let str_a = state.country_military_power[a] * sup_a * posture_mult_a * river_mult;
-        let str_d = state.country_military_power[d] * sup_d * posture_mult_d;
-
-        state.mkt_stockpile[SimState::mkt_idx(a, GOOD_ARMS)] =
-            (state.mkt_stockpile[SimState::mkt_idx(a, GOOD_ARMS)] - 1.5).max(0.0);
-        state.mkt_stockpile[SimState::mkt_idx(d, GOOD_ARMS)] =
-            (state.mkt_stockpile[SimState::mkt_idx(d, GOOD_ARMS)] - 1.5).max(0.0);
-
-        let ratio = (str_a - str_d) / (str_a + str_d).max(1.0);
-        let swing = ratio * 6.5;
-
-        let th = &mut state.theaters[i];
-        th.attacker_supply = sup_a.clamp(0.0, 1.0);
-        th.defender_supply = sup_d.clamp(0.0, 1.0);
-        th.attacker_strength = str_a;
-        th.defender_strength = str_d;
-        th.front_progress = (th.front_progress + swing).clamp(-100.0, 100.0);
-
-        let cas_a = (str_d * 18.0 / sup_a.max(0.3)).clamp(20.0, 3500.0);
-        let cas_b = (str_a * 18.0 / sup_d.max(0.3)).clamp(20.0, 3500.0);
-        th.casualties_a += cas_a;
-        th.casualties_b += cas_b;
-
-        let focus = th.focus_state_id as usize;
-        if focus < state.n_states {
-            state.state_devastation[focus] = (state.state_devastation[focus] + 0.02).min(1.0);
+        if score > best_score {
+            best_score = score;
+            best_id = oid;
         }
+    }
 
-        let wid = th.war_id;
-        let prog = th.front_progress;
-        if let Some(w) = state.wars.iter_mut().find(|w| w.id == wid && w.active) {
-            let drain_a = 0.65
-                + (if prog < 0.0 { -prog * 0.04 } else { 0.0 })
-                + (if sup_a < 0.5 { 1.2 } else { 0.0 });
-            let drain_b = 0.65
-                + (if prog > 0.0 { prog * 0.04 } else { 0.0 })
-                + (if sup_d < 0.5 { 1.2 } else { 0.0 });
-            w.war_support_a = (w.war_support_a - drain_a).clamp(0.0, 100.0);
-            w.war_support_b = (w.war_support_b - drain_b).clamp(0.0, 100.0);
-            if w.war_support_a <= 0.0 {
-                auto_peace.push((wid, w.defender_id));
-            } else if w.war_support_b <= 0.0 {
-                auto_peace.push((wid, w.attacker_id));
+    // Gentle fallback for mode 1 (island nation with 0 land borders): pick closest friendly/neutral trade partner
+    if best_id < 0 && task_mode == 1 {
+        for other in 0..nc {
+            if other == c || sc.state_counts[other] == 0 {
+                continue;
+            }
+            let oid = other as i16;
+            if used[0] == oid || used[1] == oid || used[2] == oid || used[3] == oid {
+                continue;
+            }
+            if are_countries_at_war(state, c as u16, other as u16) {
+                continue;
+            }
+            let rel = get_relation(state, c, other);
+            if rel >= 75.0 {
+                continue;
+            }
+            let score = (75.0 - rel) + (state.country_gdp[other] * 0.0005).clamp(0.0, 20.0);
+            if score > best_score {
+                best_score = score;
+                best_id = oid;
             }
         }
     }
 
-    for (wid, winner_id) in auto_peace {
-        offer_peace(state, wid, winner_id, false);
+    best_id
+}
+
+fn assign_country_envoys(state: &mut SimState, sc: &WarfareScratch, c: usize, apply_tick: bool) {
+    let unlocked = active_envoy_count(state, c);
+    let diplo_bonus = sc.cab_bonuses[c][2];
+    let mut used = [-1i16; MAX_ENVOYS];
+
+    // Reserve sticky valid targets first so sibling slots don't steal them
+    for slot in 0..unlocked {
+        let mode = state.envoy_tasks[c][slot];
+        if mode == 0 || mode > 6 {
+            state.envoy_targets[c][slot] = -1;
+            state.envoy_monthly_delta[c][slot] = 0.0;
+            continue;
+        }
+        let cur = state.envoy_targets[c][slot];
+        if cur >= 0
+            && envoy_target_valid(state, sc, c, cur as usize, mode)
+            && used[0] != cur
+            && used[1] != cur
+            && used[2] != cur
+            && used[3] != cur
+        {
+            used[slot] = cur;
+        } else {
+            state.envoy_targets[c][slot] = -1;
+        }
     }
+
+    // Clear locked slots beyond unlocked count
+    for slot in unlocked..MAX_ENVOYS {
+        state.envoy_targets[c][slot] = -1;
+        state.envoy_monthly_delta[c][slot] = 0.0;
+    }
+
+    // Fill unassigned active slots and optionally apply weekly relation shift
+    for slot in 0..unlocked {
+        let mode = state.envoy_tasks[c][slot];
+        if mode == 0 || mode > 6 {
+            continue;
+        }
+        let mut target = state.envoy_targets[c][slot];
+        if target < 0 {
+            target = pick_best_envoy_target(state, sc, c, mode, &used);
+            state.envoy_targets[c][slot] = target;
+            used[slot] = target;
+        }
+        if target >= 0 && (target as usize) < state.n_countries {
+            let monthly = envoy_monthly_rate(diplo_bonus, mode);
+            state.envoy_monthly_delta[c][slot] = monthly;
+            if apply_tick {
+                let t = target as usize;
+                let weekly = monthly * 0.25;
+                let cur_rel = get_relation(state, c, t);
+                let next_rel = if monthly >= 0.0 {
+                    (cur_rel + weekly).min(75.0)
+                } else {
+                    (cur_rel + weekly).max(-75.0)
+                };
+                if (next_rel - cur_rel).abs() > 1e-5 {
+                    modify_relation(state, c, t, next_rel - cur_rel);
+                }
+            }
+        } else {
+            state.envoy_monthly_delta[c][slot] = 0.0;
+        }
+    }
+}
+
+/// Assigns an envoy's automated task mode (`0..=6`) and immediately picks its target for instant UI feedback.
+pub fn set_envoy_task(state: &mut SimState, country_id: usize, slot: usize, task_mode: u8) -> bool {
+    if country_id >= state.n_countries || slot >= MAX_ENVOYS || task_mode > 6 {
+        return false;
+    }
+    if slot >= active_envoy_count(state, country_id) {
+        return false;
+    }
+    if state.envoy_tasks.len() != state.n_countries {
+        state.envoy_tasks.resize(state.n_countries, [0; MAX_ENVOYS]);
+        state.envoy_targets.resize(state.n_countries, [-1; MAX_ENVOYS]);
+        state.envoy_monthly_delta.resize(state.n_countries, [0.0; MAX_ENVOYS]);
+    }
+    state.envoy_tasks[country_id][slot] = task_mode;
+    state.envoy_targets[country_id][slot] = -1;
+    state.envoy_monthly_delta[country_id][slot] = 0.0;
+
+    if task_mode > 0 {
+        WARFARE_SCRATCH.with(|cell| {
+            let mut sc = cell.borrow_mut();
+            sc.prepare(state.n_countries);
+            compute_all_cabinet_bonuses(state, &mut sc.cab_bonuses);
+            sc.prepare_envoy_tables(state);
+            assign_country_envoys(state, &sc, country_id, false);
+        });
+    }
+    true
+}
+
+/// Refreshes all active envoy target assignments without advancing relations (used at campaign init).
+pub fn refresh_envoy_targets_no_tick(state: &mut SimState) {
+    let nc = state.n_countries;
+    if nc < 2 || state.envoy_tasks.len() != nc {
+        return;
+    }
+    WARFARE_SCRATCH.with(|cell| {
+        let mut sc = cell.borrow_mut();
+        sc.prepare(nc);
+        compute_all_cabinet_bonuses(state, &mut sc.cab_bonuses);
+        sc.prepare_envoy_tables(state);
+        for c in 0..nc {
+            let t = state.envoy_tasks[c];
+            if (t[0] | t[1] | t[2] | t[3]) != 0 {
+                assign_country_envoys(state, &sc, c, false);
+            }
+        }
+    });
+}
+
+/// Weekly automated diplomacy tick: dispatches envoys, shifts relations smoothly, and auto-rotates at ±75.
+pub fn tick_envoys_week(state: &mut SimState) {
+    let nc = state.n_countries;
+    if nc < 2 || state.envoy_tasks.len() != nc {
+        return;
+    }
+    let any_active = state
+        .envoy_tasks
+        .iter()
+        .any(|t| (t[0] | t[1] | t[2] | t[3]) != 0);
+    if !any_active {
+        return;
+    }
+
+    WARFARE_SCRATCH.with(|cell| {
+        let mut sc = cell.borrow_mut();
+        sc.prepare(nc);
+        compute_all_cabinet_bonuses(state, &mut sc.cab_bonuses);
+        sc.prepare_envoy_tables(state);
+        for c in 0..nc {
+            let t = state.envoy_tasks[c];
+            if (t[0] | t[1] | t[2] | t[3]) != 0 {
+                assign_country_envoys(state, &sc, c, true);
+            }
+        }
+    });
 }
 
 #[cfg(test)]

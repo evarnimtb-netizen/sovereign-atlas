@@ -15,17 +15,6 @@ import {
 
 export const Outliner = memo(function Outliner() {
   const open = useStoreSlice((s) => s.outlinerOpen);
-  const country = useStoreSlice((s) => s.snapshot?.country ?? null);
-  const inspector = useStoreSlice((s) => s.stateInspector);
-  const politics = useStoreSlice((s) => s.politicsView);
-  const market = useStoreSlice((s) => s.marketView);
-  const warRoom = useStoreSlice((s) => s.warRoomView);
-  const journal = useStoreSlice((s) => s.journalView);
-  const diplomacy = useStoreSlice((s) => s.diplomacyView);
-  const bookmark = useStoreSlice((s) => s.bookmark);
-  const graph = useStoreSlice((s) => s.graph);
-  const countries = getBookmarkCountries(bookmark);
-
   if (!open) {
     return (
       <button
@@ -38,6 +27,20 @@ export const Outliner = memo(function Outliner() {
       </button>
     );
   }
+  return <OutlinerBody />;
+});
+
+const OutlinerBody = memo(function OutlinerBody() {
+  const country = useStoreSlice((s) => s.snapshot?.country ?? null);
+  const inspector = useStoreSlice((s) => s.stateInspector);
+  const politics = useStoreSlice((s) => s.politicsView);
+  const market = useStoreSlice((s) => s.marketView);
+  const warRoom = useStoreSlice((s) => s.warRoomView);
+  const journal = useStoreSlice((s) => s.journalView);
+  const diplomacy = useStoreSlice((s) => s.diplomacyView);
+  const bookmark = useStoreSlice((s) => s.bookmark);
+  const graph = useStoreSlice((s) => s.graph);
+  const countries = getBookmarkCountries(bookmark);
 
   const techLevel = country?.techLevel ?? 0;
   const shortages = market

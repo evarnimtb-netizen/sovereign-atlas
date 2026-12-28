@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { getRegimeFlagSpec, type FlagSpec } from '../data/flags.ts';
 import { LAW_GROUPS_16 } from '../data/laws.ts';
+import { ENVOY_TASKS, getEnvoyTask } from '../data/politics.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
 import { CommandOpcode, DiplomaticKind } from '../types/commands.ts';
 import {
@@ -12,6 +13,7 @@ import {
   openEntityRef,
   sendCommand,
   setActiveDrawer,
+  setEnvoyTask,
   setGlobeMapMode,
   startDiplomaticPlay,
   supportPlaySide,
@@ -415,6 +417,10 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
   const targetCapital =
     graph?.states.find((s) => s.name === targetSeed.capitalHubName) ?? targetStates[0] ?? null;
 
+  const snapshotEnvoys = useStoreSlice((s) => s.snapshot?.country.envoys ?? null);
+  const envoys = (diplomacy?.envoys ?? snapshotEnvoys ?? []).filter((e) => e.unlocked);
+  const activeEnvoyCount = envoys.filter((e) => e.taskMode > 0).length;
+
   // Normalized opinion gauge position (-100..+100 -> 0%..100%)
   const opinionPct = Math.max(0, Math.min(100, ((relVal + 100) / 200) * 100));
   const estTroops = Math.round(((targetCompact as { militaryPower?: number } | undefined)?.militaryPower ?? Math.sqrt((targetStats?.population ?? 1500000) / 1400)) * 140);
@@ -436,10 +442,79 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
               title={`${c.name} (${(r?.relation ?? 0) >= 0 ? '+' : ''}${Math.round(r?.relation ?? 0)} Opinion)`}
             >
               <MiniDiploFlag spec={spec} width={22} height={14} />
-              <span className="eu-diplo-flag-code">{c.shortName.slice(0, 3).toUpperCase()}</span>
+              <span className="eu-diplo-flag-code">
+                {c.key === 'geneva' ? 'GNV' : c.shortName.slice(0, 3).toUpperCase()}
+              </span>
             </button>
           );
         })}
+      </div>
+
+      {/* 1B. Automated Diplomatic Corps (Assign Envoys — zero mana!) */}
+      <div className="card card-brass envoy-corps-card">
+        <div className="row-between" style={{ marginBottom: 5 }}>
+          <strong style={{ fontFamily: 'var(--font-display)', fontSize: 12.5 }}>
+            Automated Diplomatic Corps
+          </strong>
+          <span className="badge badge-sage num" style={{ fontSize: 9.5 }}>
+            {activeEnvoyCount}/{envoys.length || 3} Active
+          </span>
+        </div>
+        <div className="envoy-slot-list">
+          {(envoys.length > 0
+            ? envoys
+            : [
+                { slot: 0, unlocked: true, taskMode: 0, targetCountryId: -1, targetName: '', monthlyDelta: 0, status: 'Idle' },
+                { slot: 1, unlocked: true, taskMode: 0, targetCountryId: -1, targetName: '', monthlyDelta: 0, status: 'Idle' },
+                { slot: 2, unlocked: true, taskMode: 0, targetCountryId: -1, targetName: '', monthlyDelta: 0, status: 'Idle' },
+              ]
+          ).map((env) => {
+            const taskDef = getEnvoyTask(env.taskMode);
+            const hasTarget = env.taskMode > 0 && env.targetCountryId >= 0 && env.targetCountryId !== playerCountryId;
+            const targetLabel =
+              env.targetName ||
+              (hasTarget ? countries[env.targetCountryId]?.shortName ?? `Realm ${env.targetCountryId}` : '');
+            return (
+              <div key={env.slot} className="envoy-slot-row">
+                <div className="envoy-slot-top">
+                  <span className="envoy-slot-tag">Envoy {env.slot + 1}</span>
+                  <select
+                    className="atlas-select"
+                    style={{ flex: 1, height: 22, fontSize: 10.5 }}
+                    value={env.taskMode}
+                    aria-label={`Envoy ${env.slot + 1} automatic task`}
+                    onChange={(e) => setEnvoyTask(env.slot, Number(e.target.value))}
+                  >
+                    {ENVOY_TASKS.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="envoy-slot-status">
+                  {hasTarget ? (
+                    <button
+                      type="button"
+                      className={`badge num ${env.monthlyDelta >= 0 ? 'badge-sage' : 'badge-terracotta'}`}
+                      style={{ cursor: 'pointer', fontSize: 9.5, flexShrink: 0 }}
+                      onClick={() => openDiplomacyWith(env.targetCountryId)}
+                      title={`Jump to ${targetLabel}`}
+                    >
+                      → {targetLabel} {env.monthlyDelta >= 0 ? '+' : ''}
+                      {env.monthlyDelta.toFixed(1)}/mo
+                    </button>
+                  ) : (
+                    <span className="badge" style={{ fontSize: 9.5, flexShrink: 0 }}>
+                      {env.status || 'Idle'}
+                    </span>
+                  )}
+                  <span className="envoy-slot-effect muted">{taskDef.effect}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       {/* 2. EU4/EU5 Target Nation Dossier Banner */}
@@ -681,7 +756,7 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
             )}
           </div>
 
-          {/* Category 2: Influence & Relations */}
+          {/* Category 2: Relations & Envoys */}
           <div className="eu-acc-group">
             <button
               type="button"
@@ -690,7 +765,7 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
             >
               <span className="row-center" style={{ gap: 6 }}>
                 <DiploIcon kind="up" />
-                <span>Relations &amp; Influence</span>
+                <span>Relations &amp; Envoys</span>
               </span>
               <span className="eu-acc-caret">{openGroups.influence ? '▾' : '▸'}</span>
             </button>

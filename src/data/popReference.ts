@@ -109,135 +109,135 @@ export interface ProfessionProfile {
 export const PROFESSION_PROFILES: readonly ProfessionProfile[] = [
   {
     id: ProfessionId.Aristocrats,
-    roleSummary: 'Hereditary estate proprietors, titled courtiers, and provincial magnates drawing rents from agriculture, timber, and royal offices.',
+    roleSummary: 'Noble estate owners collecting farm rents and timber profits.',
     ownershipKey: 'aristocracy',
-    incomeSources: ['Agrarian & estate dividends', 'Crown stipends & land rents', 'Officer commissions'],
-    culturalEthos: 'Values ancestral privilege, court patronage, traditional estates, fine silk & porcelain, and landed political authority.',
+    incomeSources: ['Farm & estate profits', 'Land rents', 'Officer posts'],
+    culturalEthos: 'Buys luxuries, wine & silk; defends noble privilege.',
     signatureGoods: [GoodId.Luxury, GoodId.Wine, GoodId.Silk, GoodId.Silver, GoodId.Furs],
     promotesFrom: [ProfessionId.Merchants, ProfessionId.OfficersSoldiers],
     promotesTo: [],
-    policySensitivity: 'Strongly defends Estate Monarchy, Landed Voting, and Traditionalism; resists Graduated Taxes and Land Reform.',
+    policySensitivity: 'Backs Monarchy & Landed Voting; opposes Progressive Tax & Land Reform.',
   },
   {
     id: ProfessionId.Capitalists,
-    roleSummary: 'Factory owners, industrial syndicate partners, and clearinghouse financiers reinvesting private profits into mechanization and trade.',
+    roleSummary: 'Factory and bank owners reinvesting profits into new buildings.',
     ownershipKey: 'capitalists',
-    incomeSources: ['Industrial & foundry dividends', 'Banking & exchange equity', 'Private Investment Pool'],
-    culturalEthos: 'Cosmopolitan, contract-minded, and fiercely pro-modernization; favors salons, precision luxuries, coffeehouses, and urban print.',
+    incomeSources: ['Factory & mine profits', 'Bank equity', 'Private Investment Pool'],
+    culturalEthos: 'Pro-modernization; buys luxuries, coffee & paper.',
     signatureGoods: [GoodId.Luxury, GoodId.Coffee, GoodId.Wine, GoodId.Glass, GoodId.Paper],
     promotesFrom: [ProfessionId.Merchants, ProfessionId.Academics],
     promotesTo: [],
-    policySensitivity: 'Champions Laissez-Faire, Free Trade, and Wealth Suffrage; opposes high corporate/graduated taxes and State-Directed control.',
+    policySensitivity: 'Backs Laissez-Faire & Free Trade; opposes Progressive Tax & State Economy.',
   },
   {
     id: ProfessionId.Merchants,
-    roleSummary: 'Chartered traders, guild burghers, shipbrokers, and urban wholesalers managing warehouses, customs, and regional commerce.',
+    roleSummary: 'Traders and shipbrokers running markets, ports, and warehouses.',
     ownershipKey: 'merchants',
-    incomeSources: ['Commercial & logistics dividends', 'Port & warehouse brokerage', 'Urban guild trade'],
-    culturalEthos: 'Civic pride, municipal charters, merchant coffeehouses, imported colonial spices/sugar, and respectable burgher furnishings.',
+    incomeSources: ['Market & port profits', 'Trade route brokerage'],
+    culturalEthos: 'Urban burghers buying spices, sugar, wine & furniture.',
     signatureGoods: [GoodId.Spices, GoodId.Sugar, GoodId.Wine, GoodId.Furniture, GoodId.Clothes],
     promotesFrom: [ProfessionId.Artisans, ProfessionId.Clerks],
     promotesTo: [ProfessionId.Capitalists, ProfessionId.Aristocrats],
-    policySensitivity: 'Sensitive to tariffs, port access, and commercial monopolies; backs Mercantile or Balanced Trade and Wealth Suffrage.',
+    policySensitivity: 'Sensitive to tariffs & port access; backs Balanced Trade & Wealth Voting.',
   },
   {
     id: ProfessionId.Bureaucrats,
-    roleSummary: 'Chancery clerks, tax assessors, magistrates, and provincial intendants sustaining state control and administrative capacity.',
+    roleSummary: 'State officials collecting taxes and keeping provincial control high.',
     ownershipKey: 'none',
-    incomeSources: ['Administration wages (State Budget)', 'Chancery & judicial fees'],
-    culturalEthos: 'Orderly, paper-bound, and merit-conscious; prizes printed decrees, civic architecture, formal dress, and steady state salaries.',
+    incomeSources: ['State Administration wages'],
+    culturalEthos: 'Paper-driven civil servants relying on steady state salaries.',
     signatureGoods: [GoodId.Paper, GoodId.Clothes, GoodId.Furniture, GoodId.Coffee, GoodId.Ceramics],
     promotesFrom: [ProfessionId.Clerks, ProfessionId.Academics],
     promotesTo: [ProfessionId.Aristocrats],
-    policySensitivity: 'Directly impacted by Administration Wage sliders and Bureaucracy laws (Appointed vs Hereditary vs Elected).',
+    policySensitivity: 'Shaped by Admin Wage slider & Civil Administration laws.',
   },
   {
     id: ProfessionId.Academics,
-    roleSummary: 'University scholars, natural philosophers, civil engineers, and inventors generating national Innovation and industrial qualifications.',
+    roleSummary: 'Scholars and engineers generating Research Points and skilled workers.',
     ownershipKey: 'none',
-    incomeSources: ['University & press salaries', 'Industrial engineering consultancies'],
-    culturalEthos: 'Enlightenment discourse, pamphlets, scientific instruments, bookshops, and secular civic reform across European capitals.',
+    incomeSources: ['University & press wages', 'Engineering salaries'],
+    culturalEthos: 'Science & reform advocates; high paper & coffee demand.',
     signatureGoods: [GoodId.Paper, GoodId.Coffee, GoodId.Tea, GoodId.Glass, GoodId.Luxury],
     promotesFrom: [ProfessionId.Clerks, ProfessionId.Clergy],
     promotesTo: [ProfessionId.Capitalists, ProfessionId.Bureaucrats],
-    policySensitivity: 'Pushes for Press Freedom, Public Schools, Parliamentary representation, and higher Literacy investment.',
+    policySensitivity: 'Backs Free Press, Public Schools & Research funding.',
   },
   {
     id: ProfessionId.Clergy,
-    roleSummary: 'Parish priests, cathedral chapters, monastic orders, and seminary educators shaping rural literacy and moral authority.',
+    roleSummary: 'Parish priests and teachers providing early literacy and order.',
     ownershipKey: 'none',
-    incomeSources: ['Church endowments & tithes', 'Parish schools & charity stipends'],
-    culturalEthos: 'Tradition, liturgical heritage, communal charity, wine & candles, and opposition to aggressive secularization.',
+    incomeSources: ['Parish stipends', 'Church endowments'],
+    culturalEthos: 'Defends faith, local charity, and traditional schools.',
     signatureGoods: [GoodId.Paper, GoodId.Wine, GoodId.Clothes, GoodId.Wood, GoodId.Grain],
     promotesFrom: [ProfessionId.Farmers, ProfessionId.Clerks],
     promotesTo: [ProfessionId.Academics, ProfessionId.Bureaucrats],
-    policySensitivity: 'Defends State Religion and Church Schools; loses clout rapidly under Total Separation and secular public education.',
+    policySensitivity: 'Backs State Religion & Parish Schools; loses clout under Total Separation.',
   },
   {
     id: ProfessionId.OfficersSoldiers,
-    roleSummary: 'Commissioned officers, garrison regulars, artillerymen, and naval crews safeguarding borders and enforcing provincial order.',
+    roleSummary: 'Soldiers and officers staffing barracks to defend borders.',
     ownershipKey: 'none',
-    incomeSources: ['Military wages (State Budget)', 'Barracks & supply stipends'],
-    culturalEthos: 'Honor codes, regimental esprit de corps, martial discipline, tobacco & spirits rations, and pride in national prestige.',
+    incomeSources: ['State Military wages'],
+    culturalEthos: 'Values army funding, prestige, meat & tobacco rations.',
     signatureGoods: [GoodId.Meat, GoodId.Wine, GoodId.Tobacco, GoodId.Clothes, GoodId.Grain],
     promotesFrom: [ProfessionId.Farmers, ProfessionId.Laborers],
     promotesTo: [ProfessionId.Aristocrats],
-    policySensitivity: 'Directly shaped by Military Wage sliders, Army Model laws, and battlefield supply logistics.',
+    policySensitivity: 'Shaped by Military Wage slider, Army Laws & Arms supply.',
   },
   {
     id: ProfessionId.Artisans,
-    roleSummary: 'Master craftsmen, tailors, cabinetmakers, smiths, and workshop journeymen crafting consumer goods and precision wares.',
+    roleSummary: 'Skilled craftspeople making clothes, tools, and furniture in workshops.',
     ownershipKey: 'none',
-    incomeSources: ['Workshop & guild wages', 'Custom craft sales'],
-    culturalEthos: 'Strong guild craft pride, urban neighborhoods, tavern sociability, and anxiety when mechanized factories undercut handwork.',
+    incomeSources: ['Workshop wages', 'Craft sales'],
+    culturalEthos: 'Guild craftsmen threatened when cheap imports or factories arrive.',
     signatureGoods: [GoodId.Tools, GoodId.Clothes, GoodId.Furniture, GoodId.Wine, GoodId.Grain],
     promotesFrom: [ProfessionId.Laborers, ProfessionId.Farmers],
     promotesTo: [ProfessionId.Merchants, ProfessionId.Machinists],
-    policySensitivity: 'Hurt by cheap foreign imports under Free Trade; shifts toward Trade Unions if factory mechanization displaces workshops.',
+    policySensitivity: 'Hurt by cheap Free Trade imports; shifts to Trade Unions in Era 2+.',
   },
   {
     id: ProfessionId.Clerks,
-    roleSummary: 'Bookkeepers, bank tellers, postal agents, and shipping scribes staffing urban markets, banks, ports, and offices.',
+    roleSummary: 'Office workers staffing banks, markets, ports, and chanceries.',
     ownershipKey: 'none',
-    incomeSources: ['Commercial & civic salaries', 'Accounting & port offices'],
-    culturalEthos: 'Aspirational urban middle class valuing literacy, newspapers, modest parlor furnishings, tea/coffee, and clean attire.',
+    incomeSources: ['Bank, port & office wages'],
+    culturalEthos: 'Literate city workers buying paper, clothes & furniture.',
     signatureGoods: [GoodId.Paper, GoodId.Clothes, GoodId.Furniture, GoodId.Tea, GoodId.Coffee],
     promotesFrom: [ProfessionId.Artisans, ProfessionId.Laborers],
     promotesTo: [ProfessionId.Bureaucrats, ProfessionId.Merchants, ProfessionId.Academics],
-    policySensitivity: 'Expands rapidly with urban literacy; sensitive to consumption taxes on clothes, furniture, and paper.',
+    policySensitivity: 'Grows fast with urban literacy; hurt by high consumer taxes.',
   },
   {
     id: ProfessionId.Machinists,
-    roleSummary: 'Skilled steam-engine operators, foundrymen, rail mechanics, and textile mill technicians powering industrial manufacturing.',
+    roleSummary: 'Skilled technicians running steam factories, foundries, and railways.',
     ownershipKey: 'none',
-    incomeSources: ['Industrial factory & rail wages', 'Overtime & unionized shifts'],
-    culturalEthos: 'Pragmatic industrial working-class solidarity, mechanics institutes, cheap heating fuel, and political labor organization.',
+    incomeSources: ['Factory & rail wages'],
+    culturalEthos: 'Industrial workers forming the core of Trade Unions.',
     signatureGoods: [GoodId.Coal, GoodId.Clothes, GoodId.Meat, GoodId.Tobacco, GoodId.Tools],
     promotesFrom: [ProfessionId.Laborers, ProfessionId.Artisans],
     promotesTo: [ProfessionId.Academics, ProfessionId.Clerks],
-    policySensitivity: 'Backbone of Trade Unions once Tech Era 2+ arrives; agitated by poor safety, high staple prices, and regressive taxes.',
+    policySensitivity: 'Backs Factory Protections & Welfare; strikes when food prices spike.',
   },
   {
     id: ProfessionId.Farmers,
-    roleSummary: 'Smallholders, tenant cultivators, vintners, and rural shepherds feeding the realm and harvesting agrarian raw materials.',
+    roleSummary: 'Smallholders and tenant farmers growing grain and raw fiber.',
     ownershipKey: 'none',
-    incomeSources: ['Agrarian & estate wages', 'Subsistence & local market crops'],
-    culturalEthos: 'Deep attachment to local parish, harvest cycles, timber hearths, and customary land rights; wary of heavy urban taxes.',
+    incomeSources: ['Farm wages', 'Local crop sales'],
+    culturalEthos: 'Rural majority needing cheap grain, wood & basic clothes.',
     signatureGoods: [GoodId.Grain, GoodId.Wood, GoodId.Clothes, GoodId.Salt, GoodId.Fish],
     promotesFrom: [ProfessionId.Laborers],
     promotesTo: [ProfessionId.Artisans, ProfessionId.Clergy, ProfessionId.OfficersSoldiers],
-    policySensitivity: 'Highly sensitive to Grain/Food prices, Serfdom vs Homesteading laws, and Land/Poll taxation.',
+    policySensitivity: 'Backs Free Peasantry & Homesteading; hates Serfdom & Poll Taxes.',
   },
   {
     id: ProfessionId.Laborers,
-    roleSummary: 'Unskilled mine hands, dockworkers, quarrymen, road navvies, and factory hands performing the heaviest physical labor.',
+    roleSummary: 'Unskilled workers staffing mines, docks, roads, and factories.',
     ownershipKey: 'none',
-    incomeSources: ['Mine, dock & factory base wages', 'Public construction projects'],
-    culturalEthos: 'Survival-first household economy focused on affordable bread, winter heating, and basic clothing; volatile when SoL drops below 8.',
+    incomeSources: ['Base mine, dock & factory wages'],
+    culturalEthos: 'Needs cheap bread, fuel & clothes; revolts if SoL drops under 8.',
     signatureGoods: [GoodId.Grain, GoodId.Fish, GoodId.Wood, GoodId.Coal, GoodId.Clothes],
     promotesFrom: [],
     promotesTo: [ProfessionId.Machinists, ProfessionId.Artisans, ProfessionId.Farmers],
-    policySensitivity: 'Most vulnerable to Consumption Excises on staples and price spikes in Grain, Wood, or Clothes.',
+    policySensitivity: 'Hurt most by staple price spikes and high tax rates.',
   },
 ] as const;
 
@@ -255,7 +255,7 @@ export function resolveCulturalSphere(countryKey: string, lat = 48, lon = 10): C
       name: 'Gallic Court & Civic Sphere',
       heritage: 'Catholic / Enlightenment Francophone',
       preferredGoods: [GoodId.Wine, GoodId.Silk, GoodId.Luxury, GoodId.Paper],
-      civicTradition: 'Centralized royal intendants balanced by urban salons, academies, and provincial parlements.',
+      civicTradition: 'Strong central state balanced by academies and city salons.',
     };
   }
   if (k.includes('switz') || k.includes('helv') || k === 'ch') {
@@ -263,7 +263,7 @@ export function resolveCulturalSphere(countryKey: string, lat = 48, lon = 10): C
       name: 'Alpine Cantonal Confederation',
       heritage: 'Reformed & Catholic Alpine Cantons',
       preferredGoods: [GoodId.Meat, GoodId.Luxury, GoodId.Wine, GoodId.Clothes],
-      civicTradition: 'Decentralized municipal cantons, burgher militias, and high-precision craft workshops.',
+      civicTradition: 'Self-governing cantons, citizen militias, and precision craft workshops.',
     };
   }
   if (k.includes('brit') || k.includes('eng') || k.includes('scot') || k.includes('uk')) {
@@ -271,7 +271,7 @@ export function resolveCulturalSphere(countryKey: string, lat = 48, lon = 10): C
       name: 'British Parliamentary & Maritime Sphere',
       heritage: 'Anglican / Presbyterian Atlantic',
       preferredGoods: [GoodId.Tea, GoodId.Sugar, GoodId.Clothes, GoodId.Coal],
-      civicTradition: 'Chartered maritime companies, parliamentary finance, and rapid commercial enclosure.',
+      civicTradition: 'Parliamentary finance, trade companies, and fast maritime commerce.',
     };
   }
   if (k.includes('neth') || k.includes('dutch') || k.includes('hansa') || k.includes('belg')) {
@@ -279,7 +279,7 @@ export function resolveCulturalSphere(countryKey: string, lat = 48, lon = 10): C
       name: 'Low Countries & Hanseatic Patriciate',
       heritage: 'Calvinist & Maritime Burgher',
       preferredGoods: [GoodId.Spices, GoodId.Coffee, GoodId.Fish, GoodId.Ceramics],
-      civicTradition: 'Regent merchant oligarchies, stock exchanges, polder water-boards, and global shipping.',
+      civicTradition: 'Merchant councils, stock exchanges, and global sea shipping.',
     };
   }
   if (k.includes('ottoman') || k.includes('turk')) {
@@ -287,7 +287,7 @@ export function resolveCulturalSphere(countryKey: string, lat = 48, lon = 10): C
       name: 'Ottoman Imperial & Millet Sphere',
       heritage: 'Sunni Imperial & Multi-Confessional Millets',
       preferredGoods: [GoodId.Coffee, GoodId.Silk, GoodId.Spices, GoodId.Tobacco],
-      civicTradition: 'Sultanic divan, provincial eyalet tax farms, caravan trade guilds, and millet autonomy.',
+      civicTradition: 'Imperial court, regional governors, guilds, and autonomous communities.',
     };
   }
   if (k.includes('rus') || k.includes('musc') || lon >= 26) {
@@ -295,7 +295,7 @@ export function resolveCulturalSphere(countryKey: string, lat = 48, lon = 10): C
       name: 'Eastern Orthodox & Steppe Sphere',
       heritage: 'Eastern Orthodox & Imperial Service Estates',
       preferredGoods: [GoodId.Furs, GoodId.Tea, GoodId.Grain, GoodId.Wood],
-      civicTradition: 'Service nobility, agrarian communes, river fair towns, and state-chartered manufactories.',
+      civicTradition: 'Service nobles, rural communes, and state-backed workshops.',
     };
   }
   if (k.includes('spain') || k.includes('port') || k.includes('cast') || (lat < 43.5 && lon < 3)) {
@@ -303,7 +303,7 @@ export function resolveCulturalSphere(countryKey: string, lat = 48, lon = 10): C
       name: 'Iberian Crown & Atlantic Sphere',
       heritage: 'Catholic Iberian & Colonial Entrepôt',
       preferredGoods: [GoodId.Silver, GoodId.Wine, GoodId.Sugar, GoodId.Tobacco],
-      civicTradition: 'Royal councils, transatlantic bullion houses, landed grandees, and coastal port guilds.',
+      civicTradition: 'Royal councils, Atlantic trade ports, and landed estates.',
     };
   }
   if (k.includes('ven') || k.includes('ital') || k.includes('pap') || k.includes('nap') || k.includes('sav') || k.includes('gen') || (lat < 45.8 && lon >= 6 && lon <= 18)) {
@@ -311,7 +311,7 @@ export function resolveCulturalSphere(countryKey: string, lat = 48, lon = 10): C
       name: 'Italian Civic & Mediterranean Sphere',
       heritage: 'Catholic Renaissance & Maritime Republics',
       preferredGoods: [GoodId.Wine, GoodId.Silk, GoodId.Glass, GoodId.Stone],
-      civicTradition: 'Urban patriciates, banking houses, artisan glass & silk guilds, and Mediterranean shipping.',
+      civicTradition: 'City banking houses, luxury craft guilds, and Mediterranean fleets.',
     };
   }
   if (k.includes('swed') || k.includes('den') || k.includes('nor') || lat >= 55.5) {
@@ -319,13 +319,13 @@ export function resolveCulturalSphere(countryKey: string, lat = 48, lon = 10): C
       name: 'Nordic Lutheran Estates',
       heritage: 'Lutheran Crown & Freeholder Estates',
       preferredGoods: [GoodId.Fish, GoodId.Furs, GoodId.Wood, GoodId.Iron],
-      civicTradition: 'Four-estate diets (including free peasants), parish literacy, and Baltic iron/timber exports.',
+      civicTradition: 'Four-estate diets, high rural literacy, and iron/timber exports.',
     };
   }
   return {
     name: 'Mittel-European Imperial Sphere',
     heritage: 'Imperial German / Central European Estates',
     preferredGoods: [GoodId.Grain, GoodId.Wine, GoodId.Glass, GoodId.Paper],
-    civicTradition: 'Free imperial cities, aristocratic diets, guild-chartered crafts, and cameralist bureaus.',
+    civicTradition: 'Free cities, noble diets, craft guilds, and trained civil clerks.',
   };
 }

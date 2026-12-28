@@ -382,6 +382,7 @@ fn load_europe_sim_state_with_keys(seed: u64) -> (SimState, HashMap<String, u16>
                 role,
                 ig_id: role % 8,
                 ideology_id: (role + c as u8) % 12,
+                personal_ideology: (role + c as u8) % 12,
                 age: 35 + (role * 4),
                 admin: 5 + ((c as u8 + role) % 3),
                 econ: 5 + ((c as u8 + role + 1) % 3),
@@ -583,6 +584,7 @@ fn zero_hardcoding_emergence_test() {
                 role,
                 ig_id: role % 8,
                 ideology_id: role % 12,
+                personal_ideology: role % 12,
                 age: 50,
                 admin: 5,
                 econ: 5,
@@ -782,6 +784,7 @@ fn warfare_logistics_supply_and_peace_test() {
                 role: 3, // marshal
                 ig_id: 6,
                 ideology_id: 7,
+                personal_ideology: 7,
                 age: 40,
                 admin: 6,
                 econ: 5,

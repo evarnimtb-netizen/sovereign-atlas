@@ -21,31 +21,31 @@ const METRIC_META: Readonly<
 > = {
   gdp: {
     label: 'Gross Domestic Product',
-    color: '#1f5937',
+    color: 'var(--laurel)',
     fill: 'rgba(31, 89, 55, 0.14)',
     fmt: (v) => `£${fmtCompact(v)}`,
   },
   sol: {
     label: 'Standard of Living',
-    color: '#1f4c66',
+    color: 'var(--indigo)',
     fill: 'rgba(31, 76, 102, 0.14)',
     fmt: (v) => v.toFixed(1),
   },
   population: {
     label: 'Total Population',
-    color: '#5b345c',
+    color: 'var(--plum)',
     fill: 'rgba(91, 52, 92, 0.14)',
     fmt: (v) => fmtCompact(v),
   },
   treasury: {
     label: 'Crown Treasury',
-    color: '#9d7738',
+    color: 'var(--brass)',
     fill: 'rgba(157, 119, 56, 0.16)',
     fmt: (v) => `£${fmtCompact(v)}`,
   },
 };
 
-function HistoryChart({
+const HistoryChart = memo(function HistoryChart({
   series,
   metric,
   height = 180,
@@ -220,9 +220,9 @@ function HistoryChart({
       </text>
     </svg>
   );
-}
+});
 
-function MiniSparkCard({
+const MiniSparkCard = memo(function MiniSparkCard({
   series,
   metric,
   active,
@@ -268,7 +268,7 @@ function MiniSparkCard({
         textAlign: 'left',
         cursor: 'pointer',
         borderColor: active ? meta.color : undefined,
-        background: active ? '#fff9ec' : undefined,
+        background: active ? 'var(--sovereign-bg)' : undefined,
       }}
     >
       <div className="row-between" style={{ width: '100%' }}>
@@ -305,7 +305,7 @@ function MiniSparkCard({
       </div>
     </button>
   );
-}
+});
 
 const OverviewTab = memo(function OverviewTab() {
   const ledger = useStoreSlice((s) => s.ledgerView);

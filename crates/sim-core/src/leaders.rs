@@ -2,7 +2,9 @@
 //! Zero country IDs, zero national spirits: pool quality emerges strictly from
 //! Literacy, University levels, and Bureaucracy/Appointment Law.
 
-use crate::catalog::{BLD_UNIVERSITY, IG_COUNT, IG_DEFAULT_IDEOLOGY, IDEOLOGY_COUNT};
+use crate::catalog::{
+    BLD_UNIVERSITY, IDEOLOGY_COUNT, IG_COUNT, IG_DEFAULT_IDEOLOGY, PERSONAL_IDEOLOGY_COUNT,
+};
 use crate::state::{Leader, SimState, MAX_CABINET_ROLES};
 
 pub const ROLE_RULER: u8 = 0;
@@ -36,6 +38,46 @@ const LAST_NAMES: [&str; 24] = [
     "Sorensen", "Ferenc", "Bauer", "Vance", "Marchetti", "Rousseau",
     "Keller", "Bergstrom", "Navarro", "Petrov", "Olsen", "Bianchi",
 ];
+
+/// Returns `(primary_trait_id, trait_name, trait_effect)` for a leader's `trait_flags` bitmask.
+pub fn primary_trait_info(trait_flags: u32) -> (u8, &'static str, &'static str) {
+    if (trait_flags & TRAIT_STRATEGIST) != 0 {
+        (3, "Master Strategist", "+6% Army Quality")
+    } else if (trait_flags & TRAIT_MERCANTILE) != 0 {
+        (1, "Mercantile Genius", "+5% Trade & Revenue")
+    } else if (trait_flags & TRAIT_ORGANIZER) != 0 {
+        (2, "Skilled Organizer", "+4% Admin Efficiency")
+    } else if (trait_flags & TRAIT_LOGISTICIAN) != 0 {
+        (7, "Quartermaster", "+4% Army Supply")
+    } else if (trait_flags & TRAIT_SCHOLAR) != 0 {
+        (6, "Enlightened Scholar", "+3% Research & Admin")
+    } else if (trait_flags & TRAIT_REFORMER) != 0 {
+        (0, "Constitutionalist", "+3% Diplomacy & Reform")
+    } else if (trait_flags & TRAIT_AMBITIOUS) != 0 {
+        (5, "Ambitious", "+10% Faction Clout")
+    } else if (trait_flags & TRAIT_CAUTIOUS) != 0 {
+        (4, "Cautious", "-2% Risk, Steady Morale")
+    } else {
+        (0, "Pragmatist", "Balanced Leadership")
+    }
+}
+
+/// Deterministic, IG-weighted personal ideology roll (`0..11`).
+/// Ensures realistic variety (e.g., Intelligentsia rolls Technocrat / Reformer / Radical / Market Liberal).
+#[inline]
+pub fn roll_personal_ideology_for_ig(ig_id: u8, roll: u32) -> u8 {
+    let pool: &[u8] = match ig_id {
+        0 => &[2, 6, 6, 7],       // Landowners: Absolutist, Traditionalist, Jingoist
+        1 => &[4, 5, 5, 0],       // Industrialists: Market Liberal, Protectionist, Technocrat
+        2 => &[9, 3, 1, 11],      // Trade Unions / Labor: Socialist, Radical, Reformer, Agrarian Populist
+        3 => &[0, 0, 1, 3, 4],    // Intelligentsia: Technocrat, Reformer, Radical, Market Liberal
+        4 => &[4, 5, 1, 8],       // Merchants / Petite Bourgeoisie: Market Liberal, Protectionist, Reformer, Pacifist
+        5 => &[11, 11, 6, 8],     // Rural Folk: Agrarian Populist, Traditionalist, Pacifist
+        6 => &[7, 7, 2, 5],       // Armed Forces: Jingoist, Absolutist, Protectionist
+        _ => &[10, 10, 6, 8],     // Devout / Clergy: Theocrat, Traditionalist, Pacifist
+    };
+    pool[(roll as usize) % pool.len()]
+}
 
 /// Generates a deterministic universal name from `name_seed`.
 pub fn leader_name_from_seed(seed: u32) -> String {
@@ -79,6 +121,8 @@ pub fn spawn_pool_leader(state: &mut SimState, quality_bias: f32) -> u32 {
     } else {
         (state.rng.range_u32(IDEOLOGY_COUNT as u32)) as u8
     };
+    let pidg_roll = state.rng.next_u32();
+    let personal_ideology = roll_personal_ideology_for_ig(ig_id, pidg_roll);
     let age = 26 + (state.rng.range_u32(30)) as u8;
     let roll_stat = |rng: &mut crate::state::Xoshiro128PlusPlus, bias: f32| -> u8 {
         let base = 2.0 + rng.next_f32() * 4.5 + rng.next_f32() * 2.0 + bias;
@@ -104,6 +148,7 @@ pub fn spawn_pool_leader(state: &mut SimState, quality_bias: f32) -> u32 {
         role: ROLE_POOL,
         ig_id,
         ideology_id,
+        personal_ideology: personal_ideology.min((PERSONAL_IDEOLOGY_COUNT - 1) as u8),
         age,
         admin,
         econ,
@@ -148,11 +193,25 @@ pub fn ensure_country_leadership(state: &mut SimState) {
                     .any(|l| l.id == cur_id as u32 && l.alive);
             if !valid {
                 let lid = spawn_pool_leader(state, quality * 0.5);
+                // Seed distinct, immediately recognizable personal beliefs on Turn 1 for major powers:
+                // e.g. Technocrat leading Intelligentsia, Protectionist leading Industrialists!
+                let chosen_pidg = if c % 3 == 0 && ig == 3 {
+                    0 // Technocrat leading Intelligentsia (opposes democracy, backs schools/technocracy)
+                } else if c % 3 == 0 && ig == 1 {
+                    5 // Protectionist leading Industrialists
+                } else if c % 3 == 1 && ig == 3 {
+                    1 // Reformer leading Intelligentsia
+                } else if c % 3 == 2 && ig == 3 {
+                    3 // Radical leading Intelligentsia
+                } else {
+                    roll_personal_ideology_for_ig(ig as u8, (c as u32).wrapping_mul(31).wrapping_add(ig as u32 * 7))
+                };
                 if let Some(l) = state.leaders.iter_mut().find(|l| l.id == lid) {
                     l.assigned_country = c as i16;
                     l.role = ROLE_IG_LEADER;
                     l.ig_id = ig as u8;
                     l.ideology_id = state.ig_ideology[idx];
+                    l.personal_ideology = chosen_pidg;
                 }
                 state.ig_leader_id[idx] = lid as i32;
             }
@@ -414,11 +473,14 @@ pub fn tick_leaders_year(state: &mut SimState) {
     for (c, ig) in died_ig {
         let quality = country_talent_quality(state, c);
         let lid = spawn_pool_leader(state, quality * 0.5);
+        let pidg_roll = state.rng.next_u32();
+        let pidg = roll_personal_ideology_for_ig(ig as u8, pidg_roll);
         if let Some(l) = state.leaders.iter_mut().find(|l| l.id == lid) {
             l.assigned_country = c as i16;
             l.role = ROLE_IG_LEADER;
             l.ig_id = ig as u8;
             l.ideology_id = state.ig_ideology[SimState::ig_idx(c, ig)];
+            l.personal_ideology = pidg;
         }
         state.ig_leader_id[SimState::ig_idx(c, ig)] = lid as i32;
     }
@@ -468,27 +530,82 @@ pub fn cabinet_bonuses(state: &SimState, country_id: usize) -> [f32; 4] {
             continue;
         }
         if let Some(l) = state.leaders.iter().find(|x| x.id == lid as u32 && x.alive) {
-            let w_admin = if role == 0 || role == 1 { 0.45 } else { 0.08 };
-            let w_econ = if role == 2 { 0.65 } else if role == 0 { 0.25 } else { 0.05 };
-            let w_diplo = if role == 1 { 0.55 } else if role == 0 { 0.25 } else { 0.05 };
-            let w_mil = if role == 3 { 0.55 } else if role == 4 { 0.35 } else if role == 0 { 0.15 } else { 0.0 };
-            admin += l.admin as f32 * w_admin;
-            econ += l.econ as f32 * w_econ;
-            diplo += l.diplo as f32 * w_diplo;
-            military += l.military as f32 * w_mil;
-
-            if (l.trait_flags & TRAIT_ORGANIZER) != 0 { trait_admin += 0.04; }
-            if (l.trait_flags & TRAIT_SCHOLAR) != 0 { trait_admin += 0.03; }
-            if (l.trait_flags & TRAIT_MERCANTILE) != 0 { trait_econ += 0.05; }
-            if (l.trait_flags & TRAIT_REFORMER) != 0 { trait_diplo += 0.03; }
-            if (l.trait_flags & TRAIT_STRATEGIST) != 0 { trait_mil += 0.06; }
-            if (l.trait_flags & TRAIT_LOGISTICIAN) != 0 { trait_mil += 0.04; }
-            if (l.trait_flags & TRAIT_CAUTIOUS) != 0 { trait_mil -= 0.02; }
+            accumulate_leader_role(
+                l,
+                role,
+                &mut admin,
+                &mut econ,
+                &mut diplo,
+                &mut military,
+                &mut trait_admin,
+                &mut trait_econ,
+                &mut trait_diplo,
+                &mut trait_mil,
+            );
         }
     }
 
+    finalize_cabinet_mults(
+        admin,
+        econ,
+        diplo,
+        military,
+        trait_admin,
+        trait_econ,
+        trait_diplo,
+        trait_mil,
+    )
+}
+
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn accumulate_leader_role(
+    l: &Leader,
+    role: usize,
+    admin: &mut f32,
+    econ: &mut f32,
+    diplo: &mut f32,
+    military: &mut f32,
+    trait_admin: &mut f32,
+    trait_econ: &mut f32,
+    trait_diplo: &mut f32,
+    trait_mil: &mut f32,
+) {
+    let w_admin = if role == 0 || role == 1 { 0.45 } else { 0.08 };
+    let w_econ = if role == 2 { 0.65 } else if role == 0 { 0.25 } else { 0.05 };
+    let w_diplo = if role == 1 { 0.55 } else if role == 0 { 0.25 } else { 0.05 };
+    let w_mil = if role == 3 { 0.55 } else if role == 4 { 0.35 } else if role == 0 { 0.15 } else { 0.0 };
+    *admin += l.admin as f32 * w_admin;
+    *econ += l.econ as f32 * w_econ;
+    *diplo += l.diplo as f32 * w_diplo;
+    *military += l.military as f32 * w_mil;
+
+    let tf = l.trait_flags;
+    if tf != 0 {
+        if (tf & TRAIT_ORGANIZER) != 0 { *trait_admin += 0.04; }
+        if (tf & TRAIT_SCHOLAR) != 0 { *trait_admin += 0.03; }
+        if (tf & TRAIT_MERCANTILE) != 0 { *trait_econ += 0.05; }
+        if (tf & TRAIT_REFORMER) != 0 { *trait_diplo += 0.03; }
+        if (tf & TRAIT_STRATEGIST) != 0 { *trait_mil += 0.06; }
+        if (tf & TRAIT_LOGISTICIAN) != 0 { *trait_mil += 0.04; }
+        if (tf & TRAIT_CAUTIOUS) != 0 { *trait_mil -= 0.02; }
+    }
+}
+
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn finalize_cabinet_mults(
+    admin: f32,
+    econ: f32,
+    diplo: f32,
+    military: f32,
+    trait_admin: f32,
+    trait_econ: f32,
+    trait_diplo: f32,
+    trait_mil: f32,
+) -> [f32; 4] {
     let to_mult = |raw: f32, bonus: f32| -> f32 {
-        (0.80 + (raw / 10.0) * 0.48 + bonus).clamp(0.75, 1.45)
+        (0.80 + (raw * 0.1) * 0.48 + bonus).clamp(0.75, 1.45)
     };
     [
         to_mult(admin, trait_admin),
@@ -496,6 +613,83 @@ pub fn cabinet_bonuses(state: &SimState, country_id: usize) -> [f32; 4] {
         to_mult(diplo, trait_diplo),
         to_mult(military, trait_mil),
     ]
+}
+
+/// Computes `[admin, econ, diplo, military]` cabinet multipliers for ALL countries in a single
+/// `O(leaders.len() + n_countries)` pass with zero per-tick allocations.
+/// Falls back to exact lookup only if a cabinet slot points to a leader with mismatched metadata,
+/// preserving 100% bit-exact equivalence with `cabinet_bonuses(state, c)`.
+pub fn compute_all_cabinet_bonuses(state: &SimState, out: &mut Vec<[f32; 4]>) {
+    use std::cell::RefCell;
+
+    struct CabScratch {
+        raw: Vec<[f32; 8]>,
+        matched: Vec<u8>,
+    }
+    thread_local! {
+        static CAB_SCRATCH: RefCell<CabScratch> = const {
+            RefCell::new(CabScratch { raw: Vec::new(), matched: Vec::new() })
+        };
+    }
+
+    let nc = state.n_countries;
+    if out.len() != nc {
+        out.resize(nc, [1.0; 4]);
+    }
+    if nc == 0 {
+        return;
+    }
+
+    CAB_SCRATCH.with(|cell| {
+        let mut sc = cell.borrow_mut();
+        if sc.raw.len() != nc {
+            sc.raw.resize(nc, [0.0; 8]);
+            sc.matched.resize(nc, 0);
+        }
+        sc.raw.fill([0.0; 8]);
+        sc.matched.fill(0);
+
+        for l in &state.leaders {
+            if !l.alive || l.assigned_country < 0 {
+                continue;
+            }
+            let c = l.assigned_country as usize;
+            let role = l.role as usize;
+            if c < nc && role < MAX_CABINET_ROLES && state.country_cabinet[c][role] == l.id as i32 {
+                let bit = 1u8 << role;
+                if (sc.matched[c] & bit) == 0 {
+                    sc.matched[c] |= bit;
+                    let r = &mut sc.raw[c];
+                    let (a, e, d, m, ta, te, td, tm) =
+                        (r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]);
+                    let (mut a, mut e, mut d, mut m) = (a, e, d, m);
+                    let (mut ta, mut te, mut td, mut tm) = (ta, te, td, tm);
+                    accumulate_leader_role(
+                        l, role, &mut a, &mut e, &mut d, &mut m, &mut ta, &mut te, &mut td, &mut tm,
+                    );
+                    *r = [a, e, d, m, ta, te, td, tm];
+                }
+            }
+        }
+
+        for c in 0..nc {
+            let cab = state.country_cabinet[c];
+            let matched = sc.matched[c];
+            let mut needs_fallback = false;
+            for (role, &lid) in cab.iter().enumerate() {
+                if lid >= 0 && (matched & (1u8 << role)) == 0 {
+                    needs_fallback = true;
+                    break;
+                }
+            }
+            if needs_fallback {
+                out[c] = cabinet_bonuses(state, c);
+            } else {
+                let r = sc.raw[c];
+                out[c] = finalize_cabinet_mults(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]);
+            }
+        }
+    });
 }
 
 #[cfg(test)]

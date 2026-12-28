@@ -44,6 +44,8 @@ export type WorkerInboundMessage =
   | { type: 'requestDiplomacy'; actorCountryId: number; targetCountryId: number }
   | { type: 'requestGoodDetail'; countryId: number; goodId: number }
   | { type: 'requestLedger' }
+  | { type: 'set_envoy_task'; countryId: number; slot: number; taskMode: number }
+  | { type: 'set_government_coalition'; countryId: number; coalitionMask: number }
   | { type: 'save' }
   | { type: 'load'; data: Uint8Array };
 

@@ -41,6 +41,8 @@ export const enum CommandOpcode {
   SponsorPressOnIssue = 40,
   CallEarlyAssembly = 41,
   EnforceDisciplinePurge = 42,
+  SetEnvoyTask = 43,
+  SetGovernmentCoalition = 44,
 }
 
 export const enum DiplomaticKind {
@@ -99,7 +101,9 @@ export type SimCommand =
   | { op: CommandOpcode.FundRivalWing; countryId: number; wingId: number; amount: number }
   | { op: CommandOpcode.SponsorPressOnIssue; countryId: number; axis: number; pole: -1 | 1 }
   | { op: CommandOpcode.CallEarlyAssembly; countryId: number; partyId: number }
-  | { op: CommandOpcode.EnforceDisciplinePurge; countryId: number; wingId: number };
+  | { op: CommandOpcode.EnforceDisciplinePurge; countryId: number; wingId: number }
+  | { op: CommandOpcode.SetEnvoyTask; countryId: number; slot: number; taskMode: number }
+  | { op: CommandOpcode.SetGovernmentCoalition; countryId: number; coalitionMask: number };
 
 /** Binary command buffer layout: 16 bytes per command (Int32 + Int32 + Int32 + Float32). */
 export const CMD_STRIDE_BYTES = 16 as const;

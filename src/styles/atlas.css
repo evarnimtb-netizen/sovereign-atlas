@@ -1347,12 +1347,17 @@ body,
 }
 
 .drawer-close {
-  width: 26px;
-  height: 26px;
-  min-width: 26px;
-  padding: 0;
+  position: relative;
+  z-index: 6;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 !important;
+  margin: 0;
   box-sizing: border-box;
   flex-shrink: 0;
+  align-self: center;
   overflow: visible;
   border-radius: var(--radius-xs);
   border: 1px solid var(--brass);
@@ -3118,7 +3123,9 @@ body,
 }
 
 .folio-header {
-  padding: 14px 18px 12px;
+  position: relative;
+  z-index: 5;
+  padding: 12px 20px 12px;
   min-height: 56px;
 }
 
@@ -3692,21 +3699,29 @@ body,
 }
 
 .folio-close-icon-btn {
-  width: 30px;
-  height: 30px;
-  min-width: 30px;
+  position: relative;
+  z-index: 6;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
   box-sizing: border-box;
   padding: 0 !important;
+  margin: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  line-height: 0;
+  align-self: center;
+  line-height: 0 !important;
+  font-size: 0 !important;
   overflow: visible;
   clip-path: none !important;
   flex-shrink: 0;
 }
 
 .folio-close-icon-btn svg {
+  width: 14px;
+  height: 14px;
   display: block;
   flex-shrink: 0;
   overflow: visible;
@@ -4572,7 +4587,7 @@ body,
   padding: 9px 10px;
   border-radius: var(--radius-xs);
   border: 1px solid var(--parchment-line);
-  background: rgba(255, 250, 238, 0.56);
+  background: var(--parchment-mid);
 }
 
 .game-menu-section-title {
@@ -4631,7 +4646,7 @@ body,
   padding: 5px 7px;
   border-radius: var(--radius-xs);
   border: 1px solid var(--parchment-line-soft);
-  background: #fbf6ea;
+  background: var(--parchment-bright);
   color: var(--ink);
   font-size: 11.5px;
   font-weight: 600;
@@ -4641,7 +4656,7 @@ body,
 
 .game-menu-realm-row:hover {
   border-color: var(--brass-dark);
-  background: #fffaf0;
+  background: var(--parchment);
 }
 
 .game-menu-realm-row.active {
@@ -4681,6 +4696,25 @@ body,
 /* =========================================================================
    LOBBY ROYAL COUNCIL CHAMBER (Artistic 1+4 Medallion Cabinet Showcase)
    ========================================================================= */
+
+.lobby-country-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--parchment-line-soft);
+  background: rgba(255, 250, 238, 0.58);
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+  flex-shrink: 0;
+}
+
+.lobby-country-row.is-selected {
+  border: 1.5px solid var(--brass-dark);
+  background: linear-gradient(180deg, #f3e4c0, #e6d09c);
+}
 
 .lobby-stat-interactive {
   cursor: help;
@@ -6240,11 +6274,134 @@ body,
 .atlas-shell[data-atmo='night'] .building-card,
 .atlas-shell[data-atmo='night'] .stat-box,
 .atlas-shell[data-atmo='night'] .varn-flashpoint,
-.atlas-shell[data-atmo='night'] .varn-wing-card {
+.atlas-shell[data-atmo='night'] .varn-wing-card,
+.atlas-shell[data-atmo='night'] .game-menu-section,
+.atlas-shell[data-atmo='night'] .nt-credit-meter,
+.atlas-shell[data-atmo='night'] .nt-effect-chip,
+.atlas-shell[data-atmo='night'] .ownership-chip,
+.atlas-shell[data-atmo='night'] .richness-cell,
+.atlas-shell[data-atmo='night'] .tech-node-card,
+.atlas-shell[data-atmo='night'] .treaty-active-card,
+.atlas-shell[data-atmo='night'] .treaty-partner-tile,
+.atlas-shell[data-atmo='night'] .lobby-chronicle-card {
   background: rgba(24, 32, 48, 0.92);
+  border-color: rgba(212, 182, 118, 0.28);
   color: var(--ink);
 }
 
+.atlas-shell[data-atmo='night'] .lobby-chronicle-term {
+  color: #f3d796;
+}
+
+.atlas-shell[data-atmo='night'] .council-seat-card {
+  background: linear-gradient(180deg, #212c42 0%, #172032 100%);
+  border-color: rgba(212, 182, 118, 0.36);
+  box-shadow: inset 0 0 0 1px rgba(226, 190, 114, 0.14), 0 2px 6px rgba(4, 8, 16, 0.45);
+  color: var(--ink);
+}
+
+.atlas-shell[data-atmo='night'] .council-seat-card.is-sovereign {
+  background: linear-gradient(180deg, #2a3954 0%, #1d283d 100%);
+  border-color: #d9b263;
+}
+
+.atlas-shell[data-atmo='night'] .lobby-stat-interactive:hover,
+.atlas-shell[data-atmo='night'] .lobby-law-tile:hover {
+  background: #25344f !important;
+  border-color: #d9b263 !important;
+}
+
+.atlas-shell[data-atmo='night'] .game-menu-realm-row,
+.atlas-shell[data-atmo='night'] .diplo-roster-row,
+.atlas-shell[data-atmo='night'] .diplo-flag-tile,
+.atlas-shell[data-atmo='night'] .ig-tile,
+.atlas-shell[data-atmo='night'] .minister-row,
+.atlas-shell[data-atmo='night'] .tariff-option-card,
+.atlas-shell[data-atmo='night'] .lobby-nation-chip,
+.atlas-shell[data-atmo='night'] .lobby-charter-fact,
+.atlas-shell[data-atmo='night'] .lobby-country-row,
+.atlas-shell[data-atmo='night'] .lens-bld-btn,
+.atlas-shell[data-atmo='night'] .atlas-btn {
+  background: #1b2538;
+  border-color: rgba(212, 182, 118, 0.32);
+  color: #f3ead6;
+  box-shadow: inset 0 1px 0 rgba(226, 190, 114, 0.12);
+}
+
+.atlas-shell[data-atmo='night'] .game-menu-realm-row:hover,
+.atlas-shell[data-atmo='night'] .diplo-roster-row:hover,
+.atlas-shell[data-atmo='night'] .diplo-flag-tile:hover,
+.atlas-shell[data-atmo='night'] .ig-tile:hover,
+.atlas-shell[data-atmo='night'] .tariff-option-card:hover,
+.atlas-shell[data-atmo='night'] .lobby-nation-chip:hover,
+.atlas-shell[data-atmo='night'] .lobby-country-row:hover,
+.atlas-shell[data-atmo='night'] .lens-bld-btn:hover,
+.atlas-shell[data-atmo='night'] .atlas-btn:hover:not(:disabled),
+.atlas-shell[data-atmo='night'] .tech-node-card.available:hover {
+  background: #25344f;
+  border-color: rgba(226, 190, 114, 0.62);
+  color: #faf2e1;
+}
+
+.atlas-shell[data-atmo='night'] .atlas-btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: #e6dac2;
+}
+
+.atlas-shell[data-atmo='night'] .atlas-btn-ghost:hover:not(:disabled) {
+  background: rgba(226, 190, 114, 0.14);
+  border-color: rgba(212, 182, 118, 0.34);
+  color: #fff6df;
+}
+
+.atlas-shell[data-atmo='night'] .atlas-btn-primary {
+  background: linear-gradient(180deg, #d1a95b, #966e2c);
+  border-color: #f3dfb0;
+  color: #1f140a;
+}
+
+.atlas-shell[data-atmo='night'] .atlas-btn-danger {
+  background: linear-gradient(180deg, #a83127, #70201a);
+  border-color: #d48980;
+  color: #fdf1ee;
+}
+
+.atlas-shell[data-atmo='night'] .game-menu-realm-row.active,
+.atlas-shell[data-atmo='night'] .lobby-country-row.is-selected,
+.atlas-shell[data-atmo='night'] .ig-tile.in-gov,
+.atlas-shell[data-atmo='night'] .atlas-btn.is-active {
+  background: linear-gradient(180deg, #35496b, #23324d);
+  border-color: #e2be72;
+  color: #fff6df;
+}
+
+.atlas-shell[data-atmo='night'] .lens-bld-btn.active {
+  background: linear-gradient(180deg, #366f4a, #234c31);
+  border-color: #74cc92;
+  color: #f4fbf5;
+}
+
+.atlas-shell[data-atmo='night'] .tech-node-card.unlocked {
+  background: rgba(45, 110, 68, 0.34);
+  border-color: #4e9c68;
+  color: #ebf6ee;
+}
+
+.atlas-shell[data-atmo='night'] .tech-node-card.active {
+  background: rgba(197, 155, 78, 0.28);
+  border-color: #e2be72;
+  color: #fff5d8;
+}
+
+.atlas-shell[data-atmo='night'] .tech-node-card.locked {
+  background: #131a28;
+  border-color: rgba(212, 182, 118, 0.22);
+  color: #b5a992;
+}
+
+.atlas-shell[data-atmo='night'] .game-menu-search,
 .atlas-shell[data-atmo='night'] .atlas-select,
 .atlas-shell[data-atmo='night'] .atlas-input {
   background: #121926;
@@ -6279,6 +6436,378 @@ body,
   background: rgba(24, 36, 62, 0.85);
   border-color: rgba(245, 221, 162, 0.65);
   color: #f7e4b2;
+}
+
+/* ============================================================================
+   Pass 2 UI/UX Polish: Minimalist Translucent Cursor Label & Non-Scrolling Province Panel
+   ============================================================================ */
+
+.map-hover-minimal {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 90;
+  pointer-events: none;
+  max-width: 260px;
+  padding: 3px 9px;
+  border: none;
+  box-shadow: none;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(9, 12, 18, 0.42) 0%,
+    rgba(9, 12, 18, 0.16) 60%,
+    rgba(9, 12, 18, 0) 100%
+  );
+  color: rgba(248, 242, 228, 0.94);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.96), 0 0 8px rgba(0, 0, 0, 0.82);
+  transition: opacity 85ms ease-out;
+  will-change: transform;
+}
+
+.map-hover-minimal-line1 {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.18;
+  white-space: nowrap;
+}
+
+.map-hover-minimal-realm {
+  font-weight: 500;
+  opacity: 0.84;
+  font-size: 10.5px;
+}
+
+.map-hover-minimal-line2 {
+  font-size: 9.8px;
+  opacity: 0.82;
+  line-height: 1.18;
+  margin-top: 1px;
+  white-space: nowrap;
+}
+
+.map-hover-detailed {
+  max-width: 248px;
+  padding: 5px 8px;
+  background: rgba(20, 23, 29, 0.66) !important;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  border: 1px solid rgba(212, 184, 128, 0.34) !important;
+  color: #f5efe2 !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+}
+
+.state-inspector-compact {
+  gap: 5px !important;
+}
+
+.state-header-card {
+  padding: 7px 9px !important;
+}
+
+.state-overview-card {
+  padding: 7px 9px !important;
+}
+
+.state-scene-frame {
+  margin-bottom: 6px;
+  border-radius: var(--radius-xs);
+}
+
+.state-loc-strip {
+  padding: 4px 7px;
+  margin-bottom: 6px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--parchment-mid) 86%, var(--laurel-bg) 14%);
+  border: 1px solid var(--parchment-line);
+  color: var(--ink);
+  font-size: 10px;
+}
+
+.state-meter-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.state-meter-cell {
+  width: 100%;
+  cursor: help;
+}
+
+.state-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+/* Historical Landmarks strip inside Province Overview & Cursor Hover */
+.state-monument-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.state-monument-btn {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid rgba(157, 119, 56, 0.58);
+  background: linear-gradient(180deg, rgba(238, 224, 190, 0.72), rgba(226, 207, 162, 0.56));
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, filter 0.14s ease;
+}
+
+.state-monument-btn:hover {
+  border-color: var(--brass-dark);
+  filter: brightness(1.03);
+}
+
+.state-monument-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.15;
+}
+
+.state-monument-star {
+  color: #a6761d;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.state-monument-name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.state-monument-era {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.state-monument-buffs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.state-monument-pill {
+  font-size: 9px !important;
+  min-height: 15px !important;
+  padding: 0 5px !important;
+}
+
+.map-hover-minimal-monument {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 9.8px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #f4d27a;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.96), 0 0 7px rgba(0, 0, 0, 0.85);
+  white-space: nowrap;
+}
+
+.atlas-shell[data-atmo='night'] .state-monument-btn {
+  background: linear-gradient(180deg, rgba(46, 56, 78, 0.88), rgba(30, 38, 56, 0.92));
+  border-color: rgba(226, 190, 114, 0.45);
+  color: #f3e8d2;
+}
+
+.atlas-shell[data-atmo='night'] .state-monument-star {
+  color: #f4d27a;
+}
+
+/* ============================================================================
+   Core Systems UX Overhaul: Automated Envoys, Top-3 Coalitions, Leader Ideologies
+   ============================================================================ */
+
+.envoy-corps-card {
+  padding: 7px 9px !important;
+}
+
+.envoy-slot-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.envoy-slot-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--parchment-line);
+  background: var(--parchment-bright);
+}
+
+.envoy-slot-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.envoy-slot-tag {
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--ink);
+  min-width: 52px;
+}
+
+.envoy-slot-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  font-size: 10px;
+}
+
+.envoy-slot-effect {
+  line-height: 1.25;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.coalition-rec-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.coalition-rec-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--parchment-line);
+  background: var(--parchment-bright);
+  color: var(--ink);
+}
+
+.coalition-rec-card.is-current {
+  border-color: var(--laurel-border);
+  background: var(--laurel-bg);
+}
+
+.ideo-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  border-radius: 2px;
+  border: none;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #fffaf0;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ideo-pill-btn {
+  cursor: pointer;
+  transition: filter 0.12s ease, transform 0.12s ease;
+}
+
+.ideo-pill-btn:hover {
+  filter: brightness(1.14);
+  transform: translateY(-0.5px);
+}
+
+.ig-leader-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding-top: 3px;
+  border-top: 1px solid var(--parchment-line-soft);
+  font-size: 9.5px;
+  color: var(--ink-muted);
+  width: 100%;
+}
+
+.ig-leader-link {
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-color: rgba(157, 119, 56, 0.45);
+  text-underline-offset: 2px;
+}
+
+.ig-leader-link:hover {
+  color: var(--brass-dark);
+}
+
+.party-leader-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.party-leader-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--parchment-line-soft);
+  background: var(--parchment-bright);
+  font-size: 10px;
+}
+
+.atlas-shell[data-atmo='night'] .envoy-slot-row,
+.atlas-shell[data-atmo='night'] .coalition-rec-card,
+.atlas-shell[data-atmo='night'] .party-leader-row {
+  background: #1b2538;
+  border-color: rgba(212, 182, 118, 0.28);
+  color: var(--ink);
+}
+
+.atlas-shell[data-atmo='night'] .coalition-rec-card.is-current {
+  background: rgba(45, 110, 68, 0.28);
+  border-color: #4e9c68;
+}
+
+.atlas-shell[data-atmo='night'] .ig-leader-link:hover {
+  color: #f4d27a;
 }
 
 

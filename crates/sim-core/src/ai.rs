@@ -2,6 +2,8 @@
 //! Zero country-ID branches, zero national spirits, zero monthly CPU spikes:
 //! evaluates a deterministic slice of countries per weekly tick.
 
+use std::cell::RefCell;
+
 use crate::catalog::{
     BLD_BANK_EXCHANGE, BLD_COAL_MINE, BLD_GRAIN_FARM, BLD_IRON_MINE, BLD_PORT_DOCK, BLD_RAIL_DEPOT,
     BLD_ROAD_DEPOT, BLD_STEEL_FOUNDRY, BLD_TEXTILE_MILL, BLD_TOOL_WORKS, BLD_TRADE_COMPANY,
@@ -15,6 +17,94 @@ use crate::state::{
 };
 use crate::warfare::offer_peace;
 
+struct AiScratch {
+    counts: Vec<usize>,
+    offsets: Vec<usize>,
+    cursor: Vec<usize>,
+    owned_states: Vec<u16>,
+    const_count: Vec<u16>,
+    route_count: Vec<u16>,
+}
+
+impl AiScratch {
+    const fn new() -> Self {
+        Self {
+            counts: Vec::new(),
+            offsets: Vec::new(),
+            cursor: Vec::new(),
+            owned_states: Vec::new(),
+            const_count: Vec::new(),
+            route_count: Vec::new(),
+        }
+    }
+
+    fn build_index(&mut self, state: &SimState) {
+        let nc = state.n_countries;
+        let ns = state.n_states;
+        if self.counts.len() != nc {
+            self.counts.resize(nc, 0);
+            self.offsets.resize(nc + 1, 0);
+            self.cursor.resize(nc, 0);
+            self.const_count.resize(nc, 0);
+            self.route_count.resize(nc, 0);
+        }
+        self.counts.fill(0);
+        self.const_count.fill(0);
+        self.route_count.fill(0);
+
+        let mut total_owned = 0usize;
+        for s in 0..ns {
+            let o = state.state_owner[s];
+            if o >= 0 && (o as usize) < nc {
+                self.counts[o as usize] += 1;
+                total_owned += 1;
+            }
+        }
+        let mut acc = 0usize;
+        self.offsets[0] = 0;
+        for c in 0..nc {
+            self.cursor[c] = acc;
+            acc += self.counts[c];
+            self.offsets[c + 1] = acc;
+        }
+        if self.owned_states.len() < total_owned {
+            self.owned_states.resize(total_owned, 0);
+        }
+        for s in 0..ns {
+            let o = state.state_owner[s];
+            if o >= 0 && (o as usize) < nc {
+                let c = o as usize;
+                let pos = self.cursor[c];
+                self.owned_states[pos] = s as u16;
+                self.cursor[c] = pos + 1;
+            }
+        }
+        for q in &state.construction_queue {
+            let c = q.country_id as usize;
+            if c < nc {
+                self.const_count[c] = self.const_count[c].saturating_add(1);
+            }
+        }
+        for r in &state.trade_routes {
+            if !r.active {
+                continue;
+            }
+            let fc = r.from_country as usize;
+            let tc = r.to_country as usize;
+            if fc < nc {
+                self.route_count[fc] = self.route_count[fc].saturating_add(1);
+            }
+            if tc < nc && tc != fc {
+                self.route_count[tc] = self.route_count[tc].saturating_add(1);
+            }
+        }
+    }
+}
+
+thread_local! {
+    static AI_SCRATCH: RefCell<AiScratch> = const { RefCell::new(AiScratch::new()) };
+}
+
 /// Queues a single construction item for `country_id` if affordable, unlocked, and not overloaded.
 fn ai_queue_building(
     state: &mut SimState,
@@ -22,8 +112,12 @@ fn ai_queue_building(
     state_id: usize,
     bld_id: usize,
     no_debt_guard: bool,
+    active_for_c: &mut u16,
 ) -> bool {
     if state_id >= state.n_states || bld_id >= BUILDING_COUNT {
+        return false;
+    }
+    if *active_for_c >= 3 {
         return false;
     }
     if state.bld_locked[SimState::bld_idx(state_id, bld_id)] != 0 {
@@ -47,15 +141,6 @@ fn ai_queue_building(
             return false;
         }
     }
-    // Keep queue bounded.
-    let active_for_c = state
-        .construction_queue
-        .iter()
-        .filter(|q| q.country_id == c as u16)
-        .count();
-    if active_for_c >= 3 {
-        return false;
-    }
     let cost = def.construction_cost;
     let use_private = state.country_investment_pool[c] >= cost * 0.9;
     let min_treasury = if no_debt_guard { cost * 2.5 } else { cost * 1.6 };
@@ -71,16 +156,22 @@ fn ai_queue_building(
         total_cost: cost,
         from_private: use_private,
     });
+    *active_for_c = active_for_c.saturating_add(1);
     if c as u16 == state.player_country_id {
         state.push_ai_log(c, 0, 1, state_id as i32, bld_id as i32);
     }
     true
 }
 
-/// Runs utility-driven decisions for a country (full AI for non-players; modular delegated
-/// domains `0..6` with guardrails & per-slot locks for the player country).
-fn step_ai_country(state: &mut SimState, c: usize) {
-    if c >= state.n_countries {
+/// Runs utility-driven decisions for a country using pre-indexed `owned_states` (O(owned_states)).
+fn step_ai_country_indexed(
+    state: &mut SimState,
+    c: usize,
+    owned_states: &[u16],
+    active_const: &mut u16,
+    active_routes: u16,
+) {
+    if c >= state.n_countries || owned_states.is_empty() {
         return;
     }
     let is_player = c as u16 == state.player_country_id;
@@ -127,20 +218,17 @@ fn step_ai_country(state: &mut SimState, c: usize) {
         }
     }
 
-    // 2. Find capital & bottleneck state (lowest market access) owned by `c`.
+    // 2. Find capital & bottleneck state (lowest market access) among owned states.
     let cap_state = state.country_capital_state[c] as usize;
     let mut worst_access_state = cap_state;
     let mut worst_access = 1.1f32;
     let mut best_coastal_state: Option<usize> = None;
     let mut best_harbor = -1.0f32;
     let mut uni_total = 0.0f32;
-    let mut state_count = 0usize;
+    let state_count = owned_states.len();
 
-    for s in 0..state.n_states {
-        if state.state_owner[s] != c as i32 {
-            continue;
-        }
-        state_count += 1;
+    for &su in owned_states {
+        let s = su as usize;
         let acc = state.state_market_access[s];
         if acc < worst_access {
             worst_access = acc;
@@ -152,9 +240,6 @@ fn step_ai_country(state: &mut SimState, c: usize) {
         }
         uni_total += state.bld_level[SimState::bld_idx(s, BLD_UNIVERSITY)];
     }
-    if state_count == 0 {
-        return;
-    }
 
     // 3. Construction & PM Upgrades (domain 0 = Economy/Build).
     let tech = state.country_tech_level[c];
@@ -165,47 +250,63 @@ fn step_ai_country(state: &mut SimState, c: usize) {
                 && state.state_infra_used[worst_access_state]
                     > state.state_infra[worst_access_state]
             {
-                queued = ai_queue_building(state, c, worst_access_state, BLD_RAIL_DEPOT, no_debt);
+                queued = ai_queue_building(
+                    state,
+                    c,
+                    worst_access_state,
+                    BLD_RAIL_DEPOT,
+                    no_debt,
+                    active_const,
+                );
             }
             if !queued {
-                queued = ai_queue_building(state, c, worst_access_state, BLD_ROAD_DEPOT, no_debt);
+                queued = ai_queue_building(
+                    state,
+                    c,
+                    worst_access_state,
+                    BLD_ROAD_DEPOT,
+                    no_debt,
+                    active_const,
+                );
             }
         }
         if !queued
             && state.country_literacy[c] < 0.35
             && uni_total < (state_count as f32 * 0.4).max(1.0)
         {
-            queued = ai_queue_building(state, c, cap_state, BLD_UNIVERSITY, no_debt);
+            queued = ai_queue_building(state, c, cap_state, BLD_UNIVERSITY, no_debt, active_const);
         }
         if !queued {
-            let g_grain = state.mkt_price[SimState::mkt_idx(c, GOOD_GRAIN)] / 20.0;
-            let g_coal = state.mkt_price[SimState::mkt_idx(c, GOOD_COAL)] / 30.0;
-            let g_iron = state.mkt_price[SimState::mkt_idx(c, GOOD_IRON)] / 36.0;
-            let g_tools = state.mkt_price[SimState::mkt_idx(c, GOOD_TOOLS)] / 48.0;
-            let g_steel = state.mkt_price[SimState::mkt_idx(c, GOOD_STEEL)] / 56.0;
+            let g_grain = state.mkt_price[SimState::mkt_idx(c, GOOD_GRAIN)] * (1.0 / 20.0);
+            let g_coal = state.mkt_price[SimState::mkt_idx(c, GOOD_COAL)] * (1.0 / 30.0);
+            let g_iron = state.mkt_price[SimState::mkt_idx(c, GOOD_IRON)] * (1.0 / 36.0);
+            let g_tools = state.mkt_price[SimState::mkt_idx(c, GOOD_TOOLS)] * (1.0 / 48.0);
+            let g_steel = state.mkt_price[SimState::mkt_idx(c, GOOD_STEEL)] * (1.0 / 56.0);
 
             if g_grain > 1.25 {
-                queued = ai_queue_building(state, c, cap_state, BLD_GRAIN_FARM, no_debt);
+                queued = ai_queue_building(state, c, cap_state, BLD_GRAIN_FARM, no_debt, active_const);
             } else if g_tools > 1.22 {
-                queued = ai_queue_building(state, c, cap_state, BLD_TOOL_WORKS, no_debt);
+                queued = ai_queue_building(state, c, cap_state, BLD_TOOL_WORKS, no_debt, active_const);
             } else if g_steel > 1.25 {
-                queued = ai_queue_building(state, c, cap_state, BLD_STEEL_FOUNDRY, no_debt);
+                queued = ai_queue_building(state, c, cap_state, BLD_STEEL_FOUNDRY, no_debt, active_const);
             } else if g_coal > 1.25 {
-                for s in 0..state.n_states {
-                    if state.state_owner[s] == c as i32 && state.state_res_caps[s * 6 + 2] >= 1.0 {
-                        if ai_queue_building(state, c, s, BLD_COAL_MINE, no_debt) {
-                            queued = true;
-                            break;
-                        }
+                for &su in owned_states {
+                    let s = su as usize;
+                    if state.state_res_caps[s * 6 + 2] >= 1.0
+                        && ai_queue_building(state, c, s, BLD_COAL_MINE, no_debt, active_const)
+                    {
+                        queued = true;
+                        break;
                     }
                 }
             } else if g_iron > 1.25 {
-                for s in 0..state.n_states {
-                    if state.state_owner[s] == c as i32 && state.state_res_caps[s * 6 + 3] >= 1.0 {
-                        if ai_queue_building(state, c, s, BLD_IRON_MINE, no_debt) {
-                            queued = true;
-                            break;
-                        }
+                for &su in owned_states {
+                    let s = su as usize;
+                    if state.state_res_caps[s * 6 + 3] >= 1.0
+                        && ai_queue_building(state, c, s, BLD_IRON_MINE, no_debt, active_const)
+                    {
+                        queued = true;
+                        break;
                     }
                 }
             }
@@ -215,29 +316,28 @@ fn step_ai_country(state: &mut SimState, c: usize) {
             match roll {
                 0 => {
                     if let Some(cs) = best_coastal_state {
-                        queued = ai_queue_building(state, c, cs, BLD_PORT_DOCK, no_debt);
+                        queued = ai_queue_building(state, c, cs, BLD_PORT_DOCK, no_debt, active_const);
                     }
                 }
                 1 => {
-                    queued = ai_queue_building(state, c, cap_state, BLD_BANK_EXCHANGE, no_debt);
+                    queued = ai_queue_building(state, c, cap_state, BLD_BANK_EXCHANGE, no_debt, active_const);
                 }
                 2 => {
-                    queued = ai_queue_building(state, c, cap_state, BLD_TRADE_COMPANY, no_debt);
+                    queued = ai_queue_building(state, c, cap_state, BLD_TRADE_COMPANY, no_debt, active_const);
                 }
                 _ => {
-                    queued = ai_queue_building(state, c, cap_state, BLD_TEXTILE_MILL, no_debt);
+                    queued = ai_queue_building(state, c, cap_state, BLD_TEXTILE_MILL, no_debt, active_const);
                 }
             }
         }
         let _ = queued;
 
         // 4. Upgrade PMs cleanly as tech era unlocks (respecting per-building locks).
-        for s in 0..state.n_states {
-            if state.state_owner[s] != c as i32 {
-                continue;
-            }
+        for &su in owned_states {
+            let s = su as usize;
+            let b_base = s * BUILDING_COUNT;
             for b in 0..BUILDING_COUNT {
-                let bidx = SimState::bld_idx(s, b);
+                let bidx = b_base + b;
                 if state.bld_level[bidx] <= 0.0 || state.bld_locked[bidx] != 0 {
                     continue;
                 }
@@ -255,11 +355,6 @@ fn step_ai_country(state: &mut SimState, c: usize) {
     // 5. Open a profitable trade route (domain 1 = Trade/Tariffs; skips era-locked goods).
     if auto_trade {
         let trade_law = state.country_laws[SimState::law_idx(c, 3)];
-        let active_routes = state
-            .trade_routes
-            .iter()
-            .filter(|r| r.active && (r.from_country == c as u16 || r.to_country == c as u16))
-            .count();
         if trade_law != 0
             && active_routes < 4
             && state.n_countries > 1
@@ -357,7 +452,7 @@ fn step_ai_country(state: &mut SimState, c: usize) {
     }
 
     // 8. Rational peace when losing a war (domain 3 = Military).
-    if auto_mil {
+    if auto_mil && !state.wars.is_empty() {
         let losing_war = state
             .wars
             .iter()
@@ -376,21 +471,43 @@ fn step_ai_country(state: &mut SimState, c: usize) {
 }
 
 /// Staggered AI step: processes only countries with `c % total_slices == slice_idx`.
-/// Called weekly with `total_slices = 4` so only ~4–5 nations think per week (zero spike).
+/// Uses a single O(ns) CSR index so total cost is O(ns + nc) instead of O(nc * ns).
 pub fn tick_ai_slice(state: &mut SimState, slice_idx: usize, total_slices: usize) {
     let slices = total_slices.max(1);
-    let mut c = slice_idx % slices;
-    while c < state.n_countries {
-        step_ai_country(state, c);
-        c += slices;
+    let nc = state.n_countries;
+    if nc == 0 {
+        return;
     }
+    AI_SCRATCH.with(|cell| {
+        let mut sc = cell.borrow_mut();
+        sc.build_index(state);
+        let AiScratch {
+            ref offsets,
+            ref owned_states,
+            ref mut const_count,
+            ref route_count,
+            ..
+        } = *sc;
+
+        let mut c = slice_idx % slices;
+        while c < nc {
+            let start = offsets[c];
+            let end = offsets[c + 1];
+            step_ai_country_indexed(
+                state,
+                c,
+                &owned_states[start..end],
+                &mut const_count[c],
+                route_count[c],
+            );
+            c += slices;
+        }
+    });
 }
 
 /// Executes periodic utility-driven decisions for all non-player countries.
 pub fn tick_ai_month(state: &mut SimState) {
-    for c in 0..state.n_countries {
-        step_ai_country(state, c);
-    }
+    tick_ai_slice(state, 0, 1);
 }
 
 #[cfg(test)]

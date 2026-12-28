@@ -1,8 +1,15 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useState, useSyncExternalStore } from 'react';
 import { BUILDINGS, type BuildingPillar } from '../data/buildings.ts';
 import { GOODS } from '../data/goods.ts';
 import { LAW_GROUPS_16, LAW_TO_VARN_AXIS } from '../data/laws.ts';
 import {
+  formatMonumentBuffBadges,
+  getMonumentById,
+  type HistoricalMonument,
+  type MonumentArchetype,
+} from '../data/monuments.ts';
+import {
+  getPersonalIdeology,
   IDEOLOGIES,
   INTEREST_GROUPS,
   PROFESSIONS,
@@ -65,8 +72,431 @@ function refLabel(ref: EntityRef, bookmark: '1667' | '1836'): string {
   }
 }
 
+const MONUMENT_ARCHETYPE_LABELS: Readonly<Record<MonumentArchetype, string>> = {
+  0: 'Grand Dome Basilica',
+  1: 'Royal Baroque Palace',
+  2: 'Gothic Cathedral',
+  3: 'Fortress Citadel & Keep',
+  4: 'Classical & Collegiate Landmark',
+};
+
+interface ActiveMonumentDossier {
+  monumentId: string;
+  stateId: number | null;
+}
+
+let activeMonumentDossier: ActiveMonumentDossier | null = null;
+const monumentListeners = new Set<() => void>();
+
+function emitMonumentDossier() {
+  for (const fn of monumentListeners) fn();
+}
+
+export function openMonumentDossier(monumentId: string, stateId: number | null = null) {
+  closeEntityRef();
+  activeMonumentDossier = { monumentId, stateId };
+  emitMonumentDossier();
+}
+
+export function closeMonumentDossier() {
+  if (activeMonumentDossier === null) return;
+  activeMonumentDossier = null;
+  emitMonumentDossier();
+}
+
+function useActiveMonumentDossier(): ActiveMonumentDossier | null {
+  return useSyncExternalStore(
+    (cb) => {
+      monumentListeners.add(cb);
+      return () => {
+        monumentListeners.delete(cb);
+      };
+    },
+    () => activeMonumentDossier,
+    () => null,
+  );
+}
+
+const MonumentDossierModal = memo(function MonumentDossierModal({
+  monument,
+  stateId,
+}: {
+  monument: HistoricalMonument;
+  stateId: number | null;
+}) {
+  const graph = useStoreSlice((s) => s.graph);
+  const bookmark = useStoreSlice((s) => s.bookmark);
+  const owners = useStoreSlice((s) => s.mapBuffers?.stateOwners ?? null);
+  const countries = getBookmarkCountries(bookmark);
+
+  const st = stateId !== null && graph ? graph.states[stateId] ?? null : null;
+  const ownerId =
+    st && owners && owners[st.id] !== undefined
+      ? owners[st.id]
+      : st
+        ? countries.find((c) => c.key === st.initialCountryId)?.id ?? null
+        : null;
+  const owner = ownerId !== null ? countries[ownerId] ?? null : null;
+  const badges = formatMonumentBuffBadges(monument.buffs);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        closeMonumentDossier();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+
+  const buffRows: Array<{ label: string; scope: string; val: string }> = [];
+  const b = monument.buffs;
+  if (b.prestigePct) buffRows.push({ label: 'National Prestige', scope: 'Realm', val: `+${b.prestigePct}%` });
+  if (b.researchPct) buffRows.push({ label: 'Research & Innovation', scope: 'Realm', val: `+${b.researchPct}%` });
+  if (b.authorityPct) buffRows.push({ label: 'Government Stability', scope: 'Realm', val: `+${b.authorityPct}%` });
+  if (b.tradePct) buffRows.push({ label: 'Trade Capacity', scope: 'Realm', val: `+${b.tradePct}%` });
+  if (b.militaryQualityPct) buffRows.push({ label: 'Military & Naval Quality', scope: 'Realm', val: `+${b.militaryQualityPct}%` });
+  if (b.stateGdpPct) buffRows.push({ label: 'Provincial GDP Output', scope: 'Local State', val: `+${b.stateGdpPct}%` });
+  if (b.literacyGain) buffRows.push({ label: 'Annual Literacy Gain', scope: 'Local State', val: `+${(b.literacyGain * 100).toFixed(0)} bp/yr` });
+  if (b.defensePct) buffRows.push({ label: 'Fortification Defense', scope: 'Local State', val: `+${b.defensePct}%` });
+
+  return (
+    <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={closeMonumentDossier}>
+      <div className="goods-modal-card entity-modal-card" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <div className="row-between" style={{ gap: 10 }}>
+            <div style={{ minWidth: 0 }}>
+              <div className="modal-kicker">
+                Historical Landmark · {MONUMENT_ARCHETYPE_LABELS[monument.archetype]} · {monument.eraBuilt}
+              </div>
+              <h2 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                <span style={{ color: '#e5be63' }} aria-hidden="true">★</span>
+                <span>{monument.name}</span>
+              </h2>
+            </div>
+            <button
+              type="button"
+              className="drawer-close"
+              onClick={closeMonumentDossier}
+              aria-label="Close"
+            >
+              <svg width={12} height={12} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" aria-hidden="true">
+                <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div className="modal-body col-gap-sm">
+          <div className="card card-brass">
+            <p style={{ margin: 0, fontSize: 12, lineHeight: 1.45, fontStyle: 'italic' }}>
+              “{monument.lore}”
+            </p>
+            <div className="badge-row" style={{ marginTop: 8, gap: 5 }}>
+              <span className="badge badge-brass">{st?.name ?? monument.cityHint}</span>
+              {owner && (
+                <button
+                  type="button"
+                  className="badge"
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => {
+                    closeMonumentDossier();
+                    openEntityRef({ kind: 'country', countryId: owner.id });
+                  }}
+                >
+                  Controlled by {owner.name} ›
+                </button>
+              )}
+              <span className="badge num">
+                {monument.lat.toFixed(2)}°N, {monument.lon >= 0 ? `${monument.lon.toFixed(2)}°E` : `${Math.abs(monument.lon).toFixed(2)}°W`}
+              </span>
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="card-title">
+              <span>Active Landmark Modifiers</span>
+              <span className="badge badge-sage num">{badges.length} active</span>
+            </div>
+            <div className="col-gap-sm" style={{ gap: 4 }}>
+              {buffRows.map((row) => (
+                <div key={row.label} className="row-between" style={{ fontSize: 11.5 }}>
+                  <span>
+                    <strong>{row.label}</strong>{' '}
+                    <span className="muted" style={{ fontSize: 10 }}>({row.scope})</span>
+                  </span>
+                  <span className="badge badge-sage num">{row.val}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {st && (
+            <div className="row-between" style={{ gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-xs btn-primary"
+                onClick={() => {
+                  closeMonumentDossier();
+                  flyToState(st.id, 18);
+                  setSelectedState(st.id);
+                }}
+              >
+                Locate on Map ↗
+              </button>
+              <span className="muted" style={{ fontSize: 10.5 }}>
+                Buffs transfer automatically if {st.name} changes hands.
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+});
+
+export interface LeaderDossierPayload {
+  leaderId: number;
+  name: string;
+  age: number;
+  role: string;
+  igId: number;
+  partyName?: string;
+  personalIdeologyId: number;
+  traitName?: string;
+  traitEffect?: string;
+  admin?: number;
+  econ?: number;
+  diplo?: number;
+  military?: number;
+  supportsLaws?: readonly string[];
+  opposesLaws?: readonly string[];
+}
+
+let activeLeaderDossier: LeaderDossierPayload | null = null;
+
+export function openLeaderDossier(payload: LeaderDossierPayload) {
+  closeEntityRef();
+  activeMonumentDossier = null;
+  activeLeaderDossier = payload;
+  emitMonumentDossier();
+}
+
+export function closeLeaderDossier() {
+  if (activeLeaderDossier === null) return;
+  activeLeaderDossier = null;
+  emitMonumentDossier();
+}
+
+function useActiveLeaderDossier(): LeaderDossierPayload | null {
+  return useSyncExternalStore(
+    (cb) => {
+      monumentListeners.add(cb);
+      return () => {
+        monumentListeners.delete(cb);
+      };
+    },
+    () => activeLeaderDossier,
+    () => null,
+  );
+}
+
+function findLawCategoryIdByName(lawName: string): number {
+  const norm = lawName.trim().toLowerCase();
+  for (const grp of LAW_GROUPS_16) {
+    if (grp.name.toLowerCase().includes(norm)) return grp.id;
+    for (const opt of grp.options) {
+      if (opt.name.toLowerCase() === norm || opt.name.toLowerCase().includes(norm) || norm.includes(opt.name.toLowerCase())) {
+        return grp.id;
+      }
+    }
+  }
+  if (/suffrage|voting|democracy|election/.test(norm)) return 1;
+  if (/republic|monarchy|council|autocracy|parliament/.test(norm)) return 0;
+  if (/school|education|university/.test(norm)) return 12;
+  if (/church|religion|secular|theocra/.test(norm)) return 2;
+  if (/trade|tariff|mercantil/.test(norm)) return 3;
+  if (/tax/.test(norm)) return 4;
+  if (/civil|service|bureaucr|hereditary|merit/.test(norm)) return 5;
+  if (/labor|welfare|serf|homestead/.test(norm)) return 6;
+  if (/army|militia|conscript|military/.test(norm)) return 10;
+  if (/press|speech|censor/.test(norm)) return 9;
+  if (/police/.test(norm)) return 11;
+  return 0;
+}
+
+const LeaderDossierModal = memo(function LeaderDossierModal({
+  leader,
+}: {
+  leader: LeaderDossierPayload;
+}) {
+  const ideo = getPersonalIdeology(leader.personalIdeologyId);
+  const igDef = INTEREST_GROUPS[leader.igId];
+  const supports = leader.supportsLaws && leader.supportsLaws.length > 0 ? leader.supportsLaws : ideo.supports;
+  const opposes = leader.opposesLaws && leader.opposesLaws.length > 0 ? leader.opposesLaws : ideo.opposes;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        closeLeaderDossier();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+
+  return (
+    <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={closeLeaderDossier}>
+      <div className="goods-modal-card entity-modal-card" style={{ maxWidth: 500 }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <div className="row-between" style={{ gap: 10 }}>
+            <div style={{ minWidth: 0 }}>
+              <div className="modal-kicker">
+                Political Leader · {leader.partyName ?? igDef?.name ?? 'Faction'} · Age {leader.age}
+              </div>
+              <h2 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span>{leader.name}</span>
+                <span
+                  className="badge"
+                  style={{
+                    background: ideo.color,
+                    borderColor: ideo.color,
+                    color: '#fffaf0',
+                    fontSize: 10,
+                  }}
+                >
+                  {ideo.icon} {ideo.name}
+                </span>
+              </h2>
+            </div>
+            <button type="button" className="drawer-close" onClick={closeLeaderDossier} aria-label="Close">
+              <svg width={12} height={12} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" aria-hidden="true">
+                <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div className="modal-body col-gap-sm">
+          <div className="card card-brass">
+            <div className="row-between" style={{ marginBottom: 4 }}>
+              <strong style={{ fontSize: 12 }}>Personal Belief: {ideo.name}</strong>
+              {igDef && (
+                <button
+                  type="button"
+                  className="badge badge-brass"
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => {
+                    closeLeaderDossier();
+                    openEntityRef({ kind: 'ig', igId: igDef.id });
+                  }}
+                >
+                  {igDef.name} ›
+                </button>
+              )}
+            </div>
+            <div style={{ fontSize: 12, lineHeight: 1.35, marginBottom: 6 }}>
+              {ideo.shortSummary}
+            </div>
+            <div className="badge-row" style={{ gap: 4 }}>
+              {ideo.effects.map((eff) => (
+                <span key={eff} className="badge" style={{ fontSize: 10 }}>
+                  {eff}
+                </span>
+              ))}
+              {leader.traitName && (
+                <span className="badge badge-ochre" style={{ fontSize: 10 }}>
+                  Trait: {leader.traitName}{leader.traitEffect ? ` (${leader.traitEffect})` : ''}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="card-title">
+              <span>Law Stances (Click any law to inspect)</span>
+            </div>
+            <div className="section-label">Pushes For (▲)</div>
+            <div className="badge-row" style={{ marginBottom: 7, gap: 4 }}>
+              {supports.map((lawName) => (
+                <button
+                  key={`sup-${lawName}`}
+                  type="button"
+                  className="badge badge-sage"
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => {
+                    const catId = findLawCategoryIdByName(lawName);
+                    closeLeaderDossier();
+                    openEntityRef({ kind: 'law', categoryId: catId });
+                  }}
+                >
+                  ▲ {lawName} ›
+                </button>
+              ))}
+            </div>
+            <div className="section-label">Blocks / Opposes (▼)</div>
+            <div className="badge-row" style={{ gap: 4 }}>
+              {opposes.map((lawName) => (
+                <button
+                  key={`opp-${lawName}`}
+                  type="button"
+                  className="badge badge-terracotta"
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => {
+                    const catId = findLawCategoryIdByName(lawName);
+                    closeLeaderDossier();
+                    openEntityRef({ kind: 'law', categoryId: catId });
+                  }}
+                >
+                  ▼ {lawName} ›
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {(leader.admin !== undefined || leader.econ !== undefined) && (
+            <div className="card">
+              <div className="card-title"><span>Leadership Skills</span></div>
+              <div className="stat-grid-4" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
+                <div className="stat-box"><div className="stat-box-label">Admin</div><div className="stat-box-val">{leader.admin ?? 5}/10</div></div>
+                <div className="stat-box"><div className="stat-box-label">Finance</div><div className="stat-box-val">{leader.econ ?? 5}/10</div></div>
+                <div className="stat-box"><div className="stat-box-label">Diplo</div><div className="stat-box-val">{leader.diplo ?? 5}/10</div></div>
+                <div className="stat-box"><div className="stat-box-label">Military</div><div className="stat-box-val">{leader.military ?? 5}/10</div></div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+});
+
 export const EntityInspectorModal = memo(function EntityInspectorModal() {
   const stack = useStoreSlice((s) => s.entityRefStack);
+  const monumentDossier = useActiveMonumentDossier();
+  const leaderDossier = useActiveLeaderDossier();
+
+  if (stack.length === 0) {
+    if (leaderDossier) {
+      return <LeaderDossierModal leader={leaderDossier} />;
+    }
+    if (monumentDossier) {
+      const m = getMonumentById(monumentDossier.monumentId);
+      if (m) return <MonumentDossierModal monument={m} stateId={monumentDossier.stateId} />;
+    }
+    return null;
+  }
+
+  return <EntityInspectorModalInner stack={stack} />;
+});
+
+const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
+  stack,
+}: {
+  stack: readonly EntityRef[];
+}) {
   const bookmark = useStoreSlice((s) => s.bookmark);
   const stateInspector = useStoreSlice((s) => s.stateInspector);
   const politics = useStoreSlice((s) => s.politicsView);

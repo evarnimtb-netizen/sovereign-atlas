@@ -2,8 +2,10 @@
  * Total War: Warhammer III Style Botanical Crossed-Card Foliage & Multi-Climate Grass System.
  *
  * Bakes a 1024x512 (4x2 grid of 256x256 sprites) painterly-realistic alpha-card texture atlas
- * once on startup (< 12 ms) with crisp feathery silhouettes, bark crevices, branch forks,
- * inner-canopy shadow depth, and spherical-normal-transferred crossed-card geometry:
+ * once on startup (< 16 ms) with clumped volumetric leaf puffs, warm sunlit upper canopies,
+ * deep cool interior radial AO baked directly into RGB, mipmap alpha-coverage preservation,
+ * transparent-edge RGB color bleed (zero dark mipmap fringes!), and spherical-normal-transferred
+ * crossed-card geometry:
  *
  *   Tile 0 (0,0): Alpine Spruce / Boreal Pine     (Scandinavia, Alps, Russia, Scotland)
  *   Tile 1 (1,0): Ancient Temperate Oak           (France, Britain, Germany, Central Europe)
@@ -29,41 +31,171 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-function paintLeafCluster(
+interface PuffPalette {
+  /** Deep cool underside / inner-canopy shadow core. */
+  deepShadow: string;
+  /** Rich cool-dark shaded mid-interior leaves. */
+  shadow: string;
+  /** Primary saturated foliage body tone. */
+  mid: string;
+  /** Warm sunlit upper-canopy foliage tone. */
+  sunMid: string;
+  /** Bright golden/warm sunlit crown crest highlight. */
+  sunTip: string;
+  /** Optional rim sparkle / dew / sunlit fleck. */
+  rim?: string;
+}
+
+/**
+ * Paints a lush, rounded 3D painterly leaf-puff lobe (TW:WH3 / diorama style):
+ *  1. Solid deep-cool shadow base (anchors mipmap alpha-coverage so crowns never turn skeletal)
+ *  2. Overlapping clumped leaf-clusters radiating organically with scalloped feathery silhouettes
+ *  3. Dedicated warm sunlit upper-left dome clusters + rim highlights so every lobe reads as a 3D puff
+ */
+function paintVolumetricPuff(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
   rx: number,
   ry: number,
-  count: number,
-  colors: readonly string[],
+  pal: PuffPalette,
   rand: () => number,
-  leafSize = 7.5,
-  elong = 1.45,
+  leafScale = 8.4,
+  elong = 1.32,
+  density = 1.0,
 ): void {
-  for (let i = 0; i < count; i++) {
-    const a = rand() * Math.PI * 2;
-    const r = Math.pow(rand(), 0.58);
-    const x = cx + Math.cos(a) * rx * r;
-    const y = cy + Math.sin(a) * ry * r;
-    const tilt = rand() * Math.PI;
-    const w = leafSize * (0.65 + rand() * 0.72);
-    const h = w * elong;
-    // Darker inner core, lighter sunlit upper-left outer leaves (painterly TW:WH3 depth)
-    const sunBias = ((cx - x) / Math.max(1, rx)) * 0.35 + ((cy - y) / Math.max(1, ry)) * 0.45 + 0.45;
-    const cIdx = Math.max(
-      0,
-      Math.min(colors.length - 1, Math.floor((sunBias + (rand() - 0.5) * 0.42) * colors.length)),
-    );
+  const cols = pal.rim
+    ? [pal.deepShadow, pal.shadow, pal.mid, pal.sunMid, pal.sunTip, pal.rim]
+    : [pal.deepShadow, pal.shadow, pal.mid, pal.sunMid, pal.sunTip];
+
+  // 1. Soft dense interior volume core (shifted slightly down-right for deep underside AO)
+  const coreGrad = ctx.createRadialGradient(
+    cx - rx * 0.24,
+    cy - ry * 0.28,
+    Math.min(rx, ry) * 0.12,
+    cx + rx * 0.1,
+    cy + ry * 0.14,
+    Math.max(rx, ry) * 0.96,
+  );
+  coreGrad.addColorStop(0, pal.mid);
+  coreGrad.addColorStop(0.55, pal.shadow);
+  coreGrad.addColorStop(1, pal.deepShadow);
+  ctx.fillStyle = coreGrad;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + ry * 0.06, rx * 0.78, ry * 0.76, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 2. Clumped outer-to-inner painterly leaf dabs forming crisp organic scalloped clumps
+  const clusterCount = Math.max(12, Math.round(20 * density));
+  for (let c = 0; c < clusterCount; c++) {
+    const ang = (c / clusterCount) * Math.PI * 2 + (rand() - 0.5) * 0.45;
+    const rad = 0.28 + Math.pow(rand(), 0.72) * 0.68;
+    const kx = cx + Math.cos(ang) * rx * rad;
+    const ky = cy + Math.sin(ang) * ry * rad;
+
+    // 3..5 tight overlapping leaves per clump (reads as painterly brushwork rather than noisy confetti)
+    const subLeaves = 3 + Math.floor(rand() * 3);
+    // NW sun lighting across the puff + radial center AO
+    const nx = (kx - cx) / Math.max(1, rx);
+    const ny = (ky - cy) / Math.max(1, ry);
+    const sun = clamp01(-nx * 0.42 - ny * 0.58 + 0.50);
+    const edgeLift = clamp01(rad * 0.35);
+
+    for (let s = 0; s < subLeaves; s++) {
+      const lx = kx + (rand() - 0.5) * leafScale * 1.25;
+      const ly = ky + (rand() - 0.5) * leafScale * 1.15;
+      const tilt = ang + (rand() - 0.5) * 1.35;
+      const w = leafScale * (0.72 + rand() * 0.62);
+      const h = w * elong;
+      const shadeT = clamp01(sun * 0.76 + edgeLift * 0.20 + (rand() - 0.5) * 0.24);
+      const ci = Math.min(cols.length - 1, Math.floor(shadeT * cols.length));
+      ctx.save();
+      ctx.translate(lx, ly);
+      ctx.rotate(tilt);
+      ctx.fillStyle = cols[ci];
+      ctx.beginPath();
+      ctx.ellipse(0, 0, w * 0.5, h * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // 3. Dedicated warm sunlit upper-left crown highlights (sculpts plush 3D puff cap!)
+  const sunCount = Math.max(8, Math.round(14 * density));
+  for (let i = 0; i < sunCount; i++) {
+    const a = -Math.PI * 0.92 + rand() * Math.PI * 0.84; // NW..NE upper dome
+    const r = 0.14 + rand() * 0.68;
+    const sx = cx - rx * 0.16 + Math.cos(a) * rx * r * 0.76;
+    const sy = cy - ry * 0.22 + Math.sin(a) * ry * r * 0.68;
+    const w = leafScale * (0.64 + rand() * 0.52);
+    const h = w * (elong * 0.92);
     ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(tilt);
-    ctx.fillStyle = colors[cIdx];
+    ctx.translate(sx, sy);
+    ctx.rotate(a + (rand() - 0.5) * 0.9);
+    ctx.fillStyle = rand() < 0.36 && pal.rim ? pal.rim : rand() < 0.62 ? pal.sunTip : pal.sunMid;
     ctx.beginPath();
     ctx.ellipse(0, 0, w * 0.5, h * 0.5, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
+}
+
+/**
+ * Bakes global canopy radial interior AO + warm NW sunlit dome shading onto a single 256x256 tile
+ * using `source-atop` so the feathery alpha silhouette is preserved 100% intact.
+ */
+function bakeCanopyRadialAO(
+  ctx: CanvasRenderingContext2D,
+  ox: number,
+  oy: number,
+  size: number,
+  crownCenterX: number,
+  crownCenterY: number,
+  crownRadius: number,
+  aoStrength = 0.40,
+  sunLiftStrength = 0.24,
+): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(ox, oy, size, size);
+  ctx.clip();
+  ctx.globalCompositeOperation = 'source-atop';
+
+  // Cool deep underside & inner-canopy shadow cavity
+  const aoGrad = ctx.createRadialGradient(
+    crownCenterX + crownRadius * 0.14,
+    crownCenterY + crownRadius * 0.34,
+    crownRadius * 0.10,
+    crownCenterX,
+    crownCenterY,
+    crownRadius * 1.15,
+  );
+  aoGrad.addColorStop(0, `rgba(6, 18, 22, ${aoStrength.toFixed(3)})`);
+  aoGrad.addColorStop(0.55, `rgba(10, 24, 24, ${(aoStrength * 0.42).toFixed(3)})`);
+  aoGrad.addColorStop(1, 'rgba(10, 24, 24, 0)');
+  ctx.fillStyle = aoGrad;
+  ctx.fillRect(ox, oy, size, size);
+
+  // Warm sunlit golden-olive upper-left crown rim glow
+  const sunGrad = ctx.createRadialGradient(
+    crownCenterX - crownRadius * 0.34,
+    crownCenterY - crownRadius * 0.42,
+    crownRadius * 0.06,
+    crownCenterX - crownRadius * 0.18,
+    crownCenterY - crownRadius * 0.20,
+    crownRadius * 0.95,
+  );
+  sunGrad.addColorStop(0, `rgba(224, 232, 132, ${sunLiftStrength.toFixed(3)})`);
+  sunGrad.addColorStop(0.5, `rgba(195, 212, 108, ${(sunLiftStrength * 0.38).toFixed(3)})`);
+  sunGrad.addColorStop(1, 'rgba(195, 212, 108, 0)');
+  ctx.fillStyle = sunGrad;
+  ctx.fillRect(ox, oy, size, size);
+
+  ctx.restore();
+}
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
 function paintConiferTile(
@@ -77,53 +209,66 @@ function paintConiferTile(
   const rand = mulberry32(seed);
   const cx = ox + size * 0.5;
   const bot = oy + size * 0.94;
-  const top = oy + size * 0.08;
+  const top = oy + size * 0.07;
 
-  // Craggy tapering conifer bark trunk
-  const grad = ctx.createLinearGradient(cx - 8, 0, cx + 8, 0);
-  grad.addColorStop(0, '#4a3525');
-  grad.addColorStop(0.55, '#332216');
-  grad.addColorStop(1, '#1d130b');
+  // Craggy tapering conifer bark trunk with flared roots & subtle NW sunlight
+  const grad = ctx.createLinearGradient(cx - 10, 0, cx + 10, 0);
+  grad.addColorStop(0, '#5a3f2b');
+  grad.addColorStop(0.45, '#3b2719');
+  grad.addColorStop(1, '#1b110a');
   ctx.fillStyle = grad;
   ctx.beginPath();
-  ctx.moveTo(cx - 10, bot);
-  ctx.lineTo(cx - 3.5, top + 34);
-  ctx.lineTo(cx + 3.5, top + 34);
-  ctx.lineTo(cx + 10, bot);
+  ctx.moveTo(cx - 12, bot);
+  ctx.lineTo(cx - 4, top + 30);
+  ctx.lineTo(cx + 4, top + 30);
+  ctx.lineTo(cx + 12, bot);
   ctx.closePath();
   ctx.fill();
 
   const boughCols = snowDusted
-    ? ['#101f22', '#19312e', '#264638', '#3c6047', '#5a7d58']
-    : ['#0e1e19', '#162d20', '#234527', '#38602e', '#577c39'];
+    ? ['#0b1a1f', '#132a2a', '#1e3e35', '#2e5543', '#497253', '#668c65']
+    : ['#0a1914', '#122a1d', '#1c3e23', '#2d572a', '#467332', '#68913d'];
 
-  // 9 descending irregular drooping pine bough tiers with feathery individual needle strokes
-  const tiers = 9;
-  for (let t = 0; t < tiers; t++) {
+  // Paint 10 cascading irregular drooping pine bough tiers from bottom up so upper boughs cast natural overlap
+  const tiers = 10;
+  for (let t = tiers - 1; t >= 0; t--) {
     const f = t / (tiers - 1); // 0 = top spire, 1 = lowest wide skirt
-    const yBase = top + 16 + f * (bot - top - 44);
-    const halfSpan = 14 + Math.pow(f, 0.85) * (size * 0.37) * (0.88 + rand() * 0.24);
-    const branches = 5 + Math.floor(f * 10);
+    const yBase = top + 14 + f * (bot - top - 42);
+    const halfSpan = 12 + Math.pow(f, 0.86) * (size * 0.39) * (0.90 + rand() * 0.20);
 
-    for (let b = 0; b < branches; b++) {
-      const bf = branches > 1 ? b / (branches - 1) - 0.5 : 0; // -0.5..+0.5 across bough
-      const bx = cx + bf * halfSpan * 2.0 + (rand() - 0.5) * 8;
-      const droop = Math.abs(bf) * (14 + f * 20) + rand() * 5;
+    // Dense interior spruce core wedge under each bough tier (guarantees solid mipmap coverage!)
+    ctx.fillStyle = boughCols[0];
+    ctx.beginPath();
+    ctx.ellipse(cx, yBase + 8 + f * 6, halfSpan * 0.72, 10 + f * 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Clumped bough pads across the tier width
+    const boughs = 5 + Math.floor(f * 8);
+    for (let b = 0; b < boughs; b++) {
+      const bf = boughs > 1 ? b / (boughs - 1) - 0.5 : 0; // -0.5..+0.5
+      const bx = cx + bf * halfSpan * 2.0 + (rand() - 0.5) * 7;
+      const droop = Math.abs(bf) * (13 + f * 18) + rand() * 4;
       const by = yBase + droop;
 
-      // Sub-branch needle fan strokes
+      // Dark underside pine-bough shadow pad
+      ctx.fillStyle = boughCols[1];
+      ctx.beginPath();
+      ctx.ellipse(bx + 1.5, by + 3.5, 8 + f * 5, 5.5 + f * 3.5, bf * 0.35, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rich feathery needle fan clusters
       const needles = 14 + Math.floor(f * 10);
       for (let k = 0; k < needles; k++) {
-        const na = -Math.PI * 0.15 + rand() * Math.PI * 1.3;
-        const len = 8 + rand() * (11 + f * 7);
-        const nx0 = bx + (rand() - 0.5) * 10;
-        const ny0 = by + (rand() - 0.5) * 7;
-        const nx1 = nx0 + Math.cos(na) * len * (bf >= 0 ? 0.9 : -0.9);
-        const ny1 = ny0 + Math.abs(Math.sin(na)) * len * 0.72;
-        const sun = (-bf * 0.45 + (1 - f) * 0.35 + 0.45 + (rand() - 0.5) * 0.35);
-        const ci = Math.max(0, Math.min(boughCols.length - 1, Math.floor(sun * boughCols.length)));
+        const na = -Math.PI * 0.25 + rand() * Math.PI * 1.45;
+        const len = 7.5 + rand() * (11 + f * 6.5);
+        const nx0 = bx + (rand() - 0.5) * 9;
+        const ny0 = by + (rand() - 0.5) * 6;
+        const nx1 = nx0 + Math.cos(na) * len * (bf >= 0 ? 0.92 : -0.92);
+        const ny1 = ny0 + Math.sin(na) * len * 0.65 + len * 0.18;
+        const sun = clamp01(-bf * 0.52 + (1 - f) * 0.34 + 0.44 + (rand() - 0.5) * 0.28);
+        const ci = Math.min(boughCols.length - 1, Math.floor(sun * boughCols.length));
         ctx.strokeStyle = boughCols[ci];
-        ctx.lineWidth = 2.6 + rand() * 2.2;
+        ctx.lineWidth = 2.8 + rand() * 2.2;
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(nx0, ny0);
@@ -132,22 +277,48 @@ function paintConiferTile(
       }
     }
 
-    // Snow-dusted shelves capping upper face of each sub-alpine bough tier
+    // Painterly snow pillows capping upper faces of sub-alpine fir boughs (cool glacial shadow + luminous snow crest!)
     if (snowDusted && t < tiers - 1) {
-      const snowCount = 7 + Math.floor(f * 12);
+      const snowCount = 8 + Math.floor(f * 13);
       for (let s = 0; s < snowCount; s++) {
-        const sf = (rand() - 0.5) * 1.75;
+        const sf = (rand() - 0.5) * 1.72;
         const sx = cx + sf * halfSpan;
-        const sy = yBase + Math.abs(sf) * (11 + f * 15) - 3 + (rand() - 0.5) * 4;
-        const sw = 7 + rand() * (11 + f * 6);
-        const sh = 3.5 + rand() * 4.5;
-        ctx.fillStyle = rand() < 0.55 ? '#edf3f8' : '#c8d7e4';
+        const sy = yBase + Math.abs(sf) * (11 + f * 14) - 3 + (rand() - 0.5) * 3.5;
+        const sw = 8 + rand() * (11 + f * 6);
+        const sh = 4.0 + rand() * 4.5;
+        // Cool glacial underside
+        ctx.fillStyle = '#a5bdd2';
         ctx.beginPath();
-        ctx.ellipse(sx, sy, sw * 0.5, sh * 0.5, sf * 0.28, 0, Math.PI * 2);
+        ctx.ellipse(sx + 1, sy + 2.2, sw * 0.52, sh * 0.48, sf * 0.26, 0, Math.PI * 2);
+        ctx.fill();
+        // Luminous sunlit ivory snow crest
+        ctx.fillStyle = sf < 0.12 ? '#f4f8fc' : '#dce8f2';
+        ctx.beginPath();
+        ctx.ellipse(sx - 0.5, sy - 0.5, sw * 0.48, sh * 0.42, sf * 0.24, 0, Math.PI * 2);
         ctx.fill();
       }
     }
   }
+
+  // Pointed spire tip
+  ctx.strokeStyle = boughCols[boughCols.length - 2];
+  ctx.lineWidth = 4.5;
+  ctx.beginPath();
+  ctx.moveTo(cx, top + 20);
+  ctx.lineTo(cx, top + 2);
+  ctx.stroke();
+
+  bakeCanopyRadialAO(
+    ctx,
+    ox,
+    oy,
+    size,
+    cx,
+    oy + size * 0.54,
+    size * 0.44,
+    snowDusted ? 0.30 : 0.42,
+    snowDusted ? 0.16 : 0.22,
+  );
 }
 
 function paintOakTile(ctx: CanvasRenderingContext2D, ox: number, oy: number, size: number): void {
@@ -156,30 +327,39 @@ function paintOakTile(ctx: CanvasRenderingContext2D, ox: number, oy: number, siz
   const bot = oy + size * 0.94;
 
   // Gnarled oak trunk with exposed flared roots & forked primary limbs
-  ctx.strokeStyle = '#332318';
+  ctx.strokeStyle = '#2d1e14';
   ctx.lineCap = 'round';
-  ctx.lineWidth = 18;
+  ctx.lineWidth = 19;
   ctx.beginPath();
-  ctx.moveTo(cx, bot);
-  ctx.quadraticCurveTo(cx - 5, bot - 42, cx + 2, bot - 92);
+  ctx.moveTo(cx - 2, bot);
+  ctx.quadraticCurveTo(cx - 6, bot - 42, cx + 2, bot - 92);
   ctx.stroke();
 
-  // Lighter bark highlight on NW side
-  ctx.strokeStyle = '#563e2c';
-  ctx.lineWidth = 5;
+  // Root buttresses
+  ctx.lineWidth = 9;
   ctx.beginPath();
-  ctx.moveTo(cx - 5, bot - 4);
-  ctx.quadraticCurveTo(cx - 8, bot - 42, cx - 2, bot - 88);
+  ctx.moveTo(cx - 4, bot - 16);
+  ctx.quadraticCurveTo(cx - 18, bot - 5, cx - 24, bot + 1);
+  ctx.moveTo(cx + 3, bot - 14);
+  ctx.quadraticCurveTo(cx + 16, bot - 4, cx + 22, bot + 1);
+  ctx.stroke();
+
+  // Warm sunlit NW bark ridge highlight
+  ctx.strokeStyle = '#624833';
+  ctx.lineWidth = 5.5;
+  ctx.beginPath();
+  ctx.moveTo(cx - 6, bot - 4);
+  ctx.quadraticCurveTo(cx - 9, bot - 42, cx - 2, bot - 88);
   ctx.stroke();
 
   const limbs: readonly [number, number, number, number, number][] = [
-    [cx - 2, bot - 72, cx - 52, bot - 134, 8.5],
-    [cx + 3, bot - 78, cx + 56, bot - 128, 8.0],
-    [cx, bot - 88, cx - 18, bot - 164, 7.0],
-    [cx + 2, bot - 86, cx + 28, bot - 158, 6.5],
+    [cx - 2, bot - 70, cx - 54, bot - 134, 9.0],
+    [cx + 3, bot - 76, cx + 58, bot - 126, 8.5],
+    [cx, bot - 86, cx - 20, bot - 168, 7.5],
+    [cx + 2, bot - 84, cx + 30, bot - 162, 7.0],
   ];
   for (const [x0, y0, x1, y1, w] of limbs) {
-    ctx.strokeStyle = '#302116';
+    ctx.strokeStyle = '#2c1e14';
     ctx.lineWidth = w;
     ctx.beginPath();
     ctx.moveTo(x0, y0);
@@ -187,20 +367,38 @@ function paintOakTile(ctx: CanvasRenderingContext2D, ox: number, oy: number, siz
     ctx.stroke();
   }
 
-  // Painterly warm-vs-cool oak crown (deep cool shadow core -> warm sunlit olive-gold upper canopy lobes)
-  const deepOak = ['#132318', '#1d341c', '#2b4a21', '#3f6226', '#5c7c2e', '#7c933a'];
-  const lobes: readonly [number, number, number, number, number][] = [
-    [cx, bot - 128, 62, 46, 130],
-    [cx - 52, bot - 118, 42, 34, 95],
-    [cx + 50, bot - 114, 44, 34, 95],
-    [cx - 30, bot - 166, 44, 34, 95],
-    [cx + 28, bot - 162, 42, 32, 90],
-    [cx - 4, bot - 190, 42, 30, 85],
-    [cx + 4, bot - 96, 48, 24, 65],
+  // Rich Reference #1/#2 volumetric oak canopy: deep cool woodland shadow -> lush emerald -> sunlit golden-olive domes
+  const oakShadowPal: PuffPalette = {
+    deepShadow: '#0d1e15',
+    shadow: '#16301b',
+    mid: '#23471f',
+    sunMid: '#376125',
+    sunTip: '#537b2c',
+  };
+  const oakCrownPal: PuffPalette = {
+    deepShadow: '#102317',
+    shadow: '#1b391d',
+    mid: '#2d5523',
+    sunMid: '#4c762a',
+    sunTip: '#719534',
+    rim: '#94af42',
+  };
+
+  // Back / lower shaded crown lobes first, then front sunlit volumetric domes (true painter's depth!)
+  const lobes: readonly [number, number, number, number, PuffPalette, number][] = [
+    [cx + 4, bot - 96, 52, 28, oakShadowPal, 0.95],
+    [cx + 52, bot - 118, 44, 34, oakShadowPal, 1.0],
+    [cx - 54, bot - 122, 44, 35, oakCrownPal, 1.0],
+    [cx, bot - 134, 62, 46, oakCrownPal, 1.25],
+    [cx + 34, bot - 162, 44, 34, oakCrownPal, 1.05],
+    [cx - 32, bot - 168, 46, 36, oakCrownPal, 1.15],
+    [cx - 4, bot - 194, 44, 32, oakCrownPal, 1.10],
   ];
-  for (const [lx, ly, rx, ry, cnt] of lobes) {
-    paintLeafCluster(ctx, lx, ly, rx, ry, cnt, deepOak, rand, 8.2, 1.38);
+  for (const [lx, ly, rx, ry, pal, dens] of lobes) {
+    paintVolumetricPuff(ctx, lx, ly, rx, ry, pal, rand, 8.6, 1.32, dens);
   }
+
+  bakeCanopyRadialAO(ctx, ox, oy, size, cx, bot - 142, size * 0.42, 0.42, 0.25);
 }
 
 function paintBirchBeechTile(ctx: CanvasRenderingContext2D, ox: number, oy: number, size: number): void {
@@ -208,46 +406,67 @@ function paintBirchBeechTile(ctx: CanvasRenderingContext2D, ox: number, oy: numb
   const cx = ox + size * 0.5;
   const bot = oy + size * 0.94;
 
-  // Twin slender pale silver-birch trunks with dark horizontal bark dashes
+  // Twin graceful pale silver-birch trunks with dark horizontal lenticel dashes
   const stems: readonly [number, number, number][] = [
-    [cx - 10, cx - 22, 9.5],
-    [cx + 12, cx + 26, 8.0],
+    [cx - 10, cx - 22, 10.0],
+    [cx + 12, cx + 26, 8.5],
   ];
   for (const [bx, tx, w] of stems) {
-    ctx.strokeStyle = '#cfc8ba';
+    const tGrad = ctx.createLinearGradient(bx - w, 0, bx + w, 0);
+    tGrad.addColorStop(0, '#e3ddd0');
+    tGrad.addColorStop(0.55, '#c7bfb0');
+    tGrad.addColorStop(1, '#7a7266');
+    ctx.strokeStyle = tGrad;
     ctx.lineWidth = w;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(bx, bot);
-    ctx.quadraticCurveTo(0.5 * (bx + tx), bot - 85, tx, bot - 178);
+    ctx.quadraticCurveTo(0.5 * (bx + tx), bot - 85, tx, bot - 180);
     ctx.stroke();
 
-    ctx.strokeStyle = '#3b352d';
-    ctx.lineWidth = 1.8;
-    for (let d = 0; d < 14; d++) {
-      const t = 0.08 + (d / 14) * 0.65;
+    ctx.strokeStyle = '#332d26';
+    ctx.lineWidth = 1.9;
+    for (let d = 0; d < 15; d++) {
+      const t = 0.07 + (d / 15) * 0.68;
       const dx = bx + (tx - bx) * t;
-      const dy = bot - t * 170;
+      const dy = bot - t * 172;
       ctx.beginPath();
       ctx.moveTo(dx - w * 0.42, dy);
-      ctx.lineTo(dx + w * 0.35, dy + 1);
+      ctx.lineTo(dx + w * 0.36, dy + 1);
       ctx.stroke();
     }
   }
 
-  // Airy painterly birch & beech leaf sprays (cool forest shadow -> warm sunlit golden-chartreuse highlights)
-  const birchCols = ['#1b3120', '#2c4a26', '#44682e', '#618436', '#839d42', '#a8b050'];
-  const clouds: readonly [number, number, number, number, number][] = [
-    [cx - 32, bot - 134, 38, 36, 95],
-    [cx + 34, bot - 126, 36, 34, 90],
-    [cx - 14, bot - 176, 40, 34, 100],
-    [cx + 22, bot - 172, 36, 32, 90],
-    [cx, bot - 204, 34, 24, 70],
-    [cx - 4, bot - 106, 44, 26, 70],
+  // Luminous golden-chartreuse & fresh spring beech/birch volumetric puffs
+  const birchShadowPal: PuffPalette = {
+    deepShadow: '#132819',
+    shadow: '#203f20',
+    mid: '#345c27',
+    sunMid: '#517a30',
+    sunTip: '#75993b',
+  };
+  const birchSunPal: PuffPalette = {
+    deepShadow: '#18301d',
+    shadow: '#284b23',
+    mid: '#426d2b',
+    sunMid: '#688e35',
+    sunTip: '#94ae42',
+    rim: '#bcc556',
+  };
+
+  const clouds: readonly [number, number, number, number, PuffPalette, number][] = [
+    [cx - 2, bot - 108, 46, 28, birchShadowPal, 0.9],
+    [cx + 36, bot - 130, 38, 34, birchShadowPal, 1.0],
+    [cx - 34, bot - 138, 40, 36, birchSunPal, 1.05],
+    [cx + 24, bot - 174, 38, 34, birchSunPal, 1.05],
+    [cx - 16, bot - 180, 42, 36, birchSunPal, 1.15],
+    [cx + 2, bot - 208, 36, 26, birchSunPal, 1.0],
   ];
-  for (const [lx, ly, rx, ry, cnt] of clouds) {
-    paintLeafCluster(ctx, lx, ly, rx, ry, cnt, birchCols, rand, 6.8, 1.55);
+  for (const [lx, ly, rx, ry, pal, dens] of clouds) {
+    paintVolumetricPuff(ctx, lx, ly, rx, ry, pal, rand, 7.2, 1.48, dens);
   }
+
+  bakeCanopyRadialAO(ctx, ox, oy, size, cx, bot - 152, size * 0.40, 0.36, 0.26);
 }
 
 function paintMedCypressOliveTile(ctx: CanvasRenderingContext2D, ox: number, oy: number, size: number): void {
@@ -255,33 +474,48 @@ function paintMedCypressOliveTile(ctx: CanvasRenderingContext2D, ox: number, oy:
   const cx = ox + size * 0.5;
   const bot = oy + size * 0.94;
 
-  // Left: Tall slender Tuscan cypress flame-spire
-  const cpx = cx - 32;
+  // Left: Tall sculpted Tuscan cypress flame-spire with volumetric layered foliage tufts
+  const cpx = cx - 34;
   ctx.strokeStyle = '#3c2b1e';
-  ctx.lineWidth = 8;
+  ctx.lineWidth = 8.5;
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(cpx, bot);
-  ctx.lineTo(cpx, bot - 60);
+  ctx.lineTo(cpx, bot - 58);
   ctx.stroke();
 
-  const cypCols = ['#10211c', '#183224', '#26472c', '#3b6136', '#567a42'];
-  for (let y = 0; y < 16; y++) {
-    const t = y / 15; // 0 = base, 1 = pointed tip
-    const py = bot - 36 - t * 176;
-    const rad = Math.sin(Math.pow(t, 0.72) * Math.PI) * 24 + (1 - t) * 7;
-    paintLeafCluster(ctx, cpx, py, rad, 11, 24, cypCols, rand, 6.2, 1.85);
+  const cypPal: PuffPalette = {
+    deepShadow: '#0b1b18',
+    shadow: '#132d22',
+    mid: '#20442a',
+    sunMid: '#345e34',
+    sunTip: '#537b41',
+    rim: '#71934f',
+  };
+  for (let y = 0; y < 11; y++) {
+    const t = y / 10;
+    const py = bot - 42 - t * 168;
+    const rad = Math.sin(Math.pow(t, 0.72) * Math.PI) * 23 + (1 - t) * 7.5;
+    paintVolumetricPuff(ctx, cpx, py, rad, 13.5, cypPal, rand, 6.0, 1.78, 0.75);
   }
 
-  // Right: Gnarled Mediterranean Stone Pine / Silvery Olive umbrella canopy
+  // Right: Gnarled Mediterranean Stone Pine & Silvery-Sage Olive umbrella canopy
   const opx = cx + 28;
-  ctx.strokeStyle = '#4f4033';
-  ctx.lineWidth = 10;
+  ctx.strokeStyle = '#4e3e31';
+  ctx.lineWidth = 10.5;
   ctx.beginPath();
   ctx.moveTo(opx - 4, bot);
   ctx.quadraticCurveTo(opx + 8, bot - 46, opx + 2, bot - 102);
   ctx.stroke();
 
+  ctx.strokeStyle = '#705e4d';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(opx - 7, bot - 4);
+  ctx.quadraticCurveTo(opx + 4, bot - 46, opx - 1, bot - 98);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#4a3b2e';
   ctx.lineWidth = 5.5;
   ctx.beginPath();
   ctx.moveTo(opx + 2, bot - 86);
@@ -290,10 +524,19 @@ function paintMedCypressOliveTile(ctx: CanvasRenderingContext2D, ox: number, oy:
   ctx.lineTo(opx + 30, bot - 120);
   ctx.stroke();
 
-  const oliveCols = ['#203025', '#334a31', '#4c6740', '#6d8351', '#919e66'];
-  paintLeafCluster(ctx, opx + 2, bot - 134, 52, 24, 145, oliveCols, rand, 7.2, 1.35);
-  paintLeafCluster(ctx, opx - 18, bot - 118, 30, 18, 65, oliveCols, rand, 6.5, 1.35);
-  paintLeafCluster(ctx, opx + 28, bot - 122, 32, 18, 65, oliveCols, rand, 6.5, 1.35);
+  const olivePal: PuffPalette = {
+    deepShadow: '#17281e',
+    shadow: '#273e29',
+    mid: '#3f5b37',
+    sunMid: '#617a48',
+    sunTip: '#899b60',
+    rim: '#adb67b',
+  };
+  paintVolumetricPuff(ctx, opx - 18, bot - 120, 32, 20, olivePal, rand, 7.2, 1.32, 0.95);
+  paintVolumetricPuff(ctx, opx + 28, bot - 122, 34, 20, olivePal, rand, 7.2, 1.32, 0.95);
+  paintVolumetricPuff(ctx, opx + 2, bot - 140, 52, 26, olivePal, rand, 7.6, 1.30, 1.2);
+
+  bakeCanopyRadialAO(ctx, ox, oy, size, cx, bot - 126, size * 0.44, 0.36, 0.22);
 }
 
 function paintGrassTile(
@@ -308,29 +551,54 @@ function paintGrassTile(
   const cx = ox + size * 0.5;
   const bot = oy + size * 0.94;
 
-  // Ground-harmonized sunlit grass palettes (bright enough to blend seamlessly into terrain, NEVER dark ink scratches!)
-  const palettes = {
-    meadow: ['#3e5628', '#4f6c31', '#62813c', '#779449', '#8ca456'],
-    steppe: ['#746936', '#8d7f42', '#a8974f', '#bfb062', '#d2c374'],
-    marsh: ['#354a34', '#465e41', '#596d49', '#6e6552', '#826370'],
+  // Ground-harmonized sunlit grass palettes (lush velvety clumps with rich base AO -> sunlit tips)
+  const palMap: Record<'meadow' | 'steppe' | 'marsh', PuffPalette> = {
+    meadow: {
+      deepShadow: '#2a421c',
+      shadow: '#3b5a25',
+      mid: '#52782f',
+      sunMid: '#70943d',
+      sunTip: '#92b04d',
+      rim: '#b0c460',
+    },
+    steppe: {
+      deepShadow: '#584d23',
+      shadow: '#756730',
+      mid: '#96853e',
+      sunMid: '#b9a650',
+      sunTip: '#d6c569',
+      rim: '#eae08d',
+    },
+    marsh: {
+      deepShadow: '#233827',
+      shadow: '#324d34',
+      mid: '#46643f',
+      sunMid: '#5e7649',
+      sunTip: '#7a7554',
+      rim: '#946e82',
+    },
   };
-  const cols = palettes[variant];
+  const pal = palMap[variant];
+  const bladeCols = [pal.shadow, pal.mid, pal.sunMid, pal.sunTip, pal.rim ?? pal.sunTip];
 
-  // Lush soft feathered tussock core across mid-crown so overhead angled cards read as velvety grass clumps (zero thin X-slits!)
-  paintLeafCluster(ctx, cx, bot - size * 0.34, size * 0.28, size * 0.20, 75, cols, rand, 11.5, 1.85);
-  paintLeafCluster(ctx, cx, bot - size * 0.50, size * 0.23, size * 0.18, 55, cols.slice(1), rand, 9.5, 2.05);
+  // Lush volumetric tussock core across lower/mid-crown (zero thin X-slits from high angles!)
+  paintVolumetricPuff(ctx, cx, bot - size * 0.32, size * 0.30, size * 0.20, pal, rand, 10.5, 1.72, 1.0);
+  paintVolumetricPuff(ctx, cx, bot - size * 0.48, size * 0.24, size * 0.17, pal, rand, 8.8, 1.92, 0.85);
 
-  const bladeCount = variant === 'meadow' ? 68 : variant === 'steppe' ? 64 : 56;
+  const bladeCount = variant === 'meadow' ? 76 : variant === 'steppe' ? 72 : 64;
   for (let i = 0; i < bladeCount; i++) {
-    const spread = (rand() - 0.5) * (size * 0.68);
+    const spread = (rand() - 0.5) * (size * 0.70);
     const bx = cx + spread;
-    // Tall feathery grass arc reaching v = 0.14..0.50 so both vertical & overhead crown cards are full and airy
-    const h = (variant === 'marsh' ? 0.72 : variant === 'steppe' ? 0.68 : 0.62) * size * (0.55 + rand() * 0.55);
-    const lean = spread * 0.45 + (rand() - 0.5) * (variant === 'steppe' ? 62 : 40);
-    const c = cols[Math.floor(rand() * cols.length)];
-    const w = variant === 'marsh' ? 5.2 : 6.2;
+    const h = (variant === 'marsh' ? 0.74 : variant === 'steppe' ? 0.70 : 0.64) * size * (0.54 + rand() * 0.54);
+    const lean = spread * 0.46 + (rand() - 0.5) * (variant === 'steppe' ? 62 : 42);
+    const w = variant === 'marsh' ? 5.4 : 6.4;
 
-    ctx.fillStyle = c;
+    // Gradient per grass blade: grounded shadow root -> sunlit warm tip!
+    const bGrad = ctx.createLinearGradient(bx, bot, bx + lean, bot - h);
+    bGrad.addColorStop(0, pal.deepShadow);
+    bGrad.addColorStop(0.45, bladeCols[Math.min(2, Math.floor(rand() * 3))]);
+    bGrad.addColorStop(1, bladeCols[2 + Math.floor(rand() * (bladeCols.length - 2))]);
+    ctx.fillStyle = bGrad;
     ctx.beginPath();
     ctx.moveTo(bx - w * 0.5, bot);
     ctx.quadraticCurveTo(bx + lean * 0.45 - w * 0.24, bot - h * 0.55, bx + lean, bot - h);
@@ -338,19 +606,100 @@ function paintGrassTile(
     ctx.closePath();
     ctx.fill();
 
-    // Sunlit wheat-plume seed heads / highland heather tips
+    // Sunlit plume seed heads / cattails / highland heather tips / meadow wildflowers
     if (variant === 'marsh' && i % 5 === 0) {
-      ctx.fillStyle = i % 10 === 0 ? '#694a36' : '#8d687b';
+      ctx.fillStyle = i % 10 === 0 ? '#684732' : '#966c84';
       ctx.beginPath();
-      ctx.ellipse(bx + lean * 0.90, bot - h * 0.88, 4.4, 10.5, lean * 0.008, 0, Math.PI * 2);
+      ctx.ellipse(bx + lean * 0.90, bot - h * 0.88, 4.6, 10.8, lean * 0.008, 0, Math.PI * 2);
       ctx.fill();
     } else if (variant === 'steppe' && i % 3 === 0) {
-      ctx.fillStyle = '#ddd089';
+      ctx.fillStyle = '#ece094';
       ctx.beginPath();
-      ctx.ellipse(bx + lean * 0.94, bot - h * 0.93, 3.8, 10.0, lean * 0.012, 0, Math.PI * 2);
+      ctx.ellipse(bx + lean * 0.94, bot - h * 0.93, 4.0, 10.2, lean * 0.012, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (variant === 'meadow' && i % 9 === 0) {
+      ctx.fillStyle = i % 18 === 0 ? '#e8e4a8' : '#b7cf68';
+      ctx.beginPath();
+      ctx.ellipse(bx + lean * 0.92, bot - h * 0.91, 3.2, 5.2, lean * 0.01, 0, Math.PI * 2);
       ctx.fill();
     }
   }
+}
+
+/**
+ * Post-processes the baked 1024x512 foliage atlas to:
+ *  1. Preserve crisp mipmap alpha-coverage (firms interior canopy alpha so trees stay plush at mid-zoom)
+ *  2. Bleed opaque leaf/bark RGB colors 3 pixels outward into fully transparent pixels (a=0)
+ *     so WebGL bilinear & mipmap filtering NEVER produces dark black halos around foliage edges!
+ */
+function finalizeFoliageAtlasAlphaAndBleed(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+): void {
+  const imgData = ctx.getImageData(0, 0, W, H);
+  const d = imgData.data;
+  const total = W * H;
+
+  // Step 1: Alpha-coverage preservation (smooth S-curve boosting solid interior alpha while keeping soft outer feather)
+  for (let i = 0; i < total; i++) {
+    const aOff = i * 4 + 3;
+    const a = d[aOff];
+    if (a === 0 || a === 255) continue;
+    const af = a / 255;
+    // Gently firm alpha > 0.38 so mipmap averaging retains lush canopy density
+    const boosted = af < 0.22 ? af * 0.95 : Math.min(1.0, af + (1.0 - af) * Math.min(0.55, (af - 0.22) * 0.92));
+    d[aOff] = Math.round(boosted * 255);
+  }
+
+  // Step 2: 3-pass RGB color bleed into transparent pixels (strictly within each 256x256 tile so tiles never bleed across borders!)
+  const tile = 256;
+  const filled = new Uint8Array(total);
+  for (let i = 0; i < total; i++) {
+    if (d[i * 4 + 3] >= 16) filled[i] = 1;
+  }
+
+  const nextFilled = new Uint8Array(total);
+  for (let pass = 0; pass < 3; pass++) {
+    nextFilled.set(filled);
+    for (let y = 0; y < H; y++) {
+      const tileY0 = (y & ~255);
+      const tileY1 = tileY0 + tile - 1;
+      const ym = y > tileY0 ? y - 1 : y;
+      const yp = y < tileY1 ? y + 1 : y;
+      const row = y * W;
+      for (let x = 0; x < W; x++) {
+        const idx = row + x;
+        if (filled[idx]) continue;
+        const tileX0 = (x & ~255);
+        const tileX1 = tileX0 + tile - 1;
+        const xm = x > tileX0 ? x - 1 : x;
+        const xp = x < tileX1 ? x + 1 : x;
+
+        let sr = 0, sg = 0, sb = 0, cnt = 0;
+        const n0 = ym * W + x;
+        if (filled[n0]) { sr += d[n0 * 4]; sg += d[n0 * 4 + 1]; sb += d[n0 * 4 + 2]; cnt++; }
+        const n1 = yp * W + x;
+        if (filled[n1]) { sr += d[n1 * 4]; sg += d[n1 * 4 + 1]; sb += d[n1 * 4 + 2]; cnt++; }
+        const n2 = row + xm;
+        if (filled[n2]) { sr += d[n2 * 4]; sg += d[n2 * 4 + 1]; sb += d[n2 * 4 + 2]; cnt++; }
+        const n3 = row + xp;
+        if (filled[n3]) { sr += d[n3 * 4]; sg += d[n3 * 4 + 1]; sb += d[n3 * 4 + 2]; cnt++; }
+
+        if (cnt > 0) {
+          const p = idx * 4;
+          d[p] = Math.round(sr / cnt);
+          d[p + 1] = Math.round(sg / cnt);
+          d[p + 2] = Math.round(sb / cnt);
+          // Alpha stays strictly 0 (or original < 16) — ONLY RGB is dilated to prevent black mip fringes!
+          nextFilled[idx] = 1;
+        }
+      }
+    }
+    filled.set(nextFilled);
+  }
+
+  ctx.putImageData(imgData, 0, 0);
 }
 
 /**
@@ -364,7 +713,7 @@ export function buildFoliageAtlasCanvas(): HTMLCanvasElement | null {
   const cv = document.createElement('canvas');
   cv.width = W;
   cv.height = H;
-  const ctx = cv.getContext('2d');
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
 
   ctx.clearRect(0, 0, W, H);
@@ -381,6 +730,8 @@ export function buildFoliageAtlasCanvas(): HTMLCanvasElement | null {
   paintGrassTile(ctx, 2 * tile, tile, tile, 'steppe', 7207);   // 6: Golden Pontic/Iberian Steppe Grass
   paintGrassTile(ctx, 3 * tile, tile, tile, 'marsh', 8311);    // 7: Marsh Reeds & Highland Heather
 
+  finalizeFoliageAtlasAlphaAndBleed(ctx, W, H);
+
   return cv;
 }
 
@@ -389,9 +740,10 @@ export function buildFoliageAtlasCanvas(): HTMLCanvasElement | null {
  *  - Soft radial woodland ground shadow quad (uv = -1, -1)
  *  - 3 staggered mini-trees per instance, each built from:
  *      * 3 star-crossed vertical planes (0°, 60°, 120°)
- *      * 1 gently tilted canopy cap card (keeps silhouettes lush & volumetric even from high overhead!)
+ *      * 1 gently domed canopy cap card (keeps silhouettes lush & volumetric even from high overhead!)
  *  - Only 26 triangles per 3-tree grove (3x faster than 81-tri low-poly cones!)
- *  - Spherical normals baked per vertex so crossed planes shade like rounded volumetric foliage.
+ *  - Spherical normals baked per vertex relative to each tree's volumetric canopy center
+ *    so crossed planes shade like rounded painterly 3D foliage puffs with zero flat card seams.
  */
 export function buildCrossedCardFoliageMesh(): UnitMeshData {
   const out: number[] = [];
@@ -416,9 +768,9 @@ export function buildCrossedCardFoliageMesh(): UnitMeshData {
 
   // 2. 3 staggered asymmetric trees/tufts forming a cohesive miniature copse
   const subItems: readonly [number, number, number, number][] = [
-    [ 0.00,  0.00, 1.06, 0.00],
+    [ 0.00,  0.00, 1.08, 0.00],
     [ 0.50, -0.26, 0.88, 0.72],
-    [-0.46,  0.32, 0.92, 1.48],
+    [-0.46,  0.32, 0.94, 1.48],
   ];
 
   const addQuad = (
@@ -426,13 +778,13 @@ export function buildCrossedCardFoliageMesh(): UnitMeshData {
     bx: number, by: number, bz: number, bu: number, bv: number,
     cx: number, cy: number, cz: number, cu: number, cv: number,
     dx: number, dy: number, dz: number, du: number, dv: number,
-    ox: number, oy: number,
+    ox: number, oy: number, canopyCenterZ: number, skyBias: number,
   ): void => {
-    // Spherical normal transfer relative to each tree's canopy center (ox, oy, 0.48)
+    // Spherical normal transfer radiating cleanly from each sub-tree's canopy center (ox, oy, canopyCenterZ)
     const nrm = (x: number, y: number, z: number): [number, number, number] => [
-      (x - ox) * 1.15,
-      (y - oy) * 1.15,
-      (z - 0.36) * 0.95 + 0.42,
+      (x - ox) * 1.18,
+      (y - oy) * 1.18,
+      (z - canopyCenterZ) * 0.95 + skyBias,
     ];
     const na = nrm(ax, ay, az);
     const nb = nrm(bx, by, bz);
@@ -448,8 +800,9 @@ export function buildCrossedCardFoliageMesh(): UnitMeshData {
 
   for (let i = 0; i < subItems.length; i++) {
     const [ox, oy, sc, rot0] = subItems[i];
-    const halfW = 0.62 * sc;
-    const h = 1.05 * sc;
+    const halfW = 0.64 * sc;
+    const h = 1.06 * sc;
+    const canopyCenterZ = h * 0.44;
 
     // 3 star-crossed vertical planes at 0°, 60°, 120° (zero thin gaps from any orbit azimuth!)
     for (let p = 0; p < 3; p++) {
@@ -461,24 +814,24 @@ export function buildCrossedCardFoliageMesh(): UnitMeshData {
         ox + ca, oy + sa, 0.0, 0.98, 0.98,
         ox + ca, oy + sa, h,   0.98, 0.02,
         ox - ca, oy - sa, h,   0.02, 0.02,
-        ox, oy,
+        ox, oy, canopyCenterZ, 0.42,
       );
     }
 
-    // Gentle angled canopy fill card across upper crown (fills top-down view cleanly!)
+    // Gentle domed canopy fill card across upper crown (keeps top-down overhead views lush & rounded!)
     const ca = Math.cos(rot0 + 0.45);
     const sa = Math.sin(rot0 + 0.45);
     const px = -sa;
     const py = ca;
-    const cw = halfW * 0.78;
-    const zMid = h * 0.58;
-    const zTilt = h * 0.22;
+    const cw = halfW * 0.80;
+    const zMid = h * 0.60;
+    const zTilt = h * 0.20;
     addQuad(
-      ox - ca * cw - px * cw, oy - sa * cw - py * cw, zMid - zTilt, 0.14, 0.68,
-      ox + ca * cw - px * cw, oy + sa * cw - py * cw, zMid - zTilt, 0.86, 0.68,
-      ox + ca * cw + px * cw, oy + sa * cw + py * cw, zMid + zTilt, 0.86, 0.08,
-      ox - ca * cw + px * cw, oy - sa * cw + py * cw, zMid + zTilt, 0.14, 0.08,
-      ox, oy,
+      ox - ca * cw - px * cw, oy - sa * cw - py * cw, zMid - zTilt, 0.12, 0.68,
+      ox + ca * cw - px * cw, oy + sa * cw - py * cw, zMid - zTilt, 0.88, 0.68,
+      ox + ca * cw + px * cw, oy + sa * cw + py * cw, zMid + zTilt, 0.88, 0.08,
+      ox - ca * cw + px * cw, oy - sa * cw + py * cw, zMid + zTilt, 0.12, 0.08,
+      ox, oy, canopyCenterZ * 0.85, 0.58,
     );
   }
 

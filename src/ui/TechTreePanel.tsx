@@ -14,21 +14,21 @@ const BRANCHES: readonly {
     id: 'production',
     label: 'Production',
     shortLabel: 'Production',
-    color: '#8c241d',
+    color: 'var(--oxblood)',
     tint: 'rgba(140, 36, 29, 0.055)',
   },
   {
     id: 'logistics',
     label: 'Logistics & Commerce',
     shortLabel: 'Logistics & Commerce',
-    color: '#1f4c66',
+    color: 'var(--indigo)',
     tint: 'rgba(31, 76, 102, 0.055)',
   },
   {
     id: 'statecraft',
     label: 'Statecraft & Society',
     shortLabel: 'Statecraft & Society',
-    color: '#5b345c',
+    color: 'var(--plum)',
     tint: 'rgba(91, 52, 92, 0.055)',
   },
 ];
@@ -420,18 +420,25 @@ export const TechTreePanel = memo(function TechTreePanel() {
 
           <div
             className="row-between"
-            style={{ gap: 10, fontSize: 10.5, alignItems: 'flex-end' }}
+            style={{ gap: 8, fontSize: 10.5, alignItems: 'center', flexWrap: 'wrap' }}
           >
-            <span
-              className="muted"
-              style={{
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
-            >
-              {inspectedDef.unlockSummary}
-            </span>
+            <div className="row-center" style={{ gap: 4, flexWrap: 'wrap', flex: 1, minWidth: 0 }}>
+              <span
+                className="muted"
+                style={{
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {inspectedDef.unlockSummary}
+              </span>
+              {inspectedDef.effects?.map((eff) => (
+                <span key={eff} className="badge badge-sage" style={{ fontSize: 9.5 }}>
+                  {eff}
+                </span>
+              ))}
+            </div>
             <div className="row-center" style={{ gap: 4, flexShrink: 0 }}>
               <span className="dim" style={{ fontSize: 9.5, textTransform: 'uppercase' }}>
                 Prereqs:
@@ -483,7 +490,7 @@ export const TechTreePanel = memo(function TechTreePanel() {
             height: 26,
             flexShrink: 0,
             borderBottom: '1.5px solid var(--brass)',
-            background: 'linear-gradient(180deg, #ede1c6, #e1d1ae)',
+            background: 'var(--parchment-mid)',
           }}
         >
           <div
@@ -513,8 +520,8 @@ export const TechTreePanel = memo(function TechTreePanel() {
                   gap: 4,
                   fontSize: 10,
                   fontWeight: 700,
-                  color: isCurr ? '#241a12' : 'var(--ink-muted)',
-                  background: isCurr ? 'rgba(157, 119, 56, 0.22)' : undefined,
+                  color: isCurr ? 'var(--ink)' : 'var(--ink-muted)',
+                  background: isCurr ? 'var(--sovereign-bg)' : undefined,
                   borderRight: col.era < 6 ? '1px solid rgba(74, 53, 36, 0.16)' : undefined,
                   borderBottom: isCurr ? '2px solid var(--brass-dark)' : undefined,
                   whiteSpace: 'nowrap',
@@ -589,7 +596,7 @@ export const TechTreePanel = memo(function TechTreePanel() {
                     width: `${(RAIL_W / BOARD_W) * 100}%`,
                     borderRight: '1.5px solid var(--parchment-line)',
                     borderLeft: `4px solid ${br.color}`,
-                    background: 'rgba(245, 238, 223, 0.72)',
+                    background: 'var(--parchment-bright)',
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
@@ -799,7 +806,7 @@ export const TechTreePanel = memo(function TechTreePanel() {
                   style={{
                     fontSize: 8.5,
                     lineHeight: 1.15,
-                    color: '#4f3f30',
+                    color: 'var(--ink-muted)',
                     display: '-webkit-box',
                     WebkitLineClamp: 2,
                     WebkitBoxOrient: 'vertical',
@@ -813,7 +820,7 @@ export const TechTreePanel = memo(function TechTreePanel() {
                   <div className="meter" style={{ height: 4, width: '100%' }}>
                     <div
                       className="meter-fill"
-                      style={{ width: `${Math.max(4, pct)}%`, background: '#9d7738' }}
+                      style={{ width: `${Math.max(4, pct)}%`, background: 'var(--brass)' }}
                     />
                   </div>
                 )}
@@ -822,7 +829,7 @@ export const TechTreePanel = memo(function TechTreePanel() {
                   className="row-between"
                   style={{ width: '100%', gap: 2, fontSize: 8.5, lineHeight: 1.1 }}
                 >
-                  <span className="num" style={{ color: '#5c4b3a', fontWeight: 600 }}>
+                  <span className="num" style={{ color: 'var(--ink-muted)', fontWeight: 600 }}>
                     {fmtEtaMonths(node.cost, innovationRate)}
                   </span>
                   {unlocked ? (
@@ -838,7 +845,7 @@ export const TechTreePanel = memo(function TechTreePanel() {
                       Ready
                     </span>
                   ) : (
-                    <span style={{ color: '#5c4b3a', fontSize: 8.5 }}>
+                    <span style={{ color: 'var(--ink-muted)', fontSize: 8.5 }}>
                       🔒 {node.cost}
                     </span>
                   )}

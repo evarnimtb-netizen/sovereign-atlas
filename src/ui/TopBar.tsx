@@ -6,6 +6,7 @@ import {
   fmtCompact,
   fmtMoney,
   fmtPct,
+  isFullScreenDrawer,
   setActiveDrawer,
   useStoreSlice,
 } from '../store/gameStore.ts';
@@ -30,14 +31,18 @@ interface TopBarHistory {
   lastWeek: number;
   treasury: number[];
   gdp: number[];
-  bureaucracy: number[];
+  legitimacy: number[];
   population: number[];
   sol: number[];
   literacy: number[];
-  authority: number[];
 }
 
 const MAX_HIST_POINTS = 36;
+
+function toLegPct(v: number): number {
+  if (!Number.isFinite(v)) return 0;
+  return Math.max(0, Math.min(100, Math.round(v <= 1.001 ? v * 100 : v)));
+}
 
 function pushSeries(arr: number[], value: number) {
   arr.push(value);
@@ -60,10 +65,10 @@ const GdpBarIcon = () => (
   </svg>
 );
 
-const QuillIcon = () => (
+const LegitimacyIcon = () => (
   <svg width={14} height={14} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M16.5 3.5c-4 .5-7.5 3.3-9 7.2l-1.3 3.6-2.2 2.2 2.2-1 3.6-1.3c3.9-1.5 6.7-5 7.2-9z" />
-    <path d="M7.5 12.5L13 7" />
+    <path d="M10 3v14M6 17h8M4 6.5h12" />
+    <path d="M4 6.5L2.5 11a2.2 2.2 0 0 0 3 0L4 6.5zM16 6.5L14.5 11a2.2 2.2 0 0 0 3 0L16 6.5z" />
   </svg>
 );
 
@@ -89,11 +94,10 @@ const BookMiniIcon = () => (
   </svg>
 );
 
-const SealMiniIcon = () => (
-  <svg width={12} height={12} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.65} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <circle cx={10} cy={8.5} r={5} />
-    <circle cx={10} cy={8.5} r={2.2} />
-    <path d="M7.5 13l-1 4.5 3.5-1.8 3.5 1.8-1-4.5" />
+const EnvoyMiniIcon = () => (
+  <svg width={12} height={12} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x={2.5} y={4.5} width={15} height={11} rx={1.5} />
+    <path d="M3 5.5l7 5.2 7-5.2" />
   </svg>
 );
 
@@ -196,6 +200,7 @@ export const TopBar = memo(function TopBar({
     };
   }, [showHint]);
   const autoMask = useStoreSlice((s) => s.aiAutoMask);
+  const hasFullScreenFolio = useStoreSlice((s) => isFullScreenDrawer(s.activeDrawer));
   const autoCount = [0, 1, 2, 3, 4, 5, 6].filter((i) => (autoMask & (1 << i)) !== 0).length;
   const historyMapRef = useRef<Map<string, TopBarHistory>>(new Map());
 
@@ -227,22 +232,20 @@ export const TopBar = memo(function TopBar({
         lastWeek: clock.totalWeeks,
         treasury: [seed.treasury, country.treasury],
         gdp: [country.gdp, country.gdp],
-        bureaucracy: [country.bureaucracy, country.bureaucracy],
+        legitimacy: [toLegPct(country.legitimacy), toLegPct(country.legitimacy)],
         population: [country.population, country.population],
         sol: [country.sol, country.sol],
         literacy: [country.literacy * 100, country.literacy * 100],
-        authority: [country.authority, country.authority],
       };
       historyMapRef.current.set(histKey, hist);
     } else if (clock.totalWeeks !== hist.lastWeek) {
       hist.lastWeek = clock.totalWeeks;
       pushSeries(hist.treasury, country.treasury);
       pushSeries(hist.gdp, country.gdp);
-      pushSeries(hist.bureaucracy, country.bureaucracy);
+      pushSeries(hist.legitimacy, toLegPct(country.legitimacy));
       pushSeries(hist.population, country.population);
       pushSeries(hist.sol, country.sol);
       pushSeries(hist.literacy, country.literacy * 100);
-      pushSeries(hist.authority, country.authority);
     }
   }
 
@@ -274,9 +277,9 @@ export const TopBar = memo(function TopBar({
         ? ledgerHistory.map((p) => p.sol)
         : [country?.sol ?? 10, country?.sol ?? 10];
 
-  const burSeries = hist?.bureaucracy ?? [country?.bureaucracy ?? 0, country?.bureaucracy ?? 0];
+  const legPct = toLegPct(country?.legitimacy ?? 0);
+  const legSeries = hist?.legitimacy ?? [legPct, legPct];
   const litSeries = hist?.literacy ?? [(country?.literacy ?? 0.2) * 100, (country?.literacy ?? 0.2) * 100];
-  const authSeries = hist?.authority ?? [country?.authority ?? 100, country?.authority ?? 100];
 
   const debtPct = country ? Math.min(1, country.debt / Math.max(1, country.creditLimit)) : 0;
   const reserveCap = Math.max(600, (country?.creditLimit ?? 1000) * 0.6);
@@ -290,7 +293,11 @@ export const TopBar = memo(function TopBar({
       ? '#9de3b0'
       : '#f29a8f';
 
-  const burBal = country?.bureaucracy ?? 0;
+  const legToneColor = legPct >= 65 ? '#9de3b0' : legPct >= 45 ? '#f5cf7a' : '#ff9d91';
+  const legBreakdown = country?.legitimacyBreakdown ?? [];
+  const envoys = (country?.envoys ?? []).filter((e) => e.unlocked);
+  const totalEnvoys = country?.envoyCount ?? (envoys.length > 0 ? envoys.length : 3);
+  const activeEnvoyCount = envoys.filter((e) => e.taskMode > 0).length;
 
   const tb = country?.taxBreakdown;
   const effectiveTax = tb?.effectiveTax ?? country?.weeklyIncome ?? 0;
@@ -301,7 +308,7 @@ export const TopBar = memo(function TopBar({
 
   return (
     <header className="topbar">
-      {showHint && (
+      {showHint && !hasFullScreenFolio && (
         <div className="topbar-hint" role="note">
           Tip: right-click or middle-click any stat to inspect &amp; pin it
         </div>
@@ -458,35 +465,35 @@ export const TopBar = memo(function TopBar({
 
               <span className="topbar-mini-sep" aria-hidden="true" />
 
-              {/* Bureaucracy Balance */}
+              {/* Government Legitimacy (clickable -> opens Politics with live breakdown) */}
               <NestedTooltip
                 content={{
-                  title: 'Administrative Bureaucracy',
-                  value: `${burBal >= 0 ? '+' : ''}${Math.round(burBal)}`,
+                  title: 'Government Legitimacy',
+                  value: `${legPct}%`,
                   category: 'politics',
                   description:
-                    'Capacity produced by Government Administrations and Universities. Negative bureaucracy causes tax waste and slows institutions.',
+                    'Higher legitimacy passes laws faster and keeps citizens calm. Click to manage your coalition.',
                   chart: {
-                    label: 'Bureaucracy Balance Trend',
-                    values: burSeries,
-                    color: burBal >= 0 ? '#2f7a4a' : '#a83127',
-                    latest: `${burBal >= 0 ? '+' : ''}${Math.round(burBal)}`,
-                    zeroLine: true,
+                    label: 'Legitimacy Trend (%)',
+                    values: legSeries,
+                    color: legPct >= 65 ? '#2f7a4a' : legPct >= 45 ? '#b37f32' : '#a83127',
+                    latest: `${legPct}%`,
                   },
-                  rows: [
-                    {
-                      label: 'Admin Efficiency',
-                      value: fmtPct(tb?.adminEfficiency ?? (burBal >= 0 ? 1 : 0.75)),
-                      tone: burBal >= 0 ? 'pos' : 'warn',
-                    },
-                    {
-                      label: 'Tax Waste',
-                      value: fmtPct(tb?.taxWastePct ?? 0),
-                      tone: (tb?.taxWastePct ?? 0) > 0.01 ? 'neg' : 'pos',
-                    },
-                    { label: 'Legitimacy', value: `${Math.round(country.legitimacy)} / 100`, tone: country.legitimacy >= 50 ? 'pos' : 'warn' },
-                  ],
-                  termKeys: ['bureaucracy'],
+                  rows:
+                    legBreakdown.length > 0
+                      ? legBreakdown.map((f) => {
+                          const pct = Math.round(Math.abs(f.delta) <= 1.001 ? f.delta * 100 : f.delta);
+                          return {
+                            label: f.label,
+                            value: `${pct >= 0 ? '+' : ''}${pct}%`,
+                            tone: pct > 0 ? ('pos' as const) : pct < 0 ? ('neg' as const) : ('muted' as const),
+                          };
+                        })
+                      : [
+                          { label: 'Current Legitimacy', value: `${legPct}%`, tone: legPct >= 65 ? 'pos' : 'warn' },
+                          { label: 'How to raise', value: 'Add strong groups or cut taxes', tone: 'muted' },
+                        ],
+                  termKeys: ['legitimacy'],
                 }}
               >
                 <button
@@ -494,7 +501,7 @@ export const TopBar = memo(function TopBar({
                   className="topbar-stat topbar-stat-btn"
                   onClick={() => setActiveDrawer('politics', true)}
                   style={
-                    burBal < 0
+                    legPct < 45
                       ? {
                           background: 'rgba(176, 44, 34, 0.28)',
                           borderColor: 'rgba(242, 154, 143, 0.55)',
@@ -505,16 +512,15 @@ export const TopBar = memo(function TopBar({
                 >
                   <span
                     className="topbar-stat-icon"
-                    style={{ color: burBal < 0 ? '#ff9d91' : undefined }}
+                    style={{ color: legToneColor }}
                   >
-                    <QuillIcon />
+                    <LegitimacyIcon />
                   </span>
                   <span
                     className="topbar-stat-val"
-                    style={{ color: burBal >= 0 ? '#9de3b0' : '#ff9d91', fontWeight: 700 }}
+                    style={{ color: legToneColor, fontWeight: 700 }}
                   >
-                    {burBal >= 0 ? '+' : ''}
-                    {Math.round(burBal)}
+                    {legPct}%
                   </span>
                 </button>
               </NestedTooltip>
@@ -600,27 +606,34 @@ export const TopBar = memo(function TopBar({
 
               <NestedTooltip
                 content={{
-                  title: 'Sovereign Authority',
-                  value: String(Math.round(country.authority)),
-                  category: 'politics',
+                  title: 'Diplomatic Envoys',
+                  value: `${activeEnvoyCount}/${totalEnvoys} Active`,
+                  category: 'diplomacy',
                   description:
-                    'Authority funds provincial decrees, consumption excises, and suppression of unrest.',
-                  chart: {
-                    label: 'Authority Trend',
-                    values: authSeries,
-                    color: '#8a639d',
-                    latest: String(Math.round(country.authority)),
-                  },
-                  rows: [
-                    { label: 'Legitimacy', value: `${Math.round(country.legitimacy)} / 100`, tone: country.legitimacy >= 50 ? 'pos' : 'warn' },
-                  ],
-                  termKeys: ['legitimacy'],
+                    'Assign envoys to automatically improve relations, calm rivals, or build trade ties. Click to manage.',
+                  rows:
+                    envoys.length > 0
+                      ? envoys.map((e) => ({
+                          label: `Envoy ${e.slot + 1}`,
+                          value:
+                            e.taskMode > 0 && e.targetName
+                              ? `${e.targetName} (${e.monthlyDelta >= 0 ? '+' : ''}${e.monthlyDelta.toFixed(1)}/mo)`
+                              : e.status || 'Idle',
+                          tone: e.taskMode > 0 ? ('pos' as const) : ('muted' as const),
+                        }))
+                      : [{ label: 'Available Envoys', value: `${totalEnvoys} ready`, tone: 'pos' }],
                 }}
               >
-                <span className="topbar-mini-stat kpi-hide-sm" title="Sovereign Authority">
-                  <SealMiniIcon />
-                  <span className="num">{Math.round(country.authority)}</span>
-                </span>
+                <button
+                  type="button"
+                  className="topbar-mini-stat kpi-hide-sm"
+                  style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'inherit', padding: '0 2px' }}
+                  onClick={() => setActiveDrawer('diplomacy', true)}
+                  title="Open Automated Diplomatic Corps (F4)"
+                >
+                  <EnvoyMiniIcon />
+                  <span className="num">{activeEnvoyCount > 0 ? `${activeEnvoyCount}/${totalEnvoys}` : `${totalEnvoys} Env`}</span>
+                </button>
               </NestedTooltip>
 
               <NestedTooltip
@@ -629,10 +642,9 @@ export const TopBar = memo(function TopBar({
                   value: String(Math.round(country.prestige)),
                   category: 'politics',
                   description:
-                    'Diplomatic standing across Europe, driven by GDP, army & navy projection, and cultural patronage.',
+                    'Ranks your standing in Europe from GDP, military power, and landmarks.',
                   rows: [
                     { label: 'Prestige Score', value: `${Math.round(country.prestige)}`, tone: 'pos' },
-                    { label: 'Sovereign Authority', value: `${Math.round(country.authority)}`, tone: 'muted' },
                   ],
                 }}
               >

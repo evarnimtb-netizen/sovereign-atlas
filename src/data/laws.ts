@@ -1,15 +1,22 @@
 /**
- * v9.0 Wave 2 — Complete 16 Law Groups (1:1 bijection with Varn's 16 issue axes).
- * Indices 0..6 preserve the legacy 7 categories verbatim; 7..15 add the 9 new categories.
+ * Complete 16 Law Groups (1:1 bijection with Varn's 16 issue axes).
+ * Every law option pairs a crisp plain-English summary (<= 10 words, ZERO mana jargon)
+ * with explicit scannable `effects` chips referencing the exact stat/mechanic it changes.
  */
 
 export type LawDomainId = 'power' | 'economy' | 'society';
+
+export interface LawEffectChip {
+  readonly label: string;
+  readonly tone: 'pos' | 'neg' | 'neutral';
+}
 
 export interface LawOptionV9 {
   readonly index: number;
   readonly key: string;
   readonly name: string;
   readonly summary: string;
+  readonly effects: readonly LawEffectChip[];
 }
 
 export interface LawGroupV9 {
@@ -55,11 +62,31 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
     icon: 'crown',
     varnAxis: 14,
     options: [
-      { index: 0, key: 'absolutism', name: 'Absolutist Monarchy', summary: 'Central crown authority; rapid decrees, high backlash.' },
-      { index: 1, key: 'feudal_monarchy', name: 'Estate Monarchy', summary: 'Estates share crown power; stable nobles, weaker fiscal reach.' },
-      { index: 2, key: 'constitutional_monarchy', name: 'Constitutional Monarchy', summary: 'Crown balanced by charter parliament; steady legitimacy.' },
-      { index: 3, key: 'merchant_oligarchy', name: 'Merchant Oligarchy', summary: 'Civic patricians & charters; strong credit and trade.' },
-      { index: 4, key: 'parliamentary_republic', name: 'Parliamentary Republic', summary: 'Broad coalition rule; high innovation and social mobility.' },
+      {
+        index: 0, key: 'absolutism', name: 'Absolutist Monarchy',
+        summary: 'Crown rules directly; high state control, slower literacy.',
+        effects: [{ label: '+8% Legitimacy', tone: 'pos' }, { label: '+5% Tax Reach', tone: 'pos' }, { label: '-5% Mobility', tone: 'neg' }],
+      },
+      {
+        index: 1, key: 'feudal_monarchy', name: 'Estate Monarchy',
+        summary: 'Nobles share power; calms elites, cuts tax reach.',
+        effects: [{ label: '+5% Legitimacy', tone: 'pos' }, { label: '-8% Tax Reach', tone: 'neg' }, { label: '-10% Mobility', tone: 'neg' }],
+      },
+      {
+        index: 2, key: 'constitutional_monarchy', name: 'Constitutional Monarchy',
+        summary: 'Crown plus parliament; steady legitimacy and tax growth.',
+        effects: [{ label: '+10% Legitimacy', tone: 'pos' }, { label: '+6% Tax Reach', tone: 'pos' }, { label: '+3% Literacy', tone: 'pos' }],
+      },
+      {
+        index: 3, key: 'merchant_oligarchy', name: 'Merchant Oligarchy',
+        summary: 'Merchant council rule; boosts trade and private capital.',
+        effects: [{ label: '+8% Private Invest', tone: 'pos' }, { label: '+8% Tax Reach', tone: 'pos' }, { label: '+5% Literacy', tone: 'pos' }],
+      },
+      {
+        index: 4, key: 'parliamentary_republic', name: 'Parliamentary Republic',
+        summary: 'Elected coalition rule; peak research and social mobility.',
+        effects: [{ label: '+10% Tax Reach', tone: 'pos' }, { label: '+8% Literacy', tone: 'pos' }, { label: '+14% Mobility', tone: 'pos' }],
+      },
     ],
   },
   {
@@ -70,11 +97,31 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
     icon: 'ballot',
     varnAxis: 4,
     options: [
-      { index: 0, key: 'autocracy', name: 'No Voting', summary: 'All power rests with the sovereign cabinet.' },
-      { index: 1, key: 'landed_voting', name: 'Landed Franchise', summary: 'Titled estates elect representatives.' },
-      { index: 2, key: 'census_suffrage', name: 'Wealth Suffrage', summary: 'Merchants & capitalists dominate the chamber.' },
-      { index: 3, key: 'universal_male', name: 'Universal Male Suffrage', summary: 'Mass political mobilization and higher literacy pressure.' },
-      { index: 4, key: 'universal_suffrage', name: 'Universal Suffrage', summary: 'Widest legitimacy base; lowest unrest from exclusion.' },
+      {
+        index: 0, key: 'autocracy', name: 'No Voting',
+        summary: 'Ruler appoints cabinet; zero election mandate.',
+        effects: [{ label: '+4% Base Legitimacy', tone: 'neutral' }, { label: '-6% Mobility', tone: 'neg' }],
+      },
+      {
+        index: 1, key: 'landed_voting', name: 'Landed Franchise',
+        summary: 'Only estate owners vote; empowers landowners.',
+        effects: [{ label: '+5% Legitimacy', tone: 'pos' }, { label: '+Landowners Clout', tone: 'neutral' }],
+      },
+      {
+        index: 2, key: 'census_suffrage', name: 'Wealth Suffrage',
+        summary: 'Rich taxpayers vote; empowers merchants and industrialists.',
+        effects: [{ label: '+6% Private Invest', tone: 'pos' }, { label: '+5% Tax Reach', tone: 'pos' }, { label: '+4% Literacy', tone: 'pos' }],
+      },
+      {
+        index: 3, key: 'universal_male', name: 'Universal Male Suffrage',
+        summary: 'All adult men vote; boosts legitimacy and literacy.',
+        effects: [{ label: '+8% Legitimacy', tone: 'pos' }, { label: '+6% Literacy', tone: 'pos' }, { label: '+8% Mobility', tone: 'pos' }],
+      },
+      {
+        index: 4, key: 'universal_suffrage', name: 'Universal Suffrage',
+        summary: 'Every citizen votes; highest legitimacy, lowest exclusion unrest.',
+        effects: [{ label: '+12% Legitimacy', tone: 'pos' }, { label: '+9% Literacy', tone: 'pos' }, { label: '+12% Mobility', tone: 'pos' }],
+      },
     ],
   },
   {
@@ -85,11 +132,31 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
     icon: 'gear',
     varnAxis: 9,
     options: [
-      { index: 0, key: 'traditionalism', name: 'Traditionalism & Guilds', summary: 'Rigid local guilds; low private reinvestment.' },
-      { index: 1, key: 'mercantilism', name: 'Mercantilism', summary: 'Chartered monopolies & treasury bullion focus.' },
-      { index: 2, key: 'interventionism', name: 'Interventionism', summary: 'Mixed state subsidies and private capital.' },
-      { index: 3, key: 'laissez_faire', name: 'Laissez-Faire', summary: 'Peak private investment & fastest market clearing.' },
-      { index: 4, key: 'state_directed', name: 'State-Directed Economy', summary: 'Direct state industrialization & heavy fiscal control.' },
+      {
+        index: 0, key: 'traditionalism', name: 'Traditionalism & Guilds',
+        summary: 'Old guild rules; weak investment and slow mobility.',
+        effects: [{ label: '-10% Tax Reach', tone: 'neg' }, { label: '-15% Mobility', tone: 'neg' }],
+      },
+      {
+        index: 1, key: 'mercantilism', name: 'Mercantilism',
+        summary: 'Trade charters; +10% tariffs, moderate private capital.',
+        effects: [{ label: '+10% Tariffs', tone: 'pos' }, { label: '18% Private Invest', tone: 'neutral' }],
+      },
+      {
+        index: 2, key: 'interventionism', name: 'Interventionism',
+        summary: 'State subsidies plus private factories; balanced growth.',
+        effects: [{ label: '+6% Tax Reach', tone: 'pos' }, { label: '25% Private Invest', tone: 'pos' }, { label: '35% State Build', tone: 'neutral' }],
+      },
+      {
+        index: 3, key: 'laissez_faire', name: 'Laissez-Faire',
+        summary: 'Private capitalists build fastest; lowest state spending.',
+        effects: [{ label: '38% Private Invest', tone: 'pos' }, { label: '+14% Mobility', tone: 'pos' }, { label: '+8% Tax Reach', tone: 'pos' }],
+      },
+      {
+        index: 4, key: 'state_directed', name: 'State-Directed Economy',
+        summary: 'State funds 75% of construction; peak tax capture.',
+        effects: [{ label: '+12% Tax Reach', tone: 'pos' }, { label: '75% State Build', tone: 'neutral' }, { label: '+4% Welfare Cost', tone: 'neg' }],
+      },
     ],
   },
   {
@@ -100,10 +167,26 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
     icon: 'anchor',
     varnAxis: 5,
     options: [
-      { index: 0, key: 'isolationism', name: 'Isolationism', summary: 'Minimal foreign trade; insulates domestic producers.' },
-      { index: 1, key: 'protectionism', name: 'Protectionism', summary: 'High tariffs shelter infant industry and fill treasury.' },
-      { index: 2, key: 'balanced_tariffs', name: 'Balanced Tariffs', summary: 'Moderate customs duties with open maritime lanes.' },
-      { index: 3, key: 'free_trade', name: 'Free Trade', summary: 'Zero barriers; maximum route throughput & lower prices.' },
+      {
+        index: 0, key: 'isolationism', name: 'Isolationism',
+        summary: 'Blocks foreign trade; shields workshops, slows tech.',
+        effects: [{ label: '45% Tariff Wall', tone: 'neutral' }, { label: '-5% Private Invest', tone: 'neg' }, { label: '-4% Literacy', tone: 'neg' }],
+      },
+      {
+        index: 1, key: 'protectionism', name: 'Protectionism',
+        summary: 'High 22% tariffs fund treasury and shield factories.',
+        effects: [{ label: '+22% Tariff Income', tone: 'pos' }, { label: 'Shields Local Goods', tone: 'neutral' }],
+      },
+      {
+        index: 2, key: 'balanced_tariffs', name: 'Balanced Tariffs',
+        summary: 'Moderate 10% customs duties with open sea lanes.',
+        effects: [{ label: '10% Tariffs', tone: 'neutral' }, { label: '+2% Private Invest', tone: 'pos' }],
+      },
+      {
+        index: 3, key: 'free_trade', name: 'Free Trade',
+        summary: 'Zero tariffs; peak trade volume and cheaper goods.',
+        effects: [{ label: '0% Tariffs', tone: 'neutral' }, { label: '+6% Private Invest', tone: 'pos' }, { label: '+6% Mobility', tone: 'pos' }],
+      },
     ],
   },
   {
@@ -114,25 +197,61 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
     icon: 'coin',
     varnAxis: 8,
     options: [
-      { index: 0, key: 'consumption_poll', name: 'Consumption & Poll Tax', summary: 'Regressive excises; light on elites, heavy on poor.' },
-      { index: 1, key: 'land_tribute', name: 'Land & Tribute Tax', summary: 'Tied to agrarian estates; erodes in industrial eras.' },
-      { index: 2, key: 'per_capita', name: 'Per-Capita Tax', summary: 'Uniform civic assessment across all households.' },
-      { index: 3, key: 'proportional', name: 'Proportional Tax', summary: 'Steady income tax scaling with real GDP growth.' },
-      { index: 4, key: 'progressive', name: 'Progressive Tax', summary: 'High revenue yield & lower unrest, cooler reinvestment.' },
+      {
+        index: 0, key: 'consumption_poll', name: 'Consumption & Poll Tax',
+        summary: 'Flat head tax; hits poor households, spares elites.',
+        effects: [{ label: '+5% Private Invest', tone: 'pos' }, { label: '-5% Tax Reach', tone: 'neg' }, { label: '+Poor Unrest', tone: 'neg' }],
+      },
+      {
+        index: 1, key: 'land_tribute', name: 'Land & Tribute Tax',
+        summary: 'Taxes farms and estates; fades as industry grows.',
+        effects: [{ label: '+2% Private Invest', tone: 'pos' }, { label: '-3% Mobility', tone: 'neg' }],
+      },
+      {
+        index: 2, key: 'per_capita', name: 'Per-Capita Tax',
+        summary: 'Uniform household tax; solid early revenue.',
+        effects: [{ label: '+6% Tax Yield', tone: 'pos' }, { label: '+2% Mobility', tone: 'pos' }],
+      },
+      {
+        index: 3, key: 'proportional', name: 'Proportional Tax',
+        summary: 'Income tax scaling with GDP; strong steady yield.',
+        effects: [{ label: '+14% Tax Yield', tone: 'pos' }, { label: '+4% Legitimacy', tone: 'pos' }],
+      },
+      {
+        index: 4, key: 'progressive', name: 'Progressive Tax',
+        summary: 'Taxes rich most; peak tax yield, calms workers.',
+        effects: [{ label: '+22% Tax Yield', tone: 'pos' }, { label: '+6% Legitimacy', tone: 'pos' }, { label: '-6% Private Invest', tone: 'neg' }],
+      },
     ],
   },
   {
     id: 5,
     key: 'bureaucracy',
-    name: 'Bureaucracy',
+    name: 'Civil Administration',
     domain: 'power',
     icon: 'quill',
     varnAxis: 6,
     options: [
-      { index: 0, key: 'hereditary', name: 'Hereditary Offices', summary: 'Nobles hold provincial posts; low upkeep, high waste.' },
-      { index: 1, key: 'patronage', name: 'Patronage', summary: 'Court factions appoint clerks; moderate loyalty.' },
-      { index: 2, key: 'appointed', name: 'Appointed Clerks', summary: 'Salaried civil servants improve tax collection.' },
-      { index: 3, key: 'meritocratic', name: 'Meritocratic Civil Service', summary: 'Exam-selected officials maximize tax efficiency & talent.' },
+      {
+        index: 0, key: 'hereditary', name: 'Hereditary Offices',
+        summary: 'Nobles hold posts; low upkeep, high tax waste.',
+        effects: [{ label: 'Low Salary Cost', tone: 'pos' }, { label: '-14% Tax Reach', tone: 'neg' }],
+      },
+      {
+        index: 1, key: 'patronage', name: 'Patronage',
+        summary: 'Court appoints clerks; moderate loyalty, some waste.',
+        effects: [{ label: '+4% Private Invest', tone: 'pos' }, { label: '-6% Tax Reach', tone: 'neg' }],
+      },
+      {
+        index: 2, key: 'appointed', name: 'Appointed Clerks',
+        summary: 'Salaried civil servants improve tax collection.',
+        effects: [{ label: '+4% Tax Reach', tone: 'pos' }, { label: '+4% Literacy', tone: 'pos' }],
+      },
+      {
+        index: 3, key: 'meritocratic', name: 'Meritocratic Civil Service',
+        summary: 'Exam-hired officials maximize tax yield and state control.',
+        effects: [{ label: '+16% Tax Reach', tone: 'pos' }, { label: '+6% Literacy', tone: 'pos' }, { label: '+10% Mobility', tone: 'pos' }],
+      },
     ],
   },
   {
@@ -143,11 +262,31 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
     icon: 'anvil',
     varnAxis: 1,
     options: [
-      { index: 0, key: 'unregulated', name: 'Unregulated Labor', summary: 'No worker protections; cheap labor, high unrest.' },
-      { index: 1, key: 'poor_laws', name: 'Poor Laws', summary: 'Minimal municipal relief; curbs extreme destitution.' },
-      { index: 2, key: 'factory_acts', name: 'Factory Regulations', summary: 'Limits hours & child labor; lifts worker SoL.' },
-      { index: 3, key: 'social_insurance', name: 'Social Insurance', summary: 'Contributory pensions & workplace safety.' },
-      { index: 4, key: 'comprehensive_welfare', name: 'Comprehensive Welfare', summary: 'Strongest social floor; high fiscal upkeep.' },
+      {
+        index: 0, key: 'unregulated', name: 'Unregulated Labor',
+        summary: 'No worker rules; cheap wages, rising factory unrest.',
+        effects: [{ label: '+5% Private Invest', tone: 'pos' }, { label: '+Worker Unrest', tone: 'neg' }],
+      },
+      {
+        index: 1, key: 'poor_laws', name: 'Poor Laws',
+        summary: 'Basic local relief curbs extreme starvation.',
+        effects: [{ label: '-Unrest in Famine', tone: 'pos' }, { label: '+3% Welfare Cost', tone: 'neg' }],
+      },
+      {
+        index: 2, key: 'factory_acts', name: 'Factory Regulations',
+        summary: 'Limits hours & child labor; lifts worker SoL.',
+        effects: [{ label: '+5% Literacy', tone: 'pos' }, { label: '-Strikes', tone: 'pos' }, { label: '+5% Welfare Cost', tone: 'neg' }],
+      },
+      {
+        index: 3, key: 'social_insurance', name: 'Social Insurance',
+        summary: 'Worker pensions and safety rules steady cities.',
+        effects: [{ label: '+6% Legitimacy', tone: 'pos' }, { label: '+Worker SoL', tone: 'pos' }, { label: '+7% Welfare Cost', tone: 'neg' }],
+      },
+      {
+        index: 4, key: 'comprehensive_welfare', name: 'Comprehensive Welfare',
+        summary: 'Full safety net; highest stability, heavy treasury cost.',
+        effects: [{ label: '+8% Legitimacy', tone: 'pos' }, { label: '+8% Literacy', tone: 'pos' }, { label: '+9% Welfare Cost', tone: 'neg' }],
+      },
     ],
   },
   {
@@ -158,10 +297,26 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
     icon: 'wheat',
     varnAxis: 0,
     options: [
-      { index: 0, key: 'hereditary_estates', name: 'Hereditary Estates', summary: 'Aristocratic manors dominate rural land & grain rents.' },
-      { index: 1, key: 'commercial_estates', name: 'Commercialized Agriculture', summary: 'Enclosures and market-oriented estate management.' },
-      { index: 2, key: 'tenant_protections', name: 'Tenant Protections', summary: 'Caps rural rents and secures peasant leases.' },
-      { index: 3, key: 'homesteading', name: 'Homestead & Land Reform', summary: 'Distributes smallholdings; boosts peasant SoL & mobility.' },
+      {
+        index: 0, key: 'hereditary_estates', name: 'Hereditary Estates',
+        summary: 'Nobles own rural land; strong aristocratic clout.',
+        effects: [{ label: '+Landowners Clout', tone: 'neutral' }, { label: '-Peasant Mobility', tone: 'neg' }],
+      },
+      {
+        index: 1, key: 'commercial_estates', name: 'Commercialized Agriculture',
+        summary: 'Market estates boost farm output and profits.',
+        effects: [{ label: '+Farm Output', tone: 'pos' }, { label: '+Rural Investment', tone: 'pos' }],
+      },
+      {
+        index: 2, key: 'tenant_protections', name: 'Tenant Protections',
+        summary: 'Caps land rents and secures peasant leases.',
+        effects: [{ label: '+Farmer SoL', tone: 'pos' }, { label: '-Rural Unrest', tone: 'pos' }],
+      },
+      {
+        index: 3, key: 'homesteading', name: 'Homestead & Land Reform',
+        summary: 'Farmers own smallholdings; lifts peasant SoL and mobility.',
+        effects: [{ label: '+Peasant SoL', tone: 'pos' }, { label: '+Social Mobility', tone: 'pos' }, { label: '-Landowners Clout', tone: 'neutral' }],
+      },
     ],
   },
   {
@@ -172,10 +327,26 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
     icon: 'pillar',
     varnAxis: 2,
     options: [
-      { index: 0, key: 'state_religion', name: 'State Religion', summary: 'Clergy enforce orthodoxy; high authority, slower secular inquiry.' },
-      { index: 1, key: 'established_church', name: 'Established Church', summary: 'Privileged faith with tolerated minorities.' },
-      { index: 2, key: 'freedom_conscience', name: 'Freedom of Conscience', summary: 'Civic toleration lifts literacy and urban migration.' },
-      { index: 3, key: 'total_separation', name: 'Total Separation', summary: 'Secular state maximizes research and pluralist legitimacy.' },
+      {
+        index: 0, key: 'state_religion', name: 'State Religion',
+        summary: 'Clergy back state stability; slower secular science.',
+        effects: [{ label: '+Traditionalist Loyalty', tone: 'pos' }, { label: '-Research Speed', tone: 'neg' }],
+      },
+      {
+        index: 1, key: 'established_church', name: 'Established Church',
+        summary: 'Official faith with tolerated minorities.',
+        effects: [{ label: '+Moderate Stability', tone: 'pos' }, { label: 'Balanced Clout', tone: 'neutral' }],
+      },
+      {
+        index: 2, key: 'freedom_conscience', name: 'Freedom of Conscience',
+        summary: 'Religious toleration lifts literacy and urban migration.',
+        effects: [{ label: '+Literacy Growth', tone: 'pos' }, { label: '+Urban Migration', tone: 'pos' }],
+      },
+      {
+        index: 3, key: 'total_separation', name: 'Total Separation',
+        summary: 'Secular state maximizes research and pluralist legitimacy.',
+        effects: [{ label: '+Research Speed', tone: 'pos' }, { label: '+Pluralist Legitimacy', tone: 'pos' }],
+      },
     ],
   },
   {
@@ -186,10 +357,26 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
     icon: 'shield',
     varnAxis: 3,
     options: [
-      { index: 0, key: 'noble_levies', name: 'Noble Levies', summary: 'Feudal retainers; cheap peacetime upkeep, limited scale.' },
-      { index: 1, key: 'professional_army', name: 'Professional Standing Army', summary: 'Trained career regiments with higher troop quality.' },
-      { index: 2, key: 'national_militia', name: 'National Militia', summary: 'Defensive citizen cadres; lower standing cost.' },
-      { index: 3, key: 'mass_conscription', name: 'Mass Conscription', summary: 'Deep wartime manpower pool; raises war-weariness.' },
+      {
+        index: 0, key: 'noble_levies', name: 'Noble Levies',
+        summary: 'Feudal troops; cheap upkeep, small fighting force.',
+        effects: [{ label: '-Army Upkeep', tone: 'pos' }, { label: '-Combat Quality', tone: 'neg' }],
+      },
+      {
+        index: 1, key: 'professional_army', name: 'Professional Standing Army',
+        summary: 'Trained career soldiers with high combat power.',
+        effects: [{ label: '+Army Quality', tone: 'pos' }, { label: '+Military Upkeep', tone: 'neg' }],
+      },
+      {
+        index: 2, key: 'national_militia', name: 'National Militia',
+        summary: 'Citizen defense forces; low peacetime treasury cost.',
+        effects: [{ label: '+Home Defense', tone: 'pos' }, { label: '-Peacetime Upkeep', tone: 'pos' }],
+      },
+      {
+        index: 3, key: 'mass_conscription', name: 'Mass Conscription',
+        summary: 'Huge wartime manpower; raises war weariness.',
+        effects: [{ label: '+Max Manpower', tone: 'pos' }, { label: '+War Exhaustion', tone: 'neg' }],
+      },
     ],
   },
   {
@@ -200,10 +387,26 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
     icon: 'scroll',
     varnAxis: 7,
     options: [
-      { index: 0, key: 'royal_censorship', name: 'Royal Censorship', summary: 'Crown suppresses pamphlets; +authority, -literacy growth.' },
-      { index: 1, key: 'licensed_press', name: 'Licensed Press', summary: 'Chartered gazettes; moderate stability and innovation.' },
-      { index: 2, key: 'right_of_assembly', name: 'Right of Assembly', summary: 'Open civic clubs; faster tech diffusion, livelier factions.' },
-      { index: 3, key: 'protected_speech', name: 'Protected Free Speech', summary: 'Full press freedom; peak literacy & reform velocity.' },
+      {
+        index: 0, key: 'royal_censorship', name: 'Royal Censorship',
+        summary: 'State censors press; curbs radicals, slows literacy.',
+        effects: [{ label: '-Radical Spread', tone: 'pos' }, { label: '-Literacy Growth', tone: 'neg' }],
+      },
+      {
+        index: 1, key: 'licensed_press', name: 'Licensed Press',
+        summary: 'Chartered papers; balanced stability and news.',
+        effects: [{ label: 'Steady Stability', tone: 'neutral' }, { label: '+Modest Literacy', tone: 'pos' }],
+      },
+      {
+        index: 2, key: 'right_of_assembly', name: 'Right of Assembly',
+        summary: 'Open civic clubs; faster tech spread and active politics.',
+        effects: [{ label: '+Tech Spread', tone: 'pos' }, { label: '+Political Engagement', tone: 'neutral' }],
+      },
+      {
+        index: 3, key: 'protected_speech', name: 'Protected Free Speech',
+        summary: 'Full press freedom; peak literacy and tech speed.',
+        effects: [{ label: '+Peak Literacy', tone: 'pos' }, { label: '+Research Speed', tone: 'pos' }],
+      },
     ],
   },
   {
@@ -214,10 +417,26 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
     icon: 'chains',
     varnAxis: 10,
     options: [
-      { index: 0, key: 'bonded_serfdom', name: 'Bonded Serfdom', summary: 'Peasants tied to estates; blocks urban migration and literacy.' },
-      { index: 1, key: 'indentured_tenancy', name: 'Indentured Tenancies', summary: 'Customary dues remain; gradual rural-to-urban mobility.' },
-      { index: 2, key: 'free_peasantry', name: 'Free Peasantry', summary: 'Emancipated farmers free to move to workshops and cities.' },
-      { index: 3, key: 'full_civil_equality', name: 'Full Civil Equality', summary: 'Uniform legal personhood; peak social mobility & tax reach.' },
+      {
+        index: 0, key: 'bonded_serfdom', name: 'Bonded Serfdom',
+        summary: 'Peasants bound to land; blocks factories and literacy.',
+        effects: [{ label: '-35% Mobility', tone: 'neg' }, { label: '-8% Literacy', tone: 'neg' }],
+      },
+      {
+        index: 1, key: 'indentured_tenancy', name: 'Indentured Tenancies',
+        summary: 'Customary dues remain; slow shift to cities.',
+        effects: [{ label: '-15% Mobility', tone: 'neg' }, { label: 'Slow Urbanization', tone: 'neutral' }],
+      },
+      {
+        index: 2, key: 'free_peasantry', name: 'Free Peasantry',
+        summary: 'Free farmers can move to workshops and mines.',
+        effects: [{ label: '+Urban Migration', tone: 'pos' }, { label: '+Factory Hiring', tone: 'pos' }],
+      },
+      {
+        index: 3, key: 'full_civil_equality', name: 'Full Civil Equality',
+        summary: 'Equal legal rights; peak mobility and tax reach.',
+        effects: [{ label: '+Peak Mobility', tone: 'pos' }, { label: '+Tax Reach', tone: 'pos' }, { label: '+Literacy', tone: 'pos' }],
+      },
     ],
   },
   {
@@ -228,10 +447,26 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
     icon: 'book',
     varnAxis: 11,
     options: [
-      { index: 0, key: 'no_schools', name: 'No Public Schools', summary: 'Private tutors only; zero upkeep, stagnant literacy.' },
-      { index: 1, key: 'religious_schools', name: 'Parish Schools', summary: 'Clerical primary instruction; modest literacy at low cost.' },
-      { index: 2, key: 'private_academies', name: 'Private Academies', summary: 'Fee-paying urban schools boost middle-class qualifications.' },
-      { index: 3, key: 'public_schools', name: 'Public Universal Schools', summary: 'State-funded universal schooling; fastest literacy & tech.' },
+      {
+        index: 0, key: 'no_schools', name: 'No Public Schools',
+        summary: 'Private tutors only; zero upkeep, stagnant literacy.',
+        effects: [{ label: '£0 School Upkeep', tone: 'pos' }, { label: '-Literacy Growth', tone: 'neg' }],
+      },
+      {
+        index: 1, key: 'religious_schools', name: 'Parish Schools',
+        summary: 'Church primary schools; modest literacy at low cost.',
+        effects: [{ label: '+Modest Literacy', tone: 'pos' }, { label: '+Clergy Clout', tone: 'neutral' }],
+      },
+      {
+        index: 2, key: 'private_academies', name: 'Private Academies',
+        summary: 'Paid town schools train clerks and engineers.',
+        effects: [{ label: '+Middle-Class Skills', tone: 'pos' }, { label: 'Low State Cost', tone: 'pos' }],
+      },
+      {
+        index: 3, key: 'public_schools', name: 'Public Universal Schools',
+        summary: 'State schools for all; fastest literacy and research.',
+        effects: [{ label: '+Peak Literacy', tone: 'pos' }, { label: '+Research Speed', tone: 'pos' }, { label: '+School Upkeep', tone: 'neg' }],
+      },
     ],
   },
   {
@@ -242,10 +477,26 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
     icon: 'compass',
     varnAxis: 12,
     options: [
-      { index: 0, key: 'no_colonial', name: 'Continental Focus', summary: 'Focuses capital and fleets on domestic security.' },
-      { index: 1, key: 'chartered_companies', name: 'Chartered Companies', summary: 'Merchant monopolies drive overseas trade profit.' },
-      { index: 2, key: 'colonial_settlement', name: 'Maritime Settlement', summary: 'Expands port commerce and migration outlets.' },
-      { index: 3, key: 'imperial_expansion', name: 'Imperial Expansion', summary: 'Aggressive overseas projection; boosts prestige & navy upkeep.' },
+      {
+        index: 0, key: 'no_colonial', name: 'Continental Focus',
+        summary: 'Keeps budget and fleets focused on home defense.',
+        effects: [{ label: '-Naval Upkeep', tone: 'pos' }, { label: '+Home Focus', tone: 'neutral' }],
+      },
+      {
+        index: 1, key: 'chartered_companies', name: 'Chartered Companies',
+        summary: 'Merchant charters boost overseas trade profits.',
+        effects: [{ label: '+Trade Capacity', tone: 'pos' }, { label: '+Merchant Profit', tone: 'pos' }],
+      },
+      {
+        index: 2, key: 'colonial_settlement', name: 'Maritime Settlement',
+        summary: 'Expands port commerce and overseas shipping.',
+        effects: [{ label: '+Port Trade', tone: 'pos' }, { label: '+Prestige', tone: 'pos' }],
+      },
+      {
+        index: 3, key: 'imperial_expansion', name: 'Imperial Expansion',
+        summary: 'Aggressive overseas reach; high prestige, higher navy cost.',
+        effects: [{ label: '+15% Prestige', tone: 'pos' }, { label: '+Trade Reach', tone: 'pos' }, { label: '+Navy Upkeep', tone: 'neg' }],
+      },
     ],
   },
   {
@@ -256,10 +507,26 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
     icon: 'heart',
     varnAxis: 13,
     options: [
-      { index: 0, key: 'private_charity', name: 'Private Charity', summary: 'No state relief; minimal treasury burden.' },
-      { index: 1, key: 'parish_relief', name: 'Parish Relief', summary: 'Local alms cushion famines slightly.' },
-      { index: 2, key: 'municipal_clinics', name: 'Municipal Clinics', summary: 'Urban infirmaries improve pop growth and lower unrest.' },
-      { index: 3, key: 'public_health', name: 'Public Health System', summary: 'Universal care boosts population growth & SoL at fiscal cost.' },
+      {
+        index: 0, key: 'private_charity', name: 'Private Charity',
+        summary: 'No state relief; zero treasury burden.',
+        effects: [{ label: '£0 Health Upkeep', tone: 'pos' }, { label: 'Higher Mortality', tone: 'neg' }],
+      },
+      {
+        index: 1, key: 'parish_relief', name: 'Parish Relief',
+        summary: 'Local alms cushion lean harvests slightly.',
+        effects: [{ label: '-Famine Shock', tone: 'pos' }, { label: 'Low Upkeep', tone: 'neutral' }],
+      },
+      {
+        index: 2, key: 'municipal_clinics', name: 'Municipal Clinics',
+        summary: 'Town hospitals boost pop growth and calm cities.',
+        effects: [{ label: '+Pop Growth', tone: 'pos' }, { label: '-Urban Unrest', tone: 'pos' }],
+      },
+      {
+        index: 3, key: 'public_health', name: 'Public Health System',
+        summary: 'Universal care lifts pop growth and SoL.',
+        effects: [{ label: '+Peak Pop Growth', tone: 'pos' }, { label: '+SoL Floor', tone: 'pos' }, { label: '+Health Upkeep', tone: 'neg' }],
+      },
     ],
   },
   {
@@ -270,10 +537,26 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
     icon: 'bank',
     varnAxis: 15,
     options: [
-      { index: 0, key: 'hard_money', name: 'Bullion Hard Money', summary: 'Specie standard; low inflation, tight credit limits.' },
-      { index: 1, key: 'chartered_bank', name: 'Chartered National Bank', summary: 'Sovereign clearinghouse deepens credit & lowers APR.' },
-      { index: 2, key: 'joint_stock_banking', name: 'Joint-Stock Free Banking', summary: 'Rapid private capital formation and industrial lending.' },
-      { index: 3, key: 'central_reserve', name: 'Central Reserve Credit', summary: 'Modern lender of last resort; peak credit & investment flow.' },
+      {
+        index: 0, key: 'hard_money', name: 'Bullion Hard Money',
+        summary: 'Gold/silver standard; low inflation, tight credit.',
+        effects: [{ label: 'Low Inflation', tone: 'pos' }, { label: '-Credit Limit', tone: 'neg' }],
+      },
+      {
+        index: 1, key: 'chartered_bank', name: 'Chartered National Bank',
+        summary: 'National bank deepens credit and lowers loan interest.',
+        effects: [{ label: '+Credit Limit', tone: 'pos' }, { label: '-Loan Interest', tone: 'pos' }],
+      },
+      {
+        index: 2, key: 'joint_stock_banking', name: 'Joint-Stock Free Banking',
+        summary: 'Private banks fuel rapid factory lending.',
+        effects: [{ label: '+Private Capital', tone: 'pos' }, { label: '+Industrial Loans', tone: 'pos' }],
+      },
+      {
+        index: 3, key: 'central_reserve', name: 'Central Reserve Credit',
+        summary: 'Modern central bank; peak credit and lowest interest.',
+        effects: [{ label: '+Peak Credit Limit', tone: 'pos' }, { label: '-Lowest Interest APR', tone: 'pos' }],
+      },
     ],
   },
 ];

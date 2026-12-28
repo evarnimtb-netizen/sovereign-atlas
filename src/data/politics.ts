@@ -2,6 +2,8 @@ export const PROFESSION_COUNT = 12 as const;
 export const IG_COUNT = 8 as const;
 export const LAW_CATEGORY_COUNT = 7 as const;
 export const IDEOLOGY_COUNT = 12 as const;
+export const PERSONAL_IDEOLOGY_COUNT = 12 as const;
+export const ENVOY_TASK_COUNT = 7 as const;
 
 export const enum ProfessionId {
   Aristocrats = 0,
@@ -99,6 +101,259 @@ export const IDEOLOGIES: readonly IdeologyDef[] = [
   { id: IdeologyId.Reactionary, key: 'reactionary', name: 'Reactionary', preferredLaws: [0, 0, 0, 0, 0, 0, 0], opposedLaws: [4, 4, 4, 3, 4, 3, 4] },
 ] as const;
 
+/**
+ * Leader Personal Ideologies (0..11) — exact 1:1 lockstep with `crates/sim-core`.
+ * Shapes the leader's own law stance inside their Interest Group or Political Party
+ * (e.g. a Technocrat leading Intelligentsia opposes Democracy while pushing Science & Schools).
+ */
+export const enum PersonalIdeologyId {
+  Technocrat = 0,
+  Reformer = 1,
+  Absolutist = 2,
+  Radical = 3,
+  MarketLiberal = 4,
+  Protectionist = 5,
+  Traditionalist = 6,
+  Jingoist = 7,
+  Pacifist = 8,
+  Socialist = 9,
+  Theocrat = 10,
+  AgrarianPopulist = 11,
+}
+
+export interface PersonalIdeologyDef {
+  readonly id: PersonalIdeologyId;
+  readonly key: string;
+  readonly name: string;
+  readonly icon: string;
+  readonly color: string;
+  /** Plain-English 1-line summary (<= 9 words). */
+  readonly shortSummary: string;
+  /** Concrete laws this leader pushes their IG/party to back. */
+  readonly supports: readonly string[];
+  /** Concrete laws this leader pushes their IG/party to block. */
+  readonly opposes: readonly string[];
+  /** Scannable gameplay effect chips. */
+  readonly effects: readonly string[];
+}
+
+export const PERSONAL_IDEOLOGIES: readonly PersonalIdeologyDef[] = [
+  {
+    id: PersonalIdeologyId.Technocrat,
+    key: 'technocrat',
+    name: 'Technocrat',
+    icon: '⚙',
+    color: '#3b82f6',
+    shortSummary: 'Rule by experts; opposes democracy, backs science.',
+    supports: ['Meritocratic Civil Service', 'Public Universal Schools', 'State-Directed Economy'],
+    opposes: ['Universal Suffrage', 'Parliamentary Republic', 'No Voting'],
+    effects: ['+Research & Schools support', 'Blocks Mass Voting', 'Prefers Meritocracy'],
+  },
+  {
+    id: PersonalIdeologyId.Reformer,
+    key: 'reformer',
+    name: 'Reformer',
+    icon: '✦',
+    color: '#14b8a6',
+    shortSummary: 'Pushes voting, free press, and worker rights.',
+    supports: ['Universal Male Suffrage', 'Protected Free Speech', 'Factory Regulations'],
+    opposes: ['Bonded Serfdom', 'Royal Censorship', 'No Voting'],
+    effects: ['Backs Voting & Press', 'Fights Serfdom', 'Eases Reform Unrest'],
+  },
+  {
+    id: PersonalIdeologyId.Absolutist,
+    key: 'absolutist',
+    name: 'Absolutist',
+    icon: '♛',
+    color: '#a855f7',
+    shortSummary: 'Unchecked crown rule; blocks parliaments and elections.',
+    supports: ['Absolutist Monarchy', 'No Voting', 'Royal Censorship'],
+    opposes: ['Parliamentary Republic', 'Universal Suffrage', 'Protected Free Speech'],
+    effects: ['Backs Crown Rule', 'Blocks Elections', 'Tightens Censorship'],
+  },
+  {
+    id: PersonalIdeologyId.Radical,
+    key: 'radical',
+    name: 'Radical',
+    icon: '⚑',
+    color: '#ef4444',
+    shortSummary: 'Demands a republic, universal voting, and free speech.',
+    supports: ['Parliamentary Republic', 'Universal Suffrage', 'Protected Free Speech'],
+    opposes: ['Absolutist Monarchy', 'State Religion', 'Bonded Serfdom'],
+    effects: ['Pushes Republic', 'Backs Universal Voting', 'Opposes Monarchy & Church'],
+  },
+  {
+    id: PersonalIdeologyId.MarketLiberal,
+    key: 'market_liberal',
+    name: 'Market Liberal',
+    icon: '⚖',
+    color: '#f59e0b',
+    shortSummary: 'Open markets, zero tariffs, and private business.',
+    supports: ['Free Trade', 'Laissez-Faire', 'Free Peasantry'],
+    opposes: ['Mercantilism', 'State-Directed Economy', 'Isolationism'],
+    effects: ['Backs Free Trade', 'Boosts Private Capital', 'Opposes Tariffs'],
+  },
+  {
+    id: PersonalIdeologyId.Protectionist,
+    key: 'protectionist',
+    name: 'Protectionist',
+    icon: '⛨',
+    color: '#d97706',
+    shortSummary: 'Uses tariffs and subsidies to shield domestic industry.',
+    supports: ['Protectionism', 'Mercantilism', 'Interventionism'],
+    opposes: ['Free Trade', 'Laissez-Faire'],
+    effects: ['Backs High Tariffs', 'Shields Local Factories', 'Opposes Free Trade'],
+  },
+  {
+    id: PersonalIdeologyId.Traditionalist,
+    key: 'traditionalist',
+    name: 'Traditionalist',
+    icon: '❖',
+    color: '#8b5cf6',
+    shortSummary: 'Defends noble offices, church schools, and old order.',
+    supports: ['State Religion', 'Hereditary Offices', 'Traditionalism & Guilds'],
+    opposes: ['Total Separation', 'Comprehensive Welfare', 'Parliamentary Republic'],
+    effects: ['Defends Nobles & Clergy', 'Blocks Secularism', 'Slows Rapid Change'],
+  },
+  {
+    id: PersonalIdeologyId.Jingoist,
+    key: 'jingoist',
+    name: 'Jingoist',
+    icon: '⚔',
+    color: '#b91c1c',
+    shortSummary: 'Backs large armies, conscription, and overseas expansion.',
+    supports: ['Professional Standing Army', 'Mass Conscription', 'Imperial Expansion'],
+    opposes: ['National Militia', 'Continental Focus'],
+    effects: ['Backs Standing Armies', 'Pushes Expansion', 'Opposes Demobilization'],
+  },
+  {
+    id: PersonalIdeologyId.Pacifist,
+    key: 'pacifist',
+    name: 'Pacifist',
+    icon: '✿',
+    color: '#10b981',
+    shortSummary: 'Favors small militias, open trade, and peace.',
+    supports: ['National Militia', 'Free Trade', 'Continental Focus'],
+    opposes: ['Mass Conscription', 'Imperial Expansion'],
+    effects: ['Cuts Army Upkeep', 'Opposes Conscription', 'Favors Diplomacy'],
+  },
+  {
+    id: PersonalIdeologyId.Socialist,
+    key: 'socialist',
+    name: 'Socialist',
+    icon: '⚒',
+    color: '#dc2626',
+    shortSummary: 'Pushes state industry, worker protections, and welfare.',
+    supports: ['Comprehensive Welfare', 'State-Directed Economy', 'Progressive Tax'],
+    opposes: ['Laissez-Faire', 'Absolutist Monarchy', 'Unregulated Labor'],
+    effects: ['Backs Worker Welfare', 'Taxes Upper Strata', 'Opposes Laissez-Faire'],
+  },
+  {
+    id: PersonalIdeologyId.Theocrat,
+    key: 'theocrat',
+    name: 'Theocrat',
+    icon: '✚',
+    color: '#7c3aed',
+    shortSummary: 'Enforces state religion, parish schools, and censorship.',
+    supports: ['State Religion', 'Parish Schools', 'Royal Censorship'],
+    opposes: ['Total Separation', 'Freedom of Conscience', 'Protected Free Speech'],
+    effects: ['Backs State Church', 'Blocks Secular Schools', 'Favors Censorship'],
+  },
+  {
+    id: PersonalIdeologyId.AgrarianPopulist,
+    key: 'agrarian_populist',
+    name: 'Agrarian Populist',
+    icon: '❦',
+    color: '#65a30d',
+    shortSummary: 'Champions peasant landownership, farm relief, and low taxes.',
+    supports: ['Homestead & Land Reform', 'Free Peasantry', 'Parish Relief'],
+    opposes: ['Bonded Serfdom', 'Hereditary Estates', 'Laissez-Faire'],
+    effects: ['Backs Peasant Land', 'Fights Serfdom', 'Opposes Heavy Taxes'],
+  },
+] as const;
+
+export function getPersonalIdeology(id: number): PersonalIdeologyDef {
+  return PERSONAL_IDEOLOGIES[id] ?? PERSONAL_IDEOLOGIES[PersonalIdeologyId.Reformer];
+}
+
+/**
+ * Automated Diplomacy Envoy Tasks (0..6) — exact 1:1 lockstep with `crates/sim-core`.
+ */
+export const enum EnvoyTaskMode {
+  Manual = 0,
+  ImproveNeighbors = 1,
+  ImproveAlliesSubjects = 2,
+  ImproveGreatPowers = 3,
+  CalmOutraged = 4,
+  UndermineRivals = 5,
+  PromoteTrade = 6,
+}
+
+export interface EnvoyTaskDef {
+  readonly id: EnvoyTaskMode;
+  readonly key: string;
+  readonly label: string;
+  readonly shortLabel: string;
+  /** 1-line plain-English explanation of what the envoy does automatically. */
+  readonly effect: string;
+}
+
+export const ENVOY_TASKS: readonly EnvoyTaskDef[] = [
+  {
+    id: EnvoyTaskMode.Manual,
+    key: 'manual',
+    label: 'Manual (Idle)',
+    shortLabel: 'Manual',
+    effect: 'Stands ready; no automatic diplomatic mission.',
+  },
+  {
+    id: EnvoyTaskMode.ImproveNeighbors,
+    key: 'improve_neighbors',
+    label: 'Improve with Neighbors',
+    shortLabel: 'Neighbors',
+    effect: '+2.5 Opinion/mo with bordering nations (up to +75).',
+  },
+  {
+    id: EnvoyTaskMode.ImproveAlliesSubjects,
+    key: 'improve_allies',
+    label: 'Improve with Allies & Subjects',
+    shortLabel: 'Allies',
+    effect: '+2.8 Opinion/mo with allies & vassals; stops breakaways.',
+  },
+  {
+    id: EnvoyTaskMode.ImproveGreatPowers,
+    key: 'improve_great_powers',
+    label: 'Improve with Great Powers',
+    shortLabel: 'Great Powers',
+    effect: '+2.2 Opinion/mo with top European powers.',
+  },
+  {
+    id: EnvoyTaskMode.CalmOutraged,
+    key: 'calm_outraged',
+    label: 'Calm Outraged Realms',
+    shortLabel: 'Calm Outraged',
+    effect: '+2.6 Opinion/mo with hostile or threatened countries.',
+  },
+  {
+    id: EnvoyTaskMode.UndermineRivals,
+    key: 'undermine_rivals',
+    label: 'Undermine Rivals',
+    shortLabel: 'Undermine',
+    effect: '-2.0 Opinion/mo & diplomatic pressure on rival powers.',
+  },
+  {
+    id: EnvoyTaskMode.PromoteTrade,
+    key: 'promote_trade',
+    label: 'Promote Trade Partners',
+    shortLabel: 'Trade Pacts',
+    effect: '+2.4 Opinion/mo with wealthy ports & trade partners.',
+  },
+] as const;
+
+export function getEnvoyTask(mode: number): EnvoyTaskDef {
+  return ENVOY_TASKS[mode] ?? ENVOY_TASKS[EnvoyTaskMode.Manual];
+}
+
 export interface InterestGroupTrait {
   readonly name: string;
   readonly effect: string;
@@ -125,11 +380,11 @@ export const INTEREST_GROUPS: readonly InterestGroupDef[] = [
     name: 'Landowners',
     color: '#8d6e63',
     defaultIdeologies: [IdeologyId.Aristocratic, IdeologyId.Traditionalist],
-    description: 'Hereditary nobles and great agrarian proprietors who draw clout from rural estates and titled offices.',
+    description: 'Nobles & estate owners backing monarchy and rural rents.',
     emblem: 'crown',
     traits: {
-      loyal: { name: 'Noble Patronage', effect: '+10% agrarian investment & steadier provincial control' },
-      angry: { name: 'Tax Boycott', effect: '-12% estate tax yield & heightened rural friction' },
+      loyal: { name: 'Noble Patronage', effect: '+10% Farm Investment · +Control' },
+      angry: { name: 'Tax Boycott', effect: '-12% Estate Tax · +Rural Unrest' },
     },
   },
   {
@@ -138,11 +393,11 @@ export const INTEREST_GROUPS: readonly InterestGroupDef[] = [
     name: 'Industrialists',
     color: '#c4902c',
     defaultIdeologies: [IdeologyId.Industrialist, IdeologyId.Mercantile],
-    description: 'Factory proprietors, railway syndicates, and clearinghouse bankers driving private capital formation.',
+    description: 'Factory owners & bankers driving private capital growth.',
     emblem: 'gear',
     traits: {
-      loyal: { name: 'Engine of Progress', effect: '+15% private investment pool & cheaper sovereign credit' },
-      angry: { name: 'Capital Flight', effect: '-15% private reinvestment & slower industrial throughput' },
+      loyal: { name: 'Engine of Progress', effect: '+15% Private Investment · Lower Loan APR' },
+      angry: { name: 'Capital Flight', effect: '-15% Private Investment · -Factory Output' },
     },
   },
   {
@@ -151,11 +406,11 @@ export const INTEREST_GROUPS: readonly InterestGroupDef[] = [
     name: 'Trade Unions',
     color: '#9e4747',
     defaultIdeologies: [IdeologyId.Laborist, IdeologyId.Reformist],
-    description: 'Organized machinists, miners, and urban laborers championing factory protections and social welfare.',
+    description: 'Factory workers & miners pushing wages and labor laws.',
     emblem: 'anvil',
     traits: {
-      loyal: { name: 'Solidarity Shifts', effect: '+10% manufacturing output & calm industrial districts' },
-      angry: { name: 'General Strike', effect: '-15% factory occupancy & sharp urban radicalism' },
+      loyal: { name: 'Solidarity Shifts', effect: '+10% Factory Output · -Urban Unrest' },
+      angry: { name: 'General Strike', effect: '-15% Factory Output · +Urban Radicals' },
     },
   },
   {
@@ -164,11 +419,11 @@ export const INTEREST_GROUPS: readonly InterestGroupDef[] = [
     name: 'Intelligentsia',
     color: '#4c7b99',
     defaultIdeologies: [IdeologyId.Liberal, IdeologyId.Reformist],
-    description: 'Academics, engineers, jurists, and civil clerks pushing literacy, meritocracy, and constitutional charters.',
+    description: 'Scholars, engineers & clerks driving science and reform.',
     emblem: 'quill',
     traits: {
-      loyal: { name: 'Avant-Garde Inquiry', effect: '+12% monthly innovation & faster tech spread' },
-      angry: { name: 'Pamphlet Agitation', effect: '-10% administrative efficiency & reform unrest' },
+      loyal: { name: 'Avant-Garde Inquiry', effect: '+12% Research Speed · +Tech Spread' },
+      angry: { name: 'Pamphlet Agitation', effect: '-10% Tax Collection · +Reform Unrest' },
     },
   },
   {
@@ -177,11 +432,11 @@ export const INTEREST_GROUPS: readonly InterestGroupDef[] = [
     name: 'Petite Bourgeoisie',
     color: '#6b7e5c',
     defaultIdeologies: [IdeologyId.Mercantile, IdeologyId.Agrarian],
-    description: 'Urban shopkeepers, master artisans, and guild factors anchoring municipal commerce and civic credit.',
+    description: 'Merchants, shopkeepers & artisans powering city trade.',
     emblem: 'scales',
     traits: {
-      loyal: { name: 'Treasury Bonds', effect: '-0.8% sovereign interest APR & stronger local trade' },
-      angry: { name: 'Guild Closure', effect: '-10% urban market depth & commercial tax drag' },
+      loyal: { name: 'Treasury Bonds', effect: '-0.8% Loan Interest · +Local Trade' },
+      angry: { name: 'Guild Closure', effect: '-10% Market Depth · -Commercial Tax' },
     },
   },
   {
@@ -190,11 +445,11 @@ export const INTEREST_GROUPS: readonly InterestGroupDef[] = [
     name: 'Rural Folk',
     color: '#7d8a4b',
     defaultIdeologies: [IdeologyId.Agrarian, IdeologyId.Traditionalist],
-    description: 'Smallholders, tenant farmers, and village communes focused on staple grain security and low poll taxes.',
+    description: 'Farmers & peasants seeking cheap grain and low taxes.',
     emblem: 'wheat',
     traits: {
-      loyal: { name: 'Bountiful Harvest', effect: '+10% grain & fiber output across rural provinces' },
-      angry: { name: 'Peasant Jacquerie', effect: '-10% provincial control & rising countryside unrest' },
+      loyal: { name: 'Bountiful Harvest', effect: '+10% Grain & Fiber Output' },
+      angry: { name: 'Peasant Jacquerie', effect: '-10% State Control · +Rural Unrest' },
     },
   },
   {
@@ -203,11 +458,11 @@ export const INTEREST_GROUPS: readonly InterestGroupDef[] = [
     name: 'Armed Forces',
     color: '#5b6673',
     defaultIdeologies: [IdeologyId.Militarist, IdeologyId.Statist],
-    description: 'Career officers, garrison regiments, and naval captains guarding borders, supply depots, and strategic prestige.',
+    description: 'Officers & soldiers guarding borders and army strength.',
     emblem: 'shield',
     traits: {
-      loyal: { name: 'Disciplined Corps', effect: '+12% theater combat projection & steadier war support' },
-      angry: { name: 'Barracks Discontent', effect: '-12% military supply readiness & legitimacy strain' },
+      loyal: { name: 'Disciplined Corps', effect: '+12% Army Combat Power · +War Support' },
+      angry: { name: 'Barracks Discontent', effect: '-12% Army Readiness · -Legitimacy' },
     },
   },
   {
@@ -216,11 +471,11 @@ export const INTEREST_GROUPS: readonly InterestGroupDef[] = [
     name: 'Traditionalists',
     color: '#7c647d',
     defaultIdeologies: [IdeologyId.Traditionalist, IdeologyId.Reactionary],
-    description: 'Clergy, parish charities, and court traditionalists defending inherited authority and communal order.',
+    description: 'Clergy & conservatives defending faith and inherited order.',
     emblem: 'pillar',
     traits: {
-      loyal: { name: 'Civic Concord', effect: '+8% legitimacy & lower turmoil during reform debates' },
-      angry: { name: 'Pulpit Condemnation', effect: '-8% legitimacy & heightened opposition to new laws' },
+      loyal: { name: 'Civic Concord', effect: '+8% Legitimacy · -Law Debate Unrest' },
+      angry: { name: 'Pulpit Condemnation', effect: '-8% Legitimacy · +Law Opposition' },
     },
   },
 ] as const;
@@ -242,6 +497,7 @@ export interface LawOptionDef {
   readonly summary: string;
   /** Universal numeric modifiers applied symmetrically to all countries. */
   readonly legitimacyBonus: number;
+  /** Legacy internal weight kept for backwards-compat; NOT a spendable mana pool. */
   readonly authorityMod: number;
   readonly taxEfficiency: number;
   readonly tariffRate: number;
@@ -265,11 +521,11 @@ export const LAW_CATEGORIES: readonly LawCategoryDef[] = [
     key: 'governance',
     name: 'Governance',
     options: [
-      { index: 0, key: 'absolutism', name: 'Absolutist Monarchy', summary: 'Central crown authority; rapid decree speed, high backlash.', legitimacyBonus: 0.08, authorityMod: 30, taxEfficiency: 0.05, tariffRate: 0, investmentPoolRate: 0, stateConstructionShare: 0.15, literacyMod: -0.02, welfareCost: 0, mobilityMod: -0.05 },
-      { index: 1, key: 'feudal_monarchy', name: 'Estate Monarchy', summary: 'Estates share crown power; stable nobles, weaker fiscal reach.', legitimacyBonus: 0.05, authorityMod: 10, taxEfficiency: -0.08, tariffRate: 0, investmentPoolRate: 0, stateConstructionShare: 0, literacyMod: -0.03, welfareCost: 0, mobilityMod: -0.10 },
-      { index: 2, key: 'constitutional_monarchy', name: 'Constitutional Monarchy', summary: 'Crown balanced by charter parliament; steady legitimacy.', legitimacyBonus: 0.10, authorityMod: 0, taxEfficiency: 0.06, tariffRate: 0, investmentPoolRate: 0.03, stateConstructionShare: 0, literacyMod: 0.03, welfareCost: 0, mobilityMod: 0.04 },
-      { index: 3, key: 'merchant_oligarchy', name: 'Merchant Oligarchy', summary: 'Civic patricians & charters; strong credit and trade.', legitimacyBonus: 0.08, authorityMod: 5, taxEfficiency: 0.08, tariffRate: -0.04, investmentPoolRate: 0.08, stateConstructionShare: 0, literacyMod: 0.05, welfareCost: 0, mobilityMod: 0.08 },
-      { index: 4, key: 'parliamentary_republic', name: 'Parliamentary Republic', summary: 'Broad coalition rule; high innovation and social mobility.', legitimacyBonus: 0.06, authorityMod: -15, taxEfficiency: 0.10, tariffRate: 0, investmentPoolRate: 0.04, stateConstructionShare: 0, literacyMod: 0.08, welfareCost: 0.02, mobilityMod: 0.14 },
+      { index: 0, key: 'absolutism', name: 'Absolutist Monarchy', summary: 'Crown rules directly; high state control, higher unrest.', legitimacyBonus: 0.08, authorityMod: 0, taxEfficiency: 0.05, tariffRate: 0, investmentPoolRate: 0, stateConstructionShare: 0.15, literacyMod: -0.02, welfareCost: 0, mobilityMod: -0.05 },
+      { index: 1, key: 'feudal_monarchy', name: 'Estate Monarchy', summary: 'Nobles share rule; calms elites, lowers tax reach.', legitimacyBonus: 0.05, authorityMod: 0, taxEfficiency: -0.08, tariffRate: 0, investmentPoolRate: 0, stateConstructionShare: 0, literacyMod: -0.03, welfareCost: 0, mobilityMod: -0.10 },
+      { index: 2, key: 'constitutional_monarchy', name: 'Constitutional Monarchy', summary: 'Crown plus parliament; steady legitimacy and tax growth.', legitimacyBonus: 0.10, authorityMod: 0, taxEfficiency: 0.06, tariffRate: 0, investmentPoolRate: 0.03, stateConstructionShare: 0, literacyMod: 0.03, welfareCost: 0, mobilityMod: 0.04 },
+      { index: 3, key: 'merchant_oligarchy', name: 'Merchant Oligarchy', summary: 'Merchant council rule; boosts trade, banks, and credit.', legitimacyBonus: 0.08, authorityMod: 0, taxEfficiency: 0.08, tariffRate: -0.04, investmentPoolRate: 0.08, stateConstructionShare: 0, literacyMod: 0.05, welfareCost: 0, mobilityMod: 0.08 },
+      { index: 4, key: 'parliamentary_republic', name: 'Parliamentary Republic', summary: 'Elected coalition rule; boosts science, taxes, and mobility.', legitimacyBonus: 0.06, authorityMod: 0, taxEfficiency: 0.10, tariffRate: 0, investmentPoolRate: 0.04, stateConstructionShare: 0, literacyMod: 0.08, welfareCost: 0.02, mobilityMod: 0.14 },
     ],
   },
   {
@@ -277,11 +533,11 @@ export const LAW_CATEGORIES: readonly LawCategoryDef[] = [
     key: 'voting',
     name: 'Voting',
     options: [
-      { index: 0, key: 'autocracy', name: 'No Voting', summary: 'All power rests with the sovereign cabinet.', legitimacyBonus: 0.04, authorityMod: 25, taxEfficiency: 0, tariffRate: 0, investmentPoolRate: 0, stateConstructionShare: 0, literacyMod: 0, welfareCost: 0, mobilityMod: -0.06 },
-      { index: 1, key: 'landed_voting', name: 'Landed Franchise', summary: 'Titled estates elect representatives.', legitimacyBonus: 0.05, authorityMod: 10, taxEfficiency: 0.02, tariffRate: 0, investmentPoolRate: 0.02, stateConstructionShare: 0, literacyMod: 0.01, welfareCost: 0, mobilityMod: 0 },
-      { index: 2, key: 'census_suffrage', name: 'Wealth Suffrage', summary: 'Merchants & capitalists dominate the chamber.', legitimacyBonus: 0.06, authorityMod: 0, taxEfficiency: 0.05, tariffRate: 0, investmentPoolRate: 0.06, stateConstructionShare: 0, literacyMod: 0.04, welfareCost: 0, mobilityMod: 0.05 },
-      { index: 3, key: 'universal_male', name: 'Universal Male Suffrage', summary: 'Mass political mobilization and higher literacy pressure.', legitimacyBonus: 0.08, authorityMod: -10, taxEfficiency: 0.06, tariffRate: 0, investmentPoolRate: 0.02, stateConstructionShare: 0, literacyMod: 0.06, welfareCost: 0.02, mobilityMod: 0.08 },
-      { index: 4, key: 'universal_suffrage', name: 'Universal Suffrage', summary: 'Widest legitimacy base; lowest unrest from exclusion.', legitimacyBonus: 0.12, authorityMod: -15, taxEfficiency: 0.08, tariffRate: 0, investmentPoolRate: 0.01, stateConstructionShare: 0, literacyMod: 0.09, welfareCost: 0.03, mobilityMod: 0.12 },
+      { index: 0, key: 'autocracy', name: 'No Voting', summary: 'Cabinet appointed by ruler; no election mandate.', legitimacyBonus: 0.04, authorityMod: 0, taxEfficiency: 0, tariffRate: 0, investmentPoolRate: 0, stateConstructionShare: 0, literacyMod: 0, welfareCost: 0, mobilityMod: -0.06 },
+      { index: 1, key: 'landed_voting', name: 'Landed Franchise', summary: 'Only landowners vote; empowers aristocrats.', legitimacyBonus: 0.05, authorityMod: 0, taxEfficiency: 0.02, tariffRate: 0, investmentPoolRate: 0.02, stateConstructionShare: 0, literacyMod: 0.01, welfareCost: 0, mobilityMod: 0 },
+      { index: 2, key: 'census_suffrage', name: 'Wealth Suffrage', summary: 'Wealthy taxpayers vote; empowers merchants and industrialists.', legitimacyBonus: 0.06, authorityMod: 0, taxEfficiency: 0.05, tariffRate: 0, investmentPoolRate: 0.06, stateConstructionShare: 0, literacyMod: 0.04, welfareCost: 0, mobilityMod: 0.05 },
+      { index: 3, key: 'universal_male', name: 'Universal Male Suffrage', summary: 'All adult men vote; raises legitimacy and literacy.', legitimacyBonus: 0.08, authorityMod: 0, taxEfficiency: 0.06, tariffRate: 0, investmentPoolRate: 0.02, stateConstructionShare: 0, literacyMod: 0.06, welfareCost: 0.02, mobilityMod: 0.08 },
+      { index: 4, key: 'universal_suffrage', name: 'Universal Suffrage', summary: 'Every citizen votes; highest legitimacy, lowest exclusion unrest.', legitimacyBonus: 0.12, authorityMod: 0, taxEfficiency: 0.08, tariffRate: 0, investmentPoolRate: 0.01, stateConstructionShare: 0, literacyMod: 0.09, welfareCost: 0.03, mobilityMod: 0.12 },
     ],
   },
   {
@@ -289,11 +545,11 @@ export const LAW_CATEGORIES: readonly LawCategoryDef[] = [
     key: 'economic_system',
     name: 'Economic System',
     options: [
-      { index: 0, key: 'traditionalism', name: 'Traditionalism & Guilds', summary: 'Rigid local guilds; low private reinvestment.', legitimacyBonus: 0.02, authorityMod: 5, taxEfficiency: -0.10, tariffRate: 0.05, investmentPoolRate: 0.08, stateConstructionShare: 0.15, literacyMod: -0.02, welfareCost: 0, mobilityMod: -0.15 },
-      { index: 1, key: 'mercantilism', name: 'Mercantilism', summary: 'Chartered monopolies & treasury bullion focus.', legitimacyBonus: 0.03, authorityMod: 10, taxEfficiency: 0.02, tariffRate: 0.10, investmentPoolRate: 0.18, stateConstructionShare: 0.25, literacyMod: 0, welfareCost: 0, mobilityMod: 0 },
-      { index: 2, key: 'interventionism', name: 'Interventionism', summary: 'Mixed state subsidies and private capital.', legitimacyBonus: 0.04, authorityMod: 0, taxEfficiency: 0.06, tariffRate: 0.05, investmentPoolRate: 0.25, stateConstructionShare: 0.35, literacyMod: 0.02, welfareCost: 0.01, mobilityMod: 0.06 },
-      { index: 3, key: 'laissez_faire', name: 'Laissez-Faire', summary: 'Peak private investment & fastest market clearing.', legitimacyBonus: 0.02, authorityMod: -10, taxEfficiency: 0.08, tariffRate: -0.05, investmentPoolRate: 0.38, stateConstructionShare: 0.05, literacyMod: 0.03, welfareCost: 0, mobilityMod: 0.14 },
-      { index: 4, key: 'state_directed', name: 'State-Directed Economy', summary: 'Direct state industrialization & heavy fiscal control.', legitimacyBonus: 0.02, authorityMod: 20, taxEfficiency: 0.12, tariffRate: 0.08, investmentPoolRate: 0.12, stateConstructionShare: 0.75, literacyMod: 0.02, welfareCost: 0.04, mobilityMod: 0.04 },
+      { index: 0, key: 'traditionalism', name: 'Traditionalism & Guilds', summary: 'Local guilds restrict change; weak private investment.', legitimacyBonus: 0.02, authorityMod: 0, taxEfficiency: -0.10, tariffRate: 0.05, investmentPoolRate: 0.08, stateConstructionShare: 0.15, literacyMod: -0.02, welfareCost: 0, mobilityMod: -0.15 },
+      { index: 1, key: 'mercantilism', name: 'Mercantilism', summary: 'State trade charters; +10% tariffs, moderate private capital.', legitimacyBonus: 0.03, authorityMod: 0, taxEfficiency: 0.02, tariffRate: 0.10, investmentPoolRate: 0.18, stateConstructionShare: 0.25, literacyMod: 0, welfareCost: 0, mobilityMod: 0 },
+      { index: 2, key: 'interventionism', name: 'Interventionism', summary: 'State subsidies plus private factories; balanced growth.', legitimacyBonus: 0.04, authorityMod: 0, taxEfficiency: 0.06, tariffRate: 0.05, investmentPoolRate: 0.25, stateConstructionShare: 0.35, literacyMod: 0.02, welfareCost: 0.01, mobilityMod: 0.06 },
+      { index: 3, key: 'laissez_faire', name: 'Laissez-Faire', summary: 'Private capitalists build fastest; minimal state spending.', legitimacyBonus: 0.02, authorityMod: 0, taxEfficiency: 0.08, tariffRate: -0.05, investmentPoolRate: 0.38, stateConstructionShare: 0.05, literacyMod: 0.03, welfareCost: 0, mobilityMod: 0.14 },
+      { index: 4, key: 'state_directed', name: 'State-Directed Economy', summary: 'Treasury builds 75% of industry; highest tax capture.', legitimacyBonus: 0.02, authorityMod: 0, taxEfficiency: 0.12, tariffRate: 0.08, investmentPoolRate: 0.12, stateConstructionShare: 0.75, literacyMod: 0.02, welfareCost: 0.04, mobilityMod: 0.04 },
     ],
   },
   {
@@ -301,10 +557,10 @@ export const LAW_CATEGORIES: readonly LawCategoryDef[] = [
     key: 'trade_policy',
     name: 'Trade Policy',
     options: [
-      { index: 0, key: 'isolationism', name: 'Isolationism', summary: 'Minimal foreign trade; insulates domestic producers.', legitimacyBonus: 0.02, authorityMod: 10, taxEfficiency: 0, tariffRate: 0.45, investmentPoolRate: -0.05, stateConstructionShare: 0, literacyMod: -0.04, welfareCost: 0, mobilityMod: -0.08 },
-      { index: 1, key: 'protectionism', name: 'Protectionism', summary: 'High tariffs shelter infant industry and fill treasury.', legitimacyBonus: 0.02, authorityMod: 5, taxEfficiency: 0, tariffRate: 0.22, investmentPoolRate: 0, stateConstructionShare: 0, literacyMod: 0, welfareCost: 0, mobilityMod: 0 },
-      { index: 2, key: 'balanced_tariffs', name: 'Balanced Tariffs', summary: 'Moderate customs duties with open maritime lanes.', legitimacyBonus: 0.03, authorityMod: 0, taxEfficiency: 0, tariffRate: 0.10, investmentPoolRate: 0.02, stateConstructionShare: 0, literacyMod: 0.01, welfareCost: 0, mobilityMod: 0.02 },
-      { index: 3, key: 'free_trade', name: 'Free Trade', summary: 'Zero barriers; maximum route throughput & lower prices.', legitimacyBonus: 0.02, authorityMod: -5, taxEfficiency: 0.02, tariffRate: 0.0, investmentPoolRate: 0.06, stateConstructionShare: 0, literacyMod: 0.03, welfareCost: 0, mobilityMod: 0.06 },
+      { index: 0, key: 'isolationism', name: 'Isolationism', summary: 'Blocks foreign trade; protects local workshops, slows tech.', legitimacyBonus: 0.02, authorityMod: 0, taxEfficiency: 0, tariffRate: 0.45, investmentPoolRate: -0.05, stateConstructionShare: 0, literacyMod: -0.04, welfareCost: 0, mobilityMod: -0.08 },
+      { index: 1, key: 'protectionism', name: 'Protectionism', summary: 'High 22% tariffs fund treasury and shield factories.', legitimacyBonus: 0.02, authorityMod: 0, taxEfficiency: 0, tariffRate: 0.22, investmentPoolRate: 0, stateConstructionShare: 0, literacyMod: 0, welfareCost: 0, mobilityMod: 0 },
+      { index: 2, key: 'balanced_tariffs', name: 'Balanced Tariffs', summary: 'Moderate 10% customs duties with steady sea trade.', legitimacyBonus: 0.03, authorityMod: 0, taxEfficiency: 0, tariffRate: 0.10, investmentPoolRate: 0.02, stateConstructionShare: 0, literacyMod: 0.01, welfareCost: 0, mobilityMod: 0.02 },
+      { index: 3, key: 'free_trade', name: 'Free Trade', summary: '0% tariffs; peak trade volume and cheaper goods.', legitimacyBonus: 0.02, authorityMod: 0, taxEfficiency: 0.02, tariffRate: 0.0, investmentPoolRate: 0.06, stateConstructionShare: 0, literacyMod: 0.03, welfareCost: 0, mobilityMod: 0.06 },
     ],
   },
   {
@@ -312,22 +568,22 @@ export const LAW_CATEGORIES: readonly LawCategoryDef[] = [
     key: 'taxation',
     name: 'Taxation',
     options: [
-      { index: 0, key: 'consumption_poll', name: 'Consumption & Poll Tax', summary: 'Regressive excises; light on elites, heavy on poor.', legitimacyBonus: 0, authorityMod: 5, taxEfficiency: -0.05, tariffRate: 0, investmentPoolRate: 0.05, stateConstructionShare: 0, literacyMod: -0.01, welfareCost: 0, mobilityMod: -0.02 },
-      { index: 1, key: 'land_tribute', name: 'Land & Tribute Tax', summary: 'Tied to agrarian estates; erodes in industrial eras.', legitimacyBonus: 0.01, authorityMod: 0, taxEfficiency: 0.0, tariffRate: 0, investmentPoolRate: 0.02, stateConstructionShare: 0, literacyMod: 0, welfareCost: 0, mobilityMod: -0.03 },
-      { index: 2, key: 'per_capita', name: 'Per-Capita Tax', summary: 'Uniform civic assessment across all households.', legitimacyBonus: 0.02, authorityMod: 0, taxEfficiency: 0.06, tariffRate: 0, investmentPoolRate: 0.02, stateConstructionShare: 0, literacyMod: 0.01, welfareCost: 0, mobilityMod: 0.02 },
-      { index: 3, key: 'proportional', name: 'Proportional Tax', summary: 'Steady income tax scaling with real GDP growth.', legitimacyBonus: 0.04, authorityMod: -5, taxEfficiency: 0.14, tariffRate: 0, investmentPoolRate: 0, stateConstructionShare: 0, literacyMod: 0.02, welfareCost: 0, mobilityMod: 0.04 },
-      { index: 4, key: 'progressive', name: 'Progressive Tax', summary: 'High revenue yield & lower unrest, cooler private reinvestment.', legitimacyBonus: 0.06, authorityMod: -10, taxEfficiency: 0.22, tariffRate: 0, investmentPoolRate: -0.06, stateConstructionShare: 0, literacyMod: 0.04, welfareCost: 0.02, mobilityMod: 0.08 },
+      { index: 0, key: 'consumption_poll', name: 'Consumption & Poll Tax', summary: 'Flat head tax; hits poor households, spares elites.', legitimacyBonus: 0, authorityMod: 0, taxEfficiency: -0.05, tariffRate: 0, investmentPoolRate: 0.05, stateConstructionShare: 0, literacyMod: -0.01, welfareCost: 0, mobilityMod: -0.02 },
+      { index: 1, key: 'land_tribute', name: 'Land & Tribute Tax', summary: 'Taxes farms and estates; fades as industry grows.', legitimacyBonus: 0.01, authorityMod: 0, taxEfficiency: 0.0, tariffRate: 0, investmentPoolRate: 0.02, stateConstructionShare: 0, literacyMod: 0, welfareCost: 0, mobilityMod: -0.03 },
+      { index: 2, key: 'per_capita', name: 'Per-Capita Tax', summary: 'Even household tax; +6% tax efficiency.', legitimacyBonus: 0.02, authorityMod: 0, taxEfficiency: 0.06, tariffRate: 0, investmentPoolRate: 0.02, stateConstructionShare: 0, literacyMod: 0.01, welfareCost: 0, mobilityMod: 0.02 },
+      { index: 3, key: 'proportional', name: 'Proportional Tax', summary: 'Income tax scaling with GDP; +14% tax yield.', legitimacyBonus: 0.04, authorityMod: 0, taxEfficiency: 0.14, tariffRate: 0, investmentPoolRate: 0, stateConstructionShare: 0, literacyMod: 0.02, welfareCost: 0, mobilityMod: 0.04 },
+      { index: 4, key: 'progressive', name: 'Progressive Tax', summary: 'Taxes rich most; +22% tax yield, calms workers.', legitimacyBonus: 0.06, authorityMod: 0, taxEfficiency: 0.22, tariffRate: 0, investmentPoolRate: -0.06, stateConstructionShare: 0, literacyMod: 0.04, welfareCost: 0.02, mobilityMod: 0.08 },
     ],
   },
   {
     id: LawCategoryId.Bureaucracy,
     key: 'bureaucracy',
-    name: 'Bureaucracy',
+    name: 'Civil Administration',
     options: [
-      { index: 0, key: 'hereditary', name: 'Hereditary Nobility', summary: 'Low cash upkeep, high corruption and weak tax yield.', legitimacyBonus: 0.02, authorityMod: 5, taxEfficiency: -0.14, tariffRate: 0, investmentPoolRate: 0, stateConstructionShare: 0, literacyMod: -0.03, welfareCost: 0, mobilityMod: -0.10 },
-      { index: 1, key: 'venal_offices', name: 'Venal Offices', summary: 'Offices sold for cash; corrupt but flexible patronage.', legitimacyBonus: 0, authorityMod: 0, taxEfficiency: -0.06, tariffRate: 0, investmentPoolRate: 0.04, stateConstructionShare: 0, literacyMod: -0.01, welfareCost: 0, mobilityMod: -0.02 },
-      { index: 2, key: 'elected_councils', name: 'Elected Councils', summary: 'Local accountability; strong urban commerce.', legitimacyBonus: 0.05, authorityMod: -8, taxEfficiency: 0.04, tariffRate: 0, investmentPoolRate: 0.03, stateConstructionShare: 0, literacyMod: 0.04, welfareCost: 0.01, mobilityMod: 0.06 },
-      { index: 3, key: 'meritocratic', name: 'Meritocratic Civil Service', summary: 'Exam-based officials; peak state efficiency.', legitimacyBonus: 0.06, authorityMod: 5, taxEfficiency: 0.16, tariffRate: 0, investmentPoolRate: 0.02, stateConstructionShare: 0, literacyMod: 0.06, welfareCost: 0.01, mobilityMod: 0.10 },
+      { index: 0, key: 'hereditary', name: 'Hereditary Nobility', summary: 'Cheap upkeep, but -14% tax collection from waste.', legitimacyBonus: 0.02, authorityMod: 0, taxEfficiency: -0.14, tariffRate: 0, investmentPoolRate: 0, stateConstructionShare: 0, literacyMod: -0.03, welfareCost: 0, mobilityMod: -0.10 },
+      { index: 1, key: 'venal_offices', name: 'Venal Offices', summary: 'Sold offices; flexible patronage, -6% tax efficiency.', legitimacyBonus: 0, authorityMod: 0, taxEfficiency: -0.06, tariffRate: 0, investmentPoolRate: 0.04, stateConstructionShare: 0, literacyMod: -0.01, welfareCost: 0, mobilityMod: -0.02 },
+      { index: 2, key: 'elected_councils', name: 'Elected Councils', summary: 'Local elected officials; +4% taxes and literacy.', legitimacyBonus: 0.05, authorityMod: 0, taxEfficiency: 0.04, tariffRate: 0, investmentPoolRate: 0.03, stateConstructionShare: 0, literacyMod: 0.04, welfareCost: 0.01, mobilityMod: 0.06 },
+      { index: 3, key: 'meritocratic', name: 'Meritocratic Civil Service', summary: 'Exam-hired officials; +16% tax yield and +6% literacy.', legitimacyBonus: 0.06, authorityMod: 0, taxEfficiency: 0.16, tariffRate: 0, investmentPoolRate: 0.02, stateConstructionShare: 0, literacyMod: 0.06, welfareCost: 0.01, mobilityMod: 0.10 },
     ],
   },
   {
@@ -335,11 +591,11 @@ export const LAW_CATEGORIES: readonly LawCategoryDef[] = [
     key: 'labor_welfare',
     name: 'Labor & Welfare',
     options: [
-      { index: 0, key: 'serfdom', name: 'Serfdom & Bondage', summary: 'Cheap forced labor; cripples mobility and industrialization.', legitimacyBonus: -0.04, authorityMod: 10, taxEfficiency: -0.06, tariffRate: 0, investmentPoolRate: 0.02, stateConstructionShare: 0, literacyMod: -0.08, welfareCost: 0, mobilityMod: -0.35 },
-      { index: 1, key: 'no_protections', name: 'No Protections', summary: 'Low wages boost profits at the cost of rising unrest.', legitimacyBonus: 0, authorityMod: 0, taxEfficiency: 0, tariffRate: 0, investmentPoolRate: 0.05, stateConstructionShare: 0, literacyMod: 0, welfareCost: 0, mobilityMod: 0.02 },
-      { index: 2, key: 'poor_laws', name: 'Poor Laws & Guild Charity', summary: 'Modest parish relief cushions famine shocks.', legitimacyBonus: 0.03, authorityMod: 0, taxEfficiency: 0, tariffRate: 0, investmentPoolRate: 0, stateConstructionShare: 0, literacyMod: 0.02, welfareCost: 0.03, mobilityMod: 0.02 },
-      { index: 3, key: 'regulatory', name: 'Factory Protections', summary: 'Safer conditions, rising literacy, calmer workers.', legitimacyBonus: 0.05, authorityMod: -5, taxEfficiency: 0.02, tariffRate: 0, investmentPoolRate: -0.02, stateConstructionShare: 0, literacyMod: 0.05, welfareCost: 0.05, mobilityMod: 0.06 },
-      { index: 4, key: 'public_welfare', name: 'Public Welfare & Pensions', summary: 'Strongest social stability and human capital.', legitimacyBonus: 0.08, authorityMod: -10, taxEfficiency: 0.04, tariffRate: 0, investmentPoolRate: -0.05, stateConstructionShare: 0, literacyMod: 0.08, welfareCost: 0.09, mobilityMod: 0.10 },
+      { index: 0, key: 'serfdom', name: 'Serfdom & Bondage', summary: 'Forced farm labor; blocks factories and literacy.', legitimacyBonus: -0.04, authorityMod: 0, taxEfficiency: -0.06, tariffRate: 0, investmentPoolRate: 0.02, stateConstructionShare: 0, literacyMod: -0.08, welfareCost: 0, mobilityMod: -0.35 },
+      { index: 1, key: 'no_protections', name: 'No Protections', summary: 'Cheap wages lift profits, but raise worker unrest.', legitimacyBonus: 0, authorityMod: 0, taxEfficiency: 0, tariffRate: 0, investmentPoolRate: 0.05, stateConstructionShare: 0, literacyMod: 0, welfareCost: 0, mobilityMod: 0.02 },
+      { index: 2, key: 'poor_laws', name: 'Poor Laws & Guild Charity', summary: 'Basic parish aid softens famine and poverty.', legitimacyBonus: 0.03, authorityMod: 0, taxEfficiency: 0, tariffRate: 0, investmentPoolRate: 0, stateConstructionShare: 0, literacyMod: 0.02, welfareCost: 0.03, mobilityMod: 0.02 },
+      { index: 3, key: 'regulatory', name: 'Factory Protections', summary: 'Safer factories; lifts literacy and lowers strikes.', legitimacyBonus: 0.05, authorityMod: 0, taxEfficiency: 0.02, tariffRate: 0, investmentPoolRate: -0.02, stateConstructionShare: 0, literacyMod: 0.05, welfareCost: 0.05, mobilityMod: 0.06 },
+      { index: 4, key: 'public_welfare', name: 'Public Welfare & Pensions', summary: 'Full social safety net; peak stability, higher upkeep.', legitimacyBonus: 0.08, authorityMod: 0, taxEfficiency: 0.04, tariffRate: 0, investmentPoolRate: -0.05, stateConstructionShare: 0, literacyMod: 0.08, welfareCost: 0.09, mobilityMod: 0.10 },
     ],
   },
 ] as const;
@@ -356,7 +612,10 @@ export interface InstitutionTierDef {
   readonly level: number;
   readonly name: string;
   readonly stance: InstitutionStance;
+  /** Legacy numeric index kept for compatibility; UI displays `weeklyUpkeep` (£/wk). */
   readonly bureaucracyCost: number;
+  /** Real weekly treasury upkeep (£/wk base). */
+  readonly weeklyUpkeep: number;
   readonly summary: string;
   readonly effects: readonly InstitutionEffect[];
 }
@@ -374,22 +633,24 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
     id: 0,
     key: 'education',
     name: 'Education',
-    shortDesc: 'Public schooling, literacy & technical qualifications',
+    shortDesc: 'Public schools, literacy & skilled workers',
     tiers: [
       {
         level: 0,
         name: 'Private Tutors Only',
         stance: 'inactive',
         bureaucracyCost: 0,
-        summary: 'No state schooling; literacy spreads slowly through noble tutors and guilds.',
-        effects: [{ label: '0 Bureaucracy upkeep' }],
+        weeklyUpkeep: 0,
+        summary: 'No public schools; slow literacy growth.',
+        effects: [{ label: '£0/wk Treasury Upkeep' }],
       },
       {
         level: 1,
         name: 'Parish Primers',
         stance: 'free',
         bureaucracyCost: 5,
-        summary: 'Basic reading and arithmetic taught in local village halls and parishes.',
+        weeklyUpkeep: 10,
+        summary: 'Village reading classes for rural families.',
         effects: [{ label: '+4% Literacy Growth', positive: true }, { label: '+3% Qualifications', positive: true }],
       },
       {
@@ -397,7 +658,8 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
         name: 'Guild Academies',
         stance: 'civic',
         bureaucracyCost: 10,
-        summary: 'Chartered craft and bookkeeping schools training urban clerks and artisans.',
+        weeklyUpkeep: 20,
+        summary: 'Town schools training clerks and craftsmen.',
         effects: [{ label: '+9% Literacy Growth', positive: true }, { label: '+8% Qualifications', positive: true }],
       },
       {
@@ -405,7 +667,8 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
         name: 'Public Primary Schools',
         stance: 'structured',
         bureaucracyCost: 16,
-        summary: 'Universal primary education lifting rural and industrial workforces alike.',
+        weeklyUpkeep: 32,
+        summary: 'Universal primary schools across all provinces.',
         effects: [{ label: '+15% Literacy Growth', positive: true }, { label: '+14% Qualifications', positive: true }],
       },
       {
@@ -413,10 +676,11 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
         name: 'National Universities',
         stance: 'structured',
         bureaucracyCost: 24,
-        summary: 'State-endowed colleges and laboratories accelerating engineering and science.',
+        weeklyUpkeep: 48,
+        summary: 'State colleges speeding up science and engineering.',
         effects: [
           { label: '+22% Literacy Growth', positive: true },
-          { label: '+16% Innovation', positive: true },
+          { label: '+16% Research Speed', positive: true },
           { label: '+20% Qualifications', positive: true },
         ],
       },
@@ -425,10 +689,11 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
         name: 'Polytechnic Research Network',
         stance: 'civic',
         bureaucracyCost: 34,
-        summary: 'Nationwide technical institutes powering rapid industrial discovery and mobility.',
+        weeklyUpkeep: 68,
+        summary: 'Top technical institutes driving peak innovation.',
         effects: [
           { label: '+30% Literacy Growth', positive: true },
-          { label: '+26% Innovation', positive: true },
+          { label: '+26% Research Speed', positive: true },
           { label: '+25% Social Mobility', positive: true },
         ],
       },
@@ -438,22 +703,24 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
     id: 1,
     key: 'healthcare',
     name: 'Healthcare',
-    shortDesc: 'Public sanitation, longevity & Standard of Living floor',
+    shortDesc: 'Sanitation, pop growth & SoL floor',
     tiers: [
       {
         level: 0,
         name: 'Unfunded Medicine',
         stance: 'inactive',
         bureaucracyCost: 0,
-        summary: 'Citizens rely solely on family care and local apothecaries.',
-        effects: [{ label: '0 Bureaucracy upkeep' }],
+        weeklyUpkeep: 0,
+        summary: 'No public care; families rely on apothecaries.',
+        effects: [{ label: '£0/wk Treasury Upkeep' }],
       },
       {
         level: 1,
         name: 'Charity Almshouses',
         stance: 'free',
         bureaucracyCost: 5,
-        summary: 'Modest municipal hospices sheltering the sick and indigent.',
+        weeklyUpkeep: 10,
+        summary: 'Basic town hospices aiding the sick.',
         effects: [{ label: '+0.4 SoL Floor', positive: true }, { label: '-6% Mortality', positive: true }],
       },
       {
@@ -461,7 +728,8 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
         name: 'Municipal Infirmaries',
         stance: 'civic',
         bureaucracyCost: 10,
-        summary: 'Town surgeons and quarantine boards curbing urban epidemics.',
+        weeklyUpkeep: 20,
+        summary: 'City surgeons and quarantine boards curb disease.',
         effects: [{ label: '+0.8 SoL Floor', positive: true }, { label: '-14% Mortality', positive: true }],
       },
       {
@@ -469,7 +737,8 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
         name: 'Public Sanitation Corps',
         stance: 'structured',
         bureaucracyCost: 16,
-        summary: 'Clean waterworks, sewers, and vaccination drives across every city.',
+        weeklyUpkeep: 32,
+        summary: 'Clean water, sewers, and vaccines in cities.',
         effects: [
           { label: '+1.3 SoL Floor', positive: true },
           { label: '-22% Mortality', positive: true },
@@ -481,7 +750,8 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
         name: 'National Public Hospitals',
         stance: 'structured',
         bureaucracyCost: 24,
-        summary: 'Trained medical corps staffing modern clinics in every province.',
+        weeklyUpkeep: 48,
+        summary: 'Modern clinics staffed in every province.',
         effects: [
           { label: '+1.9 SoL Floor', positive: true },
           { label: '-32% Mortality', positive: true },
@@ -493,7 +763,8 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
         name: 'Universal Medicine',
         stance: 'civic',
         bureaucracyCost: 34,
-        summary: 'Comprehensive public healthcare guaranteeing peak life expectancy and vitality.',
+        weeklyUpkeep: 68,
+        summary: 'Full public healthcare maximizing pop growth.',
         effects: [
           { label: '+2.5 SoL Floor', positive: true },
           { label: '-42% Mortality', positive: true },
@@ -506,24 +777,26 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
     id: 2,
     key: 'policing',
     name: 'Law Enforcement',
-    shortDesc: 'From impartial civic watch to panopticon surveillance',
+    shortDesc: 'Cuts turmoil & controls unrest',
     tiers: [
       {
         level: 0,
         name: 'Local Watchmen Only',
         stance: 'inactive',
         bureaucracyCost: 0,
-        summary: 'No national police force; order rests on unpaid town watchmen.',
-        effects: [{ label: '0 Bureaucracy upkeep' }],
+        weeklyUpkeep: 0,
+        summary: 'Unpaid town watch; no national police.',
+        effects: [{ label: '£0/wk Treasury Upkeep' }],
       },
       {
         level: 1,
         name: 'Free Civic Watch',
         stance: 'free',
         bureaucracyCost: 5,
-        summary: 'Impartial neighborhood constables accountable to local juries and open courts.',
+        weeklyUpkeep: 10,
+        summary: 'Local constables answering to open courts.',
         effects: [
-          { label: '-6% Turmoil', positive: true },
+          { label: '-6% Unrest', positive: true },
           { label: '+4% Civic Liberty', positive: true },
         ],
       },
@@ -532,9 +805,10 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
         name: 'Impartial Magistracy',
         stance: 'civic',
         bureaucracyCost: 10,
-        summary: 'Fair rule of law, transparent tribunals, and predictable commercial justice.',
+        weeklyUpkeep: 20,
+        summary: 'Fair courts and steady commercial law.',
         effects: [
-          { label: '-12% Turmoil', positive: true },
+          { label: '-12% Unrest', positive: true },
           { label: '+6% Legitimacy', positive: true },
         ],
       },
@@ -543,10 +817,11 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
         name: 'Metropolitan Gendarmerie',
         stance: 'structured',
         bureaucracyCost: 16,
-        summary: 'Centralized uniformed constabulary patrolling highways, ports, and factory wards.',
+        weeklyUpkeep: 32,
+        summary: 'Uniformed police patrolling roads and factory towns.',
         effects: [
-          { label: '-20% Turmoil', positive: true },
-          { label: '-6% Radicalism', positive: true },
+          { label: '-20% Unrest', positive: true },
+          { label: '-6% Radicals', positive: true },
         ],
       },
       {
@@ -554,23 +829,25 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
         name: 'Oppressive Secret Police',
         stance: 'stern',
         bureaucracyCost: 24,
-        summary: 'Informant networks, censored press, and arbitrary detention crush organized dissent.',
+        weeklyUpkeep: 48,
+        summary: 'Informants and censorship crush organized dissent.',
         effects: [
-          { label: '-34% Turmoil', positive: true },
-          { label: '+10% Authority', positive: true },
+          { label: '-34% Unrest', positive: true },
+          { label: '+10% State Control', positive: true },
           { label: '-12% Political Freedom', warning: true },
         ],
       },
       {
         level: 5,
-        name: 'Totalitarian Surveillance ("1984")',
+        name: 'Totalitarian Surveillance',
         stance: 'totalitarian',
         bureaucracyCost: 34,
-        summary: 'Omnipresent thought-police and panopticon dossier state policing every household.',
+        weeklyUpkeep: 68,
+        summary: 'Total state surveillance; crushes unrest, hurts science.',
         effects: [
-          { label: '-50% Turmoil', positive: true },
+          { label: '-50% Unrest', positive: true },
           { label: '+20% State Control', positive: true },
-          { label: '-22% Innovation & Liberty', warning: true },
+          { label: '-22% Research & Liberty', warning: true },
         ],
       },
     ],
@@ -579,22 +856,24 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
     id: 3,
     key: 'welfare',
     name: 'Social Welfare',
-    shortDesc: 'Poverty relief, worker pensions & famine insurance',
+    shortDesc: 'Poverty relief, pensions & stability',
     tiers: [
       {
         level: 0,
         name: 'No State Relief',
         stance: 'inactive',
         bureaucracyCost: 0,
-        summary: 'Unemployed or impoverished pops depend strictly on family savings.',
-        effects: [{ label: '0 Bureaucracy upkeep' }],
+        weeklyUpkeep: 0,
+        summary: 'No public relief for poor households.',
+        effects: [{ label: '£0/wk Treasury Upkeep' }],
       },
       {
         level: 1,
         name: 'Parish Relief',
         stance: 'free',
         bureaucracyCost: 5,
-        summary: 'Local bread stipends cushion the poorest rural households during lean winters.',
+        weeklyUpkeep: 10,
+        summary: 'Local bread aid cushions rural winters.',
         effects: [{ label: '-8% Poverty Unrest', positive: true }, { label: '+0.3 Lower SoL', positive: true }],
       },
       {
@@ -602,7 +881,8 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
         name: 'Friendly Societies',
         stance: 'civic',
         bureaucracyCost: 10,
-        summary: 'State-backed mutual aid funds protecting guild workers against injury.',
+        weeklyUpkeep: 20,
+        summary: 'Mutual funds aid injured guild workers.',
         effects: [{ label: '-14% Poverty Unrest', positive: true }, { label: '+0.6 Lower SoL', positive: true }],
       },
       {
@@ -610,7 +890,8 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
         name: 'Worker Pensions',
         stance: 'structured',
         bureaucracyCost: 16,
-        summary: 'Old-age and workplace compensation stabilizing industrial cities.',
+        weeklyUpkeep: 32,
+        summary: 'Pensions stabilize industrial city districts.',
         effects: [
           { label: '-22% Poverty Unrest', positive: true },
           { label: '+1.0 Lower SoL', positive: true },
@@ -621,7 +902,8 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
         name: 'Social Insurance',
         stance: 'structured',
         bureaucracyCost: 24,
-        summary: 'Comprehensive unemployment and family benefits sustaining domestic consumption.',
+        weeklyUpkeep: 48,
+        summary: 'Jobless and family benefits lift demand.',
         effects: [
           { label: '-30% Poverty Unrest', positive: true },
           { label: '+1.5 Lower SoL', positive: true },
@@ -633,7 +915,8 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
         name: 'Universal Welfare State',
         stance: 'civic',
         bureaucracyCost: 34,
-        summary: 'Cradle-to-grave social security eliminating destitution across every province.',
+        weeklyUpkeep: 68,
+        summary: 'Full social security ending extreme poverty.',
         effects: [
           { label: '-40% Poverty Unrest', positive: true },
           { label: '+2.2 Lower SoL', positive: true },
@@ -646,22 +929,24 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
     id: 4,
     key: 'home_affairs',
     name: 'Home Affairs',
-    shortDesc: 'From local self-rule to occupational assimilation',
+    shortDesc: 'State control, tax reach & separatism',
     tiers: [
       {
         level: 0,
         name: 'Autonomous Estates',
         stance: 'inactive',
         bureaucracyCost: 0,
-        summary: 'Provinces govern their own customs with minimal interference from the capital.',
-        effects: [{ label: '0 Bureaucracy upkeep' }],
+        weeklyUpkeep: 0,
+        summary: 'Provinces run themselves with low central reach.',
+        effects: [{ label: '£0/wk Treasury Upkeep' }],
       },
       {
         level: 1,
         name: 'Local Self-Rule',
         stance: 'free',
         bureaucracyCost: 5,
-        summary: 'Chartered municipal assemblies preserve regional harmony and voluntary tax loyalty.',
+        weeklyUpkeep: 10,
+        summary: 'Town councils boost regional harmony and taxes.',
         effects: [
           { label: '+5% Regional Harmony', positive: true },
           { label: '+4% Tax Compliance', positive: true },
@@ -672,7 +957,8 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
         name: 'Provincial Governors',
         stance: 'civic',
         bureaucracyCost: 10,
-        summary: 'Appointed royal or parliamentary intendants standardize courts and road levies.',
+        weeklyUpkeep: 20,
+        summary: 'Appointed governors cut tax waste across provinces.',
         effects: [
           { label: '+8% State Control', positive: true },
           { label: '-6% Tax Waste', positive: true },
@@ -683,7 +969,8 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
         name: 'Pacification Garrisons',
         stance: 'structured',
         bureaucracyCost: 16,
-        summary: 'Permanent frontier regiments deter separatism and safeguard supply corridors.',
+        weeklyUpkeep: 32,
+        summary: 'Frontier garrisons deter revolts and guard roads.',
         effects: [
           { label: '+14% State Control', positive: true },
           { label: '-15% Separatism', positive: true },
@@ -694,11 +981,12 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
         name: 'Occupational Directorate',
         stance: 'stern',
         bureaucracyCost: 24,
-        summary: 'Martial-law governors rule restive provinces by decree, requisition, and curfew.',
+        weeklyUpkeep: 48,
+        summary: 'Martial law holds restive provinces, hurts economy.',
         effects: [
           { label: '+22% State Control', positive: true },
           { label: '-28% Separatism', positive: true },
-          { label: '-14% Local Prosperity', warning: true },
+          { label: '-14% Local Output', warning: true },
         ],
       },
       {
@@ -706,11 +994,12 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
         name: 'Total Assimilation Regime',
         stance: 'totalitarian',
         bureaucracyCost: 34,
-        summary: 'Centralized cultural and administrative erasure enforces absolute uniformity.',
+        weeklyUpkeep: 68,
+        summary: 'Forced uniformity crushes separatism, hurts mobility.',
         effects: [
           { label: '+32% State Control', positive: true },
           { label: '-45% Separatism', positive: true },
-          { label: '-20% Civic Trust & Mobility', warning: true },
+          { label: '-20% Civic Trust', warning: true },
         ],
       },
     ],

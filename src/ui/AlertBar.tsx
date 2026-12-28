@@ -259,6 +259,11 @@ function HangingPennant({
 
 export const AlertBar = memo(function AlertBar() {
   const activeDrawer = useStoreSlice((s) => s.activeDrawer);
+  if (isFullScreenDrawer(activeDrawer)) return null;
+  return <AlertBarInner hasSideDrawer={activeDrawer !== null} />;
+});
+
+const AlertBarInner = memo(function AlertBarInner({ hasSideDrawer }: { hasSideDrawer: boolean }) {
   const country = useStoreSlice((s) => s.snapshot?.country ?? null);
   const market = useStoreSlice((s) => s.marketView);
   const politics = useStoreSlice((s) => s.politicsView);
@@ -287,7 +292,7 @@ export const AlertBar = memo(function AlertBar() {
     };
   }, [openKey]);
 
-  if (!country || isFullScreenDrawer(activeDrawer)) return null;
+  if (!country) return null;
 
   const alerts: AlertFlagData[] = [];
 
@@ -412,12 +417,16 @@ export const AlertBar = memo(function AlertBar() {
       key: 'waste',
       title: 'Administrative Tax Waste',
       summary: `${(wastePct * 100).toFixed(1)}% of provincial tax revenue is lost to insufficient administration.`,
-      impact: 'Expand Administration Centers or reform Bureaucracy law to capture full revenue.',
+      impact: 'Build Administration Centers to collect full taxes.',
       severity: wastePct > 0.35 ? 'critical' : 'warning',
       icon: 'waste',
       details: [
         { label: 'Tax Waste', value: `${(wastePct * 100).toFixed(1)}%`, tone: 'neg' },
-        { label: 'Bureaucracy', value: `${Math.round(country.bureaucracy)}`, tone: country.bureaucracy < 0 ? 'neg' : 'pos' },
+        {
+          label: 'Tax Efficiency',
+          value: fmtPct(country.taxBreakdown?.adminEfficiency ?? Math.max(0, 1 - wastePct)),
+          tone: wastePct > 0.2 ? 'neg' : 'warn',
+        },
       ],
       actionLabel: 'Open Economy',
       onAction: () => {
@@ -428,16 +437,19 @@ export const AlertBar = memo(function AlertBar() {
   }
 
   // 6. Low Government Legitimacy (Gold Warning)
-  if (politics && politics.legitimacy < 45) {
+  const legPct = politics
+    ? Math.round(politics.legitimacy <= 1.001 ? politics.legitimacy * 100 : politics.legitimacy)
+    : 100;
+  if (politics && legPct < 45) {
     alerts.push({
       key: 'legitimacy',
       title: 'Low Government Legitimacy',
-      summary: `Coalition legitimacy has fallen to ${Math.round(politics.legitimacy)}/100.`,
+      summary: `Coalition legitimacy has fallen to ${legPct}%.`,
       impact: 'Parliamentary reforms stall and opposition radicalism rises.',
       severity: 'warning',
       icon: 'legitimacy',
       details: [
-        { label: 'Legitimacy', value: `${Math.round(politics.legitimacy)} / 100`, tone: 'neg' },
+        { label: 'Legitimacy', value: `${legPct}%`, tone: 'neg' },
         { label: 'Remedy', value: 'Invite strong IG into coalition', tone: 'pos' },
       ],
       actionLabel: 'Open Politics',
@@ -514,7 +526,7 @@ export const AlertBar = memo(function AlertBar() {
 
   const activeAlert = visibleAlerts.find((a) => a.key === openKey) ?? null;
   const activePal = activeAlert ? SEVERITY_PALETTE[activeAlert.severity] : null;
-  const leftOffset = activeDrawer !== null ? 486 : 86;
+  const leftOffset = hasSideDrawer ? 486 : 86;
 
   return (
     <div

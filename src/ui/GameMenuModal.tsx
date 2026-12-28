@@ -42,6 +42,14 @@ export const GameMenuModal = memo(function GameMenuModal({
   onClose,
   activeSkin,
 }: GameMenuModalProps) {
+  if (!open) return null;
+  return <GameMenuModalContent onClose={onClose} activeSkin={activeSkin} />;
+});
+
+const GameMenuModalContent = memo(function GameMenuModalContent({
+  onClose,
+  activeSkin,
+}: Omit<GameMenuModalProps, 'open'>) {
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [realmQuery, setRealmQuery] = useState('');
 
@@ -79,8 +87,6 @@ export const GameMenuModal = memo(function GameMenuModal({
         c.capitalHubName.toLowerCase().includes(q),
     );
   }, [countries, realmQuery]);
-
-  if (!open) return null;
 
   const dateLabel = `${String(clock.day).padStart(2, '0')} ${MONTHS[(clock.month - 1) % 12] ?? 'Jan'} ${clock.year}`;
 

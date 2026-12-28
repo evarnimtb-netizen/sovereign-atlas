@@ -200,7 +200,22 @@ const HOTKEY_MAP_MODES: Readonly<Record<string, ParadoxMapMode>> = {
   p: 'warfare',
 };
 
-function ActiveDrawerContainer() {
+const EMPTY_LAWS: readonly number[] = [];
+
+const GlobeWarRoomSync = memo(function GlobeWarRoomSync({
+  globeRef,
+}: {
+  globeRef: React.RefObject<GlobeController | null>;
+}) {
+  const countriesCompact = useStoreSlice((s) => s.snapshot?.countriesCompact ?? null);
+  const warRoomView = useStoreSlice((s) => s.warRoomView);
+  useEffect(() => {
+    globeRef.current?.setWarRoom(warRoomView, countriesCompact);
+  }, [globeRef, warRoomView, countriesCompact]);
+  return null;
+});
+
+const ActiveDrawerContainer = memo(function ActiveDrawerContainer() {
   const activeDrawer = useStoreSlice((s) => s.activeDrawer);
   const stateName = useStoreSlice((s) => s.stateInspector?.name ?? null);
   const stateOwner = useStoreSlice((s) => s.stateInspector?.ownerName ?? null);
@@ -355,9 +370,9 @@ function ActiveDrawerContainer() {
       <div className="drawer-body">{content}</div>
     </aside>
   );
-}
+});
 
-function LeftRail() {
+const LeftRail = memo(function LeftRail() {
   const activeDrawer = useStoreSlice((s) => s.activeDrawer);
   const warCount = useStoreSlice((s) => s.warRoomView?.activeWars.length ?? 0);
   const playCount = useStoreSlice(
@@ -432,9 +447,9 @@ function LeftRail() {
       </div>
     </nav>
   );
-}
+});
 
-function ToastStack() {
+const ToastStack = memo(function ToastStack() {
   const toasts = useStoreSlice((s) => s.toasts);
   if (toasts.length === 0) return null;
   return (
@@ -446,9 +461,9 @@ function ToastStack() {
       ))}
     </div>
   );
-}
+});
 
-function LoadingOverlay() {
+const LoadingOverlay = memo(function LoadingOverlay() {
   const ready = useStoreSlice((s) => s.ready);
   const status = useStoreSlice((s) => s.loadingStatus);
   const error = useStoreSlice((s) => s.error);
@@ -470,7 +485,7 @@ function LoadingOverlay() {
       )}
     </div>
   );
-}
+});
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -485,15 +500,20 @@ export function App() {
   const selectedStateId = useStoreSlice((s) => s.selectedStateId);
   const playerCountryId = useStoreSlice((s) => s.playerCountryId);
   const inLobby = useStoreSlice((s) => s.inLobby);
-  const skinOverride = useStoreSlice((s) => s.skinOverride);
   const atmosphereMode = useStoreSlice((s) => s.atmosphereMode);
   const year = useStoreSlice((s) => s.clock.year);
-  const month = useStoreSlice((s) => s.clock.month);
-  const resolvedAtmo = resolveAtmosphere(atmosphereMode, month);
-  const country = useStoreSlice((s) => s.snapshot?.country ?? null);
-  const countriesCompact = useStoreSlice((s) => s.snapshot?.countriesCompact ?? null);
-  const warRoomView = useStoreSlice((s) => s.warRoomView);
-  const politicsIgs = useStoreSlice((s) => s.politicsView?.igs ?? null);
+  const resolvedAtmo = useStoreSlice((s) => resolveAtmosphere(s.atmosphereMode, s.clock.month));
+  const techLevel = useStoreSlice((s) => s.snapshot?.country.techLevel ?? 0);
+  const { activeSkin, flagForm } = useStoreSlice((s) => {
+    const c = s.snapshot?.country;
+    const laws = c?.laws ?? EMPTY_LAWS;
+    const tu = s.politicsView?.igs.find((ig) => ig.igId === 2);
+    const skin =
+      s.skinOverride === 'auto'
+        ? resolveAtlasSkin(s.clock.year, c?.techLevel ?? 0, laws, !!tu?.inGovernment, tu?.clout ?? 0)
+        : s.skinOverride;
+    return { activeSkin: skin, flagForm: resolveFlagForm(skin, s.clock.year, laws) };
+  });
 
   const openGameMenu = useCallback(() => {
     const snap = getStoreSnapshot();
@@ -507,23 +527,21 @@ export function App() {
     setMenuOpen(false);
   }, []);
 
+  const openMinisters = useCallback(() => setMinistersOpen(true), []);
+  const closeMinisters = useCallback(() => setMinistersOpen(false), []);
+  const handleFocusEurope = useCallback(() => globeRef.current?.focusEurope(), []);
+  const handleFocusGlobe = useCallback(() => globeRef.current?.focusGlobe(), []);
+  const handleMinistersMaskChange = useCallback((mask: number) => {
+    sendCommand({
+      op: 36 as CommandOpcode,
+      countryId: getStoreSnapshot().playerCountryId,
+      mask,
+    } as unknown as Parameters<typeof sendCommand>[0]);
+  }, []);
+
   useEffect(() => {
     if (inLobby) setMenuOpen(false);
   }, [inLobby]);
-
-  const laws = country?.laws ?? [];
-  const tradeUnion = politicsIgs?.find((ig) => ig.igId === 2);
-  const activeSkin =
-    skinOverride === 'auto'
-      ? resolveAtlasSkin(
-          year,
-          country?.techLevel ?? 0,
-          laws,
-          !!tradeUnion?.inGovernment,
-          tradeUnion?.clout ?? 0,
-        )
-      : skinOverride;
-  const flagForm = resolveFlagForm(activeSkin, year, laws);
 
   // Mount GlobeController once on the isolated canvas, immune to 10 Hz HUD ticks
   useEffect(() => {
@@ -632,7 +650,6 @@ export function App() {
     globeRef.current?.setPlayerCountry(playerCountryId);
   }, [playerCountryId]);
 
-  const techLevel = country?.techLevel ?? 0;
   useEffect(() => {
     const c = globeRef.current as unknown as {
       setEraContext?: (tech: number, yr: number) => void;
@@ -646,10 +663,6 @@ export function App() {
     } | null;
     c?.setAtmosphereMode?.(atmosphereMode);
   }, [atmosphereMode]);
-
-  useEffect(() => {
-    globeRef.current?.setWarRoom(warRoomView, countriesCompact);
-  }, [warRoomView, countriesCompact]);
 
   useEffect(() => {
     void bootGameEngine();
@@ -748,6 +761,7 @@ export function App() {
       data-atmo={resolvedAtmo}
     >
       <GlobeCanvasLayer canvasRef={canvasRef} />
+      <GlobeWarRoomSync globeRef={globeRef} />
       {inLobby ? (
         <LobbyScreen />
       ) : (
@@ -756,7 +770,7 @@ export function App() {
             activeSkin={activeSkin}
             flagForm={flagForm}
             onOpenMenu={openGameMenu}
-            onOpenMinisters={() => setMinistersOpen(true)}
+            onOpenMinisters={openMinisters}
           />
           <AlertBar />
           <LeftRail />
@@ -764,8 +778,8 @@ export function App() {
           <Outliner />
           <ToastStack />
           <LensBar
-            onFocusEurope={() => globeRef.current?.focusEurope()}
-            onFocusGlobe={() => globeRef.current?.focusGlobe()}
+            onFocusEurope={handleFocusEurope}
+            onFocusGlobe={handleFocusGlobe}
           />
           <EventModal />
           <EntityInspectorModal />
@@ -773,14 +787,8 @@ export function App() {
           <GameMenuModal open={menuOpen} onClose={closeGameMenu} activeSkin={activeSkin} />
           <MinisterDelegationModal
             open={ministersOpen}
-            onClose={() => setMinistersOpen(false)}
-            onMaskChange={(mask) => {
-              sendCommand({
-                op: 36 as CommandOpcode,
-                countryId: getStoreSnapshot().playerCountryId,
-                mask,
-              } as unknown as Parameters<typeof sendCommand>[0]);
-            }}
+            onClose={closeMinisters}
+            onMaskChange={handleMinistersMaskChange}
           />
         </>
       )}

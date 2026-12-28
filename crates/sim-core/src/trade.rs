@@ -89,8 +89,14 @@ fn commerce_metrics(state: &SimState, country_id: usize) -> (f32, f32, f32) {
         warehouse += wh * 1.0 + trade_co * 0.6;
     }
 
-    let friction_mult = (1.0 / (1.0 + 0.08 * bourse)).clamp(0.25, 1.0);
-    (convoy.max(20.0), friction_mult, warehouse)
+    let mon_trade = if state.has_any_monument {
+        state.country_monument_trade_pct[country_id]
+    } else {
+        0.0
+    };
+    let convoy = (convoy * (1.0 + mon_trade)).max(20.0);
+    let friction_mult = (1.0 / (1.0 + 0.08 * bourse + 0.5 * mon_trade)).clamp(0.25, 1.0);
+    (convoy, friction_mult, warehouse)
 }
 
 /// Returns true if an active agreement of `kind` exists between two countries.
@@ -280,8 +286,13 @@ pub fn tick_trade_week(state: &mut SimState) {
             sc.warehouse[c] += wh * 1.0 + trade_co * 0.6;
         }
         for c in 0..nc {
-            sc.convoy_cap[c] = sc.convoy_cap[c].max(20.0);
-            sc.fric_mult[c] = (1.0 / (1.0 + 0.08 * sc.fric_mult[c])).clamp(0.25, 1.0);
+            let mon_trade = if state.has_any_monument {
+                state.country_monument_trade_pct[c]
+            } else {
+                0.0
+            };
+            sc.convoy_cap[c] = (sc.convoy_cap[c] * (1.0 + mon_trade)).max(20.0);
+            sc.fric_mult[c] = (1.0 / (1.0 + 0.08 * sc.fric_mult[c] + 0.5 * mon_trade)).clamp(0.25, 1.0);
         }
 
         // Precompute war/embargo/trade-pact/CU lookup tables.

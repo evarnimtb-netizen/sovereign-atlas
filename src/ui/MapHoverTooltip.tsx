@@ -1,7 +1,8 @@
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { BUILDINGS } from '../data/buildings.ts';
 import { getRegimeFlagSpec, type FlagSpec } from '../data/flags.ts';
 import { GOODS } from '../data/goods.ts';
+import { assignMonumentsToStates } from '../data/monuments.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
 import { isFullScreenDrawer, useStoreSlice } from '../store/gameStore.ts';
 
@@ -116,20 +117,26 @@ function MiniHoverFlag({ spec, width = 22, height = 15 }: { spec: FlagSpec; widt
 export const MapHoverTooltip = memo(function MapHoverTooltip() {
   const elRef = useRef<HTMLDivElement | null>(null);
   const posRef = useRef({ x: -9999, y: -9999, onGlobe: false });
+  const [shiftHeld, setShiftHeld] = useState(false);
 
   const hoveredLoc = useStoreSlice((s) => s.hoveredLocation);
   const hoveredStateId = useStoreSlice((s) => s.hoveredStateId);
   const graph = useStoreSlice((s) => s.graph);
-  const mapBuffers = useStoreSlice((s) => s.mapBuffers);
+  const mapBuffers = useStoreSlice((s) => (s.hoveredStateId !== null ? s.mapBuffers : null));
   const globeMode = useStoreSlice((s) => s.globeMode);
-  const globeZoomRatio = useStoreSlice((s) => s.globeZoomRatio);
+  const globeZoomRatio = useStoreSlice((s) => (s.hoveredStateId !== null ? s.globeZoomRatio : 1));
   const activeLens = useStoreSlice((s) => s.activeLens);
   const lensBuildingId = useStoreSlice((s) => s.lensBuildingId);
-  const lensScores = useStoreSlice((s) => s.lensScores);
-  const lensEligible = useStoreSlice((s) => s.lensEligible);
+  const lensScores = useStoreSlice((s) => (s.hoveredStateId !== null ? s.lensScores : null));
+  const lensEligible = useStoreSlice((s) => (s.hoveredStateId !== null ? s.lensEligible : null));
   const bookmark = useStoreSlice((s) => s.bookmark);
+  const year = useStoreSlice((s) => s.clock.year);
   const inLobby = useStoreSlice((s) => s.inLobby);
   const activeDrawer = useStoreSlice((s) => s.activeDrawer);
+  const monumentsByState = useMemo(
+    () => (graph ? assignMonumentsToStates(graph.states, year) : null),
+    [graph, year],
+  );
 
   const visible =
     (inLobby || !isFullScreenDrawer(activeDrawer)) &&
@@ -167,12 +174,26 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
       syncPos();
     };
 
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Shift') setShiftHeld(true);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Shift') setShiftHeld(false);
+    };
+    const onBlur = () => setShiftHeld(false);
+
     window.addEventListener('mousemove', onMove, { passive: true });
     window.addEventListener('mouseleave', onLeave);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     syncPos();
     return () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseleave', onLeave);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
     };
   }, [visible, hoveredStateId, hoveredLoc?.id, inLobby]);
 
@@ -352,71 +373,47 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
     }
   }
 
-  const isMinimalMode = activeLens !== 'build' && (globeMode === 'political' || globeMode === 'terrain');
+  const isMinimalMode = activeLens !== 'build' && !shiftHeld;
+  const hoveredMonuments = monumentsByState?.get(hoveredStateId) ?? null;
+  const primaryMonument = hoveredMonuments && hoveredMonuments.length > 0 ? hoveredMonuments[0] : null;
+  const extraMonumentCount = hoveredMonuments ? hoveredMonuments.length - 1 : 0;
 
   if (isMinimalMode) {
     const terrainTxt = capFirst(hoveredLoc?.terrain ?? st.terrain);
     const metaTxt =
-      globeMode === 'terrain'
-        ? st.riverId
-          ? `${terrainTxt} · ${st.riverId}`
-          : st.coastal
-            ? `${terrainTxt} · Harbor ${Math.round(st.harborQuality * 100)}%`
-            : terrainTxt
-        : `${terrainTxt} · ${rgoName}`;
+      globeMode === 'political'
+        ? `${terrainTxt} · ${rgoName}`
+        : globeMode === 'terrain'
+          ? st.riverId
+            ? `${terrainTxt} · ${st.riverId}`
+            : st.coastal
+              ? `${terrainTxt} · Harbor ${Math.round(st.harborQuality * 100)}%`
+              : terrainTxt
+          : `${line2Label.replace(/:$/, '')} ${line2Val}`;
 
     return (
       <div
         ref={elRef}
-        style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          zIndex: 90,
-          pointerEvents: 'none',
-          maxWidth: 260,
-          padding: '4px 10px',
-          background:
-            'radial-gradient(ellipse at center, rgba(10, 13, 18, 0.44) 0%, rgba(10, 13, 18, 0.20) 58%, rgba(10, 13, 18, 0) 100%)',
-          color: 'rgba(246, 240, 226, 0.90)',
-          textShadow: '0 1px 3px rgba(0, 0, 0, 0.96), 0 0 8px rgba(0, 0, 0, 0.78)',
-          opacity: posRef.current.onGlobe ? 1 : 0,
-          transition: 'opacity 90ms ease-out',
-          willChange: 'transform',
-        }}
+        className="map-hover-minimal"
+        style={{ opacity: posRef.current.onGlobe ? 1 : 0 }}
         role="status"
         aria-live="off"
       >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 5,
-            fontSize: 11.5,
-            fontWeight: 700,
-            lineHeight: 1.2,
-            whiteSpace: 'nowrap',
-          }}
-        >
+        <div className="map-hover-minimal-line1">
           {ownerFlagSpec && <MiniHoverFlag spec={ownerFlagSpec} width={14} height={9} />}
           <span>{primaryTitle}</span>
-          {owner && (
-            <span style={{ fontWeight: 500, opacity: 0.82, fontSize: 10.5 }}>
-              · {owner.shortName}
+          {owner && <span className="map-hover-minimal-realm">· {owner.shortName}</span>}
+        </div>
+        <div className="map-hover-minimal-line2">{metaTxt}</div>
+        {primaryMonument && (
+          <div className="map-hover-minimal-monument">
+            <span aria-hidden="true">★</span>
+            <span>
+              {primaryMonument.name}
+              {extraMonumentCount > 0 ? ` +${extraMonumentCount}` : ''}
             </span>
-          )}
-        </div>
-        <div
-          style={{
-            fontSize: 9.8,
-            opacity: 0.78,
-            lineHeight: 1.2,
-            marginTop: 1,
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {metaTxt}
-        </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -424,18 +421,8 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
   return (
     <div
       ref={elRef}
-      className="map-hover-tooltip"
-      style={{
-        maxWidth: 248,
-        padding: '5px 8px',
-        background: 'rgba(20, 23, 29, 0.62)',
-        backdropFilter: 'blur(4px)',
-        WebkitBackdropFilter: 'blur(4px)',
-        border: '1px solid rgba(212, 184, 128, 0.32)',
-        color: '#f5efe2',
-        textShadow: '0 1px 2px rgba(0, 0, 0, 0.75)',
-        opacity: posRef.current.onGlobe ? 1 : 0,
-      }}
+      className="map-hover-tooltip map-hover-detailed"
+      style={{ opacity: posRef.current.onGlobe ? 1 : 0 }}
       role="status"
       aria-live="off"
     >
@@ -456,6 +443,15 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
         <span style={{ color: '#d4cbb8' }}>{line2Label}</span>
         <span className={`num ${line2Tone}`}>{line2Val}</span>
       </div>
+      {primaryMonument && (
+        <div className="map-hover-minimal-monument" style={{ marginTop: 3 }}>
+          <span aria-hidden="true">★</span>
+          <span>
+            {primaryMonument.name}
+            {extraMonumentCount > 0 ? ` +${extraMonumentCount}` : ''}
+          </span>
+        </div>
+      )}
     </div>
   );
 });

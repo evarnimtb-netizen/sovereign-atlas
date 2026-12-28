@@ -10,10 +10,62 @@ use crate::catalog::{
     GOODS, GOOD_COFFEE, GOOD_COPPER, GOOD_COUNT, GOOD_DYES, GOOD_FISH, GOOD_FURS, GOOD_GRAIN,
     GOOD_IRON, GOOD_MEAT, GOOD_NAVAL_STORES, GOOD_RUBBER, GOOD_SALT, GOOD_SILK, GOOD_SILVER,
     GOOD_SPICES, GOOD_STEEL, GOOD_STONE, GOOD_SUGAR, GOOD_TEA, GOOD_TOBACCO, GOOD_TOOLS, GOOD_WINE,
-    GOOD_WOOD, GOOD_WOOL, LAW_CATEGORY_COUNT, PROFESSIONS, PROFESSION_COUNT,
+    GOOD_WOOD, GOOD_WOOL, LAW_CATEGORY_COUNT, LawEffects, PROFESSIONS, PROFESSION_COUNT,
 };
 use crate::logistics;
 use crate::state::{AgreementKind, Notification, SimState};
+
+/// Compile-time reciprocals `1.0 / GOODS[g].base_price` and `20.0 / GOODS[g].base_price`
+/// to eliminate float divisions inside inner market & pop-consumption loops.
+const GOOD_INV_BASE_PRICE: [f32; GOOD_COUNT] = {
+    let mut arr = [0.0f32; GOOD_COUNT];
+    let mut i = 0;
+    while i < GOOD_COUNT {
+        arr[i] = 1.0 / GOODS[i].base_price;
+        i += 1;
+    }
+    arr
+};
+
+const GOOD_TWENTY_OVER_BASE: [f32; GOOD_COUNT] = {
+    let mut arr = [0.0f32; GOOD_COUNT];
+    let mut i = 0;
+    while i < GOOD_COUNT {
+        arr[i] = 20.0 / GOODS[i].base_price;
+        i += 1;
+    }
+    arr
+};
+
+const GOOD_MIN_PRICE: [f32; GOOD_COUNT] = {
+    let mut arr = [0.0f32; GOOD_COUNT];
+    let mut i = 0;
+    while i < GOOD_COUNT {
+        arr[i] = 0.25 * GOODS[i].base_price;
+        i += 1;
+    }
+    arr
+};
+
+const GOOD_MAX_PRICE: [f32; GOOD_COUNT] = {
+    let mut arr = [0.0f32; GOOD_COUNT];
+    let mut i = 0;
+    while i < GOOD_COUNT {
+        arr[i] = 1.75 * GOODS[i].base_price;
+        i += 1;
+    }
+    arr
+};
+
+#[derive(Clone, Copy)]
+struct ActiveBld {
+    bld_id: u8,
+    pm_idx: u8,
+    eff_level: f32,
+    occ: f32,
+    throughput_p6: f32,
+    fam_inv_wsum: f32,
+}
 
 /// Converts weekly trade-currency units (goods prices × flow) into sovereign treasury scale.
 /// Shared across economy, trade, and budget so all fiscal numbers stay coherent.
@@ -46,7 +98,6 @@ struct EconScratch {
     state_supply: Vec<f32>,
     state_demand: Vec<f32>,
     state_local_price: Vec<f32>,
-    state_storage_cap: Vec<f32>,
     country_storage_cap: Vec<f32>,
     country_root: Vec<usize>,
     country_union_supply: Vec<f32>,
@@ -56,11 +107,13 @@ struct EconScratch {
     state_prof_wage_sum: Vec<f32>,
     state_prof_workers: Vec<f32>,
     state_prof_dividends: Vec<f32>,
-    state_gdp_acc: Vec<f32>,
-    country_const_demand: Vec<f32>,
     const_rem_pub: Vec<f32>,
     const_rem_priv: Vec<f32>,
     const_completed: Vec<(u16, u16, u8, u16)>,
+    country_law_fx: Vec<LawEffects>,
+    country_has_ctax: Vec<u8>,
+    active_blds: Vec<ActiveBld>,
+    state_active_end: Vec<usize>,
 }
 
 impl EconScratch {
@@ -71,7 +124,6 @@ impl EconScratch {
             state_supply: Vec::new(),
             state_demand: Vec::new(),
             state_local_price: Vec::new(),
-            state_storage_cap: Vec::new(),
             country_storage_cap: Vec::new(),
             country_root: Vec::new(),
             country_union_supply: Vec::new(),
@@ -81,11 +133,13 @@ impl EconScratch {
             state_prof_wage_sum: Vec::new(),
             state_prof_workers: Vec::new(),
             state_prof_dividends: Vec::new(),
-            state_gdp_acc: Vec::new(),
-            country_const_demand: Vec::new(),
             const_rem_pub: Vec::new(),
             const_rem_priv: Vec::new(),
             const_completed: Vec::new(),
+            country_law_fx: Vec::new(),
+            country_has_ctax: Vec::new(),
+            active_blds: Vec::new(),
+            state_active_end: Vec::new(),
         }
     }
 
@@ -98,29 +152,29 @@ impl EconScratch {
             self.state_supply.resize(sg, 0.0);
             self.state_demand.resize(sg, 0.0);
             self.state_local_price.resize(sg, 0.0);
-            self.state_storage_cap.resize(ns, 0.0);
             self.state_prof_wage_sum.resize(sp, 0.0);
             self.state_prof_workers.resize(sp, 0.0);
             self.state_prof_dividends.resize(sp, 0.0);
-            self.state_gdp_acc.resize(ns, 0.0);
+            self.state_active_end.resize(ns, 0);
             self.n_states = ns;
         }
         if self.n_countries != nc {
+            let zero_fx = aggregate_law_effects(&[0u8; LAW_CATEGORY_COUNT]);
             self.country_storage_cap.resize(nc, 0.0);
             self.country_root.resize(nc, 0);
             self.country_union_supply.resize(cg, 0.0);
             self.country_union_demand.resize(cg, 0.0);
             self.country_union_stock.resize(cg, 0.0);
             self.country_union_cap.resize(nc, 0.0);
-            self.country_const_demand.resize(cg, 0.0);
             self.const_rem_pub.resize(nc, 0.0);
             self.const_rem_priv.resize(nc, 0.0);
+            self.country_law_fx.resize(nc, zero_fx);
+            self.country_has_ctax.resize(nc, 0);
             self.n_countries = nc;
         }
 
         self.state_supply.fill(0.0);
         self.state_demand.fill(0.0);
-        self.state_storage_cap.fill(0.0);
         self.country_storage_cap.fill(0.0);
         self.country_union_supply.fill(0.0);
         self.country_union_demand.fill(0.0);
@@ -129,8 +183,7 @@ impl EconScratch {
         self.state_prof_wage_sum.fill(0.0);
         self.state_prof_workers.fill(0.0);
         self.state_prof_dividends.fill(0.0);
-        self.state_gdp_acc.fill(0.0);
-        self.country_const_demand.fill(0.0);
+        self.active_blds.clear();
     }
 }
 
@@ -140,13 +193,10 @@ thread_local! {
 
 #[inline]
 pub(crate) fn clamp_price(price: f32, good_id: usize) -> f32 {
-    let base = GOODS[good_id].base_price;
-    let lo = 0.25 * base;
-    let hi = 1.75 * base;
     if price.is_finite() {
-        price.clamp(lo, hi)
+        price.clamp(GOOD_MIN_PRICE[good_id], GOOD_MAX_PRICE[good_id])
     } else {
-        base
+        GOODS[good_id].base_price
     }
 }
 
@@ -432,12 +482,16 @@ pub fn tick_economy_week(state: &mut SimState) {
 
         build_market_roots(state, &mut sc.country_root);
 
-        // Save previous prices, refresh era good masks, & reset weekly market flow accumulators.
+        // Save previous prices, refresh era good masks, precompute law_fx & ctax flags, & reset accumulators.
         for c in 0..nc {
+            let laws = country_laws_arr(state, c);
+            sc.country_law_fx[c] = aggregate_law_effects(&laws);
             state.country_good_mask[c] = good_mask_for_tech(state.country_tech_level[c]);
             state.country_consumption_income[c] = 0.0;
+            let c_base = c * GOOD_COUNT;
+            let mut has_ctax = 0u8;
             for g in 0..GOOD_COUNT {
-                let mi = SimState::mkt_idx(c, g);
+                let mi = c_base + g;
                 let prev = clamp_price(state.mkt_price[mi], g);
                 state.mkt_prev_price[mi] = prev;
                 state.mkt_price[mi] = prev;
@@ -445,47 +499,44 @@ pub fn tick_economy_week(state: &mut SimState) {
                 state.mkt_demand[mi] = 0.0;
                 state.mkt_imported[mi] = 0.0;
                 state.mkt_exported[mi] = 0.0;
+                if state.mkt_consumption_tax[mi] > 0.0 {
+                    has_ctax = 1;
+                }
             }
+            sc.country_has_ctax[c] = has_ctax;
         }
 
         // Preserve any construction goods demand carried from active queues.
-        for item in &state.construction_queue {
-            let c = item.country_id as usize;
-            if c >= nc {
-                continue;
-            }
-            let tech = state.country_tech_level[c];
-            let base = (item.target_levels as f32).max(1.0);
-            let wood_d = 1.6 * base;
-            let tools_d = 0.8 * base;
-            let iron_d = if tech >= 1 { 0.9 * base } else { 0.3 * base };
-            let steel_d = if tech >= 2 { 0.8 * base } else { 0.0 };
-            sc.country_const_demand[c * GOOD_COUNT + GOOD_WOOD] += wood_d;
-            sc.country_const_demand[c * GOOD_COUNT + GOOD_TOOLS] += tools_d;
-            sc.country_const_demand[c * GOOD_COUNT + GOOD_IRON] += iron_d;
-            sc.country_const_demand[c * GOOD_COUNT + GOOD_STEEL] += steel_d;
-        }
-        for c in 0..nc {
-            let root = sc.country_root[c];
-            for g in 0..GOOD_COUNT {
-                let d = sc.country_const_demand[c * GOOD_COUNT + g];
-                if d > 0.0 {
-                    state.mkt_demand[SimState::mkt_idx(c, g)] += d;
-                    sc.country_union_demand[root * GOOD_COUNT + g] += d;
+        if !state.construction_queue.is_empty() {
+            for item in &state.construction_queue {
+                let c = item.country_id as usize;
+                if c >= nc {
+                    continue;
+                }
+                let tech = state.country_tech_level[c];
+                let base = (item.target_levels as f32).max(1.0);
+                let c_off = c * GOOD_COUNT;
+                state.mkt_demand[c_off + GOOD_WOOD] += 1.6 * base;
+                state.mkt_demand[c_off + GOOD_TOOLS] += 0.8 * base;
+                state.mkt_demand[c_off + GOOD_IRON] += if tech >= 1 { 0.9 * base } else { 0.3 * base };
+                if tech >= 2 {
+                    state.mkt_demand[c_off + GOOD_STEEL] += 0.8 * base;
                 }
             }
         }
 
         // ---- Pass 1: Production, Staffing, Resource Caps, EOS, Warehouses ----
+        const STRATUM_SPEND: [f32; 3] = [0.55, 1.35, 3.40];
         for s in 0..ns {
             let owner_i32 = state.state_owner[s];
             if owner_i32 < 0 || owner_i32 as usize >= nc {
+                sc.state_active_end[s] = sc.active_blds.len();
                 continue;
             }
             let owner = owner_i32 as usize;
             let root = sc.country_root[owner];
-            let laws = country_laws_arr(state, owner);
-            let law_fx = aggregate_law_effects(&laws);
+            let law_fx = sc.country_law_fx[owner];
+            let has_ctax = sc.country_has_ctax[owner] != 0;
             let mobility = (1.0 + law_fx.mobility_mod).clamp(0.35, 1.6);
 
             let access = state.state_market_access[s].clamp(0.05, 1.0);
@@ -493,33 +544,43 @@ pub fn tick_economy_week(state: &mut SimState) {
             let lit = state.state_avg_lit[s].clamp(0.02, 1.0);
             let tech = state.country_tech_level[owner];
             let total_pop = state.state_pop_total[s].max(1000.0);
+            let gmask = state.country_good_mask[owner];
 
-            // Economies of Scale cap grows with Urban Civic Districts + tech era.
-            let urban_lvl = state.bld_level[SimState::bld_idx(s, BLD_URBAN_MARKET)].max(0.0);
+            let b_base = s * BUILDING_COUNT;
+            let s_g_off = s * GOOD_COUNT;
+            let o_g_off = owner * GOOD_COUNT;
+            let r_g_off = root * GOOD_COUNT;
+            let p_base = s * PROFESSION_COUNT;
+
+            let urban_lvl = state.bld_level[b_base + BLD_URBAN_MARKET].max(0.0);
             let eos_cap = (0.15 + 0.03 * urban_lvl + 0.05 * tech as f32).min(0.50);
 
-            // Warehouse / Entrepôt storage capacity.
-            let wh_bi = SimState::bld_idx(s, BLD_WAREHOUSE);
+            let wh_bi = b_base + BLD_WAREHOUSE;
             let wh_pm = resolve_pm_idx(BLD_WAREHOUSE, state.bld_pm[wh_bi], tech);
             let wh_cap = 60.0
                 + state.bld_level[wh_bi].max(0.0)
                     * BUILDINGS[BLD_WAREHOUSE].pms[wh_pm].effect_value
                     * 12.0
                     * (0.25 + 0.75 * state.bld_occupancy[wh_bi].clamp(0.0, 1.0));
-            sc.state_storage_cap[s] = wh_cap;
             sc.country_storage_cap[owner] += wh_cap;
 
+            let qual_pool_skilled = total_pop * 0.03 * lit * mobility;
+            let qual_pool_unskilled = total_pop * 0.14;
+            let access_mult = 0.65 + 0.35 * access;
+            let base_mult = dev_mult * access_mult;
+
             for b in 0..BUILDING_COUNT {
-                let bi = SimState::bld_idx(s, b);
+                let bi = b_base + b;
                 let raw_level = state.bld_level[bi];
                 if raw_level <= 0.001 {
-                    state.bld_employment[bi] = 0.0;
-                    state.bld_occupancy[bi] = 0.0;
-                    state.bld_profit[bi] = 0.0;
+                    if state.bld_occupancy[bi] != 0.0 || state.bld_employment[bi] != 0.0 || state.bld_profit[bi] != 0.0 {
+                        state.bld_employment[bi] = 0.0;
+                        state.bld_occupancy[bi] = 0.0;
+                        state.bld_profit[bi] = 0.0;
+                    }
                     continue;
                 }
                 let def = &BUILDINGS[b];
-                // Respect natural resource caps for Extraction buildings.
                 let eff_level = if def.resource_cap_idx < 6 {
                     let cap = state.state_res_caps[s * 6 + def.resource_cap_idx as usize].max(0.0);
                     raw_level.min(cap)
@@ -536,20 +597,18 @@ pub fn tick_economy_week(state: &mut SimState) {
                 let pm_idx = resolve_pm_idx(b, state.bld_pm[bi], tech);
                 let pm = &def.pms[pm_idx];
 
-                // Staffing & Pop Qualifications check.
                 let mut total_target_workers = 0.0f32;
                 let mut weighted_fill = 0.0f32;
                 for wf in pm.workforce {
                     let p = wf.profession_id as usize;
                     let need = eff_level * wf.workers;
                     total_target_workers += need;
-                    let avail_direct = state.pop_count[SimState::pop_idx(s, p)].max(0.0);
-                    let qual_pool = if p <= 8 {
-                        total_pop * 0.03 * lit * mobility
+                    let avail_direct = state.pop_count[p_base + p].max(0.0);
+                    let (qual_pool, min_floor) = if p <= 8 {
+                        (qual_pool_skilled, 0.18)
                     } else {
-                        total_pop * 0.14
+                        (qual_pool_unskilled, 0.25)
                     };
-                    let min_floor = if p <= 8 { 0.18 } else { 0.25 };
                     let fill = ((avail_direct + qual_pool) / need.max(1.0)).clamp(min_floor, 1.0);
                     weighted_fill += need * fill;
                 }
@@ -561,7 +620,6 @@ pub fn tick_economy_week(state: &mut SimState) {
                 if state.bld_subsidy[bi] != 0 {
                     target_occ = target_occ.max(0.95);
                 } else if state.bld_profit[bi] < -20.0 * eff_level {
-                    // Underfunded/loss-making buildings gradually throttle down.
                     target_occ *= 0.90;
                 }
                 let occ = (0.70 * state.bld_occupancy[bi].clamp(0.0, 1.0) + 0.30 * target_occ)
@@ -569,16 +627,13 @@ pub fn tick_economy_week(state: &mut SimState) {
                 state.bld_occupancy[bi] = occ;
                 state.bld_employment[bi] = total_target_workers * occ;
 
-                // Input shortage throttle based on previous week's market price.
-                let gmask = state.country_good_mask[owner];
                 let mut max_input_ratio = 0.0f32;
                 for inp in pm.inputs {
                     let g = inp.good_id as usize;
                     if (gmask & (1u64 << g)) == 0 {
                         continue;
                     }
-                    let ratio = state.mkt_prev_price[SimState::mkt_idx(root, g)]
-                        / GOODS[g].base_price;
+                    let ratio = state.mkt_prev_price[r_g_off + g] * GOOD_INV_BASE_PRICE[g];
                     if ratio > max_input_ratio {
                         max_input_ratio = ratio;
                     }
@@ -590,10 +645,9 @@ pub fn tick_economy_week(state: &mut SimState) {
                 };
 
                 let eos_mult = 1.0 + ((eff_level - 1.0).max(0.0) * 0.02).min(eos_cap);
-                let access_mult = 0.65 + 0.35 * access;
                 let era_lit_mult = 1.0 + 0.12 * lit * pm_idx as f32;
-                let throughput =
-                    eff_level * occ * eos_mult * dev_mult * access_mult * era_lit_mult * input_throttle;
+                let throughput_p6 = eff_level * occ * eos_mult * base_mult * era_lit_mult;
+                let throughput = throughput_p6 * input_throttle;
 
                 for inp in pm.inputs {
                     let g = inp.good_id as usize;
@@ -601,11 +655,11 @@ pub fn tick_economy_week(state: &mut SimState) {
                         continue;
                     }
                     let amt = inp.amount * throughput;
-                    sc.state_demand[s * GOOD_COUNT + g] += amt;
-                    state.mkt_demand[SimState::mkt_idx(owner, g)] += amt;
-                    sc.country_union_demand[root * GOOD_COUNT + g] += amt;
+                    sc.state_demand[s_g_off + g] += amt;
+                    state.mkt_demand[o_g_off + g] += amt;
                 }
                 let fam = EXTRACTION_FAMILY[b];
+                let mut fam_inv_wsum = 0.0f32;
                 for out in pm.outputs {
                     let g = out.good_id as usize;
                     if (gmask & (1u64 << g)) == 0 {
@@ -617,131 +671,141 @@ pub fn tick_economy_week(state: &mut SimState) {
                         for &fg in fam {
                             let fgu = fg as usize;
                             if (gmask & (1u64 << fgu)) != 0 {
-                                wsum += state.state_good_endow[s * GOOD_COUNT + fgu].max(0.0);
+                                wsum += state.state_good_endow[s_g_off + fgu].max(0.0);
                             }
                         }
                         if wsum > 0.001 {
+                            fam_inv_wsum = 1.0 / wsum;
+                            let scale = total_amt * fam_inv_wsum;
                             for &fg in fam {
                                 let fgu = fg as usize;
                                 if (gmask & (1u64 << fgu)) == 0 {
                                     continue;
                                 }
-                                let w = state.state_good_endow[s * GOOD_COUNT + fgu].max(0.0);
+                                let w = state.state_good_endow[s_g_off + fgu].max(0.0);
                                 if w <= 0.0 {
                                     continue;
                                 }
-                                let share_amt = total_amt * (w / wsum);
-                                sc.state_supply[s * GOOD_COUNT + fgu] += share_amt;
-                                state.mkt_supply[SimState::mkt_idx(owner, fgu)] += share_amt;
-                                sc.country_union_supply[root * GOOD_COUNT + fgu] += share_amt;
+                                let share_amt = w * scale;
+                                sc.state_supply[s_g_off + fgu] += share_amt;
+                                state.mkt_supply[o_g_off + fgu] += share_amt;
                             }
                         } else {
-                            sc.state_supply[s * GOOD_COUNT + g] += total_amt;
-                            state.mkt_supply[SimState::mkt_idx(owner, g)] += total_amt;
-                            sc.country_union_supply[root * GOOD_COUNT + g] += total_amt;
+                            sc.state_supply[s_g_off + g] += total_amt;
+                            state.mkt_supply[o_g_off + g] += total_amt;
                         }
                     } else {
-                        sc.state_supply[s * GOOD_COUNT + g] += total_amt;
-                        state.mkt_supply[SimState::mkt_idx(owner, g)] += total_amt;
-                        sc.country_union_supply[root * GOOD_COUNT + g] += total_amt;
+                        sc.state_supply[s_g_off + g] += total_amt;
+                        state.mkt_supply[o_g_off + g] += total_amt;
                     }
                 }
+
+                sc.active_blds.push(ActiveBld {
+                    bld_id: b as u8,
+                    pm_idx: pm_idx as u8,
+                    eff_level,
+                    occ,
+                    throughput_p6,
+                    fam_inv_wsum,
+                });
+            }
+            sc.state_active_end[s] = sc.active_blds.len();
+
+            // ---- Pass 2: Pop Consumption Demand (12 professions collapsed into 3 strata!) ----
+            let mut stratum_val = [0.0f32; 3];
+            for p in 0..PROFESSION_COUNT {
+                let pi = p_base + p;
+                let count = state.pop_count[pi];
+                if count <= 0.1 {
+                    continue;
+                }
+                let stratum = PROFESSIONS[p].stratum as usize;
+                let sol_mult = (0.5 + 0.05 * state.pop_sol[pi]).clamp(0.4, 2.5);
+                stratum_val[stratum] += (count * 0.001) * STRATUM_SPEND[stratum] * sol_mult;
             }
 
-            // ---- Pass 2: Pop Consumption Demand (6 Need Baskets w/ Local Substitution) ----
-            let gmask = state.country_good_mask[owner];
-            let mut basket_w = [[0.0f32; 8]; BASKET_COUNT];
+            let mut state_ctax_rev = 0.0f32;
             for bk in 0..BASKET_COUNT {
+                let bk_val = stratum_val[0] * BASKET_STRATUM_SHARE[bk][0]
+                    + stratum_val[1] * BASKET_STRATUM_SHARE[bk][1]
+                    + stratum_val[2] * BASKET_STRATUM_SHARE[bk][2];
+                if bk_val <= 0.0 {
+                    continue;
+                }
                 let members = BASKET_MEMBERS[bk];
+                let mut local_avails = [0.0f32; 8];
                 let mut avail_sum = 0.0f32;
-                for m in members {
+                for (idx, m) in members.iter().enumerate() {
                     let g = m.good_id as usize;
                     if (gmask & (1u64 << g)) != 0 {
-                        avail_sum += sc.state_supply[s * GOOD_COUNT + g]
-                            + 0.05 * state.mkt_supply[SimState::mkt_idx(owner, g)];
+                        let la = sc.state_supply[s_g_off + g] + 0.05 * state.mkt_supply[o_g_off + g];
+                        local_avails[idx] = la;
+                        avail_sum += la;
                     }
                 }
+                let inv_avail_sum = if avail_sum > 0.01 { 1.0 / avail_sum } else { 0.0 };
+                let default_share = 1.0 / (members.len().max(1) as f32);
+
+                let mut weights = [0.0f32; 8];
                 let mut wsum = 0.0f32;
                 for (idx, m) in members.iter().enumerate() {
                     let g = m.good_id as usize;
                     if (gmask & (1u64 << g)) == 0 {
                         continue;
                     }
-                    let mi_r = SimState::mkt_idx(root, g);
-                    let mi_o = SimState::mkt_idx(owner, g);
-                    let prev_p = state.mkt_prev_price[mi_r].max(1.0);
-                    let ctax = state.mkt_consumption_tax[mi_o].clamp(0.0, 0.40);
-                    let price_ratio = ((prev_p * (1.0 + ctax)) / GOODS[g].base_price).clamp(0.4, 2.5);
-                    let local_avail = sc.state_supply[s * GOOD_COUNT + g]
-                        + 0.05 * state.mkt_supply[mi_o];
-                    let avail_share = if avail_sum > 0.01 {
-                        (local_avail / avail_sum).clamp(0.0, 1.0)
+                    let prev_p = state.mkt_prev_price[r_g_off + g].max(1.0);
+                    let eff_p = if has_ctax {
+                        prev_p * (1.0 + state.mkt_consumption_tax[o_g_off + g].clamp(0.0, 0.40))
                     } else {
-                        1.0 / (members.len().max(1) as f32)
+                        prev_p
+                    };
+                    let price_ratio = (eff_p * GOOD_INV_BASE_PRICE[g]).clamp(0.4, 2.5);
+                    let avail_share = if inv_avail_sum > 0.0 {
+                        (local_avails[idx] * inv_avail_sum).clamp(0.0, 1.0)
+                    } else {
+                        default_share
                     };
                     let w = m.weight * (0.35 + 0.65 * avail_share) / price_ratio;
-                    basket_w[bk][idx] = w;
+                    weights[idx] = w;
                     wsum += w;
                 }
                 if wsum > 0.0001 {
-                    let inv = 1.0 / wsum;
-                    for idx in 0..members.len() {
-                        basket_w[bk][idx] *= inv;
-                    }
-                }
-            }
-
-            let mut state_ctax_rev = 0.0f32;
-            for p in 0..PROFESSION_COUNT {
-                let pi = SimState::pop_idx(s, p);
-                let count = state.pop_count[pi].max(0.0);
-                if count <= 0.1 {
-                    continue;
-                }
-                let stratum = PROFESSIONS[p].stratum as usize;
-                let stratum_spend = match stratum {
-                    0 => 0.55,
-                    1 => 1.35,
-                    _ => 3.40,
-                };
-                let sol_mult = (0.5 + 0.5 * (state.pop_sol[pi] / 10.0)).clamp(0.4, 2.5);
-                let total_val = (count / 1000.0) * stratum_spend * sol_mult;
-                for bk in 0..BASKET_COUNT {
-                    let bk_share = BASKET_STRATUM_SHARE[bk][stratum];
-                    if bk_share <= 0.0 {
-                        continue;
-                    }
-                    let bk_val = total_val * bk_share;
-                    let members = BASKET_MEMBERS[bk];
+                    let bk_scale = bk_val / wsum;
                     for (idx, m) in members.iter().enumerate() {
-                        let w = basket_w[bk][idx];
+                        let w = weights[idx];
                         if w <= 0.0 {
                             continue;
                         }
                         let g = m.good_id as usize;
-                        let units = bk_val * w * (20.0 / GOODS[g].base_price);
-                        sc.state_demand[s * GOOD_COUNT + g] += units;
-                        let mi_o = SimState::mkt_idx(owner, g);
+                        let units = bk_scale * w * GOOD_TWENTY_OVER_BASE[g];
+                        sc.state_demand[s_g_off + g] += units;
+                        let mi_o = o_g_off + g;
                         state.mkt_demand[mi_o] += units;
-                        sc.country_union_demand[root * GOOD_COUNT + g] += units;
-                        let ctax = state.mkt_consumption_tax[mi_o].clamp(0.0, 0.40);
-                        if ctax > 0.0 {
-                            let prev_p = state.mkt_prev_price[SimState::mkt_idx(root, g)].max(1.0);
-                            state_ctax_rev += units * prev_p * ctax * FISCAL_SCALE;
+                        if has_ctax {
+                            let ctax = state.mkt_consumption_tax[mi_o].clamp(0.0, 0.40);
+                            if ctax > 0.0 {
+                                let prev_p = state.mkt_prev_price[r_g_off + g].max(1.0);
+                                state_ctax_rev += units * prev_p * ctax * FISCAL_SCALE;
+                            }
                         }
                     }
                 }
             }
-            state.country_consumption_income[owner] += state_ctax_rev;
+            if has_ctax {
+                state.country_consumption_income[owner] += state_ctax_rev;
+            }
         }
 
-        // ---- Pass 3: Warehouses Buffer Price Shocks (Union-wide) ----
+        // ---- Pass 3: Fold national flows into Union totals + Warehouse Buffering ----
         for c in 0..nc {
             let root = sc.country_root[c];
             sc.country_union_cap[root] += sc.country_storage_cap[c];
+            let c_off = c * GOOD_COUNT;
+            let r_off = root * GOOD_COUNT;
             for g in 0..GOOD_COUNT {
-                sc.country_union_stock[root * GOOD_COUNT + g] +=
-                    state.mkt_stockpile[SimState::mkt_idx(c, g)].max(0.0);
+                sc.country_union_supply[r_off + g] += state.mkt_supply[c_off + g];
+                sc.country_union_demand[r_off + g] += state.mkt_demand[c_off + g];
+                sc.country_union_stock[r_off + g] += state.mkt_stockpile[c_off + g].max(0.0);
             }
         }
 
@@ -750,12 +814,13 @@ pub fn tick_economy_week(state: &mut SimState) {
                 continue;
             }
             let cap = sc.country_union_cap[r].max(60.0);
+            let r_off = r * GOOD_COUNT;
             for g in 0..GOOD_COUNT {
+                let gi = r_off + g;
                 if !GOODS[g].storable {
-                    state.mkt_stockpile[SimState::mkt_idx(r, g)] = 0.0;
+                    state.mkt_stockpile[gi] = 0.0;
                     continue;
                 }
-                let gi = r * GOOD_COUNT + g;
                 let supply = sc.country_union_supply[gi];
                 let demand = sc.country_union_demand[gi];
                 let mut stock = sc.country_union_stock[gi].clamp(0.0, cap);
@@ -782,11 +847,13 @@ pub fn tick_economy_week(state: &mut SimState) {
             } else {
                 1.0
             };
+            let c_off = c * GOOD_COUNT;
+            let r_off = root * GOOD_COUNT;
             for g in 0..GOOD_COUNT {
-                let gi = root * GOOD_COUNT + g;
+                let gi = r_off + g;
                 let buy = sc.country_union_demand[gi];
                 let sell = sc.country_union_supply[gi];
-                let mi = SimState::mkt_idx(c, g);
+                let mi = c_off + g;
                 let price = if buy < 0.01 && sell < 0.01 {
                     GOODS[g].base_price
                 } else {
@@ -804,81 +871,88 @@ pub fn tick_economy_week(state: &mut SimState) {
         }
 
         // ---- Pass 5: Local State Price Blending via market_access ----
-        for s in 0..ns {
-            let owner_i32 = state.state_owner[s];
-            if owner_i32 < 0 || owner_i32 as usize >= nc {
-                continue;
-            }
-            let owner = owner_i32 as usize;
-            let access = state.state_market_access[s].clamp(0.05, 1.0);
-            for g in 0..GOOD_COUNT {
-                let ls = sc.state_supply[s * GOOD_COUNT + g];
-                let ld = sc.state_demand[s * GOOD_COUNT + g];
-                let nat_p = state.mkt_price[SimState::mkt_idx(owner, g)];
-                let blended = if ls < 0.01 && ld < 0.01 {
-                    nat_p
-                } else {
-                    let local_eq = v3_price(ld, ls, g);
-                    clamp_price(access * nat_p + (1.0 - access) * local_eq, g)
-                };
-                sc.state_local_price[s * GOOD_COUNT + g] = blended;
+        {
+            let EconScratch {
+                ref state_supply,
+                ref state_demand,
+                ref mut state_local_price,
+                ..
+            } = *sc;
+            for s in 0..ns {
+                let owner_i32 = state.state_owner[s];
+                if owner_i32 < 0 || owner_i32 as usize >= nc {
+                    continue;
+                }
+                let owner = owner_i32 as usize;
+                let access = state.state_market_access[s].clamp(0.05, 1.0);
+                let one_minus_access = 1.0 - access;
+                let s_off = s * GOOD_COUNT;
+                let o_off = owner * GOOD_COUNT;
+                let sup = &state_supply[s_off..s_off + GOOD_COUNT];
+                let dem = &state_demand[s_off..s_off + GOOD_COUNT];
+                let nat = &state.mkt_price[o_off..o_off + GOOD_COUNT];
+                let loc = &mut state_local_price[s_off..s_off + GOOD_COUNT];
+                for g in 0..GOOD_COUNT {
+                    let ls = sup[g];
+                    let ld = dem[g];
+                    let nat_p = nat[g];
+                    loc[g] = if ls < 0.01 && ld < 0.01 {
+                        nat_p
+                    } else {
+                        let local_eq = v3_price(ld, ls, g);
+                        clamp_price(access * nat_p + one_minus_access * local_eq, g)
+                    };
+                }
             }
         }
 
-        // ---- Pass 6: Profits, Wages, Dividends (by Economic System Law), & GDP ----
+        // ---- Pass 6: Profits, Wages, Dividends (active buildings only!), & GDP ----
+        let mut active_start = 0usize;
         for s in 0..ns {
+            let active_end = sc.state_active_end[s];
             let owner_i32 = state.state_owner[s];
             if owner_i32 < 0 || owner_i32 as usize >= nc {
+                active_start = active_end;
                 continue;
             }
             let owner = owner_i32 as usize;
-            let laws = country_laws_arr(state, owner);
-            let law_fx = aggregate_law_effects(&laws);
-            let econ_law = laws[2]; // EconomicSystem 0..=4
+            let law_fx = sc.country_law_fx[owner];
+            let econ_law = state.country_laws[SimState::law_idx(owner, 2)];
+            let tax_law = state.country_laws[SimState::law_idx(owner, 4)];
             let access = state.state_market_access[s].clamp(0.05, 1.0);
             let dev_mult = (1.0 - 0.55 * state.state_devastation[s].clamp(0.0, 1.0)).max(0.25);
-            let lit = state.state_avg_lit[s].clamp(0.02, 1.0);
-            let tech = state.country_tech_level[owner];
-            let urban_lvl = state.bld_level[SimState::bld_idx(s, BLD_URBAN_MARKET)].max(0.0);
-            let eos_cap = (0.15 + 0.03 * urban_lvl + 0.05 * tech as f32).min(0.50);
+            let access_mult = 0.65 + 0.35 * access;
+            let service_base = dev_mult * access_mult * 0.55;
+            let gmask = state.country_good_mask[owner];
 
-            // Private dividend reinvestment rate & cooperative worker share by Economic System law.
             let (reinvest_frac, coop_worker_share) = match econ_law {
-                0 => (0.15f32, 0.00f32), // Traditionalism
-                1 => (0.25, 0.00),       // Mercantilism
-                2 => (0.32, 0.00),       // Interventionism
-                3 => (0.45, 0.00),       // Laissez-Faire
-                _ => (0.15, 0.10),       // State-Directed / Cooperative
+                0 => (0.15f32, 0.00f32),
+                1 => (0.25, 0.00),
+                2 => (0.32, 0.00),
+                3 => (0.45, 0.00),
+                _ => (0.15, 0.10),
             };
-
             let pool_mult = (1.0 + law_fx.investment_pool_rate).clamp(0.05, 1.8);
+            let pop_keep = 1.0 - reinvest_frac;
 
-            for b in 0..BUILDING_COUNT {
-                let bi = SimState::bld_idx(s, b);
-                let raw_level = state.bld_level[bi];
-                if raw_level <= 0.001 {
-                    continue;
-                }
+            let b_base = s * BUILDING_COUNT;
+            let s_g_off = s * GOOD_COUNT;
+            let o_g_off = owner * GOOD_COUNT;
+            let sp_base = s * PROFESSION_COUNT;
+            let mut gdp_acc = 0.0f32;
+
+            for a_idx in active_start..active_end {
+                let ab = sc.active_blds[a_idx];
+                let b = ab.bld_id as usize;
+                let bi = b_base + b;
                 let def = &BUILDINGS[b];
-                let eff_level = if def.resource_cap_idx < 6 {
-                    raw_level.min(state.state_res_caps[s * 6 + def.resource_cap_idx as usize].max(0.0))
-                } else {
-                    raw_level
-                };
-                if eff_level <= 0.001 {
-                    continue;
-                }
-                let occ = state.bld_occupancy[bi].clamp(0.10, 1.0);
-                let pm_idx = resolve_pm_idx(b, state.bld_pm[bi], tech);
-                let pm = &def.pms[pm_idx];
+                let pm = &def.pms[ab.pm_idx as usize];
+                let eff_level = ab.eff_level;
+                let occ = ab.occ;
+                let throughput = ab.throughput_p6;
 
-                let eos_mult = 1.0 + ((eff_level - 1.0).max(0.0) * 0.02).min(eos_cap);
-                let access_mult = 0.65 + 0.35 * access;
-                let era_lit_mult = 1.0 + 0.12 * lit * pm_idx as f32;
-                let throughput = eff_level * occ * eos_mult * dev_mult * access_mult * era_lit_mult;
-
-                let gmask = state.country_good_mask[owner];
                 let fam = EXTRACTION_FAMILY[b];
+                let fam_inv = ab.fam_inv_wsum;
                 let mut revenue = 0.0f32;
                 for out in pm.outputs {
                     let g = out.good_id as usize;
@@ -886,32 +960,20 @@ pub fn tick_economy_week(state: &mut SimState) {
                         continue;
                     }
                     let total_amt = out.amount * throughput;
-                    if !fam.is_empty() && fam[0] as usize == g {
-                        let mut wsum = 0.0f32;
+                    if fam_inv > 0.0 && !fam.is_empty() && fam[0] as usize == g {
+                        let scale = total_amt * fam_inv;
                         for &fg in fam {
                             let fgu = fg as usize;
-                            if (gmask & (1u64 << fgu)) != 0 {
-                                wsum += state.state_good_endow[s * GOOD_COUNT + fgu].max(0.0);
+                            if (gmask & (1u64 << fgu)) == 0 {
+                                continue;
                             }
-                        }
-                        if wsum > 0.001 {
-                            for &fg in fam {
-                                let fgu = fg as usize;
-                                if (gmask & (1u64 << fgu)) == 0 {
-                                    continue;
-                                }
-                                let w = state.state_good_endow[s * GOOD_COUNT + fgu].max(0.0);
-                                if w > 0.0 {
-                                    revenue += total_amt
-                                        * (w / wsum)
-                                        * sc.state_local_price[s * GOOD_COUNT + fgu];
-                                }
+                            let w = state.state_good_endow[s_g_off + fgu].max(0.0);
+                            if w > 0.0 {
+                                revenue += w * scale * sc.state_local_price[s_g_off + fgu];
                             }
-                        } else {
-                            revenue += total_amt * sc.state_local_price[s * GOOD_COUNT + g];
                         }
                     } else {
-                        revenue += total_amt * sc.state_local_price[s * GOOD_COUNT + g];
+                        revenue += total_amt * sc.state_local_price[s_g_off + g];
                     }
                 }
                 let mut input_cost = 0.0f32;
@@ -920,93 +982,83 @@ pub fn tick_economy_week(state: &mut SimState) {
                     if (gmask & (1u64 << g)) == 0 {
                         continue;
                     }
-                    input_cost += inp.amount * throughput * sc.state_local_price[s * GOOD_COUNT + g];
+                    input_cost += inp.amount * throughput * sc.state_local_price[s_g_off + g];
                 }
 
                 let mut wage_bill = 0.0f32;
+                let lvl_occ = eff_level * occ;
                 for wf in pm.workforce {
                     let p = wf.profession_id as usize;
-                    let workers = eff_level * wf.workers * occ;
+                    let workers = lvl_occ * wf.workers;
                     let w_rate = PROFESSIONS[p].base_wage;
-                    let w_cash = workers * (w_rate / 10.0);
-                    wage_bill += w_cash;
-                    let sp = s * PROFESSION_COUNT + p;
+                    wage_bill += workers * (w_rate * 0.1);
+                    let sp = sp_base + p;
                     sc.state_prof_workers[sp] += workers;
                     sc.state_prof_wage_sum[sp] += workers * w_rate;
                 }
 
-                // Service-sector fee revenue for Logistics/Commerce/Civic buildings
-                // (their physical `pm.outputs` are empty, yet ports, banks, exchanges,
-                // trading houses, warehouses, markets, rails & universities generate real GDP).
                 let service_va = if b >= 15 {
                     let per_eff = match b {
-                        16 | 18 => 24.0,     // Ports & Rail
-                        17 | 15 => 14.0,     // Canals & Roads
-                        21 | 22 => 36.0,     // Banks/Exchanges & Trading Houses
-                        19 | 20 => 22.0,     // Urban Markets & Warehouses
-                        24 => 18.0,          // Universities
-                        23 | 26 => 14.0,     // Admin & Press/Hospital
-                        _ => 6.0,            // Barracks
+                        16 | 18 => 24.0,
+                        17 | 15 => 14.0,
+                        21 | 22 => 36.0,
+                        19 | 20 => 22.0,
+                        24 => 18.0,
+                        23 | 26 => 14.0,
+                        _ => 6.0,
                     };
-                    eff_level * occ * pm.effect_value * per_eff * dev_mult * access_mult * 0.55
+                    lvl_occ * pm.effect_value * per_eff * service_base
                 } else {
                     0.0
                 };
-                if b >= 19 && b <= 22 {
+                if (19..=22).contains(&b) {
                     revenue += service_va;
                 }
 
-                let upkeep = eff_level * occ * def.base_upkeep;
+                let upkeep = lvl_occ * def.base_upkeep;
                 let profit = revenue - input_cost - wage_bill - upkeep;
                 state.bld_profit[bi] = if profit.is_finite() { profit } else { 0.0 };
 
-                // Value added accrues to local GDP (goods value-added + service value-added).
-                let goods_va = if b < 15 {
+                gdp_acc += if b < 15 {
                     (revenue - input_cost).max(0.0)
                 } else {
                     service_va
                 };
-                sc.state_gdp_acc[s] += goods_va;
 
                 if profit < 0.0 && state.bld_subsidy[bi] != 0 {
                     state.country_treasury[owner] += profit * FISCAL_SCALE;
                 } else if profit > 0.0 {
-                    // Victoria 3 causal dividend routing by building ownership shares
                     let sh_arist = state.bld_own_aristocracy[bi].clamp(0.0, 1.0);
                     let sh_merch = state.bld_own_merchants[bi].clamp(0.0, 1.0);
                     let sh_cap = state.bld_own_capitalists[bi].clamp(0.0, 1.0);
                     let sh_state = state.bld_own_state[bi].clamp(0.0, 1.0);
                     let sh_foreign = state.bld_own_foreign[bi].clamp(0.0, 1.0);
 
-                    let sp_base = s * PROFESSION_COUNT;
-                    let pop_keep = 1.0 - reinvest_frac;
                     let priv_total = sh_arist + sh_merch + sh_cap;
-
-                    // 1. Domestic private owners -> pop wealth (feeds IG clout) + Investment Pool
                     if priv_total > 0.0 {
-                        sc.state_prof_dividends[sp_base + 0] += profit * sh_arist * pop_keep;
-                        sc.state_prof_dividends[sp_base + 1] += profit * sh_cap * pop_keep;
-                        sc.state_prof_dividends[sp_base + 2] += profit * sh_merch * pop_keep;
+                        let pk = profit * pop_keep;
+                        sc.state_prof_dividends[sp_base + 0] += pk * sh_arist;
+                        sc.state_prof_dividends[sp_base + 1] += pk * sh_cap;
+                        sc.state_prof_dividends[sp_base + 2] += pk * sh_merch;
                         state.country_investment_pool[owner] +=
                             profit * priv_total * reinvest_frac * pool_mult * FISCAL_SCALE;
                     }
 
-                    // 2. State-owned enterprise share -> Sovereign Treasury (+ cooperative worker bonus)
                     if sh_state > 0.0 {
                         let st_worker = sh_state * coop_worker_share;
                         let st_pool = sh_state * 0.15;
                         let st_treas = (sh_state - st_worker - st_pool).max(0.0);
                         if st_worker > 0.0 {
-                            sc.state_prof_dividends[sp_base + 9] += profit * st_worker * 0.4;
-                            sc.state_prof_dividends[sp_base + 10] += profit * st_worker * 0.3;
-                            sc.state_prof_dividends[sp_base + 11] += profit * st_worker * 0.3;
+                            let pw = profit * st_worker;
+                            sc.state_prof_dividends[sp_base + 9] += pw * 0.4;
+                            sc.state_prof_dividends[sp_base + 10] += pw * 0.3;
+                            sc.state_prof_dividends[sp_base + 11] += pw * 0.3;
                         }
                         state.country_treasury[owner] += profit * st_treas * FISCAL_SCALE;
                         state.country_investment_pool[owner] +=
                             profit * st_pool * pool_mult * FISCAL_SCALE;
                     }
 
-                    // 3. Foreign state investment share -> Cross-border dividend repatriation!
                     if sh_foreign > 0.0 {
                         let fc = state.bld_foreign_country[bi] as usize;
                         if fc < nc {
@@ -1014,19 +1066,23 @@ pub fn tick_economy_week(state: &mut SimState) {
                             state.country_investment_pool[fc] +=
                                 profit * sh_foreign * 0.35 * FISCAL_SCALE;
                         } else {
-                            // Fallback to host treasury if foreign owner slot is cleared
                             state.country_treasury[owner] += profit * sh_foreign * FISCAL_SCALE;
                         }
                     }
                 }
             }
+            active_start = active_end;
 
-            // Subsistence GDP baseline ensures no state ever divides by zero.
             let subsistence = state.state_pop_total[s].max(0.0) * 0.0005;
-            state.state_gdp[s] = (sc.state_gdp_acc[s] + subsistence).max(1.0);
+            let mon_gdp_mult = if state.has_any_monument {
+                1.0 + state.state_monuments[s].state_gdp_pct
+            } else {
+                1.0
+            };
+            state.state_gdp[s] = (gdp_acc * mon_gdp_mult + subsistence).max(1.0);
 
             // Consumer price index across the 6 Need Baskets (including consumption tax surcharge).
-            let gmask_cpi = state.country_good_mask[owner];
+            let has_ctax = sc.country_has_ctax[owner] != 0;
             let mut cpi_sum = [0.0f32; 3];
             for bk in 0..BASKET_COUNT {
                 let members = BASKET_MEMBERS[bk];
@@ -1034,61 +1090,79 @@ pub fn tick_economy_week(state: &mut SimState) {
                 let mut r_tot = 0.0f32;
                 for m in members {
                     let g = m.good_id as usize;
-                    if (gmask_cpi & (1u64 << g)) == 0 {
+                    if (gmask & (1u64 << g)) == 0 {
                         continue;
                     }
-                    let ctax = state.mkt_consumption_tax[SimState::mkt_idx(owner, g)].clamp(0.0, 0.40);
-                    let ratio = (sc.state_local_price[s * GOOD_COUNT + g] * (1.0 + ctax))
-                        / GOODS[g].base_price;
+                    let loc_p = sc.state_local_price[s_g_off + g];
+                    let eff_p = if has_ctax {
+                        loc_p * (1.0 + state.mkt_consumption_tax[o_g_off + g].clamp(0.0, 0.40))
+                    } else {
+                        loc_p
+                    };
+                    let ratio = eff_p * GOOD_INV_BASE_PRICE[g];
                     w_tot += m.weight;
                     r_tot += m.weight * ratio;
                 }
                 let bk_ratio = if w_tot > 0.0001 { r_tot / w_tot } else { 1.0 };
-                for st_idx in 0..3 {
-                    cpi_sum[st_idx] += BASKET_STRATUM_SHARE[bk][st_idx] * bk_ratio;
-                }
+                cpi_sum[0] += BASKET_STRATUM_SHARE[bk][0] * bk_ratio;
+                cpi_sum[1] += BASKET_STRATUM_SHARE[bk][1] * bk_ratio;
+                cpi_sum[2] += BASKET_STRATUM_SHARE[bk][2] * bk_ratio;
             }
 
             let tax_rate = state.country_tax_rate[owner].clamp(0.0, 0.70);
-            let tax_law = laws[4];
-            let health_sol_bonus = state.bld_level[SimState::bld_idx(s, BLD_PRESS_HOSPITAL)].max(0.0) * 0.35
+            let health_sol_bonus = state.bld_level[b_base + BLD_PRESS_HOSPITAL].max(0.0) * 0.35
                 + law_fx.welfare_cost * 12.0;
 
+            let disp_over_cpi: [f32; 3] = [
+                {
+                    let inc = match tax_law {
+                        0 => 0.78,
+                        1 => 0.58,
+                        4 => 0.22,
+                        _ => 0.52,
+                    };
+                    (1.0 - tax_rate * inc).clamp(0.35, 1.0) / cpi_sum[0].clamp(0.45, 2.2)
+                },
+                {
+                    let inc = match tax_law {
+                        0 => 0.48,
+                        1 => 0.45,
+                        4 => 0.42,
+                        _ => 0.52,
+                    };
+                    (1.0 - tax_rate * inc).clamp(0.35, 1.0) / cpi_sum[1].clamp(0.45, 2.2)
+                },
+                {
+                    let inc = match tax_law {
+                        0 => 0.22,
+                        1 => 0.35,
+                        4 => 0.72,
+                        _ => 0.52,
+                    };
+                    (1.0 - tax_rate * inc).clamp(0.35, 1.0) / cpi_sum[2].clamp(0.45, 2.2)
+                },
+            ];
+
             for p in 0..PROFESSION_COUNT {
-                let pi = SimState::pop_idx(s, p);
-                let sp = s * PROFESSION_COUNT + p;
-                let workers = sc.state_prof_workers[sp];
+                let pi = sp_base + p;
+                let workers = sc.state_prof_workers[pi];
                 let avg_wage = if workers > 1.0 {
-                    sc.state_prof_wage_sum[sp] / workers
+                    sc.state_prof_wage_sum[pi] / workers
                 } else {
                     PROFESSIONS[p].base_wage * 0.65
                 };
-                state.pop_wage[pi] =
-                    (0.75 * state.pop_wage[pi] + 0.25 * avg_wage).clamp(0.25, 25.0);
+                let new_wage = (0.75 * state.pop_wage[pi] + 0.25 * avg_wage).clamp(0.25, 25.0);
+                state.pop_wage[pi] = new_wage;
 
-                let count = state.pop_count[pi].max(1.0);
-                let div_per_1k = sc.state_prof_dividends[sp] / (count / 1000.0).max(1.0);
+                let count_k = (state.pop_count[pi] * 0.001).max(1.0);
+                let div_per_1k = sc.state_prof_dividends[pi] / count_k;
                 let wealth = (state.pop_wealth[pi] * 0.96 + (avg_wage * 0.2 + div_per_1k * 0.05))
                     .clamp(0.5, 200.0);
                 state.pop_wealth[pi] = wealth;
 
                 let st_idx = PROFESSIONS[p].stratum as usize;
-                let incidence = match (tax_law, st_idx) {
-                    (0, 0) => 0.78, // Poll/consumption regressive on lower strata
-                    (0, 1) => 0.48,
-                    (0, _) => 0.22,
-                    (1, 0) => 0.58,
-                    (1, 1) => 0.45,
-                    (1, _) => 0.35,
-                    (4, 0) => 0.22, // Progressive lighter on lower strata
-                    (4, 1) => 0.42,
-                    (4, _) => 0.72,
-                    _ => 0.52,
-                };
-                let disposable = (1.0 - tax_rate * incidence).clamp(0.35, 1.0);
-                let cpi = cpi_sum[st_idx].clamp(0.45, 2.2);
                 let target_sol =
-                    (((state.pop_wage[pi] * 3.8 + wealth * 0.08) * disposable) / cpi + health_sol_bonus)
+                    ((new_wage * 3.8 + wealth * 0.08) * disp_over_cpi[st_idx] + health_sol_bonus)
                         .clamp(1.5, 28.0);
                 state.pop_sol[pi] = (0.85 * state.pop_sol[pi] + 0.15 * target_sol).clamp(1.0, 28.0);
             }
@@ -1506,20 +1580,26 @@ pub fn tick_construction_week(state: &mut SimState) {
         return;
     }
 
-    // Recompute national construction point capacity from physical industrial & logistics base.
+    // Recompute national construction point capacity in a SINGLE O(ns + nc) pass.
     for c in 0..nc {
-        let mut pts = 6.0 + state.country_tech_level[c] as f32 * 2.5;
-        for s in 0..ns {
-            if state.state_owner[s] != c as i32 {
-                continue;
-            }
-            pts += state.bld_level[SimState::bld_idx(s, BLD_ROAD_DEPOT)] * 1.2;
-            pts += state.bld_level[SimState::bld_idx(s, BLD_URBAN_MARKET)] * 0.8;
-            pts += state.bld_level[SimState::bld_idx(s, BLD_TOOL_WORKS)] * 1.0;
-            pts += state.bld_level[SimState::bld_idx(s, BLD_STEEL_FOUNDRY)] * 1.4;
+        state.country_construction_pts[c] = 6.0 + state.country_tech_level[c] as f32 * 2.5;
+    }
+    for s in 0..ns {
+        let owner = state.state_owner[s];
+        if owner < 0 || owner as usize >= nc {
+            continue;
         }
+        let c = owner as usize;
+        let b_base = s * BUILDING_COUNT;
+        state.country_construction_pts[c] +=
+            state.bld_level[b_base + BLD_ROAD_DEPOT] * 1.2
+                + state.bld_level[b_base + BLD_URBAN_MARKET] * 0.8
+                + state.bld_level[b_base + BLD_TOOL_WORKS] * 1.0
+                + state.bld_level[b_base + BLD_STEEL_FOUNDRY] * 1.4;
+    }
+    for c in 0..nc {
         let scale = 0.6 + 0.4 * state.country_infra_scale[c].clamp(0.4, 1.8);
-        state.country_construction_pts[c] = (pts * scale).clamp(2.0, 600.0);
+        state.country_construction_pts[c] = (state.country_construction_pts[c] * scale).clamp(2.0, 600.0);
     }
 
     if state.construction_queue.is_empty() {
@@ -1651,66 +1731,82 @@ pub fn tick_pops_month(state: &mut SimState) {
         return;
     }
 
-    for s in 0..ns {
-        let owner_i32 = state.state_owner[s];
-        if owner_i32 < 0 || owner_i32 as usize >= nc {
-            continue;
+    SCRATCH.with(|cell| {
+        let mut sc = cell.borrow_mut();
+        if sc.country_law_fx.len() != nc {
+            let zero_fx = aggregate_law_effects(&[0u8; LAW_CATEGORY_COUNT]);
+            sc.country_law_fx.resize(nc, zero_fx);
         }
-        let owner = owner_i32 as usize;
-        let laws = country_laws_arr(state, owner);
-        let law_fx = aggregate_law_effects(&laws);
-        let mobility = (1.0 + law_fx.mobility_mod).clamp(0.25, 1.8);
+        for c in 0..nc {
+            let laws = country_laws_arr(state, c);
+            sc.country_law_fx[c] = aggregate_law_effects(&laws);
+        }
 
-        let health_lvl = state.bld_level[SimState::bld_idx(s, BLD_PRESS_HOSPITAL)].max(0.0);
-        let univ_lvl = state.bld_level[SimState::bld_idx(s, BLD_UNIVERSITY)].max(0.0);
-        let dev = state.state_devastation[s].clamp(0.0, 1.0);
-        let inflation = state.country_inflation[owner].clamp(-0.05, 0.30);
+        for s in 0..ns {
+            let owner_i32 = state.state_owner[s];
+            if owner_i32 < 0 || owner_i32 as usize >= nc {
+                continue;
+            }
+            let owner = owner_i32 as usize;
+            let law_fx = sc.country_law_fx[owner];
+            let mobility = (1.0 + law_fx.mobility_mod).clamp(0.25, 1.8);
 
-        let lit_target_boost = (law_fx.literacy_mod + 0.03 * univ_lvl + 0.02 * health_lvl).clamp(-0.15, 0.35);
+            let b_base = s * BUILDING_COUNT;
+            let health_lvl = state.bld_level[b_base + BLD_PRESS_HOSPITAL].max(0.0);
+            let univ_lvl = state.bld_level[b_base + BLD_UNIVERSITY].max(0.0);
+            let dev = state.state_devastation[s].clamp(0.0, 1.0);
+            let inflation = state.country_inflation[owner].clamp(-0.05, 0.30);
 
-        for p in 0..PROFESSION_COUNT {
-            let pi = SimState::pop_idx(s, p);
-            let sol = state.pop_sol[pi];
-            let growth = if sol >= 6.0 {
-                0.0004 + (sol - 6.0).min(12.0) * 0.00012 + health_lvl * 0.00015 - dev * 0.004
+            let mon_lit = if state.has_any_monument {
+                state.state_monuments[s].literacy_gain
             } else {
-                -0.0018 * (6.0 - sol).min(5.0) / 5.0 - dev * 0.005
+                0.0
             };
-            state.pop_count[pi] = (state.pop_count[pi] * (1.0 + growth)).max(0.0);
-
-            let lit_target = (PROFESSIONS[p].literacy_drift + lit_target_boost).clamp(0.02, 0.99);
+            let lit_target_boost =
+                (law_fx.literacy_mod + 0.03 * univ_lvl + 0.02 * health_lvl + mon_lit).clamp(-0.15, 0.42);
             let lit_rate = 0.012 + 0.004 * univ_lvl + 0.003 * health_lvl;
-            state.pop_literacy[pi] = (state.pop_literacy[pi] + (lit_target - state.pop_literacy[pi]) * lit_rate)
-                .clamp(0.02, 0.99);
+            let unrest_const =
+                0.30 + 0.45 * dev + 0.90 * inflation.max(0.0) - 0.02 * health_lvl - 0.60 * law_fx.welfare_cost;
 
-            let unrest_target = (0.30 - 0.028 * sol
-                + 0.45 * dev
-                + 0.90 * inflation.max(0.0)
-                - 0.02 * health_lvl
-                - 0.60 * law_fx.welfare_cost)
-                .clamp(0.01, 0.95);
-            state.pop_unrest[pi] =
-                (0.88 * state.pop_unrest[pi] + 0.12 * unrest_target).clamp(0.0, 1.0);
+            let p_base = s * PROFESSION_COUNT;
+            for p in 0..PROFESSION_COUNT {
+                let pi = p_base + p;
+                let sol = state.pop_sol[pi];
+                let growth = if sol >= 6.0 {
+                    0.0004 + (sol - 6.0).min(12.0) * 0.00012 + health_lvl * 0.00015 - dev * 0.004
+                } else {
+                    -0.0018 * (6.0 - sol).min(5.0) * 0.2 - dev * 0.005
+                };
+                state.pop_count[pi] = (state.pop_count[pi] * (1.0 + growth)).max(0.0);
+
+                let lit_target = (PROFESSIONS[p].literacy_drift + lit_target_boost).clamp(0.02, 0.99);
+                state.pop_literacy[pi] =
+                    (state.pop_literacy[pi] + (lit_target - state.pop_literacy[pi]) * lit_rate)
+                        .clamp(0.02, 0.99);
+
+                let unrest_target = (unrest_const - 0.028 * sol).clamp(0.01, 0.95);
+                state.pop_unrest[pi] =
+                    (0.88 * state.pop_unrest[pi] + 0.12 * unrest_target).clamp(0.0, 1.0);
+            }
+
+            let flow_frac = 0.0015 * mobility * state.state_avg_lit[s].clamp(0.05, 1.0);
+            let peasants_i = p_base + 10;
+            let laborers_i = p_base + 11;
+            let machinists_i = p_base + 9;
+            let clerks_i = p_base + 8;
+            let artisans_i = p_base + 7;
+
+            let shift_lab = state.pop_count[laborers_i] * flow_frac;
+            state.pop_count[laborers_i] -= shift_lab;
+            state.pop_count[machinists_i] += shift_lab * 0.6;
+            state.pop_count[clerks_i] += shift_lab * 0.4;
+
+            let shift_peas = state.pop_count[peasants_i] * (flow_frac * 0.5);
+            state.pop_count[peasants_i] -= shift_peas;
+            state.pop_count[artisans_i] += shift_peas * 0.5;
+            state.pop_count[laborers_i] += shift_peas * 0.5;
         }
-
-        // Gentle occupational mobility from lower strata into Clerks/Machinists/Artisans.
-        let flow_frac = 0.0015 * mobility * state.state_avg_lit[s].clamp(0.05, 1.0);
-        let peasants_i = SimState::pop_idx(s, 10);
-        let laborers_i = SimState::pop_idx(s, 11);
-        let machinists_i = SimState::pop_idx(s, 9);
-        let clerks_i = SimState::pop_idx(s, 8);
-        let artisans_i = SimState::pop_idx(s, 7);
-
-        let shift_lab = state.pop_count[laborers_i] * flow_frac;
-        state.pop_count[laborers_i] -= shift_lab;
-        state.pop_count[machinists_i] += shift_lab * 0.6;
-        state.pop_count[clerks_i] += shift_lab * 0.4;
-
-        let shift_peas = state.pop_count[peasants_i] * (flow_frac * 0.5);
-        state.pop_count[peasants_i] -= shift_peas;
-        state.pop_count[artisans_i] += shift_peas * 0.5;
-        state.pop_count[laborers_i] += shift_peas * 0.5;
-    }
+    });
 
     recompute_aggregates(state);
     logistics::mark_dirty(state);

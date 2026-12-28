@@ -35,6 +35,8 @@ interface BakedRiver {
   maxLat: number;
   /** Center unit vector for fast whole-river back-hemisphere early reject */
   midVec: [number, number, number];
+  /** Precomputed fixed geographic label anchor vertex indices (smooth bends -> ZERO jumping on pan!) */
+  labelAnchorIndices: readonly number[];
 }
 
 interface BraidSpec {
@@ -1256,6 +1258,7 @@ function bakeSmoothRiver(def: RawRiverDef, stepsPerSeg: number): BakedRiver {
       minLat: lat,
       maxLat: lat,
       midVec: v,
+      labelAnchorIndices: [],
     };
   }
 
@@ -1353,6 +1356,48 @@ function bakeSmoothRiver(def: RawRiverDef, stepsPerSeg: number): BakedRiver {
   // Begin smooth shoreline mouth fade over the final ~10% (at least 4 vertices) of sea-bound rivers
   const estuaryStartIdx =
     def.mouth === 'sea' ? Math.max(1, Math.min(count - 4, Math.floor(count * 0.88))) : count;
+
+  // Precompute FIXED geographic world-space arc-length label anchor stations ONCE at init (ZERO pan sliding/jumping!)
+  const labelAnchorIndices: number[] = [];
+  if (!def.id.includes('_delta_') && count >= 6) {
+    const mainEnd = Math.min(count - 1, estuaryStartIdx);
+    const geoCumKm = new Float64Array(mainEnd + 1);
+    for (let i = 1; i <= mainEnd; i++) {
+      const a0 = vec3[(i - 1) * 3], a1 = vec3[(i - 1) * 3 + 1], a2 = vec3[(i - 1) * 3 + 2];
+      const b0 = vec3[i * 3], b1 = vec3[i * 3 + 1], b2 = vec3[i * 3 + 2];
+      geoCumKm[i] = geoCumKm[i - 1] + Math.hypot(b0 - a0, b1 - a1, b2 - a2) * 6371;
+    }
+    const totalKm = geoCumKm[mainEnd];
+    const targets = def.tier >= 3 || totalKm >= 520 ? [0.30, 0.68] : [0.50];
+    for (let ti = 0; ti < targets.length; ti++) {
+      const targetKm = targets[ti] * totalKm;
+      const winKm = Math.max(24, totalKm * 0.06);
+      let bestIdx = Math.max(2, Math.min(mainEnd - 2, Math.round(targets[ti] * mainEnd)));
+      let bestScore = Infinity;
+      for (let i = 2; i <= mainEnd - 2; i++) {
+        const dKm = Math.abs(geoCumKm[i] - targetKm);
+        if (dKm > winKm) continue;
+        // Prefer lowest local curvature (smooth river bend away from sharp hairpins)
+        const cosL = Math.max(0.25, Math.cos(lonLat[i * 2 + 1] * DEG2RAD));
+        const dx0 = (lonLat[i * 2] - lonLat[(i - 2) * 2]) * cosL;
+        const dy0 = lonLat[i * 2 + 1] - lonLat[(i - 2) * 2 + 1];
+        const dx1 = (lonLat[(i + 2) * 2] - lonLat[i * 2]) * cosL;
+        const dy1 = lonLat[(i + 2) * 2 + 1] - lonLat[i * 2 + 1];
+        const l0 = Math.hypot(dx0, dy0) || 1;
+        const l1 = Math.hypot(dx1, dy1) || 1;
+        const bend = 1 - (dx0 * dx1 + dy0 * dy1) / (l0 * l1);
+        const score = bend * 3.0 + (dKm / winKm) * 0.35;
+        if (score < bestScore) {
+          bestScore = score;
+          bestIdx = i;
+        }
+      }
+      if (labelAnchorIndices.length === 0 || Math.abs(bestIdx - labelAnchorIndices[0]) >= 5) {
+        labelAnchorIndices.push(bestIdx);
+      }
+    }
+  }
+
   return {
     id: def.id,
     tier: def.tier,
@@ -1367,6 +1412,7 @@ function bakeSmoothRiver(def: RawRiverDef, stepsPerSeg: number): BakedRiver {
     minLat,
     maxLat,
     midVec: [sx / mLen, sy / mLen, sz / mLen],
+    labelAnchorIndices,
   };
 }
 
@@ -2292,16 +2338,16 @@ export class RiverRenderer {
         }
       }
 
-      // Curved cartographic river name written character-by-character directly along the river polyline
-      if (!lensActive && !skipLabels && !rv.id.includes('_delta_')) {
+      // Curved cartographic river name pinned strictly to FIXED geographic anchor stations (ZERO jumping on pan!)
+      if (!lensActive && !skipLabels && rv.labelAnchorIndices.length > 0) {
         if (!isTier2 && zoomRatio >= 2.1) {
           const lblAlpha = clamp01((zoomRatio - 2.1) / 1.1) * 0.88;
           const fontSize = Math.max(10, Math.min(13.5, 9.4 + zoomRatio * 0.42));
-          this.drawCurvedRiverLabel(ctx, rv.id, px, py, vis, mainEnd + 1, vpW, vpH, fontSize, lblAlpha);
+          this.drawCurvedRiverLabel(ctx, rv, px, py, vis, mainEnd + 1, vpW, vpH, fontSize, lblAlpha);
         } else if (isTier2 && zoomRatio >= 4.2) {
           const lblAlpha = clamp01((zoomRatio - 4.2) / 1.4) * 0.84;
           const fontSize = Math.max(9.5, Math.min(11.5, 8.4 + zoomRatio * 0.28));
-          this.drawCurvedRiverLabel(ctx, rv.id, px, py, vis, mainEnd + 1, vpW, vpH, fontSize, lblAlpha);
+          this.drawCurvedRiverLabel(ctx, rv, px, py, vis, mainEnd + 1, vpW, vpH, fontSize, lblAlpha);
         }
       }
     }
@@ -2310,13 +2356,12 @@ export class RiverRenderer {
   }
 
   /**
-   * Renders a river's cartographic name curved character-by-character directly along its
-   * longest visible projected stretch, automatically reversing direction when dx < 0 so
-   * text ALWAYS reads left-to-right and is NEVER upside down.
+   * Renders a river's cartographic name curved character-by-character centered strictly on its
+   * precomputed FIXED geographic anchor station(s) — NEVER shifts or jumps when panning!
    */
   private drawCurvedRiverLabel(
     ctx: CanvasRenderingContext2D,
-    rawId: string,
+    rv: BakedRiver,
     px: Float32Array,
     py: Float32Array,
     vis: Uint8Array,
@@ -2326,45 +2371,8 @@ export class RiverRenderer {
     fontSize: number,
     alpha: number,
   ): void {
-    if (alpha <= 0.05 || cnt < 4) return;
-    const label = rawId === 'AmstelVecht' ? 'Amstel' : rawId;
-
-    // 1. Locate longest contiguous visible in-viewport polyline span
-    let bestStart = -1;
-    let bestEnd = -1;
-    let bestLen = 0;
-    let runStart = -1;
-    let runLen = 0;
-    const padX = 26;
-    const padTop = 58;
-    const padBot = 54;
-
-    for (let i = 0; i < cnt; i++) {
-      const inView =
-        vis[i] === 1 &&
-        px[i] >= padX &&
-        px[i] <= vpW - padX &&
-        py[i] >= padTop &&
-        py[i] <= vpH - padBot;
-      if (inView) {
-        if (runStart < 0) {
-          runStart = i;
-          runLen = 0;
-        } else {
-          runLen += Math.hypot(px[i] - px[i - 1], py[i] - py[i - 1]);
-        }
-        if (runLen > bestLen) {
-          bestLen = runLen;
-          bestStart = runStart;
-          bestEnd = i;
-        }
-      } else {
-        runStart = -1;
-        runLen = 0;
-      }
-    }
-
-    if (bestStart < 0 || bestEnd <= bestStart || bestLen < 42) return;
+    if (alpha <= 0.05 || cnt < 4 || rv.labelAnchorIndices.length === 0) return;
+    const label = rv.id === 'AmstelVecht' ? 'Amstel' : rv.id;
 
     ctx.save();
     ctx.font = `italic 600 ${fontSize.toFixed(1)}px "Crimson Pro", Georgia, serif`;
@@ -2375,64 +2383,9 @@ export class RiverRenderer {
       if (c + 1 < label.length) totalTextW += charSpacing;
     }
 
-    if (bestLen < totalTextW * 1.18) {
-      ctx.restore();
-      return;
-    }
-
-    // 2. Build cumulative distance table over [bestStart .. bestEnd]
-    const spanCount = bestEnd - bestStart + 1;
-    if (spanCount > this.labelCumDist.length) {
-      this.labelCumDist = new Float32Array(spanCount);
-    }
-    const cum = this.labelCumDist;
-    cum[0] = 0;
-    for (let k = 1; k < spanCount; k++) {
-      const i0 = bestStart + k - 1;
-      const i1 = bestStart + k;
-      cum[k] = cum[k - 1] + Math.hypot(px[i1] - px[i0], py[i1] - py[i0]);
-    }
-    const totalPx = cum[spanCount - 1];
-    if (totalPx < totalTextW * 1.15) {
-      ctx.restore();
-      return;
-    }
-
-    const sampleAt = (d: number): [number, number] => {
-      const dc = d < 0 ? 0 : d > totalPx ? totalPx : d;
-      let seg = 0;
-      while (seg < spanCount - 2 && cum[seg + 1] < dc) seg++;
-      const l0 = cum[seg];
-      const l1 = cum[seg + 1];
-      const t = l1 > l0 + 1e-4 ? (dc - l0) / (l1 - l0) : 0;
-      const i0 = bestStart + seg;
-      const i1 = i0 + 1;
-      return [px[i0] + (px[i1] - px[i0]) * t, py[i0] + (py[i1] - py[i0]) * t];
-    };
-
-    const spanStartD = (totalPx - totalTextW) * 0.5;
-    const spanEndD = spanStartD + totalTextW;
-    const [midX, midY] = sampleAt(totalPx * 0.5);
-
-    // Lightweight proximity guard so confluent rivers don't stamp overlapping text
-    for (let p = 0; p < this.placedLabelCount; p++) {
-      const dx = this.placedLabelX[p] - midX;
-      const dy = this.placedLabelY[p] - midY;
-      if (dx * dx + dy * dy < 34 * 34) {
-        ctx.restore();
-        return;
-      }
-    }
-    if (this.placedLabelCount < this.placedLabelX.length) {
-      this.placedLabelX[this.placedLabelCount] = midX;
-      this.placedLabelY[this.placedLabelCount] = midY;
-      this.placedLabelCount++;
-    }
-
-    // Ensure text ALWAYS flows left-to-right (never upside down!)
-    const [startX] = sampleAt(spanStartD);
-    const [endX] = sampleAt(spanEndD);
-    const reverse = endX < startX;
+    const padX = 22;
+    const padTop = 52;
+    const padBot = 48;
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -2441,32 +2394,113 @@ export class RiverRenderer {
     ctx.lineWidth = Math.max(2.1, fontSize * 0.22);
     ctx.fillStyle = `rgba(220, 240, 248, ${(0.90 * alpha).toFixed(3)})`;
 
-    let cursor = 0;
-    for (let c = 0; c < label.length; c++) {
-      const ch = label[c];
-      const cw = ctx.measureText(ch).width;
-      const centerOffset = cursor + cw * 0.5;
-      cursor += cw + charSpacing;
+    for (let si = 0; si < rv.labelAnchorIndices.length; si++) {
+      const anchorIdx = rv.labelAnchorIndices[si];
+      if (anchorIdx <= 1 || anchorIdx >= cnt - 2 || vis[anchorIdx] !== 1) continue;
 
-      const d = reverse ? spanEndD - centerOffset : spanStartD + centerOffset;
-      const [gx, gy] = sampleAt(d);
-      const tanStep = Math.min(7, totalPx * 0.12);
-      const [ax, ay] = sampleAt(reverse ? d + tanStep : d - tanStep);
-      const [bx, by] = sampleAt(reverse ? d - tanStep : d + tanStep);
-      let angle = Math.atan2(by - ay, bx - ax);
-      if (angle > Math.PI * 0.5) angle -= Math.PI;
-      else if (angle < -Math.PI * 0.5) angle += Math.PI;
+      const anchorX = px[anchorIdx];
+      const anchorY = py[anchorIdx];
+      // Skip off-screen stations cleanly WITHOUT sliding them along the river!
+      if (anchorX < padX || anchorX > vpW - padX || anchorY < padTop || anchorY > vpH - padBot) {
+        continue;
+      }
 
-      // Offset slightly above the river center so the bright water ribbon stays visible beneath the letters
-      const nx = Math.sin(angle) * 2.4;
-      const ny = -Math.cos(angle) * 2.4;
+      // Find contiguous front-hemisphere visible run around fixed anchorIdx (NEVER clipped to viewport!)
+      let runStart = anchorIdx;
+      while (runStart > 0 && vis[runStart - 1] === 1) runStart--;
+      let runEnd = anchorIdx;
+      while (runEnd < cnt - 1 && vis[runEnd + 1] === 1) runEnd++;
 
-      ctx.save();
-      ctx.translate(gx + nx, gy + ny);
-      ctx.rotate(angle);
-      ctx.strokeText(ch, 0, 0);
-      ctx.fillText(ch, 0, 0);
-      ctx.restore();
+      const spanCount = runEnd - runStart + 1;
+      if (spanCount < 4) continue;
+      if (spanCount > this.labelCumDist.length) {
+        this.labelCumDist = new Float32Array(spanCount);
+      }
+      const cum = this.labelCumDist;
+      cum[0] = 0;
+      for (let k = 1; k < spanCount; k++) {
+        const i0 = runStart + k - 1;
+        const i1 = runStart + k;
+        cum[k] = cum[k - 1] + Math.hypot(px[i1] - px[i0], py[i1] - py[i0]);
+      }
+      const totalPx = cum[spanCount - 1];
+      if (totalPx < totalTextW * 1.15) continue;
+
+      // Pin label center strictly to the fixed geographic anchor's arc-length position!
+      const anchorD = cum[anchorIdx - runStart];
+      const spanStartD = anchorD - totalTextW * 0.5;
+      const spanEndD = anchorD + totalTextW * 0.5;
+      if (spanStartD < 0 || spanEndD > totalPx) continue;
+
+      const sampleAt = (d: number): [number, number] => {
+        const dc = d < 0 ? 0 : d > totalPx ? totalPx : d;
+        let seg = 0;
+        while (seg < spanCount - 2 && cum[seg + 1] < dc) seg++;
+        const l0 = cum[seg];
+        const l1 = cum[seg + 1];
+        const t = l1 > l0 + 1e-4 ? (dc - l0) / (l1 - l0) : 0;
+        const i0 = runStart + seg;
+        const i1 = i0 + 1;
+        return [px[i0] + (px[i1] - px[i0]) * t, py[i0] + (py[i1] - py[i0]) * t];
+      };
+
+      const [startX, startY] = sampleAt(spanStartD);
+      const [endX, endY] = sampleAt(spanEndD);
+      // Skip if either end of the fixed text span extends well outside the screen
+      if (
+        startX < -16 || startX > vpW + 16 || startY < 24 || startY > vpH - 20 ||
+        endX < -16 || endX > vpW + 16 || endY < 24 || endY > vpH - 20
+      ) {
+        continue;
+      }
+
+      // Proximity guard so confluent rivers or close stations never stamp overlapping text
+      let overlaps = false;
+      for (let p = 0; p < this.placedLabelCount; p++) {
+        const dx = this.placedLabelX[p] - anchorX;
+        const dy = this.placedLabelY[p] - anchorY;
+        if (dx * dx + dy * dy < 38 * 38) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (overlaps) continue;
+      if (this.placedLabelCount < this.placedLabelX.length) {
+        this.placedLabelX[this.placedLabelCount] = anchorX;
+        this.placedLabelY[this.placedLabelCount] = anchorY;
+        this.placedLabelCount++;
+      }
+
+      // Natural reading orientation: vertical rivers bottom-to-top, horizontal/diagonal rivers left-to-right
+      const netDx = endX - startX;
+      const netDy = endY - startY;
+      const reverse = Math.abs(netDx) < Math.abs(netDy) * 0.35 ? netDy > 0 : netDx < 0;
+
+      let cursor = 0;
+      for (let c = 0; c < label.length; c++) {
+        const ch = label[c];
+        const cw = ctx.measureText(ch).width;
+        const centerOffset = cursor + cw * 0.5;
+        cursor += cw + charSpacing;
+
+        const d = reverse ? spanEndD - centerOffset : spanStartD + centerOffset;
+        const [gx, gy] = sampleAt(d);
+        const tanStep = Math.min(7, totalPx * 0.12);
+        const [ax, ay] = sampleAt(reverse ? d + tanStep : d - tanStep);
+        const [bx, by] = sampleAt(reverse ? d - tanStep : d + tanStep);
+        const angle = Math.atan2(by - ay, bx - ax);
+
+        // Offset slightly above the river center so the bright water ribbon stays visible beneath the letters
+        const nx = Math.sin(angle) * 2.4;
+        const ny = -Math.cos(angle) * 2.4;
+
+        ctx.save();
+        ctx.translate(gx + nx, gy + ny);
+        ctx.rotate(angle);
+        ctx.strokeText(ch, 0, 0);
+        ctx.fillText(ch, 0, 0);
+        ctx.restore();
+      }
     }
 
     ctx.restore();

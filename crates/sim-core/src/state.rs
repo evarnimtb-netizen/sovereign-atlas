@@ -9,6 +9,7 @@ use crate::catalog::{
 pub const SAVE_MAGIC: [u8; 4] = *b"SATL";
 pub const SAVE_VERSION: u32 = 1;
 pub const MAX_CABINET_ROLES: usize = 5; // 0=ruler, 1=chancellor, 2=treasurer, 3=marshal, 4=admiral
+pub const MAX_ENVOYS: usize = 4; // 3 active by default, 4th unlocked for Great Powers / Diplomacy Era >= 2
 pub const HISTORY_CAP: usize = 120;
 pub const CHRONICLE_CAP: usize = 64;
 
@@ -127,6 +128,8 @@ pub struct Leader {
     pub role: u8,              // 0..4 cabinet, 5 ig_leader, 6 pool
     pub ig_id: u8,
     pub ideology_id: u8,
+    /// Personal belief ID (`0..11`, e.g. 0=Technocrat, 1=Reformer, ..., 11=Agrarian Populist).
+    pub personal_ideology: u8,
     pub age: u8,
     pub admin: u8,
     pub econ: u8,
@@ -279,6 +282,20 @@ pub const AUTO_GUARD_NO_DEBT: u16 = 1 << 8;
 pub const AUTO_GUARD_NO_WAR: u16 = 1 << 9;
 pub const BANKRUPTCY_COOLDOWN_WEEKS: u32 = 520;
 
+/// Per-state aggregated Historical Monument gameplay modifiers (additive if a state hosts 2+ landmarks).
+/// Stored as decimal fractions (e.g. `0.12` = `+12%`). All fields default to `0.0`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct StateMonumentBuffs {
+    pub prestige_pct: f32,
+    pub research_pct: f32,
+    pub authority_pct: f32,
+    pub trade_pct: f32,
+    pub mil_quality_pct: f32,
+    pub state_gdp_pct: f32,
+    pub defense_pct: f32,
+    pub literacy_gain: f32,
+}
+
 // ---- Flat SoA SimState ----
 
 pub struct SimState {
@@ -314,6 +331,16 @@ pub struct SimState {
     pub state_avg_lit: Vec<f32>,
     pub state_trade_vol: Vec<f32>,
     pub state_devastation: Vec<f32>,
+    /// Per-state Historical Monument buffs (zero-initialized; dynamically follows state owner).
+    pub state_monuments: Vec<StateMonumentBuffs>,
+    pub has_any_monument: bool,
+    /// Pre-aggregated per-country Historical Monument modifiers (updated in O(ns) when `has_any_monument`).
+    pub country_monument_prestige_pct: Vec<f32>,
+    pub country_monument_research_pct: Vec<f32>,
+    pub country_monument_authority_pct: Vec<f32>,
+    pub country_monument_trade_pct: Vec<f32>,
+    pub country_monument_mil_quality_pct: Vec<f32>,
+    pub country_monument_defense_pct: Vec<f32>,
 
     // Fixed-slot Pops: len = n_states * PROFESSION_COUNT (12)
     pub pop_count: Vec<f32>,
@@ -395,6 +422,14 @@ pub struct SimState {
     pub country_laws: Vec<u8>,
     pub country_enactments: Vec<LawEnactment>,
     pub country_cabinet: Vec<[i32; MAX_CABINET_ROLES]>,
+
+    // Automated Diplomacy Envoys (3 default, 4th unlocked for Great Powers / Era >= 2)
+    /// Per-country envoy task mode (`0=Manual`, `1=Neighbors`, `2=Allies`, `3=GreatPowers`, `4=CalmOutraged`, `5=UndermineRivals`, `6=TradePartners`).
+    pub envoy_tasks: Vec<[u8; MAX_ENVOYS]>,
+    /// Current target country ID per envoy slot (`-1` = idle/no target).
+    pub envoy_targets: Vec<[i16; MAX_ENVOYS]>,
+    /// Live monthly relations delta per envoy slot (e.g. `+2.4` or `-2.2`).
+    pub envoy_monthly_delta: Vec<[f32; MAX_ENVOYS]>,
 
     // Interest groups: flat (n_countries * IG_COUNT)
     pub ig_clout: Vec<f32>,
@@ -524,6 +559,14 @@ impl SimState {
             state_avg_lit: vec![0.25; n_states],
             state_trade_vol: vec![0.0; n_states],
             state_devastation: vec![0.0; n_states],
+            state_monuments: vec![StateMonumentBuffs::default(); n_states],
+            has_any_monument: false,
+            country_monument_prestige_pct: vec![0.0; n_countries],
+            country_monument_research_pct: vec![0.0; n_countries],
+            country_monument_authority_pct: vec![0.0; n_countries],
+            country_monument_trade_pct: vec![0.0; n_countries],
+            country_monument_mil_quality_pct: vec![0.0; n_countries],
+            country_monument_defense_pct: vec![0.0; n_countries],
 
             pop_count: vec![0.0; pops_len],
             pop_wage: vec![1.0; pops_len],
@@ -592,6 +635,9 @@ impl SimState {
             country_laws: vec![0; n_countries * LAW_CATEGORY_COUNT],
             country_enactments: vec![LawEnactment::default(); n_countries],
             country_cabinet: vec![[-1; MAX_CABINET_ROLES]; n_countries],
+            envoy_tasks: vec![[0u8; MAX_ENVOYS]; n_countries],
+            envoy_targets: vec![[-1i16; MAX_ENVOYS]; n_countries],
+            envoy_monthly_delta: vec![[0.0f32; MAX_ENVOYS]; n_countries],
 
             ig_clout,
             ig_approval: vec![0.1; igs_len],
@@ -663,6 +709,88 @@ impl SimState {
     #[inline]
     pub fn bld_idx(state_id: usize, bld_id: usize) -> usize {
         state_id * BUILDING_COUNT + bld_id
+    }
+
+    /// Registers (additively) a Historical Monument's gameplay buffs on `state_id` and refreshes
+    /// per-country aggregates. Values are fractional percentages (e.g. `0.12` = `+12%`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn register_state_monument(
+        &mut self,
+        state_id: usize,
+        prestige_pct: f32,
+        research_pct: f32,
+        authority_pct: f32,
+        trade_pct: f32,
+        mil_quality_pct: f32,
+        state_gdp_pct: f32,
+        defense_pct: f32,
+        literacy_gain: f32,
+    ) -> bool {
+        if state_id >= self.n_states {
+            return false;
+        }
+        let clean = |v: f32, hi: f32| if v.is_finite() { v.clamp(0.0, hi) } else { 0.0 };
+        let m = &mut self.state_monuments[state_id];
+        m.prestige_pct = (m.prestige_pct + clean(prestige_pct, 1.0)).clamp(0.0, 1.5);
+        m.research_pct = (m.research_pct + clean(research_pct, 1.0)).clamp(0.0, 1.5);
+        m.authority_pct = (m.authority_pct + clean(authority_pct, 1.0)).clamp(0.0, 1.5);
+        m.trade_pct = (m.trade_pct + clean(trade_pct, 1.0)).clamp(0.0, 1.5);
+        m.mil_quality_pct = (m.mil_quality_pct + clean(mil_quality_pct, 1.0)).clamp(0.0, 1.0);
+        m.state_gdp_pct = (m.state_gdp_pct + clean(state_gdp_pct, 1.0)).clamp(0.0, 1.0);
+        m.defense_pct = (m.defense_pct + clean(defense_pct, 1.0)).clamp(0.0, 1.0);
+        m.literacy_gain = (m.literacy_gain + clean(literacy_gain, 0.25)).clamp(0.0, 0.30);
+        self.has_any_monument = true;
+        self.recompute_country_monuments();
+        true
+    }
+
+    /// Recomputes per-country monument totals from current `state_owner` in a single O(n_states) pass.
+    /// Automatically transfers monument buffs to the new owner immediately after conquest.
+    pub fn recompute_country_monuments(&mut self) {
+        let nc = self.n_countries;
+        if nc == 0 {
+            return;
+        }
+        self.country_monument_prestige_pct.fill(0.0);
+        self.country_monument_research_pct.fill(0.0);
+        self.country_monument_authority_pct.fill(0.0);
+        self.country_monument_trade_pct.fill(0.0);
+        self.country_monument_mil_quality_pct.fill(0.0);
+        self.country_monument_defense_pct.fill(0.0);
+        if !self.has_any_monument {
+            return;
+        }
+        for s in 0..self.n_states {
+            let m = self.state_monuments[s];
+            if m.prestige_pct == 0.0
+                && m.research_pct == 0.0
+                && m.authority_pct == 0.0
+                && m.trade_pct == 0.0
+                && m.mil_quality_pct == 0.0
+                && m.defense_pct == 0.0
+            {
+                continue;
+            }
+            let owner = self.state_owner[s];
+            if owner >= 0 && (owner as usize) < nc {
+                let c = owner as usize;
+                self.country_monument_prestige_pct[c] += m.prestige_pct;
+                self.country_monument_research_pct[c] += m.research_pct;
+                self.country_monument_authority_pct[c] += m.authority_pct;
+                self.country_monument_trade_pct[c] += m.trade_pct;
+                self.country_monument_mil_quality_pct[c] += m.mil_quality_pct;
+                self.country_monument_defense_pct[c] += m.defense_pct;
+            }
+        }
+        // Soft-cap national stacked monument totals so huge empires stay balanced.
+        for c in 0..nc {
+            self.country_monument_prestige_pct[c] = self.country_monument_prestige_pct[c].min(1.50);
+            self.country_monument_research_pct[c] = self.country_monument_research_pct[c].min(1.00);
+            self.country_monument_authority_pct[c] = self.country_monument_authority_pct[c].min(1.00);
+            self.country_monument_trade_pct[c] = self.country_monument_trade_pct[c].min(1.00);
+            self.country_monument_mil_quality_pct[c] = self.country_monument_mil_quality_pct[c].min(0.60);
+            self.country_monument_defense_pct[c] = self.country_monument_defense_pct[c].min(0.60);
+        }
     }
 
     /// Clamps and normalizes the 5 ownership shares at building slot `bi` so they sum to `1.0`.

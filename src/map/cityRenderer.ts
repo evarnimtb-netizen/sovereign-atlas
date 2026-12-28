@@ -70,6 +70,11 @@ interface Settlement {
   hasBridge: boolean;
   riverAngle: number;
   rotation: number;
+  cosRot: number;
+  sinRot: number;
+  seaCos: number;
+  seaSin: number;
+  cosLat: number;
   /** Shared deterministic town-plan avenue orientation matching WebGLGlobe.buildCityInstances 1:1. */
   streetYaw: number;
   plazaR: number;
@@ -79,6 +84,10 @@ interface Settlement {
   factoryStacks: Array<{ x: number; y: number }>;
   /** Computed live from stateDevelopment + capital/cityState + era. */
   tier: 0 | 1 | 2 | 3;
+  /** Precomputed hot-path flags to keep draw() 100% zero-allocation. */
+  isCapital: boolean;
+  isInOcean: boolean;
+  cachedFlagSpec: FlagSpec | null;
 }
 
 const DEG2RAD = Math.PI / 180;
@@ -87,6 +96,34 @@ const KM_PER_DEG_LAT = 111.132;
 
 /** Dramatic visual footprint multiplier per live development tier (0..3). */
 const TIER_SCALE = [0.55, 1.0, 1.62, 2.22] as const;
+const TIER_THRESHOLDS = [0.34, 0.64, 0.92] as const;
+const TIER_HYSTERESIS = 0.045;
+
+/**
+ * Resolves a settlement's 0..3 visual tier with a symmetric ±0.045 hysteresis band around
+ * the 0.34 / 0.64 / 0.92 thresholds so weekly Speed-5 development percentile jitter never
+ * causes borderline cities to flap back and forth across tiers.
+ */
+export function resolveHysteresisTier(
+  score: number,
+  currentTier: 0 | 1 | 2 | 3,
+  useHysteresis: boolean,
+): 0 | 1 | 2 | 3 {
+  if (!useHysteresis) {
+    if (score >= TIER_THRESHOLDS[2]) return 3;
+    if (score >= TIER_THRESHOLDS[1]) return 2;
+    if (score >= TIER_THRESHOLDS[0]) return 1;
+    return 0;
+  }
+  let tier: number = currentTier;
+  while (tier < 3 && score >= TIER_THRESHOLDS[tier] + TIER_HYSTERESIS) {
+    tier++;
+  }
+  while (tier > 0 && score < TIER_THRESHOLDS[tier - 1] - TIER_HYSTERESIS) {
+    tier--;
+  }
+  return tier as 0 | 1 | 2 | 3;
+}
 
 const ARCH_CODE: Record<ArchStyle, 0 | 1 | 2 | 3 | 4> = {
   mediterranean: 0,
@@ -354,8 +391,11 @@ export class CityRenderer {
   private techLevel = 0;
   private year = 1667;
   private lastEraBucket: 0 | 1 | 2 = 0;
+  private lastFlagBookmark: '1667' | '1836' = '1667';
+  private tiersInitialized = false;
   private meshVersion = 1;
   private sortScratch: Float32Array = new Float32Array(0);
+  private readonly projScratch: [number, number] = [0, 0];
 
   constructor(
     states: readonly StateNode[],
@@ -540,6 +580,11 @@ export class CityRenderer {
         hasBridge,
         riverAngle,
         rotation,
+        cosRot,
+        sinRot,
+        seaCos: Math.cos(coastAngle),
+        seaSin: Math.sin(coastAngle),
+        cosLat: cosLatLocal,
         streetYaw,
         plazaR: bp.plazaR,
         streets: bp.streets,
@@ -547,6 +592,9 @@ export class CityRenderer {
         rampartRadius: bp.rampartRadius,
         factoryStacks: bp.factoryStacks,
         tier: isCityState ? 2 : isSecondary ? 0 : 1,
+        isCapital: false,
+        isInOcean: false,
+        cachedFlagSpec: null,
       };
       this.settlements.push(settlement);
       placed.push({ lon, lat });
@@ -646,7 +694,10 @@ export class CityRenderer {
     let movedAny = false;
     for (let i = 0; i < this.settlements.length; i++) {
       const s = this.settlements[i];
-      if (!isWet(s.lon, s.lat)) continue;
+      if (!isWet(s.lon, s.lat)) {
+        s.isInOcean = isOcean(s.lon, s.lat);
+        continue;
+      }
 
       const cosLat = Math.max(0.28, Math.cos(s.lat * DEG2RAD));
       let found = false;
@@ -660,6 +711,7 @@ export class CityRenderer {
           if (isSolidDry(cx, cy, s.stateId)) {
             s.lon = cx;
             s.lat = cy;
+            s.cosLat = Math.max(0.28, Math.cos(cy * DEG2RAD));
             s.vec3 = lonLatToVec3(cx, cy);
             found = true;
             movedAny = true;
@@ -678,6 +730,7 @@ export class CityRenderer {
             if (isSolidDry(cx, cy, s.stateId)) {
               s.lon = cx;
               s.lat = cy;
+              s.cosLat = Math.max(0.28, Math.cos(cy * DEG2RAD));
               s.vec3 = lonLatToVec3(cx, cy);
               found = true;
               movedAny = true;
@@ -686,9 +739,17 @@ export class CityRenderer {
           }
         }
       }
+      s.isInOcean = isOcean(s.lon, s.lat);
     }
     if (movedAny) {
       this.meshVersion++;
+    }
+  }
+
+  private invalidateFlagCaches(): void {
+    this.flagSpecCache.clear();
+    for (let i = 0; i < this.settlements.length; i++) {
+      this.settlements[i].cachedFlagSpec = null;
     }
   }
 
@@ -701,7 +762,7 @@ export class CityRenderer {
     this.stateOwners = owners;
     if (governanceByCountry !== undefined) this.governanceByCountry = governanceByCountry;
     if (countryKeys !== undefined) this.countryKeys = countryKeys;
-    this.flagSpecCache.clear();
+    this.invalidateFlagCaches();
   }
 
   /** Optional terrain elevation probe (0..1 normalized) to refine hilltop/valley city morphology. */
@@ -714,7 +775,8 @@ export class CityRenderer {
   }
 
   private resolveFlagSpecForSettlement(s: Settlement): FlagSpec {
-    const bookmark = this.year >= 1820 ? '1836' : '1667';
+    if (s.cachedFlagSpec) return s.cachedFlagSpec;
+    const bookmark = this.lastFlagBookmark;
     let keyOrId: string | number = s.initialCountryKey;
     let govLaw: number | undefined;
 
@@ -735,6 +797,7 @@ export class CityRenderer {
       spec = getRegimeFlagSpec(keyOrId, govLaw, bookmark);
       this.flagSpecCache.set(cacheKey, spec);
     }
+    s.cachedFlagSpec = spec;
     return spec;
   }
 
@@ -781,6 +844,10 @@ export class CityRenderer {
       }
     }
     this.capitalStateIds = new Set(capitalStateIds);
+    for (let i = 0; i < this.settlements.length; i++) {
+      const s = this.settlements[i];
+      s.isCapital = !s.isSecondary && this.capitalStateIds.has(s.stateId);
+    }
     if (changed) this.meshVersion++;
     this.recomputeTiers();
   }
@@ -793,6 +860,11 @@ export class CityRenderer {
     this.lastDev = stateDevelopment;
     this.techLevel = techLevel;
     this.year = year;
+    const flagBookmark: '1667' | '1836' = year >= 1820 ? '1836' : '1667';
+    if (flagBookmark !== this.lastFlagBookmark) {
+      this.lastFlagBookmark = flagBookmark;
+      this.invalidateFlagCaches();
+    }
     const eraBucket: 0 | 1 | 2 =
       techLevel >= 3 || year >= 1845 ? 2 : techLevel >= 2 || year >= 1780 ? 1 : 0;
     if (eraBucket !== this.lastEraBucket) {
@@ -822,23 +894,20 @@ export class CityRenderer {
     const span = Math.max(0.25, p86 - p25);
     const eraLift = Math.min(0.28, this.techLevel * 0.045 + Math.max(0, this.year - 1750) * 0.0012);
 
+    const useHysteresis = this.tiersInitialized;
     let anyTierChanged = false;
     for (let i = 0; i < this.settlements.length; i++) {
       const s = this.settlements[i];
       const raw = dev && s.stateId < n ? dev[s.stateId] : p60;
       const pct = clamp01((raw - p25) / span);
-      const isCap = !s.isSecondary && this.capitalStateIds.has(s.stateId);
+      const isCap = s.isCapital;
 
       let score = pct * 0.78 + eraLift;
       if (isCap) score += 0.30;
       if (s.isCityState) score += 0.24;
       if (s.isSecondary) score -= 0.30;
 
-      let tier: 0 | 1 | 2 | 3;
-      if (score >= 0.92) tier = 3;
-      else if (score >= 0.64) tier = 2;
-      else if (score >= 0.34) tier = 1;
-      else tier = 0;
+      let tier = resolveHysteresisTier(score, s.tier, useHysteresis);
 
       if (isCap && tier < 1) tier = 1;
       if (s.isSecondary && tier > 2) tier = 2;
@@ -846,6 +915,9 @@ export class CityRenderer {
         s.tier = tier;
         anyTierChanged = true;
       }
+    }
+    if (dev && n > 4) {
+      this.tiersInitialized = true;
     }
     if (anyTierChanged) this.meshVersion++;
   }
@@ -886,28 +958,43 @@ export class CityRenderer {
           : 0;
     const steamEra = eraBucket >= 2;
     const foreshortenY = Math.max(0.42, Math.cos(tiltRad));
+    const showFlags = !isFastSpinning && zoomRatio >= 4.8;
+    const baseFlagFade = showFlags ? clamp01((zoomRatio - 4.8) / 1.0) : 0;
+    const showSmoke = !isFastSpinning && eraBucket >= 1;
+    const projScratch = this.projScratch;
+    const hasOceanProbe = this.isOceanFn !== null;
+    const settlements = this.settlements;
 
     ctx.save();
 
-    for (let i = 0; i < this.settlements.length; i++) {
-      const s = this.settlements[i];
+    for (let i = 0; i < settlements.length; i++) {
+      const s = settlements[i];
       if (s.isSecondary && secondaryFade <= 0.02) continue;
 
-      const dot = s.vec3[0] * cx + s.vec3[1] * cy + s.vec3[2] * cz;
+      const v3 = s.vec3;
+      const dot = v3[0] * cx + v3[1] * cy + v3[2] * cz;
       if (dot < cosCone) continue;
 
-      const proj = projectPoint ? projectPoint(s.lon, s.lat) : projection([s.lon, s.lat]);
+      let proj: [number, number] | null;
+      if (projectPoint) {
+        proj = projectPoint(s.lon, s.lat);
+      } else {
+        projScratch[0] = s.lon;
+        projScratch[1] = s.lat;
+        proj = projection(projScratch);
+      }
       if (!proj || !Number.isFinite(proj[0]) || !Number.isFinite(proj[1])) continue;
       const sx = proj[0];
       const sy = proj[1];
       if (sx < -68 || sx > width + 68 || sy < -68 || sy > height + 68) continue;
 
+      if (use3DCities && hasOceanProbe && s.isInOcean) continue;
+
       const alpha = s.isSecondary ? secondaryFade : fade;
       const scale = kmToPx * TIER_SCALE[s.tier];
 
       // All cities render 100% natively in WebGL2 3D (ZERO 2D city sprites anywhere!)
-      if (use3DCities) {
-        if (this.isOceanFn && this.isOceanFn(s.lon, s.lat)) continue;
+      if (use3DCities && (isFastSpinning || s.hasPort)) {
         this.drawGroundPlinthAndHarborWater(
           ctx,
           s,
@@ -926,47 +1013,54 @@ export class CityRenderer {
       }
 
       // Tiny animated fluttering miniature country flag on realm capitals & Tier 2–3 major cities
-      if (!isFastSpinning && zoomRatio >= 4.8 && !s.isSecondary) {
-        const isCap = this.capitalStateIds.has(s.stateId);
-        if (isCap || s.tier >= 2) {
-          const flagFade = clamp01((zoomRatio - 4.8) / 1.0) * alpha;
-          if (flagFade > 0.02) {
-            this.drawFlutteringFlag(
-              ctx,
-              s,
-              sx,
-              sy,
-              scale,
-              isCap,
-              flagFade,
-              timeSec,
-            );
-          }
+      if (showFlags && !s.isSecondary && (s.isCapital || s.tier >= 2)) {
+        const flagFade = baseFlagFade * alpha;
+        if (flagFade > 0.02) {
+          this.drawFlutteringFlag(
+            ctx,
+            s,
+            sx,
+            sy,
+            scale,
+            zoomRatio,
+            foreshortenY,
+            s.isCapital,
+            flagFade,
+            timeSec,
+          );
         }
       }
 
-      // Lightweight live animated chimney smoke only for visible Tier 3 industrial metropolises
-      if (!isFastSpinning && s.tier === 3 && eraBucket >= 1 && s.factoryStacks.length > 0) {
-        const cosR = Math.cos(s.rotation);
-        const sinR = Math.sin(s.rotation);
-        for (let k = 0; k < s.factoryStacks.length; k++) {
-          const st = s.factoryStacks[k];
-          const wx = sx + (st.x * cosR - st.y * sinR) * scale * (use3DCities ? 0.38 : 1.0);
-          const wy =
-            sy +
-            (st.x * sinR + st.y * cosR) * scale * (use3DCities ? 0.38 * foreshortenY : 1.0) -
-            (use3DCities ? 4.2 * scale * 0.35 : 0);
+      // Lightweight live animated chimney smoke only for visible Tier 3 industrial metropolises (zero allocations!)
+      if (showSmoke && s.tier === 3 && s.factoryStacks.length > 0) {
+        const cosR = s.cosRot;
+        const sinR = s.sinRot;
+        const stacks = s.factoryStacks;
+        const xyScale = scale * (use3DCities ? 0.38 : 1.0);
+        const yForeshorten = use3DCities ? foreshortenY : 1.0;
+        const zLift = use3DCities ? 4.2 * scale * 0.35 : 0;
+        const rBase = Math.min(2.6, scale * 0.55);
+        const driftX = 4.2 * scale * 0.4;
+        const driftY = 3.2 * scale * 0.4;
+        const idPhase = (s.id % 7) * 0.13;
+
+        ctx.fillStyle = '#5c5c60';
+        for (let k = 0; k < stacks.length; k++) {
+          const st = stacks[k];
+          const wx = sx + (st.x * cosR - st.y * sinR) * xyScale;
+          const wy = sy + (st.x * sinR + st.y * cosR) * xyScale * yForeshorten - zLift;
           for (let p = 0; p < 3; p++) {
-            const cycle = (timeSec * 0.34 + p * 0.33 + (s.id % 7) * 0.13) % 1;
-            const px = wx + cycle * 4.2 * scale * 0.4;
-            const py = wy - cycle * 3.2 * scale * 0.4 + Math.sin(cycle * 5 + p) * 0.9;
-            const r = (0.35 + cycle * 0.78) * Math.min(2.6, scale * 0.55);
+            const cycle = (timeSec * 0.34 + p * 0.33 + idPhase) % 1;
+            const px = wx + cycle * driftX;
+            const py = wy - cycle * driftY + Math.sin(cycle * 5 + p) * 0.9;
+            const r = (0.35 + cycle * 0.78) * rBase;
+            ctx.globalAlpha = (1 - cycle) * 0.32 * alpha;
             ctx.beginPath();
             ctx.arc(px, py, r, 0, Math.PI * 2);
-            ctx.fillStyle = `rgba(92, 92, 96, ${((1 - cycle) * 0.32 * alpha).toFixed(3)})`;
             ctx.fill();
           }
         }
+        ctx.globalAlpha = 1;
       }
     }
 
@@ -1021,16 +1115,19 @@ export class CityRenderer {
       return;
     }
 
+    // Internal city streets & plazas are rendered as 100% opaque normal-mapped 3D WebGL roads in webglGlobe.ts.
+    // Only coastal settlements with visible harbor scale need local E/N tangent vectors for moored boats!
+    if (!s.hasPort || clusterPx < 2.4) return;
+
     // Exact local screen-space East (ex, ey) and North (nx, ny) vectors for `1.0 * baseSpread`
-    // so cobbled avenues, plaza, and harbor boats lock 1:1 with WebGL2 at ANY pitch & ANY compass yaw!
+    // so harbor boats lock 1:1 with WebGL2 at ANY pitch & ANY compass yaw!
     let ex = clusterPx;
     let ey = 0;
     let nx = 0;
     let ny = -clusterPx * foreshortenY;
     if (projectPoint && zoomRatio >= 4.2) {
-      const cosLat = Math.max(0.28, Math.cos(s.lat * DEG2RAD));
       const dLatDeg = (baseSpread * 180) / Math.PI;
-      const dLonDeg = dLatDeg / cosLat;
+      const dLonDeg = dLatDeg / s.cosLat;
       const pE = projectPoint(s.lon + dLonDeg, s.lat);
       const pN = projectPoint(s.lon, s.lat + dLatDeg);
       if (
@@ -1055,68 +1152,62 @@ export class CityRenderer {
       }
     }
 
-    const seaCos = Math.cos(s.coastAngle);
-    const seaSin = Math.sin(s.coastAngle);
+    const seaCos = s.seaCos;
+    const seaSin = s.seaSin;
 
-    // Internal city streets & plazas are rendered as 100% opaque normal-mapped 3D WebGL roads in webglGlobe.ts
-    // (zero semi-transparent 2D canvas street/plaza overlays!).
+    // Coastal moored miniature boats & gentle turquoise water ripples seaward of the 3D pier
+    const seaPxX = ex * seaCos + nx * seaSin;
+    const seaPxY = ey * seaCos + ny * seaSin;
+    const sidePxX = -ex * seaSin + nx * seaCos;
+    const sidePxY = -ey * seaSin + ny * seaCos;
 
-    // 2. Coastal moored miniature boats & gentle turquoise water ripples seaward of the 3D pier
-    if (s.hasPort && clusterPx >= 2.4) {
-      const seaPxX = ex * seaCos + nx * seaSin;
-      const seaPxY = ey * seaCos + ny * seaSin;
-      const sidePxX = -ex * seaSin + nx * seaCos;
-      const sidePxY = -ey * seaSin + ny * seaCos;
+    const shipCount = tier >= 2 ? 2 : 1;
+    const hullLen = Math.max(2.6, Math.min(6.4, scale * 1.65));
+    const wakeRx = hullLen * 0.95;
+    const wakeRy = hullLen * 0.45 * foreshortenY;
 
-      const shipCount = tier >= 2 ? 2 : 1;
-      for (let b = 0; b < shipCount; b++) {
-        const dist = 1.18 + b * 0.36;
-        const latOff = b === 0 ? 0.30 : -0.34;
-        const bob = Math.sin(timeSec * 1.6 + s.id * 0.7 + b * 2.1) * 0.65;
-        const bx = sx + seaPxX * dist + sidePxX * latOff;
-        const by = sy + seaPxY * dist + sidePxY * latOff + bob;
-        const hullLen = Math.max(2.6, Math.min(6.4, scale * 1.65));
+    for (let b = 0; b < shipCount; b++) {
+      const dist = 1.18 + b * 0.36;
+      const latOff = b === 0 ? 0.30 : -0.34;
+      const bob = Math.sin(timeSec * 1.6 + s.id * 0.7 + b * 2.1) * 0.65;
+      const bx = sx + seaPxX * dist + sidePxX * latOff;
+      const by = sy + seaPxY * dist + sidePxY * latOff + bob;
 
-        ctx.save();
-        ctx.translate(bx, by + 0.8);
-        ctx.scale(1, foreshortenY);
-        ctx.globalAlpha = alpha * 0.34;
-        ctx.strokeStyle = 'rgba(205, 236, 245, 0.75)';
-        ctx.lineWidth = 0.65;
+      // Water ripple ellipse (no ctx.save/restore needed!)
+      ctx.globalAlpha = alpha * 0.34;
+      ctx.strokeStyle = 'rgba(205, 236, 245, 0.75)';
+      ctx.lineWidth = 0.65;
+      ctx.beginPath();
+      ctx.ellipse(bx, by + 0.8, wakeRx, wakeRy, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Hull & sail/funnel directly in screen coordinates
+      ctx.globalAlpha = alpha * 0.88;
+      ctx.fillStyle = '#4e3522';
+      ctx.beginPath();
+      ctx.moveTo(bx - hullLen * 0.55, by);
+      ctx.lineTo(bx + hullLen * 0.6, by);
+      ctx.lineTo(bx + hullLen * 0.35, by + hullLen * 0.34);
+      ctx.lineTo(bx - hullLen * 0.35, by + hullLen * 0.34);
+      ctx.closePath();
+      ctx.fill();
+
+      if (steamEra) {
+        ctx.fillStyle = '#33363b';
+        ctx.fillRect(bx - hullLen * 0.14, by - hullLen * 0.48, hullLen * 0.24, hullLen * 0.48);
+        ctx.fillStyle = '#c84b36';
+        ctx.fillRect(bx - hullLen * 0.14, by - hullLen * 0.34, hullLen * 0.24, hullLen * 0.14);
+      } else {
+        ctx.fillStyle = '#f6eedc';
         ctx.beginPath();
-        ctx.ellipse(0, 0, hullLen * 0.95, hullLen * 0.45, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-
-        ctx.save();
-        ctx.globalAlpha = alpha * 0.88;
-        ctx.translate(bx, by);
-        ctx.fillStyle = '#4e3522';
-        ctx.beginPath();
-        ctx.moveTo(-hullLen * 0.55, 0);
-        ctx.lineTo(hullLen * 0.6, 0);
-        ctx.lineTo(hullLen * 0.35, hullLen * 0.34);
-        ctx.lineTo(-hullLen * 0.35, hullLen * 0.34);
+        ctx.moveTo(bx, by - hullLen * 0.75);
+        ctx.lineTo(bx + hullLen * 0.44, by - hullLen * 0.06);
+        ctx.lineTo(bx - hullLen * 0.14, by - hullLen * 0.06);
         ctx.closePath();
         ctx.fill();
-
-        if (steamEra) {
-          ctx.fillStyle = '#33363b';
-          ctx.fillRect(-hullLen * 0.14, -hullLen * 0.48, hullLen * 0.24, hullLen * 0.48);
-          ctx.fillStyle = '#c84b36';
-          ctx.fillRect(-hullLen * 0.14, -hullLen * 0.34, hullLen * 0.24, hullLen * 0.14);
-        } else {
-          ctx.fillStyle = '#f6eedc';
-          ctx.beginPath();
-          ctx.moveTo(0, -hullLen * 0.75);
-          ctx.lineTo(hullLen * 0.44, -hullLen * 0.06);
-          ctx.lineTo(-hullLen * 0.14, -hullLen * 0.06);
-          ctx.closePath();
-          ctx.fill();
-        }
-        ctx.restore();
       }
     }
+    ctx.globalAlpha = 1;
   }
 
   /**
@@ -1130,18 +1221,22 @@ export class CityRenderer {
     sx: number,
     sy: number,
     scale: number,
+    zoomRatio: number,
+    foreshortenY: number,
     isCapital: boolean,
     alpha: number,
     timeSec: number,
   ): void {
     const spec = this.resolveFlagSpecForSettlement(s);
-    const poleH = isCapital ? 17.5 : 14.0;
-    const fw = isCapital ? 14.5 : 12.0;
-    const fh = isCapital ? 9.2 : 7.8;
+    const zoomK = Math.max(0.88, Math.min(1.16, 0.88 + (zoomRatio - 4.8) * 0.022));
+    const poleH = (isCapital ? 17.5 : 14.0) * zoomK;
+    const fw = (isCapital ? 14.5 : 12.0) * zoomK;
+    const fh = (isCapital ? 9.2 : 7.8) * zoomK;
 
-    // Anchor flagpole neatly beside the central palace / town hall (never covering landmark spire)
-    const baseX = sx + Math.min(9.5, Math.max(4.5, scale * 1.35));
-    const baseY = sy - Math.min(4.5, scale * 0.55);
+    // Anchor flagpole neatly beside the central palace / town square edge (snapped to half-pixel for crisp pole!)
+    const rawBaseX = sx + Math.min(10.5, Math.max(4.8, scale * 1.38));
+    const baseX = Math.round(rawBaseX) + 0.5;
+    const baseY = sy - Math.min(4.2, scale * 0.48) * foreshortenY;
     const topY = baseY - poleH;
 
     // Gentle 2-segment sinusoidal cloth wave ripple driven by animTimeSec
@@ -1149,16 +1244,20 @@ export class CityRenderer {
     const w1 = Math.sin(phase) * 1.05;
     const w2 = Math.sin(phase - 1.25) * 1.65;
 
-    ctx.save();
     ctx.globalAlpha = alpha;
 
-    // Soft ground shadow under flagpole
+    // Soft ground shadow & dark-brass plinth base under flagpole so pole reads grounded onto plaza
     ctx.strokeStyle = 'rgba(20, 14, 8, 0.28)';
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.35;
     ctx.beginPath();
     ctx.moveTo(baseX, baseY);
-    ctx.lineTo(baseX + 4.5, baseY + 1.8);
+    ctx.lineTo(baseX + 4.5, baseY + 1.8 * foreshortenY);
     ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(baseX, baseY, 1.3, 0, Math.PI * 2);
+    ctx.fillStyle = '#3c2c16';
+    ctx.fill();
 
     // Slender antique brass flagpole + golden finial
     ctx.strokeStyle = '#6c5224';
@@ -1200,7 +1299,9 @@ export class CityRenderer {
     ctx.closePath();
     ctx.clip();
 
-    const [c0, c1, c2] = spec.colors;
+    const c0 = spec.colors[0];
+    const c1 = spec.colors[1];
+    const c2 = spec.colors[2];
     const yPad = topY - 2.5;
     const hPad = fh + 5.0;
 
@@ -1354,6 +1455,6 @@ export class CityRenderer {
     ctx.lineWidth = 0.65;
     ctx.stroke();
 
-    ctx.restore();
+    ctx.globalAlpha = 1;
   }
 }
