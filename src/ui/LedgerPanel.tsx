@@ -49,10 +49,16 @@ function HistoryChart({
   series,
   metric,
   height = 180,
+  comparisonRows,
+  countries,
+  playerCountryId,
 }: {
   series: readonly HistorySeriesPoint[];
   metric: ChartMetric;
   height?: number;
+  comparisonRows?: readonly LedgerCountryRow[];
+  countries?: ReturnType<typeof getBookmarkCountries>;
+  playerCountryId?: number;
 }) {
   const meta = METRIC_META[metric];
   const w = 540;
@@ -63,6 +69,52 @@ function HistoryChart({
   const padB = 24;
 
   if (series.length < 2) {
+    if (comparisonRows && comparisonRows.length > 0 && countries) {
+      const top6 = [...comparisonRows]
+        .sort((a, b) => b[metric] - a[metric])
+        .slice(0, 6);
+      if (playerCountryId !== undefined && !top6.some((r) => r.countryId === playerCountryId)) {
+        const me = comparisonRows.find((r) => r.countryId === playerCountryId);
+        if (me) top6[top6.length - 1] = me;
+      }
+      const maxVal = Math.max(1e-4, ...top6.map((r) => r[metric]));
+      return (
+        <div className="col-gap-sm" style={{ padding: '4px 2px' }}>
+          <div className="row-between muted" style={{ fontSize: 10 }}>
+            <span>Top European Powers · {meta.label}</span>
+            <span>Time series records as months pass</span>
+          </div>
+          {top6.map((r) => {
+            const seed = countries[r.countryId];
+            const isMe = r.countryId === playerCountryId;
+            return (
+              <div
+                key={r.countryId}
+                className="fiscal-line"
+                style={{
+                  gridTemplateColumns: '98px 1fr 68px',
+                  fontWeight: isMe ? 700 : 500,
+                }}
+              >
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {isMe ? '★ ' : ''}{seed?.shortName ?? `C${r.countryId}`}
+                </span>
+                <span className="fiscal-line-bar" style={{ height: 9 }}>
+                  <span
+                    className="fiscal-line-fill"
+                    style={{
+                      width: `${Math.max(4, (r[metric] / maxVal) * 100)}%`,
+                      background: isMe ? '#9d7738' : (seed?.color ?? meta.color),
+                    }}
+                  />
+                </span>
+                <span className="num" style={{ textAlign: 'right' }}>{meta.fmt(r[metric])}</span>
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
     return (
       <div className="empty-state" style={{ padding: 24 }}>
         Run time to record history.
@@ -175,15 +227,21 @@ function MiniSparkCard({
   metric,
   active,
   onSelect,
+  fallbackValue,
+  fallbackRank,
+  totalPowers,
 }: {
   series: readonly HistorySeriesPoint[];
   metric: ChartMetric;
   active: boolean;
   onSelect: () => void;
+  fallbackValue?: number;
+  fallbackRank?: number;
+  totalPowers?: number;
 }) {
   const meta = METRIC_META[metric];
-  const latest = series.length > 0 ? series[series.length - 1][metric] : null;
-  const first = series.length > 0 ? series[0][metric] : null;
+  const latest = series.length > 0 ? series[series.length - 1][metric] : (fallbackValue ?? null);
+  const first = series.length > 0 ? series[0][metric] : (fallbackValue ?? null);
   const delta = latest !== null && first !== null ? latest - first : 0;
 
   let pts = '';
@@ -231,15 +289,18 @@ function MiniSparkCard({
           />
         </svg>
       ) : (
-        <div className="dim" style={{ fontSize: 10, padding: '8px 0' }}>
-          Recording…
+        <div className="muted num" style={{ fontSize: 10, padding: '6px 0' }}>
+          {fallbackRank && totalPowers
+            ? `European Rank #${fallbackRank} of ${totalPowers}`
+            : 'Opening baseline'}
         </div>
       )}
       <div className="row-between" style={{ width: '100%', fontSize: 9.5 }}>
-        <span className="muted">Since start</span>
+        <span className="muted">{pts ? 'Since start' : 'Click to compare'}</span>
         <span className={`num ${delta >= 0 ? 'pos' : 'neg'}`}>
-          {delta >= 0 ? '+' : ''}
-          {metric === 'sol' ? delta.toFixed(1) : fmtCompact(delta)}
+          {pts
+            ? `${delta >= 0 ? '+' : ''}${metric === 'sol' ? delta.toFixed(1) : fmtCompact(delta)}`
+            : 'Day 1'}
         </span>
       </div>
     </button>
@@ -351,7 +412,7 @@ const OverviewTab = memo(function OverviewTab() {
                   Lit{arrow('literacy')}
                 </th>
                 <th style={{ cursor: 'pointer' }} onClick={() => handleSort('prestige')}>
-                  Prst{arrow('prestige')}
+                  Prestige{arrow('prestige')}
                 </th>
                 <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
@@ -390,8 +451,8 @@ const OverviewTab = memo(function OverviewTab() {
                     <td className="muted" style={{ fontSize: 10 }}>
                       {govName}
                     </td>
-                    <td className="num">{fmtCompact(row.gdp)}</td>
-                    <td className="num">{row.gdpPerCapita.toFixed(1)}</td>
+                    <td className="num">£{fmtCompact(row.gdp)}</td>
+                    <td className="num">£{row.gdpPerCapita.toFixed(1)}</td>
                     <td className="num">{fmtCompact(row.population)}</td>
                     <td className="num">{row.sol.toFixed(1)}</td>
                     <td className="num">{fmtPct(row.literacy)}</td>
@@ -410,7 +471,7 @@ const OverviewTab = memo(function OverviewTab() {
                         {!isMe && (
                           <button
                             type="button"
-                            className="btn btn-xs btn-primary"
+                            className="btn btn-xs"
                             onClick={() => openDiplomacyWith(row.countryId)}
                           >
                             Diplo
@@ -486,11 +547,11 @@ const OverviewTab = memo(function OverviewTab() {
           </div>
         )}
 
-        {/* Primary Historical Trajectory SVG Chart */}
+        {/* Primary Historical Trajectory / Day-1 Great Powers Comparison Chart */}
         <div className="card">
           <div className="row-between" style={{ marginBottom: 6, flexWrap: 'wrap', gap: 5 }}>
             <div className="card-title" style={{ margin: 0, border: 'none', padding: 0 }}>
-              Historical Trajectory
+              {ledger.playerHistory.length >= 2 ? 'Historical Trajectory' : 'Great Powers Comparison'}
             </div>
             <div className="row-center" style={{ gap: 3 }}>
               {(['gdp', 'sol', 'population', 'treasury'] as const).map((m) => (
@@ -505,7 +566,14 @@ const OverviewTab = memo(function OverviewTab() {
               ))}
             </div>
           </div>
-          <HistoryChart series={ledger.playerHistory} metric={chartMetric} height={180} />
+          <HistoryChart
+            series={ledger.playerHistory}
+            metric={chartMetric}
+            height={180}
+            comparisonRows={ledger.countries}
+            countries={countries}
+            playerCountryId={playerCountryId}
+          />
         </div>
 
         {/* 2x2 Mini Trajectory Overview Grid */}
@@ -514,15 +582,28 @@ const OverviewTab = memo(function OverviewTab() {
             <span>Macro Series</span>
           </div>
           <div className="stat-grid">
-            {(['gdp', 'sol', 'population', 'treasury'] as const).map((m) => (
-              <MiniSparkCard
-                key={m}
-                series={ledger.playerHistory}
-                metric={m}
-                active={chartMetric === m}
-                onSelect={() => setChartMetric(m)}
-              />
-            ))}
+            {(['gdp', 'sol', 'population', 'treasury'] as const).map((m) => {
+              const rankMap: Record<ChartMetric, number | undefined> = {
+                gdp: playerRanks?.gdp,
+                sol: playerRanks?.sol,
+                population: playerRanks?.population,
+                treasury: [...ledger.countries]
+                  .sort((a, b) => b.treasury - a.treasury)
+                  .findIndex((r) => r.countryId === playerCountryId) + 1,
+              };
+              return (
+                <MiniSparkCard
+                  key={m}
+                  series={ledger.playerHistory}
+                  metric={m}
+                  active={chartMetric === m}
+                  onSelect={() => setChartMetric(m)}
+                  fallbackValue={playerRanks?.row?.[m]}
+                  fallbackRank={rankMap[m]}
+                  totalPowers={playerRanks?.total}
+                />
+              );
+            })}
           </div>
         </div>
       </div>
@@ -926,8 +1007,8 @@ export const LedgerPanel = memo(function LedgerPanel() {
         {(
           [
             ['overview', 'Overview'],
-            ['explorer', 'Explorer'],
-            ['drill', 'Drill-down'],
+            ['explorer', 'Power Matrix'],
+            ['drill', 'Provinces & Buildings'],
             ['ai', 'AI Minister Log'],
           ] as const
         ).map(([id, label]) => (

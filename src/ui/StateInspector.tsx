@@ -104,7 +104,14 @@ export const StateInspector = memo(function StateInspector() {
   const stateNode = useStoreSlice((s) =>
     data && s.graph ? s.graph.states[data.stateId] ?? null : null,
   );
-  const isCityState = !!stateNode?.isCityState;
+  const ownerStateCount = useStoreSlice((s) => {
+    if (!data || !s.mapBuffers?.stateOwners) return 2;
+    let cnt = 0;
+    const arr = s.mapBuffers.stateOwners;
+    for (let i = 0; i < arr.length; i++) if (arr[i] === data.ownerId) cnt++;
+    return cnt;
+  });
+  const isCityState = !!stateNode?.isCityState && ownerStateCount <= 1;
   const selectedLoc = useStoreSlice((s) =>
     data && s.selectedLocation && s.selectedLocation.stateId === data.stateId
       ? s.selectedLocation
@@ -137,9 +144,27 @@ export const StateInspector = memo(function StateInspector() {
   const firstPopulatedPillar = PILLARS.find((p) => pillarHasBuildings(p.id))?.id ?? 'extraction';
   const activePillar: BuildingPillar = userPillar ?? firstPopulatedPillar;
   const setActivePillar = (p: BuildingPillar) => setUserPillar(p);
+  const isCapitalState = !!ownerSeed && stateNode?.name === ownerSeed.capitalHubName;
+  const infraDeficit = Math.round(data.infrastructure - data.infrastructureUsed);
+  const hasInfraShortage = infraDeficit < 0;
   const accessPct = Math.round(data.marketAccess * 100);
   const accessColor =
-    data.marketAccess >= 0.8 ? '#1f5937' : data.marketAccess >= 0.55 ? '#824f0e' : '#8c241d';
+    hasInfraShortage
+      ? '#9f5216'
+      : data.marketAccess >= 0.8
+        ? '#1f5937'
+        : data.marketAccess >= 0.55
+          ? '#824f0e'
+          : '#8c241d';
+  const hasBottleneckCta =
+    isOwned &&
+    !!data.marketBottleneck &&
+    data.marketBottleneck.primaryIssue !== 'balanced' &&
+    data.marketBottleneck.suggestedBuildingId >= 0;
+  const suggestedBldName =
+    hasBottleneckCta && data.marketBottleneck
+      ? BUILDINGS[data.marketBottleneck.suggestedBuildingId]?.name ?? 'Infrastructure'
+      : null;
 
   const pillarBuildings = BUILDINGS.filter((b) => b.pillar === activePillar);
   const visibleBuildings = pillarBuildings.filter((b) => (slotMap.get(b.id)?.level ?? 0) > 0);
@@ -190,7 +215,10 @@ export const StateInspector = memo(function StateInspector() {
         </div>
 
         <div className="badge-row" style={{ marginBottom: 6, gap: 4 }}>
-          {isCityState && (
+          {isCapitalState && (
+            <span className="badge badge-brass">Royal Capital</span>
+          )}
+          {isCityState && !isCapitalState && (
             <span className="badge badge-brass">
               {data.coastal ? 'Coastal City-State' : 'Free City'}
             </span>
@@ -421,20 +449,24 @@ export const StateInspector = memo(function StateInspector() {
             <div className="row-between" style={{ fontSize: 10.5, marginBottom: 3 }}>
               <span className="muted nt-term">Market Access</span>
               <span className="num" style={{ color: accessColor, fontWeight: 600 }}>
-                {accessPct}% · Infra {Math.round(data.infrastructureUsed)}/{Math.round(data.infrastructure)}
+                {accessPct}% · Infra {Math.round(data.infrastructure)}/{Math.round(data.infrastructureUsed)} req
+                {hasInfraShortage ? ` (${infraDeficit})` : ''}
               </span>
             </div>
             <div className="meter" style={{ marginBottom: 8 }}>
-              <div className="meter-fill" style={{ width: `${accessPct}%`, background: accessColor }} />
+              <div
+                className="meter-fill"
+                style={{
+                  width: `${hasInfraShortage ? Math.min(92, Math.max(18, Math.round((data.infrastructure / Math.max(1, data.infrastructureUsed)) * 100))) : accessPct}%`,
+                  background: accessColor,
+                }}
+              />
             </div>
           </div>
         </NestedTooltip>
 
         {/* Live Bottleneck Suggestion CTA */}
-        {isOwned &&
-          data.marketBottleneck &&
-          data.marketBottleneck.primaryIssue !== 'balanced' &&
-          data.marketBottleneck.suggestedBuildingId >= 0 && (
+        {hasBottleneckCta && data.marketBottleneck && (
             <div
               className="row-between"
               style={{
@@ -454,12 +486,12 @@ export const StateInspector = memo(function StateInspector() {
                 className="btn btn-xs btn-primary"
                 onClick={() => setLens('build', data.marketBottleneck!.suggestedBuildingId)}
               >
-                Build Lens
+                + Build {suggestedBldName}
               </button>
             </div>
           )}
 
-        {/* Free Port Toggle, Decree & Quick Build Lens shortcut */}
+        {/* Free Port Toggle, Decree & Single Primary Construction CTA */}
         <div className="row-between" style={{ gap: 6 }}>
           {data.coastal && (
             <button
@@ -486,14 +518,14 @@ export const StateInspector = memo(function StateInspector() {
               </option>
             ))}
           </select>
-          {isOwned && (
+          {isOwned && !hasBottleneckCta && (
             <button
               type="button"
               className="btn btn-xs btn-primary"
               onClick={() => setLens('build', 0)}
-              title="Construct new buildings using the bottom-right Build Dock"
+              title={`Open Construction Lens in ${data.name}`}
             >
-              + Build ↗
+              + Construct
             </button>
           )}
         </div>

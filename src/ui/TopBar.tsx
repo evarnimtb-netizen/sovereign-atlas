@@ -16,6 +16,16 @@ import type { AtlasSkinId } from './skinResolver.ts';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+const ERA_TITLES: readonly string[] = [
+  'Age of Absolutism',
+  'Enlightenment',
+  'Early Steam',
+  'Rail & Steel',
+  'Bessemer Age',
+  'Electrification',
+  'Modern Era',
+];
+
 interface TopBarHistory {
   lastWeek: number;
   treasury: number[];
@@ -76,6 +86,14 @@ const HearthMiniIcon = () => (
 const BookMiniIcon = () => (
   <svg width={12} height={12} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M2.5 4.5h5a2.5 2.5 0 0 1 2.5 2.5v9.5a2 2 0 0 0-2-2H2.5V4.5zM17.5 4.5h-5A2.5 2.5 0 0 0 10 7v9.5a2 2 0 0 1 2-2h5.5V4.5z" />
+  </svg>
+);
+
+const SealMiniIcon = () => (
+  <svg width={12} height={12} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.65} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx={10} cy={8.5} r={5} />
+    <circle cx={10} cy={8.5} r={2.2} />
+    <path d="M7.5 13l-1 4.5 3.5-1.8 3.5 1.8-1-4.5" />
   </svg>
 );
 
@@ -475,13 +493,25 @@ export const TopBar = memo(function TopBar({
                   type="button"
                   className="topbar-stat topbar-stat-btn"
                   onClick={() => setActiveDrawer('politics', true)}
+                  style={
+                    burBal < 0
+                      ? {
+                          background: 'rgba(176, 44, 34, 0.28)',
+                          borderColor: 'rgba(242, 154, 143, 0.55)',
+                          borderRadius: 3,
+                        }
+                      : undefined
+                  }
                 >
-                  <span className="topbar-stat-icon">
+                  <span
+                    className="topbar-stat-icon"
+                    style={{ color: burBal < 0 ? '#ff9d91' : undefined }}
+                  >
                     <QuillIcon />
                   </span>
                   <span
                     className="topbar-stat-val"
-                    style={{ color: burBal >= 0 ? '#9de3b0' : '#f29a8f' }}
+                    style={{ color: burBal >= 0 ? '#9de3b0' : '#ff9d91', fontWeight: 700 }}
                   >
                     {burBal >= 0 ? '+' : ''}
                     {Math.round(burBal)}
@@ -570,11 +600,11 @@ export const TopBar = memo(function TopBar({
 
               <NestedTooltip
                 content={{
-                  title: 'Sovereign Authority & Prestige',
+                  title: 'Sovereign Authority',
                   value: String(Math.round(country.authority)),
                   category: 'politics',
                   description:
-                    'Authority empowers provincial decrees and consumption taxes; Prestige determines your diplomatic rank in Europe.',
+                    'Authority funds provincial decrees, consumption excises, and suppression of unrest.',
                   chart: {
                     label: 'Authority Trend',
                     values: authSeries,
@@ -582,15 +612,33 @@ export const TopBar = memo(function TopBar({
                     latest: String(Math.round(country.authority)),
                   },
                   rows: [
-                    { label: 'Realm Prestige', value: `${Math.round(country.prestige)}`, tone: 'pos' },
                     { label: 'Legitimacy', value: `${Math.round(country.legitimacy)} / 100`, tone: country.legitimacy >= 50 ? 'pos' : 'warn' },
                   ],
                   termKeys: ['legitimacy'],
                 }}
               >
-                <span className="topbar-mini-stat kpi-hide-sm">
-                  <CrownMiniIcon />
+                <span className="topbar-mini-stat kpi-hide-sm" title="Sovereign Authority">
+                  <SealMiniIcon />
                   <span className="num">{Math.round(country.authority)}</span>
+                </span>
+              </NestedTooltip>
+
+              <NestedTooltip
+                content={{
+                  title: 'Realm Prestige',
+                  value: String(Math.round(country.prestige)),
+                  category: 'politics',
+                  description:
+                    'Diplomatic standing across Europe, driven by GDP, army & navy projection, and cultural patronage.',
+                  rows: [
+                    { label: 'Prestige Score', value: `${Math.round(country.prestige)}`, tone: 'pos' },
+                    { label: 'Sovereign Authority', value: `${Math.round(country.authority)}`, tone: 'muted' },
+                  ],
+                }}
+              >
+                <span className="topbar-mini-stat kpi-hide-md" title="Realm Prestige">
+                  <CrownMiniIcon />
+                  <span className="num">{Math.round(country.prestige)}</span>
                 </span>
               </NestedTooltip>
             </div>
@@ -624,7 +672,7 @@ export const TopBar = memo(function TopBar({
               className="era-badge kpi-hide-md"
               onClick={() => setActiveDrawer('tech', true)}
             >
-              <span>Era {techEra.level}</span>
+              <span>{ERA_TITLES[techEra.level] ?? `Era ${techEra.level}`}</span>
               <span className="era-year-hint">· {techEra.yearHint}</span>
             </button>
           </NestedTooltip>
@@ -634,12 +682,12 @@ export const TopBar = memo(function TopBar({
           type="button"
           className={`topbar-minister-btn ${autoCount > 0 ? 'is-on' : ''}`}
           onClick={onOpenMinisters}
-          title="Ministers (AI Auto) — delegate domains to your cabinet"
-          aria-label="Open Minister Delegation"
+          title="Cabinet Automation — delegate economic, trade, or military domains to AI ministers"
+          aria-label="Open Cabinet Automation"
         >
           <MinisterIcon />
-          <span>Ministers</span>
-          <span className="topbar-minister-state">{autoCount > 0 ? `AI ×${autoCount}` : 'Manual'}</span>
+          <span>Cabinet</span>
+          <span className="topbar-minister-state">{autoCount > 0 ? `Auto (${autoCount})` : 'Manual'}</span>
         </button>
 
         <button

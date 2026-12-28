@@ -545,7 +545,12 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
   const cabinet = useStoreSlice((s) => s.cabinet);
   const pool = useStoreSlice((s) => s.leaderPool);
   const playerCountryId = useStoreSlice((s) => s.playerCountryId);
+  const techLevel = useStoreSlice((s) => s.snapshot?.country.techLevel ?? 0);
   const instLevels = useStoreSlice((s) => s.prefs.institutions);
+  const igDisplayName = (igId: number) =>
+    igId === 1 && techLevel < 2
+      ? 'Mercantile Guilds'
+      : (INTEREST_GROUPS[igId]?.name ?? `IG ${igId}`);
 
   const [selectedIgId, setSelectedIgId] = useState<number | null>(null);
   const [homeAffairsLvl, setHomeAffairsLvl] = useState<number>(2);
@@ -630,6 +635,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
 
   const renderIgTile = (ig: (typeof politics.igs)[number]) => {
     const def = INTEREST_GROUPS[ig.igId];
+    const displayName = igDisplayName(ig.igId);
     const apprCls =
       ig.approval >= 5 ? 'badge-sage' : ig.approval <= -5 ? 'badge-terracotta' : 'badge-ochre';
     return (
@@ -638,12 +644,12 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
         type="button"
         className={`ig-tile ${ig.inGovernment ? 'in-gov' : ''} ${ig.marginalized ? 'marginalized' : ''}`}
         onClick={() => setSelectedIgId(ig.igId)}
-        title={`Inspect ${def?.name ?? `IG ${ig.igId}`} — view leader, ideology stances, traits & coalition controls`}
+        title={`Inspect ${displayName} — view leader, ideology stances, traits & coalition controls`}
       >
         <div className="ig-tile-top">
           <IgEmblem igId={ig.igId} size={28} />
           <div className="ig-tile-meta">
-            <div className="ig-tile-name">{def?.name ?? `IG ${ig.igId}`}</div>
+            <div className="ig-tile-name">{displayName}</div>
             <div className="ig-tile-nums">
               <span className="num ig-tile-clout">{fmtPct(ig.clout)}</span>
               <span className={`badge num ${apprCls}`} style={{ fontSize: 9, padding: '0 4px' }}>
@@ -1011,19 +1017,24 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
               </div>
             )}
 
-            {/* Active Wings & Countdowns + Wing Player Verbs */}
+            {/* Active Wings — compact 1-line bar when 0 so Government + Opposition tiles fit above the fold */}
+            {varn.activeWings.length === 0 ? (
+              <div className="card" style={{ padding: '5px 9px' }}>
+                <div className="row-between" style={{ gap: 6, fontSize: 10.5 }}>
+                  <span className="muted">
+                    <strong>Active Wings:</strong> None splintering
+                  </span>
+                  <span className="badge num" style={{ fontSize: 9 }}>0</span>
+                </div>
+              </div>
+            ) : (
             <div className="card">
               <div className="card-title">
                 <span>Active Wings</span>
-                <span className={`badge num ${varn.activeWings.length > 0 ? 'badge-terracotta' : ''}`}>
+                <span className="badge num badge-terracotta">
                   {varn.activeWings.length}
                 </span>
               </div>
-              {varn.activeWings.length === 0 ? (
-                <div className="muted" style={{ fontSize: 10.5, lineHeight: 1.3 }}>
-                  No rebellious wings yet — factions will splinter as coalition strain or flashpoint tensions brew.
-                </div>
-              ) : (
                 <div className="col-gap-sm">
                   {varn.activeWings.map((w) => {
                     const angerPct = Math.min(100, Math.round((w.anger / Math.max(1, w.maxAnger)) * 100));
@@ -1087,8 +1098,8 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                     );
                   })}
                 </div>
-              )}
             </div>
+            )}
 
             {/* Layer 1: Compact Legitimacy + Active Enactment + Clean 2-Column IG Tile Grid */}
             <NestedTooltip
@@ -1172,12 +1183,12 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                 </div>
               </div>
             ) : (
-              <div className="card card-brass" style={{ padding: '7px 10px' }}>
+              <div className="card card-brass" style={{ padding: '6px 10px' }}>
                 <div className="row-between">
-                  <strong style={{ fontFamily: 'var(--font-display)', fontSize: 13.5 }}>
-                    Parliamentary Floor
+                  <strong style={{ fontFamily: 'var(--font-display)', fontSize: 13 }}>
+                    {varn.regimeNouns.chamber} Floor
                   </strong>
-                  <span className="badge">Idle</span>
+                  <span className="badge">No Bill Pending</span>
                 </div>
               </div>
             )}
@@ -1278,9 +1289,6 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                         </div>
                       </div>
                     </div>
-                    <span className="badge badge-brass" style={{ fontSize: 9.5, flexShrink: 0 }}>
-                      {currentOpt.name}
-                    </span>
                   </div>
                   <div className="pm-pills law-opt-grid">
                     {cat.options.map((opt) => {
@@ -1414,6 +1422,9 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                             <span className={`badge ${st.badgeCls}`} style={{ fontSize: 9, padding: '0 4px' }}>
                               Lv.{lvl}
                             </span>
+                            <span className="muted num" style={{ fontSize: 9 }}>
+                              {tier.bureaucracyCost} Bur.
+                            </span>
                           </div>
                           <div
                             className="nt-term"
@@ -1515,7 +1526,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                       {leader && (
                         <div className="row-center" style={{ gap: 4 }}>
                           <span className="badge badge-plum" style={{ fontSize: 9 }}>
-                            {INTEREST_GROUPS[leader.igId]?.name ?? 'IG'}
+                            {igDisplayName(leader.igId)}
                           </span>
                           <span className="badge num" style={{ fontSize: 9 }}>
                             Age {leader.age}

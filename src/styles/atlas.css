@@ -1032,7 +1032,8 @@ body,
   position: absolute;
   top: calc(var(--topbar-h) + 12px);
   left: 78px;
-  bottom: 70px;
+  bottom: auto;
+  max-height: calc(100vh - var(--topbar-h) - 84px);
   width: var(--drawer-w);
   max-width: calc(100vw - 96px);
   z-index: 28;
@@ -1382,9 +1383,9 @@ body,
   position: absolute;
   top: calc(var(--topbar-h) + 22px);
   right: 10px;
-  bottom: 70px;
+  bottom: auto;
   width: var(--outliner-w);
-  max-height: calc(100vh - 144px);
+  max-height: calc(100vh - var(--topbar-h) - 94px);
   z-index: 19;
   display: flex;
   flex-direction: column;
@@ -2811,9 +2812,11 @@ body,
 }
 
 .tech-node-card.locked {
-  opacity: 0.56;
-  cursor: not-allowed;
-  background: var(--parchment-deep);
+  opacity: 0.88;
+  cursor: pointer;
+  background: #eae0ca;
+  border-color: rgba(74, 53, 36, 0.34);
+  color: #3f3124;
 }
 
 /* ---------- Diplomatic Play Stage Escalation ---------- */
@@ -5175,15 +5178,15 @@ body,
 }
 
 .tariff-trigger-btn.tariff-protect {
-  border-color: rgba(142, 40, 32, 0.45);
-  background: rgba(142, 40, 32, 0.1);
-  color: #7d1f18;
+  border-color: rgba(138, 96, 40, 0.55);
+  background: rgba(164, 118, 52, 0.14);
+  color: #5c3b0e;
 }
 
 .tariff-trigger-btn.tariff-neutral {
-  border-color: rgba(157, 119, 56, 0.5);
-  background: rgba(157, 119, 56, 0.13);
-  color: #6b4b12;
+  border-color: rgba(108, 88, 66, 0.48);
+  background: rgba(108, 88, 66, 0.1);
+  color: #463526;
 }
 
 .tariff-trigger-btn.tariff-free {

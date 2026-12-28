@@ -4,7 +4,7 @@ import { BudgetPanel } from './BudgetPanel.tsx';
 import { MacroBuilder } from './MacroBuilder.tsx';
 import { AtlasButton } from './AtlasButton.tsx';
 import { NestedTooltip } from './NestedTooltip.tsx';
-import { fmtMoney, fmtPct, pushToast, sendCommand, useStoreSlice } from '../store/gameStore.ts';
+import { fmtCompact, fmtMoney, fmtPct, locateStateOnGlobe, pushToast, sendCommand, useStoreSlice } from '../store/gameStore.ts';
 
 /**
  * Economy folio = FISCAL ONLY (Victoria 3 style): taxes, consumption excises, wages, credit,
@@ -13,6 +13,9 @@ import { fmtMoney, fmtPct, pushToast, sendCommand, useStoreSlice } from '../stor
 export const EconomyPanel = memo(function EconomyPanel() {
   const country = useStoreSlice((s) => s.snapshot?.country ?? null);
   const playerCountryId = useStoreSlice((s) => s.playerCountryId);
+  const prefs = useStoreSlice((s) => s.prefs);
+  const graph = useStoreSlice((s) => s.graph);
+  const mapBuffers = useStoreSlice((s) => s.mapBuffers);
   const [tab, setTab] = useState<'fiscal' | 'batch'>('fiscal');
   const [confirmBankrupt, setConfirmBankrupt] = useState(false);
 
@@ -27,17 +30,42 @@ export const EconomyPanel = memo(function EconomyPanel() {
   const tariffs = tb?.tariffIncome ?? 0;
   const other = Math.max(0, country.weeklyIncome - taxes - tariffs);
   const spendOther = Math.max(0, country.weeklyExpense - interestWk);
+  const wSum = 0.28 * prefs.adminScale + 0.36 * prefs.militaryScale + 0.24 * prefs.infraScale;
+  const adminExp = spendOther * ((0.28 * prefs.adminScale) / Math.max(0.01, wSum));
+  const milExp = spendOther * ((0.36 * prefs.militaryScale) / Math.max(0.01, wSum));
+  const infraExp = spendOther * ((0.24 * prefs.infraScale) / Math.max(0.01, wSum));
 
   const incomeLines: Array<{ label: string; value: number }> = [
-    { label: 'Taxes', value: taxes },
-    { label: 'Customs tariffs', value: tariffs },
-    ...(other > 0.5 ? [{ label: 'Minting & dividends', value: other }] : []),
+    { label: 'Direct & Excise Taxes', value: taxes },
+    { label: 'Customs Tariffs', value: tariffs },
+    ...(other > 0.5 ? [{ label: 'Minting & Dividends', value: other }] : []),
   ];
   const expenseLines: Array<{ label: string; value: number }> = [
-    { label: 'Administration, military & upkeep', value: spendOther },
-    { label: 'Debt interest', value: interestWk },
+    { label: 'Administration Wages', value: adminExp },
+    { label: 'Military Wages & Supply', value: milExp },
+    { label: 'Infrastructure Upkeep', value: infraExp },
+    { label: 'Debt Interest', value: interestWk },
   ];
   const maxLine = Math.max(1, ...incomeLines.map((l) => l.value), ...expenseLines.map((l) => l.value));
+
+  const topProvinces = (() => {
+    if (!graph || !mapBuffers) return [];
+    const devArr = mapBuffers.stateDevelopment;
+    const list: Array<{ id: number; name: string; dev: number; terrain: string; coastal: boolean }> = [];
+    for (let i = 0; i < graph.states.length; i++) {
+      if (mapBuffers.stateOwners[i] !== playerCountryId) continue;
+      const st = graph.states[i];
+      const dev = devArr?.[i] ?? (st.isCityState ? 28 : 12);
+      list.push({
+        id: i,
+        name: st.name,
+        dev,
+        terrain: st.terrain ? st.terrain.charAt(0).toUpperCase() + st.terrain.slice(1) : 'Plains',
+        coastal: !!st.coastal,
+      });
+    }
+    return list.sort((a, b) => b.dev - a.dev).slice(0, 6);
+  })();
 
   return (
     <div className="folio-grid-2" style={{ '--folio-cols': '1.1fr 1fr' } as React.CSSProperties}>
@@ -64,26 +92,43 @@ export const EconomyPanel = memo(function EconomyPanel() {
       <div className="folio-col">
         <div className="card card-brass">
           <div className="card-title">
-            <span>Weekly Ledger</span>
+            <span>Treasury &amp; Weekly Ledger</span>
             <span className={`num ${country.weeklyBalance >= 0 ? 'pos' : 'neg'}`}>
               {country.weeklyBalance >= 0 ? '+' : ''}
-              {fmtMoney(country.weeklyBalance)} £/wk
+              £{fmtMoney(country.weeklyBalance)}/wk
             </span>
           </div>
 
+          <div className="stat-grid-3" style={{ marginBottom: 8 }}>
+            <div className="stat-box">
+              <div className="stat-box-label">Bullion Reserve</div>
+              <div className="stat-box-val">£{fmtMoney(country.treasury)}</div>
+            </div>
+            <div className="stat-box">
+              <div className="stat-box-label">Tax Efficiency</div>
+              <div className={`stat-box-val ${(tb?.taxWastePct ?? 0) > 0.05 ? 'warn-txt' : 'pos'}`}>
+                {fmtPct(tb?.adminEfficiency ?? 1)}
+              </div>
+            </div>
+            <div className="stat-box">
+              <div className="stat-box-label">Inflation</div>
+              <div className="stat-box-val">{fmtPct(country.inflation, 1)}</div>
+            </div>
+          </div>
+
           <div className="fiscal-lines">
-            <div className="section-label">Income</div>
+            <div className="section-label">Income (+£{fmtMoney(country.weeklyIncome)}/wk)</div>
             {incomeLines.map((l) => (
               <div key={l.label} className="fiscal-line">
                 <span>{l.label}</span>
                 <span className="fiscal-line-bar">
                   <span className="fiscal-line-fill pos-fill" style={{ width: `${(l.value / maxLine) * 100}%` }} />
                 </span>
-                <span className="num pos">+{fmtMoney(l.value)}</span>
+                <span className="num pos">+£{fmtMoney(l.value)}</span>
               </div>
             ))}
             <div className="section-label" style={{ marginTop: 6 }}>
-              Expenses
+              Expenses (−£{fmtMoney(country.weeklyExpense)}/wk)
             </div>
             {expenseLines.map((l) => (
               <div key={l.label} className="fiscal-line">
@@ -91,7 +136,7 @@ export const EconomyPanel = memo(function EconomyPanel() {
                 <span className="fiscal-line-bar">
                   <span className="fiscal-line-fill neg-fill" style={{ width: `${(l.value / maxLine) * 100}%` }} />
                 </span>
-                <span className="num neg">−{fmtMoney(l.value)}</span>
+                <span className="num neg">−£{fmtMoney(l.value)}</span>
               </div>
             ))}
           </div>
@@ -166,6 +211,45 @@ export const EconomyPanel = memo(function EconomyPanel() {
             </span>
           </NestedTooltip>
         </div>
+
+        {/* Top Fiscal Provinces — removes empty right-column void & gives immediate drill-down */}
+        {topProvinces.length > 0 && (
+          <div className="card">
+            <div className="card-title">
+              <span>Top Tax-Base Provinces</span>
+              <span className="muted num" style={{ fontSize: 10 }}>
+                GDP £{fmtCompact(country.gdp)}
+              </span>
+            </div>
+            <table className="atlas-table" style={{ fontSize: 10.5 }}>
+              <thead>
+                <tr>
+                  <th>Province</th>
+                  <th>Geography</th>
+                  <th style={{ textAlign: 'right' }}>Development</th>
+                </tr>
+              </thead>
+              <tbody>
+                {topProvinces.map((p) => (
+                  <tr
+                    key={p.id}
+                    className="atlas-row-clickable"
+                    onClick={() => locateStateOnGlobe(p.id)}
+                    title={`Inspect ${p.name} on globe`}
+                  >
+                    <td style={{ fontWeight: 600 }}>{p.name}</td>
+                    <td className="muted">
+                      {p.terrain}{p.coastal ? ' · Port' : ''}
+                    </td>
+                    <td className="num pos" style={{ textAlign: 'right' }}>
+                      £{p.dev.toFixed(1)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -245,11 +245,19 @@ export function buildFortressWallRingMesh(openCoastArc = false): UnitMeshData {
   // Vertex angles around ring; if coastal, omit the 2 sea-facing wall spans (indices 5 & 6 -> local -Y = sea side)
   const skipSeg = (idx: number): boolean => openCoastArc && (idx === 5 || idx === 6);
 
+  // Subtle medieval asymmetry around the bastion curtain wall (breaks sterile copy-paste octagon look!)
+  const ringR = (idx: number): number => {
+    const k = ((idx * 17 + (openCoastArc ? 5 : 1)) % 8) / 8;
+    return 0.94 + Math.sin(k * Math.PI * 2 + 0.7) * 0.065;
+  };
+
   for (let i = 0; i < sides; i++) {
     const a0 = (i * Math.PI * 2) / sides + Math.PI / 8;
     const a1 = ((i + 1) * Math.PI * 2) / sides + Math.PI / 8;
-    const c0 = Math.cos(a0), s0 = Math.sin(a0);
-    const c1 = Math.cos(a1), s1 = Math.sin(a1);
+    const rm0 = ringR(i);
+    const rm1 = ringR((i + 1) % sides);
+    const c0 = Math.cos(a0) * rm0, s0 = Math.sin(a0) * rm0;
+    const c1 = Math.cos(a1) * rm1, s1 = Math.sin(a1) * rm1;
 
     if (!skipSeg(i)) {
       // Sloped outer earthwork/ashlar glacis skirt grounding wall cleanly into terrain
@@ -377,34 +385,34 @@ export function buildLushWoodlandGroveMesh(): UnitMeshData {
     }
   };
 
-  // Grounded 6-sided dark mossy woodland floor shadow skirt (part = -1, hugs terrain at z = 0.03)
-  const shadowSides = 6;
-  const sr = 1.05;
-  for (let i = 0; i < shadowSides; i++) {
-    const a0 = (i * Math.PI * 2) / shadowSides;
-    const a1 = ((i + 1) * Math.PI * 2) / shadowSides;
-    pushVert(0, 0, 0.03, 0, 0, 1, -1);
-    pushVert(Math.cos(a0) * sr, Math.sin(a0) * sr, 0.02, 0, 0, 1, -1);
-    pushVert(Math.cos(a1) * sr, Math.sin(a1) * sr, 0.02, 0, 0, 1, -1);
-  }
+  // Smooth radial woodland floor shadow quad (part = -1; fragment shader computes soft radial falloff -> zero hard hexagons!)
+  const sr = 1.18;
+  pushVert(-sr, -sr, 0.025, 0, 0, 1, -1);
+  pushVert( sr, -sr, 0.025, 0, 0, 1, -1);
+  pushVert( sr,  sr, 0.025, 0, 0, 1, -1);
+  pushVert(-sr, -sr, 0.025, 0, 0, 1, -1);
+  pushVert( sr,  sr, 0.025, 0, 0, 1, -1);
+  pushVert(-sr,  sr, 0.025, 0, 0, 1, -1);
 
-  // 5 staggered interlocking miniature trees forming a rich, readable painterly forest clump!
-  const cluster: readonly [number, number, number, number][] = [
-    [ 0.00,  0.00, 1.08, 0.00],
-    [ 0.56, -0.28, 0.86, 0.48],
-    [-0.50,  0.34, 0.90, 1.02],
-    [ 0.24,  0.54, 0.78, 1.56],
-    [-0.36, -0.46, 0.80, 2.15],
+  // 5 staggered asymmetrical multi-lobe miniature trees (offset crowns break up "Playmobil plastic cone" symmetry!)
+  const cluster: readonly [number, number, number, number, number, number][] = [
+    [ 0.00,  0.00, 1.08, 0.00,  0.04, -0.03],
+    [ 0.56, -0.26, 0.88, 0.48, -0.05,  0.04],
+    [-0.50,  0.34, 0.92, 1.02,  0.05,  0.04],
+    [ 0.22,  0.54, 0.78, 1.56, -0.04, -0.05],
+    [-0.36, -0.46, 0.82, 2.15,  0.03, -0.04],
   ];
 
   for (let t = 0; t < cluster.length; t++) {
-    const [ox, oy, sc, rot] = cluster[t];
+    const [ox, oy, sc, rot, leanX, leanY] = cluster[t];
     // 3-sided trunk
-    addConeSmooth(ox, oy, 0.13 * sc, 0.0, 0.32 * sc, 3, rot, 0);
-    // 6-sided broad lower bough tier
-    addConeSmooth(ox, oy, 0.52 * sc, 0.14 * sc, 0.68 * sc, 6, rot, 1);
-    // 6-sided sunlit upper crown tier
-    addConeSmooth(ox, oy, 0.38 * sc, 0.42 * sc, 1.02 * sc, 6, rot + Math.PI / 6, 2);
+    addConeSmooth(ox, oy, 0.13 * sc, 0.0, 0.30 * sc, 3, rot, 0);
+    // 5-sided irregular lower bough tier
+    addConeSmooth(ox, oy, 0.56 * sc, 0.14 * sc, 0.64 * sc, 5, rot, 1);
+    // 5-sided mid interlocking lobe (slightly offset horizontally for organic canopy silhouette)
+    addConeSmooth(ox + leanX * sc, oy + leanY * sc, 0.46 * sc, 0.34 * sc, 0.86 * sc, 5, rot + 0.55, 1);
+    // 5-sided sunlit upper crown tuft (offset opposite for natural painterly crown!)
+    addConeSmooth(ox - leanX * 0.7 * sc, oy - leanY * 0.7 * sc, 0.32 * sc, 0.56 * sc, 1.04 * sc, 5, rot + 1.1, 2);
   }
 
   return {

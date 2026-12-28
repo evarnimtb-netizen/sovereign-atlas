@@ -34,14 +34,24 @@ const BRANCHES: readonly {
 ];
 
 const ERA_COLUMNS: readonly { era: number; year: string; shortName: string }[] = [
-  { era: 0, year: '1667', shortName: 'Mercantile' },
+  { era: 0, year: '1667', shortName: 'Absolutism' },
   { era: 1, year: '1715', shortName: 'Enlightenment' },
   { era: 2, year: '1765', shortName: 'Early Steam' },
   { era: 3, year: '1815', shortName: 'Rail & Steel' },
   { era: 4, year: '1860', shortName: 'Bessemer' },
-  { era: 5, year: '1895', shortName: 'Electrification' },
-  { era: 6, year: '1920', shortName: 'Modern Era' },
+  { era: 5, year: '1895', shortName: 'Electric' },
+  { era: 6, year: '1920', shortName: 'Modern' },
 ];
+
+function fmtEtaMonths(remainingCost: number, monthlyRate: number): string {
+  if (remainingCost <= 0) return 'Done';
+  const rate = Math.max(0.25, monthlyRate);
+  const months = Math.max(1, Math.ceil(remainingCost / rate));
+  if (months < 12) return `~${months} mo`;
+  const yrs = Math.floor(months / 12);
+  const rem = months % 12;
+  return rem > 0 ? `~${yrs}y ${rem}m` : `~${yrs}y`;
+}
 
 /**
  * Explicit top-to-bottom slot ordering inside 2-node (branch, era) cells
@@ -245,6 +255,16 @@ export const TechTreePanel = memo(function TechTreePanel() {
   );
   const era = TECH_ERAS[currentEraLevel];
   const totalUnlocked = TECH_TREE.reduce((acc, t) => acc + (isUnlocked(t.id) ? 1 : 0), 0);
+  const innovationRate = techView?.innovationWeekly ?? country?.innovation ?? 1;
+  const activeEta = activeDef
+    ? fmtEtaMonths(Math.max(0, activeDef.cost - (techView?.currentPoints ?? 0)), innovationRate)
+    : null;
+  const inspectedEta = fmtEtaMonths(
+    inspectedActive
+      ? Math.max(0, inspectedDef.cost - (techView?.currentPoints ?? 0))
+      : inspectedDef.cost,
+    innovationRate,
+  );
 
   return (
     <div
@@ -281,7 +301,7 @@ export const TechTreePanel = memo(function TechTreePanel() {
           <div className="row-between">
             <div style={{ minWidth: 0 }}>
               <div className="section-label" style={{ margin: 0, fontSize: 9.5 }}>
-                Active Research · Era {era.level}
+                Active Research · {ERA_COLUMNS[era.level]?.shortName ?? `Era ${era.level}`}
               </div>
               <strong
                 style={{
@@ -293,13 +313,13 @@ export const TechTreePanel = memo(function TechTreePanel() {
                   textOverflow: 'ellipsis',
                 }}
               >
-                {activeDef ? activeDef.name : 'Select an available technology'}
+                {activeDef ? activeDef.name : 'No Active Research'}
               </strong>
             </div>
             <div className="row-center" style={{ gap: 4, flexShrink: 0 }}>
               <span className="badge num">{totalUnlocked}/30</span>
               <span className="badge badge-brass num">
-                +{(techView?.innovationWeekly ?? country?.innovation ?? 0).toFixed(2)}/mo
+                +{innovationRate.toFixed(2)}/mo
               </span>
             </div>
           </div>
@@ -317,8 +337,7 @@ export const TechTreePanel = memo(function TechTreePanel() {
                   {activeDef.unlockSummary}
                 </span>
                 <span style={{ flexShrink: 0 }}>
-                  {Math.round((activeStatus?.progress ?? 0) * 100)}% (
-                  {Math.round(techView?.currentPoints ?? 0)}/{activeDef.cost})
+                  {Math.round((activeStatus?.progress ?? 0) * 100)}% · {activeEta}
                 </span>
               </div>
               <div className="meter" style={{ height: 6 }}>
@@ -333,7 +352,7 @@ export const TechTreePanel = memo(function TechTreePanel() {
             </div>
           ) : (
             <div className="muted" style={{ fontSize: 10.5 }}>
-              Select an available technology below.
+              Click any highlighted technology below to begin researching.
             </div>
           )}
         </div>
@@ -374,7 +393,7 @@ export const TechTreePanel = memo(function TechTreePanel() {
                 {inspectedBranch.shortLabel}
               </span>
               <span className="badge num" style={{ flexShrink: 0 }}>
-                E{inspectedDef.era} · Cost {inspectedDef.cost}
+                {ERA_COLUMNS[inspectedDef.era]?.shortName ?? `E${inspectedDef.era}`} · {inspectedDef.cost} pts · {inspectedEta}
               </span>
             </div>
 
@@ -503,9 +522,9 @@ export const TechTreePanel = memo(function TechTreePanel() {
                   padding: '0 3px',
                 }}
               >
-                <span className="num">E{col.era}</span>
-                <span style={{ opacity: 0.55 }}>·</span>
-                <span className="num">{col.year}</span>
+                <span>{col.shortName}</span>
+                <span style={{ opacity: 0.5 }}>·</span>
+                <span className="num" style={{ opacity: 0.8 }}>{col.year}</span>
               </div>
             );
           })}
@@ -765,16 +784,29 @@ export const TechTreePanel = memo(function TechTreePanel() {
                 <div
                   style={{
                     fontWeight: 700,
-                    fontSize: 10.5,
-                    lineHeight: 1.15,
+                    fontSize: 10,
+                    lineHeight: 1.12,
                     color: 'var(--ink)',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {node.name}
+                </div>
+
+                <div
+                  style={{
+                    fontSize: 8.5,
+                    lineHeight: 1.15,
+                    color: '#4f3f30',
                     display: '-webkit-box',
                     WebkitLineClamp: 2,
                     WebkitBoxOrient: 'vertical',
                     overflow: 'hidden',
                   }}
                 >
-                  {node.name}
+                  {node.unlockSummary}
                 </div>
 
                 {active && (
@@ -788,26 +820,26 @@ export const TechTreePanel = memo(function TechTreePanel() {
 
                 <div
                   className="row-between"
-                  style={{ width: '100%', gap: 2, fontSize: 9, lineHeight: 1.1 }}
+                  style={{ width: '100%', gap: 2, fontSize: 8.5, lineHeight: 1.1 }}
                 >
-                  <span className="num dim">
-                    E{node.era} · {node.cost}
+                  <span className="num" style={{ color: '#5c4b3a', fontWeight: 600 }}>
+                    {fmtEtaMonths(node.cost, innovationRate)}
                   </span>
                   {unlocked ? (
-                    <span className="pos" style={{ fontSize: 9 }}>
+                    <span className="pos" style={{ fontSize: 8.5, fontWeight: 700 }}>
                       ✓ Done
                     </span>
                   ) : active ? (
-                    <span className="warn-txt num" style={{ fontSize: 9 }}>
+                    <span className="warn-txt num" style={{ fontSize: 8.5, fontWeight: 700 }}>
                       {pct}%
                     </span>
                   ) : avail ? (
-                    <span style={{ color: br.color, fontWeight: 700, fontSize: 9 }}>
-                      Start →
+                    <span style={{ color: br.color, fontWeight: 700, fontSize: 8.5 }}>
+                      Ready
                     </span>
                   ) : (
-                    <span className="dim" style={{ fontSize: 9 }}>
-                      🔒
+                    <span style={{ color: '#5c4b3a', fontSize: 8.5 }}>
+                      🔒 {node.cost}
                     </span>
                   )}
                 </div>

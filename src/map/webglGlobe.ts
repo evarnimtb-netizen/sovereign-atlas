@@ -296,18 +296,18 @@ float spherePolarBathy(vec3 p) {
   return 0.19 + (n1 * 0.65 + n2 * 0.35 - 0.5) * 0.14;
 }
 
-// 100% Spotless Coastal-Shelf-Only Bottomless Abyss Ramp (erases ALL Mid-Atlantic Ridge spaghetti!)
+// Authentic Victoria 3 / Total War Maritime Slate-Indigo Bathymetry Ramp (ZERO radioactive cyan halo!)
 vec3 sampleOceanDepthRamp(float cleanShelf) {
-  vec3 cAbyss = vec3(0.012, 0.047, 0.094);   // #030c18: spotless velvety bottomless midnight-indigo abyss
-  vec3 cDeep  = vec3(0.024, 0.094, 0.173);   // #06182c: lower continental slope
-  vec3 cSlope = vec3(0.055, 0.205, 0.318);   // #0e3451: upper continental slope
-  vec3 cShelf = vec3(0.098, 0.362, 0.464);   // #195c76: luminous coastal turquoise
-  vec3 cShoal = vec3(0.215, 0.528, 0.558);   // sunlit coastal shoals & carved Dutch bays
+  vec3 cAbyss = vec3(0.034, 0.088, 0.148);   // #091726: rich maritime deep Atlantic navy
+  vec3 cDeep  = vec3(0.058, 0.142, 0.224);   // #0f2439: lower continental slope
+  vec3 cSlope = vec3(0.098, 0.228, 0.312);   // #193a50: upper continental shelf
+  vec3 cShelf = vec3(0.155, 0.332, 0.398);   // #275566: refined coastal sea-teal
+  vec3 cShoal = vec3(0.245, 0.448, 0.472);   // #3e7278: warm sunlit coastal shoals
 
-  if (cleanShelf < 0.22) return mix(cAbyss, cDeep, smoothstep(0.0, 0.22, cleanShelf));
-  if (cleanShelf < 0.52) return mix(cDeep, cSlope, (cleanShelf - 0.22) / 0.30);
-  if (cleanShelf < 0.82) return mix(cSlope, cShelf, (cleanShelf - 0.52) / 0.30);
-  return mix(cShelf, cShoal, (cleanShelf - 0.82) / 0.18);
+  if (cleanShelf < 0.25) return mix(cAbyss, cDeep, smoothstep(0.0, 0.25, cleanShelf));
+  if (cleanShelf < 0.58) return mix(cDeep, cSlope, (cleanShelf - 0.25) / 0.33);
+  if (cleanShelf < 0.85) return mix(cSlope, cShelf, (cleanShelf - 0.58) / 0.27);
+  return mix(cShelf, cShoal, (cleanShelf - 0.85) / 0.15);
 }
 
 void main() {
@@ -446,41 +446,43 @@ void main() {
     shelf = mix(shelf, spherePolarBathy(p), polarBlend);
   }
 
-  // Pure coastal-shelf-only curve: erases 100% of Mid-Atlantic Ridge bathymetry spaghetti forever!
-  float cleanShelf = smoothstep(0.56, 0.99, shelf);
+  // Pure coastal-shelf-only curve with refined Beer-Lambert maritime depth falloff (no radioactive bloom!)
+  float cleanShelf = smoothstep(0.62, 0.99, shelf);
   vec3 ocean = sampleOceanDepthRamp(cleanShelf);
   vec2 sunVec = s - vec2(-0.26, 0.28);
   float sunFall = clamp(length(sunVec) / 1.45, 0.0, 1.0);
-  ocean *= mix(1.0 + 0.10 * cleanShelf, 0.86, sunFall);
+  ocean *= mix(1.0 + 0.08 * cleanShelf, 0.88, sunFall);
 
-  if (gotBathy) {
-    // Gentle coastal shoreline ripples + animated white lapping surf foam right beside land (ZERO deep-ocean noise!)
-    float coastalShallow = smoothstep(0.45, 0.99, cleanShelf);
-    float closeT = smoothstep(3.4, 10.5, uZoomRatio);
-    if (closeT > 0.01) {
-      float ripPhase = pow(max(0.0001, coastalShallow), 0.72) * 6.0;
-      float fwRip = max(0.032, fwidth(ripPhase) * 1.25);
-      float ripDist = abs(fract(ripPhase) - 0.5);
-      float ripLine = (1.0 - smoothstep(0.0, fwRip, ripDist))
-                    * smoothstep(0.02, 0.25, coastalShallow)
-                    * smoothstep(0.995, 0.78, coastalShallow);
-      ocean = mix(ocean, vec3(0.50, 0.73, 0.76), ripLine * closeT * 0.28);
+  // Dual-scrolling PBR micro-wave normals + Schlick Fresnel sky reflection + sparkling sun-glints!
+  float closeT = smoothstep(2.6, 11.0, uZoomRatio);
+  if (closeT > 0.01) {
+    vec3 wP1 = p * 220.0 + vec3(uAnimTime * 0.22, -uAnimTime * 0.15, uAnimTime * 0.09);
+    vec3 wP2 = p * 390.0 + vec3(-uAnimTime * 0.17, uAnimTime * 0.24, -uAnimTime * 0.11);
+    float w0 = vNoise3(wP1) * 0.60 + vNoise3(wP2) * 0.40;
+    float wx = vNoise3(wP1 + vec3(0.18, 0.0, 0.0)) * 0.60 + vNoise3(wP2 + vec3(0.18, 0.0, 0.0)) * 0.40;
+    float wy = vNoise3(wP1 + vec3(0.0, 0.18, 0.0)) * 0.60 + vNoise3(wP2 + vec3(0.0, 0.18, 0.0)) * 0.40;
+    vec3 wN = normalize(vec3((wx - w0) * 1.65, (wy - w0) * 1.65, 1.0));
+    vec3 V = normalize(vec3(0.0, -sin(uTiltRad), max(0.35, cos(uTiltRad))));
+    vec3 L = normalize(vec3(-0.56, 0.52, 0.64));
+    vec3 H = normalize(L + V);
+    float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(wN, V), 0.0), 4.0);
+    vec3 skyRefl = mix(vec3(0.32, 0.46, 0.58), vec3(0.68, 0.78, 0.86), clamp(cleanShelf * 0.6 + 0.25, 0.0, 1.0));
+    float spec = pow(max(dot(wN, H), 0.0), 72.0) * (1.0 - sunFall * 0.72) * (1.0 - 0.55 * uDayNightPhase);
+    ocean = mix(ocean, skyRefl, fresnel * closeT * 0.34);
+    ocean += vec3(0.95, 0.92, 0.82) * spec * closeT * 0.48;
+  }
 
-      // Animated breaking surf foam hugging coastlines smoothly
-      float surfZone = smoothstep(0.76, 0.99, coastalShallow);
-      if (surfZone > 0.01) {
-        float foamNoise = vNoise3(p * 115.0 + vec3(uAnimTime * 0.14, -uAnimTime * 0.10, 0.0));
-        float waveRoll = sin(coastalShallow * 26.0 - uAnimTime * 2.1 + foamNoise * 3.4);
-        float surfCrest = smoothstep(0.32, 0.92, waveRoll) * surfZone * (0.48 + 0.52 * foamNoise);
-        float shoreHug = smoothstep(0.90, 0.992, coastalShallow) * (0.65 + 0.35 * sin(uAnimTime * 1.6 + foamNoise * 5.0));
-        float foamAmt = clamp(max(surfCrest * 0.55, shoreHug * 0.72), 0.0, 0.85) * closeT;
-        ocean = mix(ocean, vec3(0.86, 0.93, 0.94), foamAmt * 0.62);
-      }
-
-      // Soft sunlit specular shimmer across shallow coastal bays
-      float glintN = vNoise3(p * 165.0 + vec3(uAnimTime * 0.32, uAnimTime * 0.21, -uAnimTime * 0.14));
-      float glint = smoothstep(0.76, 0.94, glintN) * coastalShallow * (1.0 - sunFall) * closeT;
-      ocean += vec3(0.18, 0.24, 0.25) * glint * 0.42;
+  if (gotBathy && closeT > 0.01) {
+    // Organic lapping coastal breaking surf foam hugging shorelines smoothly (ZERO contour rings!)
+    float coastalShallow = smoothstep(0.50, 0.99, cleanShelf);
+    float surfZone = smoothstep(0.76, 0.99, coastalShallow);
+    if (surfZone > 0.01) {
+      float foamNoise = vNoise3(p * 125.0 + vec3(uAnimTime * 0.14, -uAnimTime * 0.10, 0.0));
+      float waveRoll = sin(coastalShallow * 24.0 - uAnimTime * 2.1 + foamNoise * 3.8);
+      float surfCrest = smoothstep(0.36, 0.92, waveRoll) * surfZone * (0.45 + 0.55 * foamNoise);
+      float shoreHug = smoothstep(0.91, 0.994, coastalShallow) * (0.62 + 0.38 * sin(uAnimTime * 1.6 + foamNoise * 5.0));
+      float foamAmt = clamp(max(surfCrest * 0.48, shoreHug * 0.66), 0.0, 0.80) * closeT;
+      ocean = mix(ocean, vec3(0.84, 0.90, 0.92), foamAmt * 0.58);
     }
   }
 
@@ -498,16 +500,19 @@ void main() {
     ocean = mix(ocean, vec3(0.88, 0.92, 0.95), cMask * wispVis * 0.14);
   }
 
-  // Subtle engraved antique cartographic graticule (fade meridians below 65°N so northern seas stay stripe-free!)
-  float stepDeg = uZoomRatio > 3.6 ? 5.0 : 15.0;
-  float gLon = abs(fract(lonDeg / stepDeg + 0.5) - 0.5) * stepDeg;
-  float gLat = abs(fract(latDeg / stepDeg + 0.5) - 0.5) * stepDeg;
-  float fwLon = max(0.03, fwidth(lonDeg));
-  float fwLat = max(0.03, fwidth(latDeg));
-  float latMask = smoothstep(66.0, 54.0, absLat);
-  float lineLon = (1.0 - smoothstep(0.0, fwLon * 1.25, gLon)) * latMask;
-  float lineLat = (1.0 - smoothstep(0.0, fwLat * 1.25, gLat)) * smoothstep(82.0, 72.0, absLat);
-  ocean = mix(ocean, vec3(0.76, 0.79, 0.74), max(lineLon, lineLat) * 0.068);
+  // Subtle antique cartographic graticule strictly at orbital/macro view (fade out completely above 4.5x -> zero ocean crosshairs!)
+  float gratFade = 1.0 - smoothstep(2.4, 4.6, uZoomRatio);
+  if (gratFade > 0.01) {
+    float stepDeg = 15.0;
+    float gLon = abs(fract(lonDeg / stepDeg + 0.5) - 0.5) * stepDeg;
+    float gLat = abs(fract(latDeg / stepDeg + 0.5) - 0.5) * stepDeg;
+    float fwLon = max(0.03, fwidth(lonDeg));
+    float fwLat = max(0.03, fwidth(latDeg));
+    float latMask = smoothstep(66.0, 54.0, absLat);
+    float lineLon = (1.0 - smoothstep(0.0, fwLon * 1.25, gLon)) * latMask;
+    float lineLat = (1.0 - smoothstep(0.0, fwLat * 1.25, gLat)) * smoothstep(82.0, 72.0, absLat);
+    ocean = mix(ocean, vec3(0.76, 0.79, 0.74), max(lineLon, lineLat) * 0.062 * gratFade);
+  }
 
   // Subtle limb darkening & luminous atmospheric Fresnel horizon rim
   float shade = 0.70 + 0.30 * pow(clamp(vz, 0.0, 1.0), 0.52);
@@ -636,19 +641,24 @@ void main() {
     float diff = clamp(dot(nrm, sunDir), 0.0, 1.0);
     float ao = 0.80 + 0.20 * nz;
 
-    vec3 shadowTint = vec3(0.58, 0.63, 0.72);
-    vec3 sunTint = vec3(1.13, 1.07, 0.95);
+    vec3 shadowTint = vec3(0.62, 0.64, 0.68);
+    vec3 sunTint = vec3(1.08, 1.04, 0.94);
     col = biome * mix(shadowTint, sunTint, diff) * ao;
-    vec3 snowLit = mix(vec3(0.66, 0.75, 0.88), vec3(0.97, 0.97, 0.95), smoothstep(0.18, 0.78, diff)) * (0.90 + 0.10 * nz);
-    col = mix(col, snowLit, snowMask * 0.92);
+    vec3 snowLit = mix(vec3(0.66, 0.73, 0.82), vec3(0.92, 0.90, 0.85), smoothstep(0.18, 0.78, diff)) * (0.90 + 0.10 * nz);
+    col = mix(col, snowLit, snowMask * 0.72);
+    // Victoria 3 / EU5 antique parchment-vellum cartographic finish on non-Europe continents (eliminates blurry low-res mud!)
     float luma = dot(col, vec3(0.299, 0.587, 0.114));
-    col = mix(vec3(luma), col, 0.86) * mix(0.90, 0.98, snowMask);
+    vec3 vellum = mix(vec3(0.36, 0.33, 0.27), vec3(0.66, 0.61, 0.50), clamp(luma * 1.12, 0.0, 1.0));
+    float paperGrain = fract(sin(dot(floor(vLonLatDeg * 42.0), vec2(127.1, 311.7))) * 43758.5453) - 0.5;
+    vellum += vec3(paperGrain * 0.032);
+    col = mix(col, vellum, 0.68);
   }
 
   float shade = 0.72 + 0.28 * pow(clamp(vCamZ, 0.0, 1.0), 0.52);
   vec2 sunVec = vScreenS - vec2(-0.28, 0.30);
   float sun = 1.04 - 0.12 * clamp(length(sunVec), 0.0, 1.2);
-  fragColor = vec4(applyAtmosphere(col * shade * sun, uDayNightPhase, 0.0), 1.0);
+  vec3 finalW = applyAtmosphere(col * shade * sun, uDayNightPhase, 0.0);
+  fragColor = vec4(applyAcesGrade(finalW), 1.0);
 }
 `;
 
@@ -887,32 +897,58 @@ void main() {
     biome = mix(biome, graniteRidge, smoothstep(0.30, 0.62, landElev));
     float tiltT = smoothstep(0.04, 0.48, uTiltRad);
 
-    // Native 3D Terrain Agricultural Patchwork & Contour-Hugging Hillside Vineyards (strictly gated > 3.5x & elev < 0.24!)
+    // Native 3D Organic Cellular Voronoi Agricultural Parcels & Contour Vineyards (ZERO Excel square checkerboards!)
     float rawSlopeEst = length(vec2(td.g * 2.0 - 1.0, -(td.b * 2.0 - 1.0)));
     if (uZoomRatio > 3.5 && landElev < 0.24) {
       float agriT = smoothstep(3.5, 6.8, uZoomRatio);
-      // 1. Zero-loop 1-pass analytic rotated-grid agricultural patchwork
+      // 1. Domain-warped 2x2 Cellular Voronoi irregular European hedgerow fields clustered in lowland basins
       if (landElev < 0.17 && landElev > 0.006 && bio < 0.66 && rawSlopeEst < 0.28 && vLonLatDeg.y < 61.5) {
+        float basinCluster = smoothstep(0.28, 0.72, vNoise(geoKm * 4.2 + vec2(3.7, 8.1)));
         float farmMask = smoothstep(0.17, 0.06, landElev)
                        * smoothstep(0.006, 0.022, landElev)
                        * smoothstep(0.28, 0.12, rawSlopeEst)
                        * smoothstep(0.66, 0.44, bio)
                        * smoothstep(61.5, 56.5, vLonLatDeg.y)
+                       * (0.35 + 0.65 * basinCluster)
                        * agriT;
-        mat2 fRot = mat2(0.914, -0.407, 0.407, 0.914);
-        vec2 fp = fRot * (geoKm * 30.0);
-        vec2 fCell = floor(fp);
-        vec2 fLoc = fract(fp);
-        float cellRnd = hash2(fCell);
-        float isCultivated = smoothstep(0.24, 0.34, cellRnd);
-        vec3 parcelCol = cellRnd < 0.48
-          ? vec3(0.43, 0.59, 0.30)
-          : (cellRnd < 0.72 ? vec3(0.74, 0.67, 0.38) : (cellRnd < 0.88 ? vec3(0.51, 0.64, 0.35) : vec3(0.35, 0.30, 0.22)));
-        float furrowCoord = fract(cellRnd * 13.7) > 0.5 ? fLoc.x : fLoc.y;
-        parcelCol *= 0.94 + 0.10 * (0.5 + 0.5 * sin(furrowCoord * 37.699));
-        float edgeDist = min(min(fLoc.x, 1.0 - fLoc.x), min(fLoc.y, 1.0 - fLoc.y));
-        parcelCol = mix(parcelCol, vec3(0.21, 0.33, 0.18), (1.0 - smoothstep(0.0, 0.065, edgeDist)) * 0.60);
-        biome = mix(biome, parcelCol, farmMask * isCultivated * 0.52);
+        vec2 warp = vec2(vNoise(geoKm * 11.0) - 0.5, vNoise(geoKm * 11.0 + vec2(17.3, 5.2)) - 0.5) * 0.42;
+        vec2 fp = geoKm * 24.0 + warp;
+        vec2 fi = floor(fp);
+        vec2 ff = fract(fp);
+        float d1 = 8.0;
+        float d2 = 8.0;
+        float bestId = 0.0;
+        for (int dy = -1; dy <= 1; dy++) {
+          for (int dx = -1; dx <= 1; dx++) {
+            vec2 nb = vec2(float(dx), float(dy));
+            vec2 cellP = fi + nb;
+            float hA = hash2(cellP);
+            float hB = hash2(cellP + vec2(19.7, 37.3));
+            vec2 pt = nb + vec2(0.16 + 0.68 * hA, 0.16 + 0.68 * hB) - ff;
+            float dist = dot(pt, pt);
+            if (dist < d1) {
+              d2 = d1;
+              d1 = dist;
+              bestId = hA;
+            } else if (dist < d2) {
+              d2 = dist;
+            }
+          }
+        }
+        float hedgeEdge = sqrt(d2) - sqrt(d1);
+        float isCultivated = smoothstep(0.20, 0.30, bestId);
+        // Natural muted pre-industrial crop palette (pasture, golden winter wheat, sage fallow, warm plowed loam)
+        vec3 parcelCol = bestId < 0.44
+          ? vec3(0.41, 0.53, 0.29)
+          : (bestId < 0.68 ? vec3(0.66, 0.61, 0.38) : (bestId < 0.86 ? vec3(0.47, 0.57, 0.34) : vec3(0.42, 0.36, 0.26)));
+        // Unique organic plow-furrow orientation per irregular parcel!
+        float fAng = bestId * 6.28318;
+        float furrow = sin(dot(geoKm * 260.0, vec2(cos(fAng), sin(fAng))));
+        parcelCol *= 0.94 + 0.08 * furrow;
+        // Soft dark hedgerow / dry-stone wall border between irregular parcels
+        float hedgeMask = 1.0 - smoothstep(0.015, 0.085, hedgeEdge);
+        parcelCol = mix(parcelCol, vec3(0.20, 0.29, 0.16), hedgeMask * 0.64);
+        biome = mix(biome, parcelCol, farmMask * isCultivated * 0.54);
       }
 
       // 2. Contour-Hugging Hillside Vineyards (France, Italy, Iberia, Rhine, Austria, Hungary, Balkans, Crimea)
@@ -1315,9 +1351,9 @@ void main() {
     : (tier > 1.5 ? smoothstep(2.0, 3.4, uZoomRatio) : smoothstep(3.8, 5.4, uZoomRatio));
   if (zoomFade < 0.01) discard;
 
-  // Smooth feathered headwater taper (ZERO blunt blue sausage tips!) + estuary mouth dissolve
+  // Smooth feathered headwater taper + clean estuary mouth dissolve before sea overshoot (no cyan arrow tips!)
   float headFade = smoothstep(0.0, 0.065, tAlong);
-  float tailFade = 1.0 - smoothstep(0.94, 1.0, tAlong) * 0.55;
+  float tailFade = 1.0 - smoothstep(0.86, 0.995, tAlong) * 0.92;
   float endMask = headFade * tailFade;
   if (endMask < 0.01) discard;
 
@@ -1330,33 +1366,33 @@ void main() {
   float rip1 = rNoise(vec2(r * 5.2, al * 2.4 - flow));
   float rip2 = rNoise(vec2(r * 9.5 + 3.7, al * 4.8 - flow * 1.45));
   float wave = rip1 * 0.58 + rip2 * 0.42;
-  float glint = pow(clamp(wave, 0.0, 1.0), 4.2) * smoothstep(0.68, 0.08, rEff) * smoothstep(2.4, 8.0, uZoomRatio);
+  float glint = pow(clamp(wave, 0.0, 1.0), 4.6) * smoothstep(0.66, 0.08, rEff) * smoothstep(2.4, 8.0, uZoomRatio);
 
-  // Carved bank wash (0.64..0.98) -> recessed earthy/rocky shore rim -> vibrant sunlit cobalt-turquoise water!
-  vec3 deepWater = vec3(0.07, 0.28, 0.43);
-  vec3 midWater = vec3(0.16, 0.52, 0.67);
-  vec3 sunlitWater = vec3(0.52, 0.81, 0.89);
+  // Recessed carved river channel matching maritime slate-teal palette (ZERO bright cyan masking tape!)
+  vec3 deepWater = vec3(0.07, 0.19, 0.27);
+  vec3 midWater = vec3(0.13, 0.31, 0.38);
+  vec3 sunlitWater = vec3(0.32, 0.52, 0.58);
   float centerT = 1.0 - smoothstep(0.0, 0.64, rEff);
   vec3 waterCol = mix(deepWater, midWater, 0.32 + 0.68 * centerT);
-  waterCol = mix(waterCol, sunlitWater, wave * 0.40 * centerT);
-  // Crisp whitewater shoreline foam rim along carved banks
-  float foam = smoothstep(0.45, 0.59, rEff) * (1.0 - smoothstep(0.59, 0.72, rEff)) * (0.48 + 0.52 * rip2);
-  waterCol = mix(waterCol, vec3(0.88, 0.95, 0.97), foam * 0.56);
+  waterCol = mix(waterCol, sunlitWater, wave * 0.36 * centerT);
+  // Subtle shoreline ripple foam along recessed banks
+  float foam = smoothstep(0.47, 0.60, rEff) * (1.0 - smoothstep(0.60, 0.72, rEff)) * (0.45 + 0.55 * rip2);
+  waterCol = mix(waterCol, vec3(0.76, 0.84, 0.86), foam * 0.38);
   // Sparkling sunlit Fresnel glints flowing downstream
-  waterCol += vec3(0.95, 0.98, 1.0) * glint * 0.68 * (1.0 - 0.55 * uDayNightPhase);
+  waterCol += vec3(0.95, 0.94, 0.88) * glint * 0.58 * (1.0 - 0.55 * uDayNightPhase);
 
-  // Sculpted recessed river embankment shadow matching alpine stone/snow vs warm lowland bank
-  vec3 lowlandBank = vec3(0.18, 0.27, 0.17);
-  vec3 alpineBank = mix(vec3(0.32, 0.35, 0.39), vec3(0.68, 0.78, 0.88), vSnowT * 0.65);
+  // Dark damp riparian bank-erosion AO carving the river cleanly into the valley floor
+  vec3 lowlandBank = vec3(0.14, 0.21, 0.12);
+  vec3 alpineBank = mix(vec3(0.28, 0.30, 0.34), vec3(0.64, 0.72, 0.82), vSnowT * 0.60);
   vec3 bankCol = mix(lowlandBank, alpineBank, vSnowT);
-  float inWater = 1.0 - smoothstep(0.56, 0.68, rEff);
+  float inWater = 1.0 - smoothstep(0.54, 0.66, rEff);
   vec3 col = mix(bankCol, waterCol, inWater) * vShade;
 
   col *= 0.88 + 0.12 * pow(clamp(vCamZ, 0.0, 1.0), 0.5);
   col = applyAtmosphere(col, uDayNightPhase, 1.0);
   col = applyAcesGrade(col);
 
-  float bankAlpha = (1.0 - smoothstep(0.64, 0.98, rEff)) * 0.56;
+  float bankAlpha = (1.0 - smoothstep(0.62, 0.98, rEff)) * 0.68;
   float waterAlpha = inWater * 0.96;
   float modeMult = (uMapStyle == 2 || uMapStyle == 3) ? 0.36 : 1.0;
   float finalAlpha = max(bankAlpha, waterAlpha) * zoomFade * endMask * modeMult;
@@ -1886,22 +1922,25 @@ void main() {
 
   if (vPart > 3.5) {
     vec2 d = vLocalCoords.xy;
-    // Fortress Ring Painted City Skirt: warm feathered cobblestone inner plaza + earthwork glacis shadow!
+    // Fortress Ring Painted City Skirt: organic feathered earthy-cobble urban apron (NO sterile grey circle!)
     if (uCityMeshKind == 2) {
       float rad = length(d);
-      if (rad > 0.74) discard;
-      float innerPlaza = 1.0 - smoothstep(0.42, 0.56, rad);
-      float outerGlacis = smoothstep(0.46, 0.55, rad) * (1.0 - smoothstep(0.57, 0.73, rad));
-      // Subtle warm cobblestone & stone-flagstone texture inside the curtain walls
-      float cobU = fract(d.x * 11.0);
-      float cobV = fract(d.y * 11.0);
+      float ang = atan(d.y, d.x);
+      float edgeWob = sin(ang * 5.0 + 0.7) * 0.045 + cos(ang * 9.0 - 0.4) * 0.025;
+      float rOrg = rad + edgeWob;
+      if (rOrg > 0.76) discard;
+      float innerPlaza = 1.0 - smoothstep(0.42, 0.56, rOrg);
+      float outerGlacis = smoothstep(0.46, 0.56, rOrg) * (1.0 - smoothstep(0.58, 0.75, rOrg));
+      // Warm sandstone cobbles + radial market dirt wear inside the curtain walls
+      float cobU = fract(d.x * 13.0);
+      float cobV = fract(d.y * 13.0);
       float cob = 0.90 + 0.14 * sin(cobU * 6.28318) * sin(cobV * 6.28318);
-      vec3 plazaCol = mix(vec3(0.56, 0.51, 0.43), vec3(0.66, 0.60, 0.50), cob - 0.85) * (0.86 + 0.14 * (1.0 - rad));
-      vec3 glacisCol = vec3(0.18, 0.21, 0.24);
+      vec3 plazaCol = mix(vec3(0.48, 0.44, 0.35), vec3(0.61, 0.55, 0.44), cob - 0.85) * (0.88 + 0.12 * (1.0 - rad));
+      vec3 glacisCol = vec3(0.23, 0.24, 0.18);
       vec3 skirtCol = mix(glacisCol, plazaCol, innerPlaza);
       skirtCol = applyAtmosphere(skirtCol, uDayNightPhase, 0.0);
       skirtCol = applyAcesGrade(skirtCol);
-      float alpha = max(innerPlaza * 0.76, outerGlacis * 0.38) * stageAlpha * modeMult;
+      float alpha = max(innerPlaza * 0.78, outerGlacis * 0.44) * stageAlpha * modeMult;
       if (alpha < 0.01) discard;
       fragColor = vec4(skirtCol, alpha);
       return;
@@ -1929,10 +1968,13 @@ void main() {
     return;
   }
 
-  // Crisp handcrafted grand-strategy NW sunlight + luminous cool-sky SE fill
+  // Crisp handcrafted grand-strategy NW sunlight + luminous cool-sky SE fill + PBR roughness specular!
   vec3 nrm = normalize(vNormalEnu);
   vec3 sunDir = normalize(vec3(-0.62, 0.56, 0.64));
+  vec3 viewDir = normalize(vec3(0.0, -0.45, 0.89));
+  vec3 halfVec = normalize(sunDir + viewDir);
   float ndl = clamp(dot(nrm, sunDir), 0.0, 1.0);
+  float ndh = clamp(dot(nrm, halfVec), 0.0, 1.0);
   bool isLighthouse = vIsLighthouse > 0.5;
   float nightBloom = smoothstep(0.18, 0.90, uDayNightPhase);
   float emissiveWindow = 0.0;
@@ -1945,16 +1987,18 @@ void main() {
       fragColor = vec4(col, stageAlpha * modeMult);
       return;
     } else {
-      vec3 goldSh = vec3(0.68, 0.52, 0.20);
+      vec3 goldSh = vec3(0.64, 0.49, 0.18);
       vec3 goldSun = vec3(1.0, 0.89, 0.48);
-      col = mix(goldSh, goldSun, 0.30 + 0.70 * ndl);
+      float goldSpec = pow(ndh, 64.0) * 0.78 * (1.0 - 0.5 * uDayNightPhase);
+      col = mix(goldSh, goldSun, 0.30 + 0.70 * ndl) + vec3(1.0, 0.96, 0.82) * goldSpec;
     }
   } else if (vPart > 1.5) {
     // Dressed ashlar stone masonry (bastion curtain walls, watchtowers, chimneys & retaining plinths!)
     float depthT = clamp((vLocalCoords.z + 0.45) / 1.45, 0.0, 1.0);
-    vec3 stoneLow = mix(vec3(0.42, 0.39, 0.35), vWallRgb * 0.56, 0.35);
-    vec3 stoneTop = mix(vec3(0.76, 0.72, 0.65), vWallRgb * 0.88, 0.40);
-    vec3 plinthBase = mix(stoneLow, stoneTop, smoothstep(0.08, 0.90, depthT));
+    // Vertical weathering gradient: damp earthy moss/soot near ground -> sun-bleached limestone at parapet
+    vec3 stoneLow = mix(vec3(0.36, 0.34, 0.30), vWallRgb * 0.52, 0.32);
+    vec3 stoneTop = mix(vec3(0.78, 0.74, 0.66), vWallRgb * 0.90, 0.42);
+    vec3 plinthBase = mix(stoneLow, stoneTop, smoothstep(0.06, 0.88, depthT));
     // Sample horizontal ashlar stone courses from Trim Sheet Band 0 (V: 0.00..0.16) on close zoom!
     float stoneZoom = smoothstep(3.8, 8.0, uZoomRatio);
     if (stoneZoom > 0.02) {
@@ -1967,20 +2011,22 @@ void main() {
     if (uCityMeshKind == 2) {
       float crenel = smoothstep(0.64, 0.72, vLocalCoords.z) * (1.0 - smoothstep(0.72, 0.78, vLocalCoords.z));
       float merlon = step(0.46, fract((vLocalCoords.x + vLocalCoords.y) * 14.0));
-      plinthBase *= mix(1.0, 0.72 + 0.24 * merlon, crenel * stoneZoom);
+      plinthBase *= mix(1.0, 0.70 + 0.26 * merlon, crenel * stoneZoom);
     }
-    col = plinthBase * mix(vec3(0.56, 0.63, 0.78), vec3(1.18, 1.11, 0.98), ndl);
+    float stoneSpec = pow(ndh, 10.0) * 0.05;
+    col = plinthBase * mix(vec3(0.54, 0.61, 0.76), vec3(1.18, 1.11, 0.98), ndl) + vec3(stoneSpec);
   } else if (vPart > 0.5) {
-    // Hardware-mipmapped horizontal Trim Sheet roof tile courses (V: 0.80..1.00, crisp slate/terracotta shingles!)
+    // Hardware-mipmapped horizontal Trim Sheet roof tile courses + crisp slate/terracotta PBR sheen!
     float ridgeT = clamp((vLocalCoords.z - 1.0) / 0.72, 0.0, 1.0);
-    vec3 shadowTint = vec3(0.60, 0.66, 0.80);
+    vec3 shadowTint = vec3(0.58, 0.64, 0.78);
     vec3 sunTint = vec3(1.20, 1.13, 1.00);
     float tileZoom = smoothstep(3.8, 8.2, uZoomRatio) * step(vRoofMode, 2.4);
     float roofU = (vLocalCoords.x + vLocalCoords.y) * 1.55;
     float roofV = mix(0.81, 0.99, ridgeT);
     vec3 trimRoof = texture(uCityTrimTex, vec2(roofU, roofV)).rgb;
     vec3 roofBase = mix(vRoofRgb, vRoofRgb * (trimRoof * 1.44), tileZoom * 0.76);
-    col = roofBase * mix(shadowTint, sunTint, ndl) * (0.90 + 0.16 * ridgeT);
+    float roofSpec = pow(ndh, 28.0) * 0.22 * (1.0 - 0.55 * uDayNightPhase);
+    col = roofBase * mix(shadowTint, sunTint, ndl) * (0.90 + 0.16 * ridgeT) + vec3(1.0, 0.97, 0.90) * roofSpec;
     float eaveLine = 1.0 - smoothstep(0.0, 0.14, ridgeT);
     col *= mix(1.0, 0.72, eaveLine * step(vRoofMode, 2.4));
   } else {
@@ -2055,6 +2101,7 @@ out float vCamZ;
 out float vSeed;
 out float vLight;
 out float vHeightT;
+out vec3 vLocalPos;
 
 ${DIORAMA_PROJ_GLSL}
 
@@ -2139,6 +2186,7 @@ void main() {
   vec3 sunDir = normalize(east * (-0.62) + north * 0.56 + up * 0.55);
   vLight = clamp(dot(worldNrm, sunDir) * 0.62 + 0.44, 0.0, 1.0);
   vHeightT = clamp(lp.z, 0.0, 1.0);
+  vLocalPos = aTreeLocal;
 
   float cz;
   float persp;
@@ -2155,6 +2203,7 @@ in float vCamZ;
 in float vSeed;
 in float vLight;
 in float vHeightT;
+in vec3 vLocalPos;
 out vec4 fragColor;
 
 uniform float uZoomRatio;
@@ -2164,45 +2213,76 @@ uniform float uDayNightPhase;
 
 ${ATMO_GRADE_GLSL}
 
+float leafHash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float leafNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(leafHash(i), leafHash(i + vec2(1.0, 0.0)), f.x),
+    mix(leafHash(i + vec2(0.0, 1.0)), leafHash(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+
 void main() {
   if (vCamZ < 0.04) discard;
   float sVar = 0.90 + 0.20 * vSeed;
   vec3 col;
   if (vPart < -0.5) {
-    // Grounded mossy woodland shadow skirt under 5-tree groves (anchors trees visually into hillside!)
-    col = vec3(0.08, 0.14, 0.09) * sVar;
+    // Soft radial woodland shadow skirt (ZERO hard hexagonal dark polygons!)
+    float r2 = dot(vLocalPos.xy, vLocalPos.xy) / (1.18 * 1.18);
+    if (r2 >= 1.0) discard;
+    float softAO = smoothstep(1.0, 0.14, r2) * 0.48;
+    col = vec3(0.07, 0.12, 0.08);
     col = applyAtmosphere(col, uDayNightPhase, 0.0);
     col = applyAcesGrade(col);
-    float modeAlphaS = (uMapStyle == 2 || uMapStyle == 3) ? 0.22 : 0.78;
-    fragColor = vec4(col, modeAlphaS);
+    float modeAlphaS = (uMapStyle == 2 || uMapStyle == 3) ? 0.18 : 1.0;
+    fragColor = vec4(col, softAO * modeAlphaS);
     return;
-  } else if (vPart < 0.5) {
+  }
+
+  // Procedural multi-octave leaf-cluster normal breakup + backlit crown translucency (kills smooth plastic cones!)
+  vec2 lpCoord = vLocalPos.xy * 6.8 + vec2(vLocalPos.z * 4.5 + vSeed * 23.0, vSeed * 17.0);
+  float lf1 = leafNoise(lpCoord);
+  float lf2 = leafNoise(lpCoord * 2.3 + vec2(7.1, 3.4));
+  float leafBreak = lf1 * 0.62 + lf2 * 0.38;
+  float clumpAO = 0.74 + 0.34 * smoothstep(0.18, 0.82, leafBreak);
+  float lightPerturb = clamp(vLight + (leafBreak - 0.5) * 0.34, 0.0, 1.0);
+  float crownSss = pow(clamp(vHeightT, 0.0, 1.0), 2.2) * smoothstep(0.45, 0.95, lightPerturb) * 0.18 * (1.0 - 0.55 * uDayNightPhase);
+
+  if (vPart < 0.5) {
     // Warm shaded timber trunk
-    col = vec3(0.30, 0.20, 0.13) * mix(0.68, 1.05, vLight);
+    col = vec3(0.30, 0.20, 0.13) * mix(0.68, 1.05, lightPerturb);
   } else if (vType < 0.5) {
     // 3D Conifer Pine (rich boreal blue-spruce to sunlit forest pine variation per grove)
-    vec3 darkPine = vec3(0.08, 0.20, 0.14);
-    vec3 midSpruce = mix(vec3(0.16, 0.34, 0.20), vec3(0.22, 0.39, 0.21), vSeed);
-    vec3 sunPine = mix(vec3(0.32, 0.50, 0.26), vec3(0.42, 0.56, 0.27), vSeed);
-    float l = clamp(vLight * 0.78 + vHeightT * 0.28, 0.0, 1.0);
-    col = (l < 0.5 ? mix(darkPine, midSpruce, l * 2.0) : mix(midSpruce, sunPine, (l - 0.5) * 2.0)) * sVar;
+    vec3 darkPine = vec3(0.08, 0.19, 0.13);
+    vec3 midSpruce = mix(vec3(0.15, 0.32, 0.19), vec3(0.21, 0.37, 0.20), vSeed);
+    vec3 sunPine = mix(vec3(0.30, 0.48, 0.24), vec3(0.40, 0.54, 0.26), vSeed);
+    float l = clamp(lightPerturb * 0.76 + vHeightT * 0.28, 0.0, 1.0);
+    col = (l < 0.5 ? mix(darkPine, midSpruce, l * 2.0) : mix(midSpruce, sunPine, (l - 0.5) * 2.0)) * sVar * clumpAO;
+    col += vec3(0.30, 0.42, 0.14) * crownSss;
   } else if (vType < 1.5) {
-    // 3D Broadleaf Oak / Beech (painterly emerald-moss to warm sunlit autumn-gold-olive variation)
-    vec3 deepMoss = vec3(0.12, 0.25, 0.13);
-    vec3 midOak = mix(vec3(0.24, 0.43, 0.19), vec3(0.36, 0.48, 0.21), vSeed);
-    vec3 sunOlive = mix(vec3(0.44, 0.60, 0.26), vec3(0.58, 0.62, 0.28), vSeed);
-    float l = clamp(vLight * 0.76 + vHeightT * 0.30, 0.0, 1.0);
-    col = (l < 0.5 ? mix(deepMoss, midOak, l * 2.0) : mix(midOak, sunOlive, (l - 0.5) * 2.0)) * sVar;
+    // 3D Broadleaf Oak / Beech (painterly emerald-moss to warm sunlit autumn-olive variation)
+    vec3 deepMoss = vec3(0.11, 0.23, 0.12);
+    vec3 midOak = mix(vec3(0.22, 0.40, 0.18), vec3(0.33, 0.45, 0.20), vSeed);
+    vec3 sunOlive = mix(vec3(0.42, 0.56, 0.25), vec3(0.55, 0.58, 0.26), vSeed);
+    float l = clamp(lightPerturb * 0.74 + vHeightT * 0.30, 0.0, 1.0);
+    col = (l < 0.5 ? mix(deepMoss, midOak, l * 2.0) : mix(midOak, sunOlive, (l - 0.5) * 2.0)) * sVar * clumpAO;
+    col += vec3(0.42, 0.48, 0.16) * crownSss;
   } else {
-    // 3D Steppe Grass Tuft
+    // 3D Steppe Grass Tuft (Pontic/Puszta steppe only)
     vec3 rootOlive = vec3(0.34, 0.39, 0.21);
-    vec3 goldTip = vec3(0.76, 0.68, 0.35);
-    col = mix(rootOlive, goldTip, clamp(vHeightT * 0.85 + vLight * 0.25, 0.0, 1.0)) * sVar;
+    vec3 goldTip = vec3(0.72, 0.65, 0.35);
+    col = mix(rootOlive, goldTip, clamp(vHeightT * 0.85 + lightPerturb * 0.25, 0.0, 1.0)) * sVar;
   }
 
   // Grounded woodland base AO + cool NW/SE shadow contrast where trunks & boughs meet the hillside
   float ao = mix(0.64, 1.06, smoothstep(0.0, 0.48, vHeightT));
-  vec3 coolShade = mix(vec3(0.84, 0.89, 0.98), vec3(1.04, 1.02, 0.96), smoothstep(0.22, 0.78, vLight));
+  vec3 coolShade = mix(vec3(0.84, 0.89, 0.98), vec3(1.04, 1.02, 0.96), smoothstep(0.22, 0.78, lightPerturb));
   col *= ao * coolShade * (0.82 + 0.18 * pow(clamp(vCamZ, 0.0, 1.0), 0.5));
   col = applyAtmosphere(col, uDayNightPhase, 0.0);
   col = applyAcesGrade(col);
@@ -2438,7 +2518,9 @@ void main() {
     vec3 finalRgb = mix(framedRgb, antiqueGold, goldMask);
 
     // Opaque 1.0 inlay core (ZERO joint knots!) + pure country piping + soft inward watercolor bleed
-    float finalAlpha = mix(sideAlpha, 1.0, max(inkMask, goldMask));
+    // Soften thick border bleed above 10x zoom so 3D Alpine dioramas read cleanly without highlighter stripes!
+    float closeCalm = 1.0 - smoothstep(8.0, 22.0, uZoomRatio) * 0.64;
+    float finalAlpha = mix(sideAlpha * closeCalm, mix(0.62, 1.0, closeCalm), max(inkMask, goldMask));
 
     // At far orbital space zoom (zoomRatio <= 2.6), blend cleanly into a 100% solid continuous border line (ZERO dotty segments!)
     float farT = smoothstep(2.6, 1.15, uZoomRatio);
@@ -3243,13 +3325,13 @@ function buildCityInstances(
       landmarkRoof: [0.22, 0.50, 0.43],
       landmarkMode: 1,
     },
-    // 3: Western / Atlantic — warm honey limestone + crisp Parisian blue-slate & warm russet tile roofs + stately cathedral
+    // 3: Western / Atlantic — warm honey limestone + weathered authentic Parisian blue-slate & warm russet tile roofs
     {
-      wallA: [0.92, 0.87, 0.76],
-      wallB: [0.85, 0.80, 0.70],
-      roofA: [0.30, 0.39, 0.52],
-      roofB: [0.60, 0.33, 0.24],
-      landmarkRoof: [0.26, 0.46, 0.52],
+      wallA: [0.91, 0.87, 0.77],
+      wallB: [0.84, 0.79, 0.69],
+      roofA: [0.33, 0.39, 0.46],
+      roofB: [0.58, 0.34, 0.25],
+      landmarkRoof: [0.32, 0.41, 0.48],
       landmarkMode: 1,
     },
     // 4: Eastern / Steppe — ivory stone walls + verdigris/forest roofs + gilded gold onion dome!
@@ -3727,22 +3809,24 @@ function buildCityInstances(
         0.98,
       );
 
-      // Tall red-and-white striped coastal lighthouse at the pierhead with glowing golden beacon (hasFinial = 2 marks lighthouse!)
-      const lhLon = originLon + (pierStartE + seaCos * pierLen * 0.82) * radToDegLon;
-      const lhLat = originLat + (pierStartN + seaSin * pierLen * 0.82) * radToDegLat;
-      emitRaw(
-        lhLon,
-        lhLat,
-        0.00062,
-        0.00062,
-        0.0031 + s.tier * 0.00042,
-        s.seaAngle,
-        1,
-        2,
-        [0.95, 0.93, 0.88],
-        [0.76, 0.24, 0.20],
-        1.0,
-      );
+      // Modestly proportioned coastal beacon lighthouse strictly on Tier 1+ port pierheads (no giant traffic cones!)
+      if (s.tier >= 1) {
+        const lhLon = originLon + (pierStartE + seaCos * pierLen * 0.82) * radToDegLon;
+        const lhLat = originLat + (pierStartN + seaSin * pierLen * 0.82) * radToDegLat;
+        emitRaw(
+          lhLon,
+          lhLat,
+          0.00036,
+          0.00036,
+          0.00155 + s.tier * 0.00022,
+          s.seaAngle,
+          1,
+          2,
+          [0.93, 0.91, 0.86],
+          [0.72, 0.25, 0.20],
+          1.0,
+        );
+      }
 
       // Dockside warehouse strictly on the dry landward side beside the pier
       if (s.tier >= 1) {
@@ -4313,19 +4397,17 @@ function buildForestInstances(
       if (
         landNorm <= 0.17 &&
         ((inPontic && bio >= 12 && bio < 118) ||
-          (inPuszta && bio >= 70 && bio < 156) ||
-          (!inPontic && !inPuszta && bio >= 16 && bio < 102))
+          (inPuszta && bio >= 70 && bio < 156))
       ) {
-        // Fertile Chernozem Steppe: scattered broadleaf oak/poplar valley copses & shelterbelts + swaying meadow grass!
-        const prob = inPontic ? 0.74 : inPuszta ? 0.68 : lat >= 36 && lat <= 56 ? 0.18 : 0.05;
+        // True Pontic & Puszta Steppe only (ZERO pale-yellow "popcorn" scrub blobs on Western/Central European grass!)
+        const prob = inPontic ? 0.72 : 0.65;
         if (rand() <= prob) {
-          if ((inPontic || inPuszta) && rand() < 0.18) {
-            // Scattered lush broadleaf oak/poplar shelterbelt copse in river valleys & steppe!
+          if (rand() < 0.22) {
             treeType = 1.0;
             scale = (0.66 + rand() * 0.30) * treelineScale;
           } else {
             treeType = 2.0;
-            scale = 0.76 + rand() * 0.52;
+            scale = 0.74 + rand() * 0.48;
           }
         }
       } else if (bio >= 102) {

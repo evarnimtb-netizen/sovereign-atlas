@@ -14,7 +14,14 @@ import {
   useStoreSlice,
 } from '../store/gameStore.ts';
 
-const CONSUMPTION_TAX_GOODS = [0, 1, 10, 11, 12]; // Grain, Wood, Clothes, Furniture, Luxury
+const CONSUMPTION_TAX_GOODS = [0, 1, 10, 11, 12]; // Grain, Timber, Clothes, Furniture, Luxury
+const TAX_TIERS: readonly { rate: number; label: string; pct: string }[] = [
+  { rate: 0.12, label: 'V. Low', pct: '12%' },
+  { rate: 0.18, label: 'Low', pct: '18%' },
+  { rate: 0.24, label: 'Med', pct: '24%' },
+  { rate: 0.30, label: 'High', pct: '30%' },
+  { rate: 0.36, label: 'V. High', pct: '36%' },
+];
 
 export const BudgetPanel = memo(function BudgetPanel({
   compact = false,
@@ -37,58 +44,77 @@ export const BudgetPanel = memo(function BudgetPanel({
       ? Math.max(0, Math.min(100, country.techProgress * 100))
       : 100;
 
+  const nonInterestExp = Math.max(
+    0,
+    country.weeklyExpense - (country.taxBreakdown?.interestCost ?? (country.debt * country.interestRate) / 52),
+  );
+  const wSum = 0.28 * prefs.adminScale + 0.36 * prefs.militaryScale + 0.24 * prefs.infraScale;
+  const adminWeekly = nonInterestExp * ((0.28 * prefs.adminScale) / Math.max(0.01, wSum));
+  const milWeekly = nonInterestExp * ((0.36 * prefs.militaryScale) / Math.max(0.01, wSum));
+  const infraWeekly = nonInterestExp * ((0.24 * prefs.infraScale) / Math.max(0.01, wSum));
+
   return (
     <div className="col-gap-md">
-      {/* Fiscal Summary */}
-      <div className="card">
-        <div className="card-title">
-          <span>Treasury & Weekly Ledger</span>
-          <span className={`num ${country.weeklyBalance >= 0 ? 'pos' : 'neg'}`}>
-            {fmtMoney(country.weeklyBalance, true)}/wk
-          </span>
+      {/* Fiscal Summary (omitted in compact EconomyPanel where Column 2 holds the master Treasury & Ledger) */}
+      {!compact && (
+        <div className="card">
+          <div className="card-title">
+            <span>Treasury &amp; Weekly Ledger</span>
+            <span className={`num ${country.weeklyBalance >= 0 ? 'pos' : 'neg'}`}>
+              {fmtMoney(country.weeklyBalance, true)}/wk
+            </span>
+          </div>
+          <div className="stat-grid-3">
+            <div className="stat-box">
+              <div className="stat-box-label">Income</div>
+              <div className="stat-box-val pos">+£{fmtMoney(country.weeklyIncome)}</div>
+            </div>
+            <div className="stat-box">
+              <div className="stat-box-label">Expense</div>
+              <div className="stat-box-val neg">-£{fmtMoney(country.weeklyExpense)}</div>
+            </div>
+            <div className="stat-box">
+              <div className="stat-box-label">Inflation</div>
+              <div className="stat-box-val">{fmtPct(country.inflation, 1)}</div>
+            </div>
+          </div>
         </div>
-        <div className="stat-grid-3">
-          <div className="stat-box">
-            <div className="stat-box-label">Income</div>
-            <div className="stat-box-val pos">+{fmtMoney(country.weeklyIncome)}</div>
-          </div>
-          <div className="stat-box">
-            <div className="stat-box-label">Expense</div>
-            <div className="stat-box-val neg">-{fmtMoney(country.weeklyExpense)}</div>
-          </div>
-          <div className="stat-box">
-            <div className="stat-box-label">Inflation</div>
-            <div className="stat-box-val">{fmtPct(country.inflation, 1)}</div>
-          </div>
-        </div>
-      </div>
+      )}
 
       {/* Tax Tier & Wage Sliders */}
       <div className="card">
         <div className="card-title">
-          <span>Taxation & Wages</span>
+          <span>Taxation &amp; Wages</span>
           <span className="num muted" style={{ fontSize: 11 }}>
-            Tax {fmtPct(country.taxRate)}
+            Direct Tax {fmtPct(country.taxRate)}
           </span>
         </div>
 
         <div className="col-gap-sm">
           <div className="row-between" style={{ gap: 4 }}>
-            {[0.12, 0.18, 0.24, 0.30, 0.36].map((tier, idx) => (
+            {TAX_TIERS.map((tier) => (
               <button
-                key={tier}
+                key={tier.rate}
                 type="button"
-                className={`btn btn-xs ${Math.abs(country.taxRate - tier) < 0.03 ? 'btn-active' : ''}`}
-                style={{ flex: 1 }}
+                className={`btn btn-xs ${Math.abs(country.taxRate - tier.rate) < 0.03 ? 'btn-active' : ''}`}
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  lineHeight: 1.12,
+                  padding: '4px 2px',
+                  height: 'auto',
+                }}
                 onClick={() =>
                   sendCommand({
                     op: CommandOpcode.SetTaxRate,
                     countryId: playerCountryId,
-                    rate: tier,
+                    rate: tier.rate,
                   })
                 }
               >
-                T{idx + 1}
+                <span style={{ fontWeight: 700, fontSize: 9.5 }}>{tier.label}</span>
+                <span className="num" style={{ fontSize: 8.5, opacity: 0.85 }}>{tier.pct}</span>
               </button>
             ))}
           </div>
@@ -97,7 +123,7 @@ export const BudgetPanel = memo(function BudgetPanel({
             <div className="row-between" style={{ fontSize: 10.5 }}>
               <span className="muted">Administration Wages</span>
               <span className="num">
-                {Math.round(prefs.adminScale * 100)}% · £{fmtMoney(country.weeklyExpense * 0.28 * prefs.adminScale)}/wk
+                {Math.round(prefs.adminScale * 100)}% · £{fmtMoney(adminWeekly)}/wk
               </span>
             </div>
             <div className="muted" style={{ fontSize: 9.5, marginBottom: 2 }}>
@@ -135,7 +161,7 @@ export const BudgetPanel = memo(function BudgetPanel({
             <div className="row-between" style={{ fontSize: 10.5 }}>
               <span className="muted">Military Wages &amp; Supply</span>
               <span className="num">
-                {Math.round(prefs.militaryScale * 100)}% · £{fmtMoney(country.weeklyExpense * 0.36 * prefs.militaryScale)}/wk
+                {Math.round(prefs.militaryScale * 100)}% · £{fmtMoney(milWeekly)}/wk
               </span>
             </div>
             <div className="muted" style={{ fontSize: 9.5, marginBottom: 2 }}>
@@ -168,7 +194,12 @@ export const BudgetPanel = memo(function BudgetPanel({
           <div>
             <div className="row-between" style={{ fontSize: 10.5 }}>
               <span className="muted">Infrastructure Upkeep</span>
-              <span className="num">{Math.round(prefs.infraScale * 100)}%</span>
+              <span className="num">
+                {Math.round(prefs.infraScale * 100)}% · £{fmtMoney(infraWeekly)}/wk
+              </span>
+            </div>
+            <div className="muted" style={{ fontSize: 9.5, marginBottom: 2 }}>
+              Roads, ports, canals &amp; railways · Local market access
             </div>
             <input
               type="range"
@@ -189,82 +220,88 @@ export const BudgetPanel = memo(function BudgetPanel({
         </div>
       </div>
 
-      {/* Consumption Tax Toggles */}
+      {/* Consumption Tax Toggles — Clean Toggle Pills with Est. Yield (right-click opens good detail) */}
       <div className="card">
         <div className="card-title">
           <span>Consumption Excises</span>
+          <span className="muted" style={{ fontSize: 9.5 }}>15% excise · right-click to inspect</span>
         </div>
-        <div className="badge-row">
+        <div className="badge-row" style={{ gap: 5 }}>
           {CONSUMPTION_TAX_GOODS.map((gid) => {
             const g = GOODS[gid];
             const active = !!prefs.consumptionTaxes[gid];
+            const estYield = Math.max(
+              3,
+              Math.round((country.weeklyIncome * (gid === 0 ? 0.14 : gid === 12 ? 0.11 : 0.08))),
+            );
             return (
-              <span key={gid} className="row-center" style={{ gap: 2 }}>
-                <button
-                  type="button"
-                  className={`btn btn-xs ${active ? 'btn-active' : ''}`}
-                  onClick={() => {
-                    const next = !active;
-                    toggleConsumptionTaxLocal(gid);
-                    sendCommand({
-                      op: 32 as CommandOpcode,
-                      countryId: playerCountryId,
-                      goodId: gid,
-                      rate: next ? 0.15 : 0,
-                    } as unknown as Parameters<typeof sendCommand>[0]);
-                  }}
-                >
-                  {g.name}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-xs"
-                  style={{ padding: '2px 5px', minWidth: 0 }}
-                  title={`Inspect ${g.name} market & consuming strata`}
-                  onClick={() => openGoodDetail(gid)}
-                >
-                  i
-                </button>
-              </span>
+              <button
+                key={gid}
+                type="button"
+                className={`btn btn-xs ${active ? 'btn-active' : ''}`}
+                style={{ gap: 5, padding: '4px 8px', height: 'auto' }}
+                title={`${active ? 'Repeal' : 'Levy'} 15% consumption excise on ${g.name} (est. +£${estYield}/wk · Right-click to inspect ${g.name})`}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  openGoodDetail(gid);
+                }}
+                onClick={() => {
+                  const next = !active;
+                  toggleConsumptionTaxLocal(gid);
+                  sendCommand({
+                    op: 32 as CommandOpcode,
+                    countryId: playerCountryId,
+                    goodId: gid,
+                    rate: next ? 0.15 : 0,
+                  } as unknown as Parameters<typeof sendCommand>[0]);
+                }}
+              >
+                <span>{active ? '✓' : '+'} {g.name}</span>
+                <span className={`num ${active ? '' : 'pos'}`} style={{ fontSize: 9, opacity: 0.9 }}>
+                  +£{estYield}/w
+                </span>
+              </button>
             );
           })}
         </div>
       </div>
 
-      {/* Sovereign Debt & Credit Limit */}
-      <div className="card">
-        <div className="card-title">
-          <span>Sovereign Credit</span>
-          <span className="num muted" style={{ fontSize: 11 }}>
-            APR {fmtPct(country.interestRate, 2)}
-          </span>
+      {/* Sovereign Debt & Credit Limit (omitted in compact EconomyPanel where Column 2 holds Debt & Bankruptcy) */}
+      {!compact && (
+        <div className="card">
+          <div className="card-title">
+            <span>Sovereign Credit</span>
+            <span className="num muted" style={{ fontSize: 11 }}>
+              APR {fmtPct(country.interestRate, 2)}
+            </span>
+          </div>
+          <div className="row-between" style={{ fontSize: 10.5, marginBottom: 4 }}>
+            <span className="muted">Principal / Limit</span>
+            <span className="num">
+              £{fmtMoney(country.debt)} / £{fmtMoney(country.creditLimit)}
+            </span>
+          </div>
+          <div className="meter" style={{ height: 7 }}>
+            <div
+              className="meter-fill"
+              style={{
+                width: `${Math.max(debtRatio * 100, country.debt > 0 ? 3 : 0)}%`,
+                background: debtRatio > 0.7 ? '#8c241d' : debtRatio > 0.4 ? '#9f6b1e' : '#1f5937',
+              }}
+            />
+          </div>
         </div>
-        <div className="row-between" style={{ fontSize: 10.5, marginBottom: 4 }}>
-          <span className="muted">Principal / Limit</span>
-          <span className="num">
-            {fmtMoney(country.debt)} / {fmtMoney(country.creditLimit)}
-          </span>
-        </div>
-        <div className="meter" style={{ height: 7 }}>
-          <div
-            className="meter-fill"
-            style={{
-              width: `${Math.max(debtRatio * 100, country.debt > 0 ? 3 : 0)}%`,
-              background: debtRatio > 0.7 ? '#8c241d' : debtRatio > 0.4 ? '#9f6b1e' : '#1f5937',
-            }}
-          />
-        </div>
-      </div>
+      )}
 
       {/* Construction & Investment Pool */}
       <div className="card">
         <div className="card-title">
-          <span>Construction & Capital Pool</span>
+          <span>Construction &amp; Capital Pool</span>
         </div>
         <div className="stat-grid">
           <div className="stat-box">
             <div className="stat-box-label">Private Pool</div>
-            <div className="stat-box-val">{fmtMoney(country.investmentPool)}</div>
+            <div className="stat-box-val">£{fmtMoney(country.investmentPool)}</div>
           </div>
           <div className="stat-box">
             <div className="stat-box-label">Capacity</div>
