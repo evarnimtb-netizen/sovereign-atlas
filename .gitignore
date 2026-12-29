@@ -4,6 +4,8 @@ dist/
 
 # Rust build cache (precompiled public/wasm/sim_core.wasm is tracked for fast GitHub Pages deploys)
 crates/sim-core/target/
+src-tauri/target/
+src-tauri/gen/
 
 # OS & editor files
 .DS_Store

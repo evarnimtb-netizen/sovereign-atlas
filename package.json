@@ -6,6 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "npm run build:wasm && tsc --noEmit && vite build",
+    "build:desktop": "tsc --noEmit && vite build",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
     "preview": "vite preview",
     "build:map": "tsx scripts/build-map.ts",
     "build:wasm": "RUSTC_WRAPPER= RUSTC=\"$(rustup which --toolchain stable rustc)\" rustup run stable cargo build --manifest-path crates/sim-core/Cargo.toml --target wasm32-unknown-unknown --release && mkdir -p public/wasm && cp crates/sim-core/target/wasm32-unknown-unknown/release/sim_core.wasm public/wasm/sim_core.wasm",
@@ -20,6 +24,7 @@
     "world-atlas": "^2.0.2"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
     "@types/d3-geo": "^3.1.0",
     "@types/earcut": "^3.0.0",
     "@types/react": "^19.0.0",
