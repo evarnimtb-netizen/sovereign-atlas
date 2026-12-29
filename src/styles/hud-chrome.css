@@ -164,8 +164,14 @@
 }
 
 .topbar-hint {
-  left: 50%;
-  transform: translateX(-50%);
+  position: fixed;
+  top: calc(var(--topbar-h) + 8px);
+  right: 276px;
+  left: auto;
+  transform: none;
+  z-index: 45;
+  max-width: 260px;
+  white-space: nowrap;
 }
 
 .realm-title-main {
@@ -789,36 +795,49 @@
 }
 
 .outliner .section-label {
-  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
   letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.outliner .section-label > .num {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-size: 11px;
 }
 
 .outliner-row {
-  font-size: 13px;
-  padding: 6px 8px;
-  gap: 7px;
+  font-size: 12px;
+  padding: 5px 6px;
+  gap: 6px;
 }
 
 .outliner-close-btn {
-  width: 26px;
-  height: 26px;
-  min-width: 26px;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
 }
 
 .outliner-sec-title {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .outliner-sec-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 5px;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
   background: rgba(157, 119, 56, 0.16);
   border: 1px solid rgba(157, 119, 56, 0.36);
   color: var(--ink);
@@ -835,10 +854,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 24px;
+  height: 24px;
   padding: 0;
-  border-radius: 6px;
+  border-radius: 5px;
   overflow: hidden;
   background: #18110b;
   border: 1px solid rgba(145, 112, 62, 0.48);
@@ -853,7 +872,7 @@
 .outliner-row-lead {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   min-width: 0;
   flex: 1;
 }
@@ -862,6 +881,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.outliner-wrap-title {
+  white-space: normal;
+  line-height: 1.22;
+  text-align: left;
+  min-width: 0;
+  flex: 1;
 }
 
 .outliner-queue-item {
@@ -913,17 +940,17 @@
 .outliner-shortage-main {
   flex: 1;
   min-width: 0;
-  padding: 5px 7px;
+  padding: 4px 5px;
 }
 
 .outliner-shortage-cta {
   flex-shrink: 0;
-  padding: 8px 9px;
+  padding: 5px 7px;
   border-radius: var(--radius-xs);
   border: 1px solid #1d4e31;
   background: #235c3a;
   color: #f6fbf7;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   cursor: pointer;
   line-height: 1.1;

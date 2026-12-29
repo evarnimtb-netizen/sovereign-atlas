@@ -556,6 +556,12 @@ const MOUNTAIN_SPINES: MountainSpine[] = [
   { height: 64, widthDeg: 0.30, style: 'cordillera', coords: [[33.7, 44.45], [34.4, 44.7], [35.3, 44.95]] },
   { height: 26, widthDeg: 1.15, style: 'wooded', coords: [[32.4, 57.2], [33.5, 57.8], [34.8, 58.2]] },
   { height: 40, widthDeg: 0.48, style: 'wooded', coords: [[4.8, 50.0], [5.8, 50.2], [6.8, 50.35]] },
+  // Surrounding Mediterranean / Anatolian / Maghreb / Caucasus context relief inside ETM1 [-25..48E, 34..72N]
+  // (eliminates flat ocean/grey seam across the Bosphorus, Aegean, Gibraltar, and Caucasus!)
+  { height: 96, widthDeg: 0.78, style: 'cordillera', coords: [[27.6, 37.3], [30.5, 37.1], [33.8, 37.3], [36.8, 37.9], [40.5, 38.7], [44.2, 39.2]] }, // Taurus Mts
+  { height: 92, widthDeg: 0.68, style: 'wooded', coords: [[30.2, 40.9], [33.8, 41.3], [37.6, 40.9], [41.4, 40.8]] },                                 // Pontic Mts
+  { height: 142, widthDeg: 0.82, style: 'alpine', coords: [[39.6, 43.8], [42.5, 43.2], [45.4, 42.3], [47.8, 41.3]] },                                // Greater Caucasus
+  { height: 84, widthDeg: 0.72, style: 'cordillera', coords: [[-5.6, 35.2], [-2.5, 34.9], [1.5, 35.8], [5.5, 36.3], [9.4, 36.1]] },                 // Rif & Tell Atlas
 ];
 
 // ---- Helpers ----
@@ -1406,15 +1412,23 @@ function packRgbaTerrain(
 }
 
 // ---- Bake Europe Silky Float64 RGBA8 Terrain Pack (1024x1024, "ETM1") ----
-function buildEuropeTerrainPack(landMp: MultiPolygon): {
+function buildEuropeTerrainPack(playableLandMp: MultiPolygon, context50mInEtmMp: MultiPolygon = []): {
   bytes: Uint8Array;
   sample: (lon: number, lat: number) => number;
   isLandPx: (lon: number, lat: number) => boolean;
   isStrictLandPx: (lon: number, lat: number) => boolean;
   touchesOcean: (lon: number, lat: number) => boolean;
 } {
+  // Keep playable-only land mask for European state/location placement & coastal ocean probes,
+  // while baking ETM1 relief/bathymetry over playable Europe + 50m Anatolia/Maghreb/Eastern context!
+  const { landMask: playableLandMask } = rasterizeLandAndChamfer(
+    playableLandMp, RELIEF_W, RELIEF_H, RELIEF_LON_MIN, RELIEF_LON_MAX, RELIEF_LAT_MIN, RELIEF_LAT_MAX,
+  );
+  const fullEtmLandMp: MultiPolygon = context50mInEtmMp.length > 0
+    ? [...playableLandMp, ...context50mInEtmMp]
+    : playableLandMp;
   const { landMask, seaDist, landDist } = rasterizeLandAndChamfer(
-    landMp, RELIEF_W, RELIEF_H, RELIEF_LON_MIN, RELIEF_LON_MAX, RELIEF_LAT_MIN, RELIEF_LAT_MAX,
+    fullEtmLandMp, RELIEF_W, RELIEF_H, RELIEF_LON_MIN, RELIEF_LON_MAX, RELIEF_LAT_MIN, RELIEF_LAT_MAX,
   );
   // Rasterize carved freshwater inland lakes so:
   //   1) inlandLakeMask + inlandLakeDepthDist carve authentic deep alpine/freshwater lake basins (not flat pale cyan!)
@@ -1567,10 +1581,12 @@ function buildEuropeTerrainPack(landMp: MultiPolygon): {
       }
 
       const coastFade = Math.min(1.0, landDist[idx] / 7.5);
-      // Smooth alpine lakeshore basin taper: prevents vertical green cliff walls plunging into carved mountain lakes!
-      const rawLakeT = Math.min(1.0, inlandLakeDist[idx] / 9.5);
+      // 2-texel flat lakeshore rim + smooth 11-texel basin taper: pins LOCATIONS_VS lake rims
+      // smoothly to seaLevel+1 (R ≈ 1.000, strictly dry > seaLevel) so Alpine lakes (Geneva,
+      // Constance, Neuchatel, Garda, Como) NEVER shear into overhanging cliffs!
+      const rawLakeT = Math.max(0.0, Math.min(1.0, (inlandLakeDist[idx] - 2.0) / 11.0));
       const lakeBasinFade = rawLakeT * rawLakeT * (3.0 - 2.0 * rawLakeT);
-      let elev = (5.5 * coastFade + 8.5 * fbm2D(lon * 0.16, lat * 0.16, 3) * coastFade) * (0.25 + 0.75 * lakeBasinFade);
+      let elev = (5.5 * coastFade + 8.5 * fbm2D(lon * 0.16, lat * 0.16, 3) * coastFade) * lakeBasinFade;
 
       // Smooth rotated elliptical plateaus — ZERO rectangular boxes!
       elev += 22.0 * rotGauss(lon, lat, -4.1, 40.2, 3.4, 2.1, -8) * coastFade * lakeBasinFade;   // Iberian Meseta
@@ -1640,10 +1656,10 @@ function buildEuropeTerrainPack(landMp: MultiPolygon): {
         elev = elev * (1.0 - lowMask * 0.62) + (interiorPlains * 24.0 + basaltRough * interiorPlains) * (1.0 - lowMask * 0.75);
       }
 
-      // Fine secondary foothill & ridge relief
+      // Fine secondary foothill & ridge relief (strictly tapered to 0 at lakeshores!)
       const ridge = ridgedFbm2D(lon * 0.95, lat * 0.95, 3);
       const fine = ridgedFbm2D(lon * 2.8, lat * 2.8, 2);
-      elev += (ridge * 0.65 + fine * 0.35) * (4.5 + mountainWeight * 28.0) * coastFade;
+      elev += (ridge * 0.65 + fine * 0.35) * (4.5 + mountainWeight * 28.0) * coastFade * lakeBasinFade;
 
       // Carve real river valleys — gently damped in high mountains so Alpine valleys breathe cleanly!
       let carve = 1.0;
@@ -1692,11 +1708,17 @@ function buildEuropeTerrainPack(landMp: MultiPolygon): {
         }
       }
 
+      // Final unified lakeshore clamp: keeps every land texel within 2–3 texels of a carved
+      // inland lake smoothly grounded near seaLevel (r >= 65 dry land, slope < 0.08, zero cliff shear!)
+      if (lakeBasinFade < 1.0) {
+        elev = 1.2 + elev * lakeBasinFade;
+      }
+
       // Smooth asymptotic peak compression: NEVER clips flat at 255!
       // Preserves lowlands 1:1 while keeping high Alpine peaks crisp & varied up to ~246–251.
       const MAX_LAND_ADD = 188.0; // 64 + 188 = 252 asymptotic ceiling (zero 255 flat plateau!)
       const compressedElev = MAX_LAND_ADD * Math.tanh(Math.max(0.0, elev) / 146.0);
-      const finalElev = Math.max(RELIEF_SEA_LEVEL, Math.min(252.0, RELIEF_SEA_LEVEL + compressedElev));
+      const finalElev = Math.max(RELIEF_SEA_LEVEL + 1.0, Math.min(252.0, RELIEF_SEA_LEVEL + compressedElev));
       elevF64[idx] = finalElev;
 
       // Biome / Forest canopy density (A channel: 0..255)
@@ -1741,14 +1763,14 @@ function buildEuropeTerrainPack(landMp: MultiPolygon): {
   const isLandPx = (lon: number, lat: number): boolean => {
     const fx = Math.max(0, Math.min(RELIEF_W - 1, Math.floor(lonToX(lon))));
     const fy = Math.max(0, Math.min(RELIEF_H - 1, Math.floor(latToY(lat))));
-    if (landMask[fy * RELIEF_W + fx]) return true;
+    if (playableLandMask[fy * RELIEF_W + fx]) return true;
     for (let dy = -1; dy <= 1; dy++) {
       const ny = fy + dy;
       if (ny < 0 || ny >= RELIEF_H) continue;
       for (let dx = -1; dx <= 1; dx++) {
         const nx = fx + dx;
         if (nx < 0 || nx >= RELIEF_W) continue;
-        if (landMask[ny * RELIEF_W + nx]) return true;
+        if (playableLandMask[ny * RELIEF_W + nx]) return true;
       }
     }
     return false;
@@ -1756,7 +1778,7 @@ function buildEuropeTerrainPack(landMp: MultiPolygon): {
   const isStrictLandPx = (lon: number, lat: number): boolean => {
     const fx = Math.max(0, Math.min(RELIEF_W - 1, Math.floor(lonToX(lon))));
     const fy = Math.max(0, Math.min(RELIEF_H - 1, Math.floor(latToY(lat))));
-    return landMask[fy * RELIEF_W + fx] === 1;
+    return playableLandMask[fy * RELIEF_W + fx] === 1;
   };
   const touchesOcean = (lon: number, lat: number): boolean => {
     // True saltwater ocean check: probe 8 directions ~8 km out; must find real sea pixel
@@ -1771,7 +1793,7 @@ function buildEuropeTerrainPack(landMp: MultiPolygon): {
       if (plon < RELIEF_LON_MIN || plon > RELIEF_LON_MAX || plat < RELIEF_LAT_MIN || plat > RELIEF_LAT_MAX) continue;
       const fx = Math.max(0, Math.min(RELIEF_W - 1, Math.floor(lonToX(plon))));
       const fy = Math.max(0, Math.min(RELIEF_H - 1, Math.floor(latToY(plat))));
-      if (landMask[fy * RELIEF_W + fx] === 0 && inlandLakeDist[fy * RELIEF_W + fx] > 2.2) return true;
+      if (playableLandMask[fy * RELIEF_W + fx] === 0 && inlandLakeDist[fy * RELIEF_W + fx] > 2.2) return true;
     }
     return false;
   };
@@ -2525,50 +2547,132 @@ function subdivideRingDeg(ring: Ring, maxSegDeg = 4.0): Ring {
 
 function buildWorldContextMesh(): {
   size: number; verts: number; tris: number; coastVerts: number;
-  maxTriChord: number; cleanWorldMp: MultiPolygon;
+  maxTriChord: number; cleanWorldMp: MultiPolygon; context50mInEtmMp: MultiPolygon;
 } {
-  const raw = JSON.parse(fs.readFileSync(path.join(ATLAS_DIR, 'countries-110m.json'), 'utf8'));
-  const landGeo = topojson.feature(raw, raw.objects.land) as any;
-  const rawMp = geoToMultiPolygon(landGeo.features[0]?.geometry ?? landGeo.geometry ?? landGeo);
-  const mp = sanitizeGlobal110m(rawMp);
+  // Hybrid 50m + 110m WCM3 Context Mesh:
+  // Inside CONTEXT_50M_BOX [-26..56E, 26..74N], use crisp 50m coastlines (`countries-50m.json`)
+  // for Anatolia (Bosphorus, Marmara, Dardanelles, Aegean), Levant, Maghreb (Gibraltar/Morocco/
+  // Algeria/Tunisia), Caucasus, and Eastern Russia — eliminating the jagged 110m polygon cliff
+  // beside Constantinople/Thrace while keeping outer continents lightweight at 110m!
+  const CONTEXT_50M_BOX: Polygon = [[
+    [-26.0, 26.0], [56.0, 26.0], [56.0, 74.0], [-26.0, 74.0], [-26.0, 26.0],
+  ]];
+  const ETM_CLIP_BOX: Polygon = [[
+    [RELIEF_LON_MIN, RELIEF_LAT_MIN], [RELIEF_LON_MAX, RELIEF_LAT_MIN],
+    [RELIEF_LON_MAX, RELIEF_LAT_MAX], [RELIEF_LON_MIN, RELIEF_LAT_MAX],
+    [RELIEF_LON_MIN, RELIEF_LAT_MIN],
+  ]];
+
+  const raw110 = JSON.parse(fs.readFileSync(path.join(ATLAS_DIR, 'countries-110m.json'), 'utf8'));
+  const landGeo110 = topojson.feature(raw110, raw110.objects.land) as any;
+  const rawMp110 = geoToMultiPolygon(landGeo110.features[0]?.geometry ?? landGeo110.geometry ?? landGeo110);
+  const mp110 = sanitizeGlobal110m(rawMp110);
+
+  const raw50 = JSON.parse(fs.readFileSync(path.join(ATLAS_DIR, 'countries-50m.json'), 'utf8'));
+  // Merge all non-Russia 50m countries along exact shared TopoJSON arcs (ZERO antimeridian wrap —
+  // preserves 100% of Anatolia, Bosphorus, Marmara, Morocco/Algeria/Tunisia, Levant & Caucasus!),
+  // then union with antimeridian-sanitized 50m Russia before clipping to CONTEXT_50M_BOX.
+  const nonRus50Geoms = raw50.objects.countries.geometries.filter((g: any) => String(g.id) !== '643');
+  const rus50Geoms = raw50.objects.countries.geometries.filter((g: any) => String(g.id) === '643');
+  const mergedNonRus50 = geoToMultiPolygon(topojson.merge(raw50, nonRus50Geoms) as any);
+  const clipNearBox = (src: MultiPolygon): MultiPolygon => {
+    const out: MultiPolygon = [];
+    for (const poly of src) {
+      if (!poly.length) continue;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const [x, y] of poly[0]) {
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+      }
+      if (maxX < -26.5 || minX > 56.5 || maxY < 25.5 || minY > 74.5) continue;
+      try {
+        const clipped = sanitizeMultiPolygon(polygonClipping.intersection([poly], CONTEXT_50M_BOX), 0.002);
+        out.push(...clipped);
+      } catch {
+        // Skip degenerate slivers outside box
+      }
+    }
+    return out;
+  };
+  const nonRus50Near = clipNearBox(mergedNonRus50);
+  let rus50Near: MultiPolygon = [];
+  for (const g of rus50Geoms) {
+    const feat = topojson.feature(raw50, g) as any;
+    rus50Near.push(...clipNearBox(sanitizeAntimeridianMp(geoToMultiPolygon(feat.geometry))));
+  }
+  const mp50Near: MultiPolygon = rus50Near.length > 0
+    ? sanitizeMultiPolygon(polygonClipping.union(nonRus50Near, rus50Near), 0.002)
+    : nonRus50Near;
+
   const playableMaskIdx = buildPolyIndex(EUROPE_PLAYABLE_MASK);
 
-  // Subtract playable 50m Europe from 110m WCM3 mesh so ZERO coarse 110m ghost land or shifted double coastlines
-  // ever poke out behind 50m EGM3, while keeping Anatolia, North Africa, and eastern Russia intact!
-  const contextMp: MultiPolygon = [];
-  for (const poly of mp) {
+  // Subtract playable 50m Europe from 50m near-context polygons (crisp 50m Anatolia, Maghreb, Caucasus, East Russia!)
+  const context50mMp: MultiPolygon = [];
+  for (const poly of mp50Near) {
+    try {
+      const diff = sanitizeMultiPolygon(polygonClipping.difference([poly], EUROPE_PLAYABLE_MASK), 0.002);
+      context50mMp.push(...diff);
+    } catch {
+      context50mMp.push(poly);
+    }
+  }
+
+  // Extract the portion of 50m context land inside ETM1 [-25..48E, 34..72N] so ETM1 carries
+  // authentic Anatolian, Maghreb, Caucasus, and Eastern Russian relief & coastal bathymetry!
+  const context50mInEtmMp: MultiPolygon = [];
+  for (const poly of context50mMp) {
+    try {
+      const c = sanitizeMultiPolygon(polygonClipping.intersection([poly], ETM_CLIP_BOX), 0.002);
+      context50mInEtmMp.push(...c);
+    } catch {
+      // Skip degenerate clip
+    }
+  }
+
+  // Outer world beyond CONTEXT_50M_BOX stays lightweight 110m
+  const context110mMp: MultiPolygon = [];
+  for (const poly of mp110) {
     if (!poly.length) continue;
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const [x, y] of poly[0]) {
       if (x < minX) minX = x; if (x > maxX) maxX = x;
       if (y < minY) minY = y; if (y > maxY) maxY = y;
     }
-    if (maxX < -25.5 || minX > 45.0 || maxY < 33.5 || minY > 72.5) {
-      contextMp.push(poly);
+    if (maxX < -26.2 || minX > 56.2 || maxY < 25.8 || minY > 74.2) {
+      context110mMp.push(poly);
     } else {
       try {
-        const diff = sanitizeMultiPolygon(polygonClipping.difference([poly], EUROPE_PLAYABLE_MASK), 0.02);
-        contextMp.push(...diff);
+        const diff = sanitizeMultiPolygon(polygonClipping.difference([poly], CONTEXT_50M_BOX), 0.02);
+        context110mMp.push(...diff);
       } catch {
-        contextMp.push(poly);
+        context110mMp.push(poly);
       }
     }
   }
 
+  // Hybrid cleanWorldMp for WTM1: 50m coastlines across Europe/Anatolia/Maghreb/Caucasus + 110m global!
+  const cleanWorldMp: MultiPolygon = [...mp50Near, ...context110mMp];
+
   const verts: number[] = [];
   const tris: number[] = [];
   const coastVerts: number[] = [];
-  const gridDeg = 16;
   let maxTriChord = 0;
 
-  // Emit 110m context coastlines from original mp ONLY outside EUROPE_PLAYABLE_MASK (zero artificial cut seams & zero 110m Europe double coasts)
-  for (const poly of mp) {
+  // Emit crisp 50m context coastlines inside CONTEXT_50M_BOX (strictly outside EUROPE_PLAYABLE_MASK
+  // and skipping artificial box-border segments at lon=-26/56 or lat=26/74!)
+  const onNearBoxBorder = (x0: number, y0: number, x1: number, y1: number) =>
+    (Math.abs(x0 + 26) < 0.05 && Math.abs(x1 + 26) < 0.05) ||
+    (Math.abs(x0 - 56) < 0.05 && Math.abs(x1 - 56) < 0.05) ||
+    (Math.abs(y0 - 26) < 0.05 && Math.abs(y1 - 26) < 0.05) ||
+    (Math.abs(y0 - 74) < 0.05 && Math.abs(y1 - 74) < 0.05);
+
+  for (const poly of mp50Near) {
     if (!poly.length) continue;
     for (const ring of poly) {
-      const sub = subdivideRingDeg(ensureClosed(ring), 2.5);
+      const sub = subdivideRingDeg(ensureClosed(ring), 1.5);
       for (let i = 0; i < sub.length - 1; i++) {
         const [x0, y0] = sub[i], [x1, y1] = sub[i + 1];
-        if (Math.abs(x1 - x0) > 40) continue;
+        if (Math.abs(x1 - x0) > 40 || onNearBoxBorder(x0, y0, x1, y1)) continue;
         const midLon = 0.5 * (x0 + x1);
         const midLat = 0.5 * (y0 + y1);
         if (pointInLand(midLon, midLat, playableMaskIdx)) continue;
@@ -2579,61 +2683,84 @@ function buildWorldContextMesh(): {
     }
   }
 
-  for (const poly of contextMp) {
+  // Emit 110m coastlines strictly outside CONTEXT_50M_BOX
+  for (const poly of mp110) {
     if (!poly.length) continue;
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (const [x, y] of poly[0]) {
-      if (x < minX) minX = x; if (x > maxX) maxX = x;
-      if (y < minY) minY = y; if (y > maxY) maxY = y;
-    }
-    const emitPoly = (p: Polygon) => {
-      const flat: number[] = [];
-      const holes: number[] = [];
-      const outer = subdivideRingDeg(ensureClosed(p[0]), 5.0);
-      outer.pop();
-      if (outer.length < 3) return;
-      for (const [x, y] of outer) flat.push(x, y);
-      for (let h = 1; h < p.length; h++) {
-        const hole = subdivideRingDeg(ensureClosed(p[h]), 5.0);
-        hole.pop();
-        if (hole.length < 3) continue;
-        holes.push(flat.length / 2);
-        for (const [x, y] of hole) flat.push(x, y);
-      }
-      const indices = earcut(flat, holes, 2);
-      const base = verts.length / 3;
-      const localV: Array<[number, number, number]> = [];
-      for (let i = 0; i < flat.length; i += 2) {
-        const v = lonLatToUnit3D(flat[i], flat[i + 1]);
-        localV.push(v);
-        verts.push(v[0], v[1], v[2]);
-      }
-      for (let t = 0; t + 2 < indices.length; t += 3) {
-        const a = localV[indices[t]], b = localV[indices[t + 1]], c = localV[indices[t + 2]];
-        const dab = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-        const dbc = Math.hypot(b[0] - c[0], b[1] - c[1], b[2] - c[2]);
-        const dca = Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
-        const mx = Math.max(dab, dbc, dca);
-        // Drop any degenerate stretched polar/antimeridian triangle if one ever slips in
-        if (mx > 0.44) continue;
-        if (mx > maxTriChord) maxTriChord = mx;
-        tris.push(base + indices[t], base + indices[t + 1], base + indices[t + 2]);
-      }
-    };
-    if (maxX - minX <= gridDeg + 2 && maxY - minY <= gridDeg + 2) emitPoly(poly);
-    else {
-      const x0 = Math.floor(minX / gridDeg) * gridDeg;
-      const y0 = Math.floor(minY / gridDeg) * gridDeg;
-      for (let gx = x0; gx < maxX; gx += gridDeg) {
-        for (let gy = y0; gy < maxY; gy += gridDeg) {
-          const cell: Polygon = [[[gx, gy], [gx + gridDeg, gy], [gx + gridDeg, gy + gridDeg], [gx, gy + gridDeg], [gx, gy]]];
-          let clipped: MultiPolygon = [];
-          try { clipped = polygonClipping.intersection([poly], cell); } catch { continue; }
-          for (const cp of clipped) emitPoly(cp);
-        }
+    for (const ring of poly) {
+      const sub = subdivideRingDeg(ensureClosed(ring), 2.5);
+      for (let i = 0; i < sub.length - 1; i++) {
+        const [x0, y0] = sub[i], [x1, y1] = sub[i + 1];
+        if (Math.abs(x1 - x0) > 40) continue;
+        const midLon = 0.5 * (x0 + x1);
+        const midLat = 0.5 * (y0 + y1);
+        if (midLon >= -26.0 && midLon <= 56.0 && midLat >= 26.0 && midLat <= 74.0) continue;
+        const a = lonLatToUnit3D(x0, y0);
+        const b = lonLatToUnit3D(x1, y1);
+        coastVerts.push(a[0], a[1], a[2], b[0], b[1], b[2]);
       }
     }
   }
+
+  const triangulateContextList = (list: MultiPolygon, gridDeg: number, maxSegDeg: number) => {
+    for (const poly of list) {
+      if (!poly.length) continue;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const [x, y] of poly[0]) {
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+      }
+      const emitPoly = (p: Polygon) => {
+        const flat: number[] = [];
+        const holes: number[] = [];
+        const outer = subdivideRingDeg(ensureClosed(p[0]), maxSegDeg);
+        outer.pop();
+        if (outer.length < 3) return;
+        for (const [x, y] of outer) flat.push(x, y);
+        for (let h = 1; h < p.length; h++) {
+          const hole = subdivideRingDeg(ensureClosed(p[h]), maxSegDeg);
+          hole.pop();
+          if (hole.length < 3) continue;
+          holes.push(flat.length / 2);
+          for (const [x, y] of hole) flat.push(x, y);
+        }
+        const indices = earcut(flat, holes, 2);
+        const base = verts.length / 3;
+        const localV: Array<[number, number, number]> = [];
+        for (let i = 0; i < flat.length; i += 2) {
+          const v = lonLatToUnit3D(flat[i], flat[i + 1]);
+          localV.push(v);
+          verts.push(v[0], v[1], v[2]);
+        }
+        for (let t = 0; t + 2 < indices.length; t += 3) {
+          const a = localV[indices[t]], b = localV[indices[t + 1]], c = localV[indices[t + 2]];
+          const dab = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+          const dbc = Math.hypot(b[0] - c[0], b[1] - c[1], b[2] - c[2]);
+          const dca = Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
+          const mx = Math.max(dab, dbc, dca);
+          if (mx > 0.44) continue;
+          if (mx > maxTriChord) maxTriChord = mx;
+          tris.push(base + indices[t], base + indices[t + 1], base + indices[t + 2]);
+        }
+      };
+      if (maxX - minX <= gridDeg + 2 && maxY - minY <= gridDeg + 2) emitPoly(poly);
+      else {
+        const x0 = Math.floor(minX / gridDeg) * gridDeg;
+        const y0 = Math.floor(minY / gridDeg) * gridDeg;
+        for (let gx = x0; gx < maxX; gx += gridDeg) {
+          for (let gy = y0; gy < maxY; gy += gridDeg) {
+            const cell: Polygon = [[[gx, gy], [gx + gridDeg, gy], [gx + gridDeg, gy + gridDeg], [gx, gy + gridDeg], [gx, gy]]];
+            let clipped: MultiPolygon = [];
+            try { clipped = polygonClipping.intersection([poly], cell); } catch { continue; }
+            for (const cp of clipped) emitPoly(cp);
+          }
+        }
+      }
+    }
+  };
+
+  triangulateContextList(context50mMp, 8, 2.0);
+  triangulateContextList(context110mMp, 16, 5.0);
+
   const vCount = verts.length / 3;
   const tCount = tris.length;
   const cCount = coastVerts.length / 3;
@@ -2648,10 +2775,10 @@ function buildWorldContextMesh(): {
   new Uint32Array(buf.buffer, buf.byteOffset + off, tris.length).set(tris); off += tris.length * 4;
   new Float32Array(buf.buffer, buf.byteOffset + off, coastVerts.length).set(coastVerts);
   fs.writeFileSync(path.join(OUT_DIR, 'world-context-mesh.bin'), buf);
-  return { size: buf.byteLength, verts: vCount, tris: tCount / 3, coastVerts: cCount, maxTriChord, cleanWorldMp: mp };
+  return { size: buf.byteLength, verts: vCount, tris: tCount / 3, coastVerts: cCount, maxTriChord, cleanWorldMp, context50mInEtmMp };
 }
 
-function buildEuropeV4() {
+function buildEuropeV4(context50mInEtmMp: MultiPolygon = []) {
   const rng = createRng(16670404);
   const raw = JSON.parse(fs.readFileSync(path.join(ATLAS_DIR, 'countries-50m.json'), 'utf8'));
   const euroGeoms = raw.objects.countries.geometries.filter(
@@ -2715,8 +2842,8 @@ function buildEuropeV4() {
     zoneContainers.set(zone, { mp, idx: buildPolyIndex(mp) });
   }
 
-  // Bake silky Float64 RGBA8 Europe terrain pack ("ETM1") from exact unified landmass polygons!
-  const relief = buildEuropeTerrainPack(unifiedLandMp);
+  // Bake silky Float64 RGBA8 Europe terrain pack ("ETM1") from exact unified landmass + 50m context polygons!
+  const relief = buildEuropeTerrainPack(unifiedLandMp, context50mInEtmMp);
 
   const findLandZone = (lon: number, lat: number): LandZone | null => {
     for (const [zone, c] of zoneContainers) {
@@ -4112,7 +4239,7 @@ function main() {
 
   const wcm = buildWorldContextMesh();
   const wtm = buildWorldTerrainPack(wcm.cleanWorldMp);
-  const eu = buildEuropeV4();
+  const eu = buildEuropeV4(wcm.context50mInEtmMp);
   const allSizes = {
     'world-context-mesh.bin': wcm.size,
     'world-terrain.bin': wtm.size,

@@ -145,6 +145,14 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
   const [rosterSort, setRosterSort] = useState<RosterSort>('gdp');
   const [goalKind, setGoalKind] = useState<number>(0);
   const [goalStateId, setGoalStateId] = useState<number>(0);
+  const [confirmingWar, setConfirmingWar] = useState<boolean>(false);
+
+  const diploExt = (diplomacy ?? null) as (typeof diplomacy & {
+    actionThresholds?: Record<number, { allianceMinRel: number; pactMinRel: number; currentRel: number }>;
+  }) | null;
+  const targetThreshold = diploExt?.actionThresholds?.[targetId];
+  const allianceMinRel = targetThreshold?.allianceMinRel ?? 25;
+  const pactMinRel = targetThreshold?.pactMinRel ?? 10;
 
   const countries = getBookmarkCountries(bookmark);
   const targetSeed = countries[targetId] ?? countries[0];
@@ -191,6 +199,10 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
       setGoalStateId(targetStates[0].id);
     }
   }, [targetStates, goalStateId]);
+
+  useEffect(() => {
+    setConfirmingWar(false);
+  }, [targetId, goalKind, goalStateId]);
 
   const neighborIds = useMemo(() => {
     const set = new Set<number>();
@@ -327,13 +339,13 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
   const allyAcc = computeAcceptance(
     relRow?.allied ? 'Dissolve Alliance' : 'Offer Alliance',
     -20,
-    25,
+    allianceMinRel,
     'Binds both realms into mutual offensive and defensive military solidarity.',
   );
   const defAcc = computeAcceptance(
     relRow?.defensivePact ? 'End Defensive Pact' : 'Offer Defensive Pact',
     -8,
-    10,
+    pactMinRel,
     'Commits both crowns to defend each other if attacked by a hostile power.',
   );
   const tradeAcc = computeAcceptance(
@@ -373,8 +385,10 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
   const opinionPct = Math.max(0, Math.min(100, ((relVal + 100) / 200) * 100));
   const estTroops = Math.round(
     ((targetCompact as { militaryPower?: number } | undefined)?.militaryPower ??
-      Math.sqrt((targetStats?.population ?? 1500000) / 1400)) * 140,
+      Math.sqrt((targetStats?.population ?? 1500000) / 1400)) * 1150,
   );
+  const allianceLocked = !relRow?.allied && (relVal < allianceMinRel || !!relRow?.atWar || !!relRow?.rival);
+  const pactLocked = !relRow?.defensivePact && (relVal < pactMinRel || !!relRow?.atWar || !!relRow?.rival);
 
   return (
     <div className="eu-diplo-root">
@@ -738,7 +752,7 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                   <button
                     type="button"
                     className={`eu-action-row ${relRow?.allied ? 'is-active' : ''}`}
-                    disabled={!relRow?.allied && relVal < 25}
+                    disabled={allianceLocked}
                     title={allyAcc.titleAttr}
                     onClick={() => doDiplomaticAction(targetId, 4)}
                   >
@@ -746,19 +760,28 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                       <UiIcon name="alliance" size={22} />
                       <span>{relRow?.allied ? 'Dissolve Alliance' : 'Offer Alliance'}</span>
                     </span>
-                    <span className={`eu-acc-score num ${relRow?.allied ? 'pos' : allyAcc.willAccept ? 'pos' : 'neg'}`}>
-                      {relRow?.allied ? (
-                        <>
-                          <UiIcon name="check" size={16} />
-                          <span>Active</span>
-                        </>
-                      ) : (
-                        <>
-                          <UiIcon name={allyAcc.willAccept ? 'check' : 'cross'} size={16} />
-                          <span>{allyAcc.scoreText}</span>
-                        </>
-                      )}
-                    </span>
+                    {relRow?.allied ? (
+                      <span className="eu-acc-score num pos">
+                        <UiIcon name="check" size={16} />
+                        <span>Active</span>
+                      </span>
+                    ) : allianceLocked ? (
+                      <span className="eu-lock-hint num">
+                        <UiIcon name="lock" size={13} />
+                        <span>
+                          {relRow?.atWar
+                            ? 'At War'
+                            : relRow?.rival
+                              ? 'Rival'
+                              : `Need +${allianceMinRel} (${relVal >= 0 ? '+' : ''}${Math.round(relVal)})`}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className={`eu-acc-score num ${allyAcc.willAccept ? 'pos' : 'neg'}`}>
+                        <UiIcon name={allyAcc.willAccept ? 'check' : 'cross'} size={16} />
+                        <span>{allyAcc.scoreText}</span>
+                      </span>
+                    )}
                   </button>
                 </NestedTooltip>
 
@@ -766,7 +789,7 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                   <button
                     type="button"
                     className={`eu-action-row ${relRow?.defensivePact ? 'is-active' : ''}`}
-                    disabled={!relRow?.defensivePact && relVal < 10}
+                    disabled={pactLocked}
                     title={defAcc.titleAttr}
                     onClick={() => doDiplomaticAction(targetId, 5)}
                   >
@@ -774,19 +797,28 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                       <UiIcon name="defensive-pact" size={22} />
                       <span>{relRow?.defensivePact ? 'End Defensive Pact' : 'Offer Defensive Pact'}</span>
                     </span>
-                    <span className={`eu-acc-score num ${relRow?.defensivePact ? 'pos' : defAcc.willAccept ? 'pos' : 'neg'}`}>
-                      {relRow?.defensivePact ? (
-                        <>
-                          <UiIcon name="check" size={16} />
-                          <span>Active</span>
-                        </>
-                      ) : (
-                        <>
-                          <UiIcon name={defAcc.willAccept ? 'check' : 'cross'} size={16} />
-                          <span>{defAcc.scoreText}</span>
-                        </>
-                      )}
-                    </span>
+                    {relRow?.defensivePact ? (
+                      <span className="eu-acc-score num pos">
+                        <UiIcon name="check" size={16} />
+                        <span>Active</span>
+                      </span>
+                    ) : pactLocked ? (
+                      <span className="eu-lock-hint num">
+                        <UiIcon name="lock" size={13} />
+                        <span>
+                          {relRow?.atWar
+                            ? 'At War'
+                            : relRow?.rival
+                              ? 'Rival'
+                              : `Need +${pactMinRel} (${relVal >= 0 ? '+' : ''}${Math.round(relVal)})`}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className={`eu-acc-score num ${defAcc.willAccept ? 'pos' : 'neg'}`}>
+                        <UiIcon name={defAcc.willAccept ? 'check' : 'cross'} size={16} />
+                        <span>{defAcc.scoreText}</span>
+                      </span>
+                    )}
                   </button>
                 </NestedTooltip>
 
@@ -1014,40 +1046,76 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                     </select>
                   )}
                 </div>
-                <div className="pd-between-tight">
-                  <button
-                    type="button"
-                    className="btn btn-xs btn-primary u-flex-1"
-                    onClick={() => {
-                      startDiplomaticPlay(
-                        targetId,
-                        goalKind,
-                        goalKind === 4 ? goalStateId || (targetStates[0]?.id ?? 0) : -1,
-                      );
-                      setMainTab('plays');
-                    }}
-                  >
-                    <UiIcon name="envoys" size={12} />
-                    <span>Open Diplomatic Play</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-xs btn-danger u-flex-1"
-                    onClick={() => {
-                      sendCommand({
-                        op: CommandOpcode.DeclareWar,
-                        attackerId: playerCountryId,
-                        defenderId: targetId,
-                        goalKind,
-                        goalStateId: goalKind === 4 ? goalStateId || (targetStates[0]?.id ?? 0) : 0,
-                      });
-                      setActiveDrawer('war');
-                    }}
-                  >
-                    <UiIcon name="war" size={12} />
-                    <span>Declare War</span>
-                  </button>
-                </div>
+                {confirmingWar ? (
+                  <div className="war-confirm-card">
+                    <div className="war-confirm-head">
+                      <span className="pd-row">
+                        <UiIcon name="warn" size={18} tone="neg" />
+                        <span>Declare War on {targetSeed.shortName}?</span>
+                      </span>
+                      <span className="badge badge-terracotta pd-badge-xs">
+                        {PLAY_GOALS[goalKind]?.label ?? 'War'}
+                      </span>
+                    </div>
+                    <div className="pd-muted-xs">
+                      Enemy Army: <strong className="num">{fmtCompact(estTroops)}</strong>
+                      {relRow?.allied || relRow?.defensivePact ? ' · Warning: breaks active treaty!' : ''}
+                    </div>
+                    <div className="war-confirm-actions">
+                      <button
+                        type="button"
+                        className="btn btn-xs btn-danger"
+                        onClick={() => {
+                          sendCommand({
+                            op: CommandOpcode.DeclareWar,
+                            attackerId: playerCountryId,
+                            defenderId: targetId,
+                            goalKind,
+                            goalStateId: goalKind === 4 ? goalStateId || (targetStates[0]?.id ?? 0) : 0,
+                          });
+                          setConfirmingWar(false);
+                          setActiveDrawer('war');
+                        }}
+                      >
+                        <UiIcon name="war" size={14} />
+                        <span>Confirm War</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        onClick={() => setConfirmingWar(false)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="pd-between-tight">
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-primary u-flex-1"
+                      onClick={() => {
+                        startDiplomaticPlay(
+                          targetId,
+                          goalKind,
+                          goalKind === 4 ? goalStateId || (targetStates[0]?.id ?? 0) : -1,
+                        );
+                        setMainTab('plays');
+                      }}
+                    >
+                      <UiIcon name="envoys" size={16} />
+                      <span>Open Diplomatic Play</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-danger u-flex-1"
+                      onClick={() => setConfirmingWar(true)}
+                    >
+                      <UiIcon name="war" size={16} />
+                      <span>Declare War</span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>

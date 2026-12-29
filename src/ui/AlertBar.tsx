@@ -7,6 +7,7 @@ import {
   fmtPct,
   isFullScreenDrawer,
   openGoodDetail,
+  setActiveAlertPopover,
   setActiveDrawer,
   setLens,
   useStoreSlice,
@@ -15,7 +16,18 @@ import { NestedTooltip } from './NestedTooltip.tsx';
 import { GoodIcon, UiIcon } from './icons/index.tsx';
 
 type AlertSeverity = 'critical' | 'warning' | 'info';
-type AlertIconKind = 'shortage' | 'access' | 'waste' | 'debt' | 'politics' | 'war' | 'tech' | 'legitimacy';
+type AlertIconKind =
+  | 'shortage'
+  | 'access'
+  | 'waste'
+  | 'debt'
+  | 'politics'
+  | 'war'
+  | 'tech'
+  | 'legitimacy'
+  | 'envoys'
+  | 'construction'
+  | 'activists';
 
 const SHORT_PRODUCER_NAMES: Readonly<Record<number, string>> = {
   0: 'Farm',
@@ -156,6 +168,28 @@ function AlertGlyph({ kind }: { kind: AlertIconKind }) {
           <path d="M9.1 3.5h1.8v2.2H9.1zM9.1 14.3h1.8v2.2H9.1zM3.5 9.1h2.2v1.8H3.5zM14.3 9.1h2.2v1.8h-2.2z" />
         </g>
       );
+    case 'envoys': // Wax-sealed diplomatic dispatch
+      return (
+        <g fill="none" stroke="#fcf6e8" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3.5" y="5.5" width="13" height="9" rx="1.2" />
+          <path d="M4 6.2L10 10.8L16 6.2" />
+          <circle cx="10" cy="11.2" r="1.5" fill="#f7de90" stroke="none" />
+        </g>
+      );
+    case 'construction': // Builder hammer & mason square
+      return (
+        <g fill="#fcf6e8">
+          <path d="M4.5 15.5L11.5 8.5" stroke="#fcf6e8" strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M9.5 5.5L14.5 10.5L16.5 8.5L11.5 3.5z" fill="#f7de90" />
+        </g>
+      );
+    case 'activists': // Raised protest banner & flame
+      return (
+        <g fill="#fcf6e8">
+          <path d="M5.5 4v12.5" stroke="#fcf6e8" strokeWidth="1.6" strokeLinecap="round" />
+          <path d="M6.3 4.6h9.2l-2 3.2 2 3.2H6.3z" fill="#f7de90" />
+        </g>
+      );
     case 'war': // Crossed sabers
     default:
       return (
@@ -273,24 +307,28 @@ const AlertBarInner = memo(function AlertBarInner({
   const techView = useStoreSlice((s) => s.techTreeView);
   const warCount = useStoreSlice((s) => s.warRoomView?.activeWars.length ?? 0);
 
-  const [openKey, setOpenKey] = useState<string | null>(null);
+  const openKey = useStoreSlice((s) => s.activeAlertPopover);
   const [dismissed, setDismissed] = useState<Readonly<Record<string, boolean>>>({});
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!openKey) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenKey(null);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setActiveAlertPopover(null);
+      }
     };
     const onDown = (e: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        setOpenKey(null);
+        setActiveAlertPopover(null);
       }
     };
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     window.addEventListener('mousedown', onDown);
     return () => {
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('mousedown', onDown);
     };
   }, [openKey]);
@@ -315,24 +353,24 @@ const AlertBarInner = memo(function AlertBarInner({
       ],
       actionLabel: 'Open War Room',
       onAction: () => {
-        setOpenKey(null);
+        setActiveAlertPopover(null);
         setActiveDrawer('war');
       },
     });
   }
 
-  // 2. Grouped Market Shortages (Single Pennant with Count Badge!)
+  // 2. Grouped Market Shortages (Single Pennant with Count Badge, strictly tech-era filtered!)
   if (market) {
     const shortGoods: Array<{ goodId: number; name: string; pct: number; balance: number }> = [];
     for (const row of market.goods) {
-      if (row.goodId === 5 && country.techLevel < 4) continue;
-      if (row.goodId === 9 && country.techLevel < 5) continue;
+      const def = GOODS[row.goodId];
+      if (def && (def.unlockTech ?? 0) > country.techLevel) continue;
       if (row.basePrice > 0) {
         const delta = (row.price - row.basePrice) / row.basePrice;
         if (delta > 0.25) {
           shortGoods.push({
             goodId: row.goodId,
-            name: GOODS[row.goodId]?.name ?? `Good ${row.goodId}`,
+            name: def?.name ?? `Good ${row.goodId}`,
             pct: delta,
             balance: row.balance,
           });
@@ -364,7 +402,7 @@ const AlertBarInner = memo(function AlertBarInner({
             quickActionLabel: buildShort ? `Build ${buildShort}` : 'Import',
             quickActionIsTrade: !producer,
             onQuickAction: () => {
-              setOpenKey(null);
+              setActiveAlertPopover(null);
               if (producer) {
                 setLens('build', producer.id);
               } else {
@@ -372,38 +410,38 @@ const AlertBarInner = memo(function AlertBarInner({
               }
             },
             onClick: () => {
-              setOpenKey(null);
+              setActiveAlertPopover(null);
               openGoodDetail(g.goodId);
             },
           };
         }),
         actionLabel: 'Open Trade Market',
         onAction: () => {
-          setOpenKey(null);
+          setActiveAlertPopover(null);
           setActiveDrawer('trade', true);
         },
       });
     }
   }
 
-  // 3. Sovereign Debt / High APR (Critical if near credit cap, else Warning)
+  // 3. Sovereign Debt / High Interest (Critical if near credit cap, else Warning)
   if (country.debt > 0 && (country.interestRate >= 0.05 || (country.creditLimit > 0 && country.debt / country.creditLimit >= 0.6))) {
     const ratio = country.creditLimit > 0 ? country.debt / country.creditLimit : 0;
     alerts.push({
       key: 'debt',
       title: ratio >= 0.75 ? 'Sovereign Credit Crisis' : 'Rising Sovereign Debt',
-      summary: `Treasury owes £${fmtMoney(country.debt)} at ${(country.interestRate * 100).toFixed(1)}% APR.`,
+      summary: `Treasury owes £${fmtMoney(country.debt)} at ${(country.interestRate * 100).toFixed(1)}% Interest/yr.`,
       impact: 'Interest payments drain weekly revenue; default cripples credit and army supply.',
       severity: ratio >= 0.75 ? 'critical' : 'warning',
       icon: 'debt',
       details: [
         { label: 'Debt Principal', value: `£${fmtMoney(country.debt)}`, tone: 'neg' },
         { label: 'Credit Limit', value: `£${fmtMoney(country.creditLimit)}`, tone: 'muted' },
-        { label: 'Interest Rate', value: `${(country.interestRate * 100).toFixed(2)}%`, tone: 'warn' },
+        { label: 'Interest Rate', value: `${(country.interestRate * 100).toFixed(2)}%/yr`, tone: 'warn' },
       ],
       actionLabel: 'Open Treasury',
       onAction: () => {
-        setOpenKey(null);
+        setActiveAlertPopover(null);
         setActiveDrawer('market');
       },
     });
@@ -424,7 +462,7 @@ const AlertBarInner = memo(function AlertBarInner({
       ],
       actionLabel: 'Road Build Lens',
       onAction: () => {
-        setOpenKey(null);
+        setActiveAlertPopover(null);
         setLens('build', 15);
       },
     });
@@ -450,7 +488,7 @@ const AlertBarInner = memo(function AlertBarInner({
       ],
       actionLabel: 'Open Economy',
       onAction: () => {
-        setOpenKey(null);
+        setActiveAlertPopover(null);
         setActiveDrawer('market');
       },
     });
@@ -465,7 +503,7 @@ const AlertBarInner = memo(function AlertBarInner({
       key: 'legitimacy',
       title: 'Low Government Legitimacy',
       summary: `Coalition legitimacy has fallen to ${legPct}%.`,
-      impact: 'Parliamentary reforms stall and opposition radicalism rises.',
+      impact: 'Reforms stall and opposition radicalism rises.',
       severity: 'warning',
       icon: 'legitimacy',
       details: [
@@ -474,23 +512,51 @@ const AlertBarInner = memo(function AlertBarInner({
       ],
       actionLabel: 'Open Politics',
       onAction: () => {
-        setOpenKey(null);
+        setActiveAlertPopover(null);
         setActiveDrawer('politics');
       },
     });
   }
 
-  // 7. Law Debate / Active Enactment (Teal/Emerald Info)
+  // 7. High-Radicalism Activist Movements (>= 45%)
+  const radicalMovements = (politics?.activists ?? []).filter((m) => m.radicalism >= 0.45);
+  if (radicalMovements.length > 0) {
+    const worstRad = radicalMovements.reduce((a, b) => (b.radicalism > a.radicalism ? b : a));
+    alerts.push({
+      key: 'activists',
+      title:
+        radicalMovements.length > 1
+          ? `Radical Movements (${radicalMovements.length})`
+          : `Radical Agitation: ${worstRad.name}`,
+      summary: `${worstRad.name} has reached ${Math.round(worstRad.radicalism * 100)}% radicalism.`,
+      impact: 'Unaddressed radical movements fuel unrest. Enact their demand or suppress them in Politics.',
+      severity: worstRad.radicalism >= 0.65 ? 'critical' : 'warning',
+      icon: 'activists',
+      count: radicalMovements.length > 1 ? radicalMovements.length : undefined,
+      details: radicalMovements.slice(0, 4).map((m) => ({
+        label: m.name,
+        value: `${Math.round(m.radicalism * 100)}% rad`,
+        tone: m.radicalism >= 0.65 ? 'neg' : 'warn',
+      })),
+      actionLabel: 'Open Politics',
+      onAction: () => {
+        setActiveAlertPopover(null);
+        setActiveDrawer('politics', true);
+      },
+    });
+  }
+
+  // 8. Law Debate / Active Enactment (Teal/Emerald Info)
   if (politics && (politics.pendingEvents.length > 0 || politics.activeEnactment)) {
     const pendingCount = politics.pendingEvents.length;
     alerts.push({
       key: 'politics',
-      title: pendingCount > 0 ? 'Parliamentary Debate' : 'Law Enactment in Progress',
+      title: pendingCount > 0 ? 'Estates Debate' : 'Law Enactment in Progress',
       summary:
         pendingCount > 0
           ? `${pendingCount} active dilemma event${pendingCount > 1 ? 's' : ''} awaiting decision.`
           : `Active reform at ${Math.round((politics.activeEnactment?.progress ?? 0) * 100)}% progress.`,
-      impact: 'Track coalition support and parliamentary enactment stages in the Council Chamber.',
+      impact: 'Track coalition support and enactment stages in the Politics screen.',
       severity: 'info',
       icon: 'politics',
       count: pendingCount > 1 ? pendingCount : undefined,
@@ -515,13 +581,13 @@ const AlertBarInner = memo(function AlertBarInner({
       ],
       actionLabel: 'Open Politics',
       onAction: () => {
-        setOpenKey(null);
+        setActiveAlertPopover(null);
         setActiveDrawer('politics');
       },
     });
   }
 
-  // 8. No Active Research Selected (Teal/Emerald Opportunity)
+  // 9. No Active Research Selected (Teal/Emerald Opportunity)
   if (techView && techView.activeTechId < 0) {
     alerts.push({
       key: 'tech',
@@ -535,8 +601,52 @@ const AlertBarInner = memo(function AlertBarInner({
       ],
       actionLabel: 'Open Tech Tree',
       onAction: () => {
-        setOpenKey(null);
+        setActiveAlertPopover(null);
         setActiveDrawer('tech');
+      },
+    });
+  }
+
+  // 10. Idle Construction Queue with Positive Surplus (0–60s Player Guidance)
+  if ((country.constructionQueue?.length ?? 0) === 0 && country.weeklyBalance > 15 && country.treasury > 300) {
+    alerts.push({
+      key: 'construction',
+      title: 'Construction Capacity Idle',
+      summary: `Treasury surplus (+£${fmtMoney(country.weeklyBalance)}/wk) can fund new buildings.`,
+      impact: 'Queue farms, workshops, roads, or universities to expand GDP and fix local shortages.',
+      severity: 'info',
+      icon: 'construction',
+      details: [
+        { label: 'Construction Points', value: `${fmtCompact(country.constructionPoints)} pts`, tone: 'pos' },
+        { label: 'Weekly Surplus', value: `+£${fmtMoney(country.weeklyBalance)}/wk`, tone: 'pos' },
+      ],
+      actionLabel: 'Build on Map',
+      onAction: () => {
+        setActiveAlertPopover(null);
+        setLens('build', 0);
+      },
+    });
+  }
+
+  // 11. All Diplomatic Envoys Idle (0–60s Player Guidance)
+  const unlockedEnvoys = (country.envoys ?? []).filter((e) => e.unlocked);
+  const activeEnvoysCount = unlockedEnvoys.filter((e) => e.taskMode > 0).length;
+  if (unlockedEnvoys.length > 0 && activeEnvoysCount === 0) {
+    alerts.push({
+      key: 'envoys',
+      title: `All ${unlockedEnvoys.length} Envoys Idle`,
+      summary: 'Your diplomatic corps has no active assignments.',
+      impact: 'Assign envoys to improve ties with neighbors, allies, or wealthy trade partners.',
+      severity: 'info',
+      icon: 'envoys',
+      count: unlockedEnvoys.length,
+      details: [
+        { label: 'Idle Envoys', value: `${unlockedEnvoys.length} available`, tone: 'warn' },
+      ],
+      actionLabel: 'Open Diplomacy',
+      onAction: () => {
+        setActiveAlertPopover(null);
+        setActiveDrawer('diplomacy', true);
       },
     });
   }
@@ -570,7 +680,7 @@ const AlertBarInner = memo(function AlertBarInner({
             key={a.key}
             alert={a}
             isOpen={openKey === a.key}
-            onToggle={() => setOpenKey((prev) => (prev === a.key ? null : a.key))}
+            onToggle={() => setActiveAlertPopover(openKey === a.key ? null : a.key)}
           />
         ))}
       </div>
@@ -590,7 +700,7 @@ const AlertBarInner = memo(function AlertBarInner({
             <button
               type="button"
               className="alert-popover-close"
-              onClick={() => setOpenKey(null)}
+              onClick={() => setActiveAlertPopover(null)}
               aria-label="Close alert details"
             >
               <UiIcon name="close" size={12} />
@@ -673,7 +783,7 @@ const AlertBarInner = memo(function AlertBarInner({
                 className="btn"
                 onClick={() => {
                   setDismissed((prev) => ({ ...prev, [activeAlert.key]: true }));
-                  setOpenKey(null);
+                  setActiveAlertPopover(null);
                 }}
               >
                 Dismiss

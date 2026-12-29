@@ -31,6 +31,7 @@ pub const V9P_TRAILER_MAGIC: [u8; 4] = *b"V9P1";
 pub const V9M_TRAILER_MAGIC: [u8; 4] = *b"V9M1";
 pub const V9C_TRAILER_MAGIC: [u8; 4] = *b"V9C1";
 pub const V9A_TRAILER_MAGIC: [u8; 4] = *b"V9A1";
+pub const V9D_TRAILER_MAGIC: [u8; 4] = *b"V9D1";
 
 // Command opcodes strictly matching `src/types/commands.ts`
 pub const OP_BUILD: i32 = 1;
@@ -80,6 +81,10 @@ pub const OP_SET_GOVERNMENT_COALITION: i32 = 44;
 pub const OP_SET_IG_STANCE: i32 = 45;
 pub const OP_SET_PARTY_STANCE: i32 = 46;
 pub const OP_SET_ACTIVIST_STANCE: i32 = 47;
+pub const OP_SET_STATE_DECREE: i32 = 48;
+pub const OP_SET_FREE_PORT: i32 = 49;
+pub const OP_SET_INSTITUTION_LEVEL: i32 = 50;
+pub const OP_SET_THEATER_META: i32 = 51;
 
 #[inline]
 fn read_u8(buf: &[u8], off: &mut usize) -> Result<u8, &'static str> {
@@ -227,7 +232,8 @@ pub fn init_from_binary(bytes: &[u8]) -> Result<SimState, &'static str> {
             st.country_laws[SimState::law_idx(c, LEGACY_LAW_CATEGORY_COUNT + i)] = ext[i];
         }
         let culture_code = read_u8(bytes, &mut off)?;
-        let _pad = read_u8(bytes, &mut off)?;
+        let name_culture = read_u8(bytes, &mut off)? % (leaders::NAME_CULTURE_COUNT as u8);
+        st.country_name_culture[c] = name_culture;
         st.varn.set_culture(c, crate::varn::CulturePack::from_code(culture_code));
         let init_regime = politics::regime_from_laws(legacy[0], legacy[1]);
         st.varn.set_regime(c, init_regime);
@@ -620,6 +626,7 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
             let ig = arg2 as usize;
             if cid < state.n_countries && ig < IG_COUNT {
                 state.ig_in_gov[SimState::ig_idx(cid, ig)] = if val >= 0.5 { 1 } else { 0 };
+                politics::sync_varn_gov_from_igs(state, cid);
                 state.country_legitimacy[cid] = politics::compute_legitimacy_breakdown(state, cid).0;
             }
         }
@@ -1068,6 +1075,43 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
             let mid = arg2 as usize;
             let stance = val.round().clamp(-1.0, 1.0) as i8;
             politics::set_activist_stance(state, cid, mid, stance);
+        }
+        OP_SET_STATE_DECREE => {
+            let sid = arg1 as usize;
+            let cid = arg2 as usize;
+            let decree = val.round().clamp(0.0, 5.0) as u8;
+            if sid < state.n_states && cid < state.n_countries && state.state_owner[sid] == cid as i32 {
+                state.state_decree[sid] = decree;
+                state.logistics_dirty = true;
+            }
+        }
+        OP_SET_FREE_PORT => {
+            let sid = arg1 as usize;
+            let cid = arg2 as usize;
+            let enabled = if val >= 0.5 { 1u8 } else { 0u8 };
+            if sid < state.n_states
+                && cid < state.n_countries
+                && state.state_owner[sid] == cid as i32
+                && (enabled == 0 || state.state_coastal[sid] != 0)
+            {
+                state.state_free_port[sid] = enabled;
+                state.logistics_dirty = true;
+            }
+        }
+        OP_SET_INSTITUTION_LEVEL => {
+            let cid = arg1 as usize;
+            let inst_id = arg2 as usize;
+            let level = val.round().clamp(0.0, 5.0) as u8;
+            if cid < state.n_countries && inst_id < crate::state::INSTITUTION_COUNT {
+                state.country_institutions[cid][inst_id] = level;
+                state.logistics_dirty = true;
+            }
+        }
+        OP_SET_THEATER_META => {
+            let tid = arg1 as u32;
+            let priority = (arg2.clamp(0, 2)) as u8;
+            let general_idx = val.round().clamp(0.0, 4.0) as u8;
+            warfare::set_theater_meta(state, tid, priority, general_idx);
         }
         _ => {}
     }
@@ -1735,6 +1779,26 @@ pub fn save_full_bytes(state: &SimState) -> Vec<u8> {
         out.extend_from_slice(&v.to_le_bytes());
     }
 
+    // Optional Phase 2 sub-trailer ("V9D1"): State Decrees, Free Ports, 5 Institutions, Regional Culture Pools, Theater Meta
+    out.extend_from_slice(&V9D_TRAILER_MAGIC);
+    for &d in &state.state_decree {
+        out.push(d);
+    }
+    for &fp in &state.state_free_port {
+        out.push(fp);
+    }
+    for inst in &state.country_institutions {
+        out.extend_from_slice(inst);
+    }
+    for &nc in &state.country_name_culture {
+        out.push(nc);
+    }
+    out.extend_from_slice(&(state.theaters.len() as u32).to_le_bytes());
+    for th in &state.theaters {
+        out.push(th.priority);
+        out.push(th.general_idx);
+    }
+
     out
 }
 
@@ -1860,7 +1924,10 @@ pub fn load_full_bytes(state: &mut SimState, bytes: &[u8]) -> Result<(), &'stati
             attacker_strength: 10.0, defender_strength: 10.0,
             attacker_posture, defender_posture,
             casualties_a: 0.0, casualties_b: 0.0,
-            focus_state_id, active,
+            focus_state_id,
+            priority: 0,
+            general_idx: 0,
+            active,
         });
     }
 
@@ -2175,6 +2242,46 @@ pub fn load_full_bytes(state: &mut SimState, bytes: &[u8]) -> Result<(), &'stati
         }
         for v in &mut state.activist_radicalism {
             *v = read_f32(bytes, &mut off)?.clamp(0.0, 1.0);
+        }
+    }
+
+    // Optional Phase 2 sub-trailer ("V9D1"): State Decrees, Free Ports, Institutions, Regional Cultures, Theater Meta
+    if off + 4 <= bytes.len() && &bytes[off..off + 4] == &V9D_TRAILER_MAGIC {
+        off += 4;
+        if state.state_decree.len() != state.n_states {
+            state.state_decree.resize(state.n_states, 0);
+        }
+        for d in &mut state.state_decree {
+            *d = read_u8(bytes, &mut off)?.min(5);
+        }
+        if state.state_free_port.len() != state.n_states {
+            state.state_free_port.resize(state.n_states, 0);
+        }
+        for fp in &mut state.state_free_port {
+            *fp = read_u8(bytes, &mut off)?.min(1);
+        }
+        if state.country_institutions.len() != state.n_countries {
+            state.country_institutions.resize(state.n_countries, [1, 1, 1, 0, 0]);
+        }
+        for inst in &mut state.country_institutions {
+            for slot in inst.iter_mut() {
+                *slot = read_u8(bytes, &mut off)?.min(5);
+            }
+        }
+        if state.country_name_culture.len() != state.n_countries {
+            state.country_name_culture.resize(state.n_countries, 0);
+        }
+        for nc in &mut state.country_name_culture {
+            *nc = read_u8(bytes, &mut off)? % (leaders::NAME_CULTURE_COUNT as u8);
+        }
+        let n_tm = read_u32(bytes, &mut off)? as usize;
+        for i in 0..n_tm {
+            let pr = read_u8(bytes, &mut off)?.min(2);
+            let gi = read_u8(bytes, &mut off)?.min(4);
+            if i < state.theaters.len() {
+                state.theaters[i].priority = pr;
+                state.theaters[i].general_idx = gi;
+            }
         }
     }
 
@@ -2963,5 +3070,116 @@ mod tests {
 
         let world = build_synthetic_world(1540, 220, 1667);
         profile_world("World-220c", world, 104);
+    }
+
+    #[test]
+    fn phase2_opcodes_wired_laws_cultures_and_v9d1_roundtrip() {
+        let mut st = SimState::new(6, 2, 1667);
+        st.state_owner = vec![0, 0, 0, 1, 1, 1];
+        st.country_capital_state = vec![0, 3];
+        st.state_coastal = vec![1, 0, 1, 1, 0, 0];
+        st.state_harbor = vec![0.8, 0.0, 0.7, 0.6, 0.0, 0.0];
+        for s in 0..6 {
+            st.state_pop_total[s] = 180_000.0;
+            st.bld_level[SimState::bld_idx(s, 0)] = 2.0;
+            st.bld_level[SimState::bld_idx(s, crate::catalog::BLD_BARRACKS)] = 2.0;
+            st.bld_occupancy[SimState::bld_idx(s, crate::catalog::BLD_BARRACKS)] = 1.0;
+            st.pop_count[SimState::pop_idx(s, 6)] = 4_000.0;
+            st.pop_count[SimState::pop_idx(s, 10)] = 90_000.0;
+        }
+        st.edges.push(GraphEdge { from: 0, to: 1, distance_km: 120.0, terrain_mult: 1.0, kind: EdgeKind::Land });
+        st.edges.push(GraphEdge { from: 1, to: 2, distance_km: 120.0, terrain_mult: 1.0, kind: EdgeKind::Land });
+        st.edges.push(GraphEdge { from: 2, to: 3, distance_km: 120.0, terrain_mult: 1.0, kind: EdgeKind::Land });
+        st.edges.push(GraphEdge { from: 3, to: 4, distance_km: 120.0, terrain_mult: 1.0, kind: EdgeKind::Land });
+        st.edges.push(GraphEdge { from: 4, to: 5, distance_km: 120.0, terrain_mult: 1.0, kind: EdgeKind::Land });
+        st.rebuild_adjacency();
+        st.country_name_culture = vec![0, 7]; // French vs Russian
+        leaders::ensure_country_leadership(&mut st);
+
+        // 1. State Decree + Free Port real effects
+        logistics::invalidate_cache();
+        logistics::recompute_logistics_if_dirty(&mut st);
+        let base_access_2 = st.state_market_access[2];
+        let base_ctrl_1 = st.state_control[1];
+        let base_inst_exp = budget::fiscal_detail(&st, 0).inst_expense;
+
+        apply_command(&mut st, OP_SET_STATE_DECREE, 2, 0, 1.0); // Road Maintenance (+access, £10/wk)
+        apply_command(&mut st, OP_SET_STATE_DECREE, 1, 0, 3.0); // Martial Law (+control, £12/wk)
+        apply_command(&mut st, OP_SET_FREE_PORT, 2, 0, 1.0);    // Coastal Free Port allowed
+        apply_command(&mut st, OP_SET_FREE_PORT, 1, 0, 1.0);    // Inland Free Port rejected
+        assert_eq!(st.state_free_port[2], 1);
+        assert_eq!(st.state_free_port[1], 0);
+        logistics::recompute_logistics_if_dirty(&mut st);
+        assert!(st.state_market_access[2] > base_access_2, "Road decree + Free Port must raise market access");
+        assert!(st.state_control[1] > base_ctrl_1, "Martial Law must raise control");
+        let after_decree_exp = budget::fiscal_detail(&st, 0).inst_expense;
+        assert!(after_decree_exp >= base_inst_exp + 21.9, "Active decrees must charge real weekly upkeep");
+
+        // 2. Institution levels alter real weekly upkeep & control
+        apply_command(&mut st, OP_SET_INSTITUTION_LEVEL, 0, 0, 4.0); // Education 4
+        apply_command(&mut st, OP_SET_INSTITUTION_LEVEL, 0, 2, 4.0); // Policing 4
+        assert_eq!(st.country_institutions[0][0], 4);
+        assert_eq!(st.country_institutions[0][2], 4);
+        assert!(budget::fiscal_detail(&st, 0).inst_expense > after_decree_exp);
+
+        // 3. 5 newly wired laws (9=Army, 10=Press, 12=Education, 13=Overseas, 14=Public Relief)
+        let (mp0, q0, _) = warfare::military_factors(&st, 0);
+        let mil_exp0 = budget::fiscal_detail(&st, 0).military_expense;
+        st.country_laws[SimState::law_idx(0, 9)] = 1; // Professional Army
+        let (_mp1, q1, _) = warfare::military_factors(&st, 0);
+        let mil_exp1 = budget::fiscal_detail(&st, 0).military_expense;
+        assert!(q1 > q0 * 1.25 && mil_exp1 > mil_exp0 * 1.3, "Professional Army must raise quality & upkeep");
+        st.country_laws[SimState::law_idx(0, 9)] = 3; // Mass Conscription
+        let (mp3, _, _) = warfare::military_factors(&st, 0);
+        assert!(mp3 > mp0 * 1.35, "Mass Conscription must raise manpower");
+
+        let inst_before_laws = budget::fiscal_detail(&st, 0).inst_expense;
+        st.country_laws[SimState::law_idx(0, 12)] = 3; // Education
+        st.country_laws[SimState::law_idx(0, 14)] = 3; // Public Relief
+        assert!(budget::fiscal_detail(&st, 0).inst_expense > inst_before_laws, "laws[12] & laws[14] must drive institution upkeep");
+
+        // 4. Unified army troops + Theater Meta
+        let (troops, regs) = warfare::country_army_troops(&st, 0);
+        assert!(troops >= 500 && regs >= 1);
+        warfare::declare_war(&mut st, 0, 1, 0, -1).expect("war");
+        let tid = st.theaters[0].id;
+        apply_command(&mut st, OP_SET_THEATER_META, tid as i32, 1, 2.0);
+        assert_eq!(st.theaters[0].priority, 1);
+        assert_eq!(st.theaters[0].general_idx, 2);
+
+        // 5. Regional cultural leader name pools & Varn Court noun diversity
+        let fr_name = leaders::leader_name_for_culture(0x1234, 0);
+        let ru_name = leaders::leader_name_for_culture(0x1234, 7);
+        assert_ne!(fr_name, ru_name, "French and Russian pools must produce distinct names");
+        let mut court_names = std::collections::HashSet::new();
+        for cls in 1u8..=5u8 {
+            let org = crate::varn::OrgName {
+                banner: cls * 2,
+                noun: 1,
+                class_adj: cls,
+                qual: 0,
+                town: 0,
+                tag: 0,
+                regime: crate::varn::RegimeMode::Court,
+                culture: crate::varn::CulturePack::WesternCentral,
+            };
+            let rendered = org.render_for_year(crate::varn::Register::SelfName, 42, 1667);
+            assert!(!rendered.contains("Cabal"), "Court naming must not spam Cabal: {rendered}");
+            court_names.insert(rendered);
+        }
+        assert_eq!(court_names.len(), 5);
+
+        // 6. V9D1 Save/Load bit-exact roundtrip
+        let bytes = save_full_bytes(&st);
+        let mut loaded = SimState::new(6, 2, 999);
+        load_full_bytes(&mut loaded, &bytes).expect("load V9D1");
+        assert_eq!(loaded.state_decree[2], 1);
+        assert_eq!(loaded.state_decree[1], 3);
+        assert_eq!(loaded.state_free_port[2], 1);
+        assert_eq!(loaded.country_institutions[0][0], 4);
+        assert_eq!(loaded.country_institutions[0][2], 4);
+        assert_eq!(loaded.country_name_culture, vec![0, 7]);
+        assert_eq!(loaded.theaters[0].priority, 1);
+        assert_eq!(loaded.theaters[0].general_idx, 2);
     }
 }

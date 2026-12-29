@@ -103,7 +103,7 @@ const DRAWER_META: Record<
   state: {
     label: 'Province Inspector',
     folioTab: 'Province',
-    short: 'State',
+    short: 'Prov.',
     hotkey: 'F1',
     tier: 'side',
     iconSrc: `${BASE_URL}assets/ui/icons/icon-state.png`,
@@ -268,7 +268,7 @@ const ActiveDrawerContainer = memo(function ActiveDrawerContainer() {
             <h2 className="folio-title">{meta.folioTab}</h2>
           </div>
 
-          <div className="folio-switcher" role="tablist" aria-label="Realm Folios">
+          <div className="folio-switcher" role="tablist" aria-label="Realm Screens">
             {REALM_POD_ORDER.map((tab) => {
               const m = DRAWER_META[tab];
               return (
@@ -396,9 +396,9 @@ const LeftRail = memo(function LeftRail() {
         {SIDE_POD_ORDER.map(renderBtn)}
       </div>
 
-      {/* Pod 2: REALM (Full-Screen Folios) */}
-      <div className="rail-pod rail-pod-realm" aria-label="Realm full-screen folios">
-        <div className="rail-pod-head" title="Full-Screen Realm Folios">
+      {/* Pod 2: REALM (Full-Screen Screens) */}
+      <div className="rail-pod rail-pod-realm" aria-label="Realm management screens">
+        <div className="rail-pod-head" title="Full-Screen Realm Screens">
           <FullScreenPodIcon />
           <span>REALM</span>
         </div>
@@ -650,10 +650,21 @@ export function App() {
 
       if (e.key === 'Escape') {
         e.preventDefault();
+        const hasBlockingEvent =
+          Boolean(snap.activeEvent) ||
+          Boolean(document.querySelector('.event-modal-backdrop')) ||
+          Boolean(
+            snap.politicsView?.pendingEvents?.some(
+              (ev) => !snap.dismissedEventIds.has(ev.eventId),
+            ),
+          );
         if (ministersOpenRef.current) {
           setMinistersOpen(false);
         } else if (menuOpenRef.current) {
           setMenuOpen(false);
+        } else if (hasBlockingEvent) {
+          // Decision EventModal stays in focus; never close background drawers or pop pause menu
+          return;
         } else if (snap.activeGoodModalId !== null) {
           closeGoodDetail();
         } else if (snap.entityRefStack.length > 0) {
@@ -670,6 +681,15 @@ export function App() {
 
       if (e.key === 'Tab') {
         e.preventDefault();
+        const hasBlockingEvent =
+          Boolean(snap.activeEvent) ||
+          Boolean(document.querySelector('.event-modal-backdrop')) ||
+          Boolean(
+            snap.politicsView?.pendingEvents?.some(
+              (ev) => !snap.dismissedEventIds.has(ev.eventId),
+            ),
+          );
+        if (hasBlockingEvent) return;
         if (menuOpenRef.current) {
           setMenuOpen(false);
         } else {

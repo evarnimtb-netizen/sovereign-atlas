@@ -29,7 +29,7 @@ import {
   setActivistStance,
   setGovernmentCoalition,
   setIgStance,
-  setInstitutionLocal,
+  setInstitutionLevel,
   setPartyStance,
   useStoreSlice,
 } from '../store/gameStore.ts';
@@ -58,6 +58,11 @@ const CABINET_ROLES: readonly { code: number; key: string; label: string }[] = [
 type SkillTone = 'adm' | 'fin' | 'trd' | 'mil';
 type CenterTab = 'parties' | 'activists';
 type RightTab = 'laws' | 'institutions';
+
+interface EnactmentFactor {
+  label: string;
+  delta: number;
+}
 
 function EnactmentRing({ progress, chance }: { progress: number; chance: number }) {
   const r = 33;
@@ -333,7 +338,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
       : (INTEREST_GROUPS[igId]?.name ?? `IG ${igId}`);
 
   const [selectedIgId, setSelectedIgId] = useState<number | null>(null);
-  const [homeAffairsLvl, setHomeAffairsLvl] = useState<number>(2);
+  const [confirmCancelLaw, setConfirmCancelLaw] = useState(false);
   const [centerTab, setCenterTab] = useState<CenterTab>('parties');
   const [rightTab, setRightTab] = useState<RightTab>('laws');
   const [lawDomain, setLawDomain] = useState<LawDomainId | 'all'>('power');
@@ -345,6 +350,12 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
   if (!politics) {
     return <div className="empty-state">Waiting for Council Chamber snapshot…</div>;
   }
+
+  const polExt = politics as typeof politics & {
+    allowsParties?: boolean;
+    institutions?: number[];
+    enactmentBreakdown?: EnactmentFactor[];
+  };
 
   const toPct100 = (v: number) => Math.round(Math.abs(v) <= 1.001 ? v * 100 : v);
   const legPct = Math.max(0, Math.min(100, toPct100(politics.legitimacy)));
@@ -438,10 +449,15 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
 
   // Electoral-Law Party Gating: Parties exist ONLY when Voting/Selection law allows them (not Autocracy 0 or Sortition 5)
   const votingLawIdx = politics.laws[1] ?? 0;
+  const varnExt = varn as VarnView & { allowsParties?: boolean; courtLabel?: string };
   const allowsParties =
-    (politics as { allowsParties?: boolean }).allowsParties ??
+    polExt.allowsParties ??
+    varnExt.allowsParties ??
     (votingLawIdx !== 0 && votingLawIdx !== 5);
   const votingLawName = LAW_GROUPS_16[1]?.options[votingLawIdx]?.name ?? 'No Voting';
+  const courtDisplayTitle = !allowsParties
+    ? (varnExt.courtLabel ?? (votingLawIdx === 5 ? 'Serene Council' : 'Crown Council'))
+    : varn.regimeNouns.chamber;
 
   const visibleLawGroups =
     lawDomain === 'all'
@@ -464,12 +480,36 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
   const pAdvance = activeEnact ? Math.max(0.05, (1 - pSuccess) * 0.45) : 0;
   const pDebate = activeEnact ? Math.max(0.05, (1 - pSuccess) * 0.32) : 0;
   const pStall = activeEnact ? Math.max(0, 1 - pSuccess - pAdvance - pDebate) : 0;
+  const enactmentBreakdown: EnactmentFactor[] = polExt.enactmentBreakdown ?? [];
 
   const sortedIgsByClout = [...politics.igs].sort((a, b) => b.clout - a.clout);
   const govIgs = sortedIgsByClout.filter((ig) => ig.inGovernment);
   const oppIgs = sortedIgsByClout.filter((ig) => !ig.inGovernment);
   const govClout = govIgs.reduce((acc, ig) => acc + ig.clout, 0);
   const oppClout = Math.max(0, 1 - govClout);
+
+  // Sync Crown Council seat balance directly to live IG clout when !allowsParties
+  const effectiveGovSeats = allowsParties
+    ? varn.govSeats
+    : Math.round(govClout * varn.totalSeats);
+  const effectiveMinority = effectiveGovSeats < Math.floor(varn.totalSeats / 2) + 1;
+  const courtSeatSegments = allowsParties
+    ? varn.parties.map((p, idx) => ({
+        key: `p-${p.id}`,
+        name: p.name,
+        seats: p.seats,
+        inGov: p.inGov,
+        color: CHAMBER_PALETTE[idx % CHAMBER_PALETTE.length],
+      }))
+    : sortedIgsByClout
+        .filter((ig) => ig.clout >= 0.03)
+        .map((ig) => ({
+          key: `ig-${ig.igId}`,
+          name: igDisplayName(ig.igId),
+          seats: Math.max(2, Math.round(ig.clout * varn.totalSeats)),
+          inGov: ig.inGovernment,
+          color: INTEREST_GROUPS[ig.igId]?.color ?? '#9d7738',
+        }));
 
   // Partition Interest Groups inside their framed Party boxes using `party.memberIgMask`
   const partyBlocks = (() => {
@@ -1198,34 +1238,35 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
               </div>
             )}
 
-            {/* 3. Self-Explanatory Royal Court / Assembly Card */}
+            {/* 3. Self-Explanatory Royal Court / Crown Council Card */}
             <div className="card card-brass">
               <div className="pd-between pd-mb-1">
                 <strong className="pd-row pd-title-display">
                   <span className="pd-icon-badge">
                     <UiIcon name="prestige" size={20} tone="brass" />
                   </span>
-                  <span>{varn.regimeNouns.chamber}</span>
+                  <span>{courtDisplayTitle}</span>
                 </strong>
                 <NestedTooltip
                   content={{
-                    title: `${varn.regimeNouns.chamber} Seat Balance`,
-                    value: `${varn.govSeats}/${varn.totalSeats} (${varn.govMinority ? 'Minority' : 'Majority'})`,
+                    title: `${courtDisplayTitle} Standing`,
+                    value: `${effectiveGovSeats}/${varn.totalSeats} (${effectiveMinority ? 'Minority' : 'Majority'})`,
                     category: 'politics',
-                    description:
-                      'Seats reflect the clout of every political party. Holding at least 61 of 120 seats (Majority) speeds up constitutional law enactment and stabilizes Legitimacy.',
+                    description: allowsParties
+                      ? 'Seats reflect the clout of every political party. Holding at least 61 of 120 seats (Majority) speeds up constitutional law enactment and stabilizes Legitimacy.'
+                      : 'Reflects the combined clout of estates seated in your Crown Council. Backing from 61+ of 120 council weight speeds up decrees and stabilizes Legitimacy.',
                     rows: [
-                      { label: 'Majority Threshold', value: `${Math.floor(varn.totalSeats / 2) + 1}+ seats`, tone: 'pos' },
+                      { label: 'Majority Threshold', value: `${Math.floor(varn.totalSeats / 2) + 1}+ weight`, tone: 'pos' },
                       {
                         label: 'Current Standing',
-                        value: varn.govMinority ? 'Minority (slower laws)' : 'Majority (faster laws)',
-                        tone: varn.govMinority ? 'neg' : 'pos',
+                        value: effectiveMinority ? 'Minority (slower laws)' : 'Majority (faster laws)',
+                        tone: effectiveMinority ? 'neg' : 'pos',
                       },
                     ],
                   }}
                 >
-                  <span className={`badge num pd-badge-md u-help ${varn.govMinority ? 'badge-terracotta' : 'badge-sage'}`}>
-                    {varn.govSeats}/{varn.totalSeats} {varn.govMinority ? 'Minority' : 'Majority'}
+                  <span className={`badge num pd-badge-md u-help ${effectiveMinority ? 'badge-terracotta' : 'badge-sage'}`}>
+                    {effectiveGovSeats}/{varn.totalSeats} {effectiveMinority ? 'Minority' : 'Majority'}
                   </span>
                 </NestedTooltip>
               </div>
@@ -1233,27 +1274,27 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
               <div className="pol-court-explainer">
                 {allowsParties ? (
                   <>
-                    Shows which parties hold seats in your {varn.regimeNouns.chamber}. Holding{' '}
+                    Shows which parties hold seats in your {courtDisplayTitle}. Holding{' '}
                     <strong>{Math.floor(varn.totalSeats / 2) + 1}+/{varn.totalSeats}</strong> speeds up laws &amp; raises Legitimacy.
                   </>
                 ) : (
                   <>
                     Estates advise the realm under <strong>{votingLawName}</strong> without electoral parties. Holding{' '}
-                    <strong>{Math.floor(varn.totalSeats / 2) + 1}+/{varn.totalSeats}</strong> clout speeds up laws &amp; raises Legitimacy.
+                    <strong>{Math.floor(varn.totalSeats / 2) + 1}+/{varn.totalSeats}</strong> estate clout speeds up laws &amp; raises Legitimacy.
                   </>
                 )}
               </div>
 
-              <div className="varn-chamber-bar" role="img" aria-label={`${varn.regimeNouns.chamber} seat balance`}>
-                {varn.parties.map((p, idx) => (
+              <div className="varn-chamber-bar" role="img" aria-label={`${courtDisplayTitle} balance`}>
+                {courtSeatSegments.map((seg) => (
                   <div
-                    key={p.id}
-                    className={`varn-seat-seg ${p.inGov ? 'in-gov' : 'in-opp'}`}
+                    key={seg.key}
+                    className={`varn-seat-seg ${seg.inGov ? 'in-gov' : 'in-opp'}`}
                     style={{
-                      width: `${Math.max(4, (p.seats / Math.max(1, varn.totalSeats)) * 100)}%`,
-                      background: CHAMBER_PALETTE[idx % CHAMBER_PALETTE.length],
+                      width: `${Math.max(4, (seg.seats / Math.max(1, varn.totalSeats)) * 100)}%`,
+                      background: seg.color,
                     }}
-                    title={`${p.name} (${p.inGov ? 'Government' : 'Opposition'}): ${p.seats} seats`}
+                    title={`${seg.name} (${seg.inGov ? 'Government' : 'Opposition'}): ${seg.seats}/${varn.totalSeats}`}
                   />
                 ))}
               </div>
@@ -1292,7 +1333,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                 ) : (
                   <NestedTooltip
                     content={{
-                      title: votingLawIdx === 5 ? 'Lot-Drawn Council' : 'Crown Appointment',
+                      title: votingLawIdx === 5 ? 'Lot-Drawn Council' : 'Crown Council',
                       value: 'No Elections',
                       category: 'politics',
                       description: `Under ${votingLawName}, electoral parties and scheduled elections are inactive. Pass a Voting Franchise law to open party politics.`,
@@ -1300,48 +1341,50 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                   >
                     <span className="badge pd-badge-xs u-help">
                       <UiIcon name="lock" size={11} />
-                      <span>{votingLawIdx === 5 ? 'Sortition · No Parties' : 'No Elections'}</span>
+                      <span>{votingLawIdx === 5 ? 'Sortition · No Parties' : 'Crown Estates · No Elections'}</span>
                     </span>
                   </NestedTooltip>
                 )}
               </div>
 
-              <div className="pol-court-actions">
-                <NestedTooltip
-                  content={{
-                    title: `Call Early ${varn.regimeNouns.assembly}`,
-                    value: fmtFlatCost(earlyCouncilCost),
-                    category: 'politics',
-                    description:
-                      'Convenes the assembly immediately to recalculate all 120 seats from current Interest Group clout.',
-                    rows: [
-                      { label: 'Treasury Cost', value: `−${fmtFlatCost(earlyCouncilCost)}`, tone: 'warn' },
-                      { label: 'Effect', value: `Recalculates ${varn.totalSeats} seats now`, tone: 'pos' },
-                    ],
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="pol-court-btn u-full-w"
-                    onClick={() => {
-                      sendCommand({
-                        op: 41 as CommandOpcode,
-                        countryId: playerCountryId,
-                        partyId: varn.parties[0]?.id ?? 0,
-                      } as unknown as Parameters<typeof sendCommand>[0]);
-                      pushToast(`Called early ${varn.regimeNouns.assembly} (−${fmtFlatCost(earlyCouncilCost)})`);
+              <div className={`pol-court-actions ${allowsParties ? '' : 'pol-court-actions-single'}`}>
+                {allowsParties && (
+                  <NestedTooltip
+                    content={{
+                      title: `Call Early ${varn.regimeNouns.assembly}`,
+                      value: fmtFlatCost(earlyCouncilCost),
+                      category: 'politics',
+                      description:
+                        'Convenes the assembly immediately to recalculate all 120 seats from current Interest Group clout.',
+                      rows: [
+                        { label: 'Treasury Cost', value: `−${fmtFlatCost(earlyCouncilCost)}`, tone: 'warn' },
+                        { label: 'Effect', value: `Recalculates ${varn.totalSeats} seats now`, tone: 'pos' },
+                      ],
                     }}
                   >
-                    <span className="pol-court-btn-top">
-                      <span className="pd-row-tight">
-                        <UiIcon name="cabinet" size={16} tone="brass" />
-                        <span>Call Early {varn.regimeNouns.assembly}</span>
+                    <button
+                      type="button"
+                      className="pol-court-btn u-full-w"
+                      onClick={() => {
+                        sendCommand({
+                          op: 41 as CommandOpcode,
+                          countryId: playerCountryId,
+                          partyId: varn.parties[0]?.id ?? 0,
+                        } as unknown as Parameters<typeof sendCommand>[0]);
+                        pushToast(`Called early ${varn.regimeNouns.assembly} (−${fmtFlatCost(earlyCouncilCost)})`);
+                      }}
+                    >
+                      <span className="pol-court-btn-top">
+                        <span className="pd-row-tight">
+                          <UiIcon name="cabinet" size={16} tone="brass" />
+                          <span>Call Early {varn.regimeNouns.assembly}</span>
+                        </span>
+                        <span className="badge badge-ochre num pd-badge-xs">{fmtFlatCost(earlyCouncilCost)}</span>
                       </span>
-                      <span className="badge badge-ochre num pd-badge-xs">{fmtFlatCost(earlyCouncilCost)}</span>
-                    </span>
-                    <span className="pol-court-btn-sub">Recalculates {varn.totalSeats} seats now</span>
-                  </button>
-                </NestedTooltip>
+                      <span className="pol-court-btn-sub">Recalculates {varn.totalSeats} seats now</span>
+                    </button>
+                  </NestedTooltip>
+                )}
 
                 <NestedTooltip
                   content={{
@@ -1403,50 +1446,6 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                 </span>
               </button>
             </div>
-
-            {/* 4. Active Law Enactment Card */}
-            {activeEnact && activeCat && activeLaw ? (
-              <div className="card card-brass">
-                <div className="pd-between">
-                  <EnactmentRing progress={activeEnact.progress} chance={activeEnact.chance} />
-                  <div className="u-flex-1 u-min-w-0">
-                    <div className="muted pd-kicker">
-                      Enacting {activeCat.name}
-                    </div>
-                    <div className="pd-title-display pd-mb-1">
-                      {activeLaw.name}
-                    </div>
-                    <div className="badge-row pd-row-tight">
-                      <span className="badge badge-sage pd-badge-xs">Pass {fmtPct(pSuccess)}</span>
-                      <span className="badge badge-teal pd-badge-xs">Adv {fmtPct(pAdvance)}</span>
-                      <span className="badge badge-ochre pd-badge-xs">Deb {fmtPct(pDebate)}</span>
-                      <span className="badge badge-terracotta pd-badge-xs">Stall {fmtPct(pStall)}</span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-xs btn-danger"
-                    onClick={() =>
-                      sendCommand({
-                        op: CommandOpcode.CancelLawEnactment,
-                        countryId: playerCountryId,
-                      })
-                    }
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="card card-brass pol-card-compact">
-                <div className="pd-between">
-                  <strong className="pd-title-sm">
-                    {varn.regimeNouns.chamber} Floor
-                  </strong>
-                  <span className="badge pd-badge-sm">No Bill Pending</span>
-                </div>
-              </div>
-            )}
 
             {/* 5. Top Live Flashpoints */}
             {varn.topFlashpoints.length > 0 && (
@@ -2053,23 +2052,117 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
         </div>
 
         {rightTab === 'laws' ? (
-          <div className="card">
-            <div className="card-title pd-mb-2">
-              <span className="pd-row">
-                <span className="pd-icon-badge">
-                  <UiIcon name="decree" size={22} tone="brass" />
+          <>
+            {/* ABOVE THE FOLD: Active Law Enactment Hero Card (Progress + Chance % + Causal Breakdown + 2-Step Cancel) */}
+            {activeEnact && activeCat && activeLaw && (
+              <div className="card card-brass pol-enact-hero">
+                <div className="pol-enact-top">
+                  <EnactmentRing progress={activeEnact.progress} chance={activeEnact.chance} />
+                  <div className="u-flex-1 u-min-w-0">
+                    <div className="pd-between">
+                      <div className="muted pd-kicker">
+                        Enacting {activeCat.name}
+                      </div>
+                      <span className="badge badge-brass num pd-badge-xs">
+                        {Math.round(activeEnact.progress * 100)}% Progress
+                      </span>
+                    </div>
+                    <div className="pd-title-display pd-mb-1">
+                      {activeLaw.name}
+                    </div>
+                    <ThresholdBar
+                      value={activeEnact.progress}
+                      normalized
+                      tone="brass"
+                      thresholds={[33, 66]}
+                      ariaLabel="Law enactment progress"
+                      className="pd-mb-1"
+                    />
+                    <div className="badge-row pd-row-tight">
+                      <span className="badge badge-sage pd-badge-xs">Pass {fmtPct(pSuccess)}</span>
+                      <span className="badge badge-teal pd-badge-xs">Adv {fmtPct(pAdvance)}</span>
+                      <span className="badge badge-ochre pd-badge-xs">Deb {fmtPct(pDebate)}</span>
+                      <span className="badge badge-terracotta pd-badge-xs">Stall {fmtPct(pStall)}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {enactmentBreakdown.length > 0 && (
+                  <div className="pol-enact-breakdown">
+                    {enactmentBreakdown.map((f) => {
+                      const pct = toPct100(f.delta);
+                      const cls = pct > 0 ? 'badge-sage' : pct < 0 ? 'badge-terracotta' : '';
+                      return (
+                        <span key={f.label} className={`badge num pd-badge-xs ${cls}`}>
+                          {f.label} {pct >= 0 ? '+' : ''}
+                          {pct}%
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {confirmCancelLaw ? (
+                  <div className="pol-confirm-inline">
+                    <span>Abandon <strong>{activeLaw.name}</strong> debate?</span>
+                    <span className="pd-row-tight">
+                      <button
+                        type="button"
+                        className="btn btn-xs btn-danger"
+                        onClick={() => {
+                          sendCommand({
+                            op: CommandOpcode.CancelLawEnactment,
+                            countryId: playerCountryId,
+                          });
+                          setConfirmCancelLaw(false);
+                          pushToast(`Cancelled ${activeLaw.name} enactment`, 'warn');
+                        }}
+                      >
+                        Confirm Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        onClick={() => setConfirmCancelLaw(false)}
+                      >
+                        Keep
+                      </button>
+                    </span>
+                  </div>
+                ) : (
+                  <div className="pd-between">
+                    <span className="muted pd-muted-xs">
+                      Passage rolls advance every council cycle.
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-danger"
+                      onClick={() => setConfirmCancelLaw(true)}
+                    >
+                      Cancel Bill
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="card">
+              <div className="card-title pd-mb-2">
+                <span className="pd-row">
+                  <span className="pd-icon-badge">
+                    <UiIcon name="decree" size={22} tone="brass" />
+                  </span>
+                  <span>Constitutional Laws (16)</span>
                 </span>
-                <span>Constitutional Laws (16)</span>
-              </span>
-              {selectedIgDef && (
-                <span className="badge badge-brass pd-badge-md">
-                  <IgEmblem igId={selectedIgDef.id} size={22} />
-                  <span>{selectedIgDef.name}</span>
-                  <UiIcon name="arrow-up" size={13} />
-                  <UiIcon name="arrow-down" size={13} />
-                </span>
-              )}
-            </div>
+                {selectedIgDef && (
+                  <span className="badge badge-brass pd-badge-md">
+                    <IgEmblem igId={selectedIgDef.id} size={22} />
+                    <span>{selectedIgDef.name}</span>
+                    <UiIcon name="arrow-up" size={13} />
+                    <UiIcon name="arrow-down" size={13} />
+                  </span>
+                )}
+              </div>
 
             <div className="subtabs pd-mb-3">
               {LAW_DOMAINS.map((dom) => (
@@ -2281,7 +2374,11 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                                   ))}
                                 </span>
                               )}
-                              {isEnacting ? ' …' : ''}
+                              {isEnacting && (
+                                <span className="badge badge-brass num pd-badge-xs">
+                                  Debating · {Math.round((activeEnact?.chance ?? 0) * 100)}%
+                                </span>
+                              )}
                             </button>
                           </NestedTooltip>
                         );
@@ -2291,7 +2388,8 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                 );
               })}
             </div>
-          </div>
+            </div>
+          </>
         ) : (
           <>
             {/* Expressive 5-Tier State Institutions */}
@@ -2306,13 +2404,15 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
               </div>
               <div className="col-gap-sm">
                 {INSTITUTIONS.map((inst) => {
-                  const lvl = inst.id < 4 ? (instLevels[inst.id as 0 | 1 | 2 | 3] ?? 0) : homeAffairsLvl;
+                  const lvl =
+                    polExt.institutions?.[inst.id] ??
+                    instLevels[inst.id] ??
+                    0;
                   const tier = inst.tiers[lvl] ?? inst.tiers[0];
                   const badgeCls = stanceBadgeClass(tier.stance);
                   const setLvl = (next: number) => {
                     const clamped = Math.max(0, Math.min(5, next));
-                    if (inst.id < 4) setInstitutionLocal(inst.id as 0 | 1 | 2 | 3, clamped);
-                    else setHomeAffairsLvl(clamped);
+                    setInstitutionLevel(inst.id, clamped);
                   };
 
                   return (

@@ -20,6 +20,47 @@ let paused = true;
 let lastPushTime = 0;
 let tickTimer: ReturnType<typeof setTimeout> | null = null;
 let rollingMsPerWeek = 0;
+let lastInspectedStateId: number | null = null;
+let lastInspectedCountryId: number | null = null;
+let lastDiplomacyPair: { actor: number; target: number } | null = null;
+let lastGoodDetail: { countryId: number; goodId: number } | null = null;
+let hasRequestedMarket = false;
+let hasRequestedPolitics = false;
+let hasRequestedWarRoom = false;
+
+/** Synchronously refreshes open panel views immediately after a player command so UI updates in <10ms with zero setTimeout. */
+function pushActiveViewsAfterCommand(hintStateId?: number): void {
+  if (!bridge) return;
+  const pc = bridge.getPlayerCountryId();
+  const sid = hintStateId ?? lastInspectedStateId;
+  if (sid !== null) {
+    post({ type: 'state_inspector', data: bridge.getStateInspector(sid) });
+  }
+  if (hasRequestedPolitics) {
+    post({ type: 'politics_view', data: bridge.getPolitics(pc) });
+  }
+  if (hasRequestedMarket) {
+    post({ type: 'market_view', data: bridge.getMarket(pc) });
+  }
+  if (hasRequestedWarRoom) {
+    post({ type: 'war_room_view', data: bridge.getWarRoom() });
+  }
+  if (lastDiplomacyPair) {
+    post({
+      type: 'diplomacyView',
+      data: bridge.getDiplomacy(lastDiplomacyPair.actor, lastDiplomacyPair.target),
+    });
+  }
+  if (lastInspectedCountryId !== null) {
+    post({ type: 'country_profile', data: bridge.getCountryProfile(lastInspectedCountryId) });
+  }
+  if (lastGoodDetail) {
+    post({
+      type: 'goodDetailView',
+      data: bridge.getGoodDetail(lastGoodDetail.countryId, lastGoodDetail.goodId),
+    });
+  }
+}
 
 function post(msg: WorkerOutboundMessage, transfer: Transferable[] = []): void {
   self.postMessage(msg, transfer);
@@ -99,6 +140,13 @@ self.onmessage = async (ev: MessageEvent<WorkerInboundMessage>) => {
         paused = true;
         speed = 1;
         rollingMsPerWeek = 0;
+        lastInspectedStateId = null;
+        lastInspectedCountryId = null;
+        lastDiplomacyPair = null;
+        lastGoodDetail = null;
+        hasRequestedMarket = false;
+        hasRequestedPolitics = false;
+        hasRequestedWarRoom = false;
         lastPushTime = performance.now();
         const snapshot = bridge.getSnapshot(speed, paused);
         const mapBuffers = bridge.buildMapModeBuffers(currentMode);
@@ -141,36 +189,74 @@ self.onmessage = async (ev: MessageEvent<WorkerInboundMessage>) => {
         if (!bridge) return;
         bridge.dispatchCommand(msg.command);
         pushTick(true);
+        const hintState =
+          'stateId' in msg.command && typeof msg.command.stateId === 'number'
+            ? msg.command.stateId
+            : undefined;
+        pushActiveViewsAfterCommand(hintState);
         break;
       }
       case 'set_envoy_task': {
         if (!bridge) return;
         bridge.setEnvoyTask(msg.countryId, msg.slot, msg.taskMode);
         pushTick(true);
+        pushActiveViewsAfterCommand();
         break;
       }
       case 'set_government_coalition': {
         if (!bridge) return;
         bridge.setGovernmentCoalition(msg.countryId, msg.coalitionMask);
         pushTick(true);
+        pushActiveViewsAfterCommand();
         break;
       }
       case 'set_ig_stance': {
         if (!bridge) return;
         bridge.setIgStance(msg.countryId, msg.igId, msg.stance);
         pushTick(true);
+        pushActiveViewsAfterCommand();
         break;
       }
       case 'set_party_stance': {
         if (!bridge) return;
         bridge.setPartyStance(msg.countryId, msg.partyId, msg.stance);
         pushTick(true);
+        pushActiveViewsAfterCommand();
         break;
       }
       case 'set_activist_stance': {
         if (!bridge) return;
         bridge.setActivistStance(msg.countryId, msg.movementId, msg.stance);
         pushTick(true);
+        pushActiveViewsAfterCommand();
+        break;
+      }
+      case 'set_state_decree': {
+        if (!bridge) return;
+        bridge.setStateDecree(msg.countryId, msg.stateId, msg.decreeId);
+        pushTick(true);
+        pushActiveViewsAfterCommand(msg.stateId);
+        break;
+      }
+      case 'set_free_port': {
+        if (!bridge) return;
+        bridge.setFreePort(msg.countryId, msg.stateId, msg.enabled);
+        pushTick(true);
+        pushActiveViewsAfterCommand(msg.stateId);
+        break;
+      }
+      case 'set_institution_level': {
+        if (!bridge) return;
+        bridge.setInstitutionLevel(msg.countryId, msg.instId, msg.level);
+        pushTick(true);
+        pushActiveViewsAfterCommand();
+        break;
+      }
+      case 'set_theater_meta': {
+        if (!bridge) return;
+        bridge.setTheaterMeta(msg.theaterId, msg.priority, msg.generalIdx);
+        pushTick(true);
+        pushActiveViewsAfterCommand();
         break;
       }
       case 'set_map_mode': {
@@ -199,21 +285,25 @@ self.onmessage = async (ev: MessageEvent<WorkerInboundMessage>) => {
       }
       case 'inspect_state': {
         if (!bridge) return;
+        lastInspectedStateId = msg.stateId;
         post({ type: 'state_inspector', data: bridge.getStateInspector(msg.stateId) });
         break;
       }
       case 'request_country_profile': {
         if (!bridge) return;
+        lastInspectedCountryId = msg.countryId;
         post({ type: 'country_profile', data: bridge.getCountryProfile(msg.countryId) });
         break;
       }
       case 'request_market': {
         if (!bridge) return;
+        hasRequestedMarket = true;
         post({ type: 'market_view', data: bridge.getMarket(msg.countryId) });
         break;
       }
       case 'request_politics': {
         if (!bridge) return;
+        hasRequestedPolitics = true;
         post({ type: 'politics_view', data: bridge.getPolitics(msg.countryId) });
         break;
       }
@@ -230,6 +320,7 @@ self.onmessage = async (ev: MessageEvent<WorkerInboundMessage>) => {
       }
       case 'request_war_room': {
         if (!bridge) return;
+        hasRequestedWarRoom = true;
         post({ type: 'war_room_view', data: bridge.getWarRoom() });
         break;
       }
@@ -245,6 +336,7 @@ self.onmessage = async (ev: MessageEvent<WorkerInboundMessage>) => {
       }
       case 'requestDiplomacy': {
         if (!bridge) return;
+        lastDiplomacyPair = { actor: msg.actorCountryId, target: msg.targetCountryId };
         post({
           type: 'diplomacyView',
           data: bridge.getDiplomacy(msg.actorCountryId, msg.targetCountryId),
@@ -253,6 +345,7 @@ self.onmessage = async (ev: MessageEvent<WorkerInboundMessage>) => {
       }
       case 'requestGoodDetail': {
         if (!bridge) return;
+        lastGoodDetail = { countryId: msg.countryId, goodId: msg.goodId };
         post({
           type: 'goodDetailView',
           data: bridge.getGoodDetail(msg.countryId, msg.goodId),

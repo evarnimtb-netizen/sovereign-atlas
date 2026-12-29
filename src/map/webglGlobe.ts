@@ -581,9 +581,35 @@ void main() {
   }
 
   if (gotBathy && closeT > 0.01) {
-    // Luminous shallow turquoise shoal wash + animated lacy shoreline surf hugging BOTH oceans & every carved inland lake!
+    // Detect carved inland Alpine/European lakes (surrounded by land on >= 3 of 4 compass neighbors) so lakes render
+    // as calm sapphire-teal freshwater rather than bright cyan coastal ocean shoals with surf!
+    float inlandLakeMask = 0.0;
+    if (uHasEuropeTerrain > 0.5 &&
+        lonDeg >= uEuropeBounds.x + 0.5 && lonDeg <= uEuropeBounds.y - 0.5 &&
+        latDeg >= uEuropeBounds.z + 0.5 && latDeg <= uEuropeBounds.w - 0.5 &&
+        cleanShelf > 0.42) {
+      vec2 du = vec2(0.42 / (uEuropeBounds.y - uEuropeBounds.x), 0.0);
+      vec2 dv = vec2(0.0, 0.42 / (uEuropeBounds.w - uEuropeBounds.z));
+      vec2 euvC = vec2(
+        (lonDeg - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
+        (uEuropeBounds.w - latDeg) / (uEuropeBounds.w - uEuropeBounds.z)
+      );
+      float landNbrs = step(uEuropeSeaNorm, texture(uEuropeTerrainTex, euvC + du).r)
+                     + step(uEuropeSeaNorm, texture(uEuropeTerrainTex, euvC - du).r)
+                     + step(uEuropeSeaNorm, texture(uEuropeTerrainTex, euvC + dv).r)
+                     + step(uEuropeSeaNorm, texture(uEuropeTerrainTex, euvC - dv).r);
+      inlandLakeMask = smoothstep(2.4, 3.1, landNbrs);
+    }
+
+    if (inlandLakeMask > 0.01) {
+      vec3 lakeFresh = mix(vec3(0.080, 0.202, 0.282), vec3(0.145, 0.305, 0.362), smoothstep(0.58, 0.96, cleanShelf));
+      ocean = mix(ocean, lakeFresh, inlandLakeMask * 0.85);
+    }
+
+    // Luminous shallow turquoise shoal wash + animated lacy shoreline surf on oceans (damped cleanly on inland lakes!)
+    float oceanOnly = 1.0 - inlandLakeMask * 0.90;
     float shoalGlow = smoothstep(0.76, 0.992, cleanShelf);
-    ocean = mix(ocean, vec3(0.24, 0.52, 0.55), shoalGlow * closeT * 0.34);
+    ocean = mix(ocean, vec3(0.24, 0.52, 0.55), shoalGlow * closeT * 0.34 * oceanOnly);
     float shoreZone = smoothstep(0.86, 0.996, cleanShelf);
     if (shoreZone > 0.01) {
       float foamN1 = vNoise3(p * 110.0 + vec3(uAnimTime * 0.11, -uAnimTime * 0.08, 0.0));
@@ -591,7 +617,7 @@ void main() {
       float lapWave = 0.5 + 0.5 * sin(cleanShelf * 46.0 - uAnimTime * 1.45 + foamN1 * 3.8);
       float lace = smoothstep(0.36, 0.82, foamN1 * 0.58 + foamN2 * 0.42);
       float shoreEdge = smoothstep(0.945, 0.998, cleanShelf) * (0.58 + 0.42 * lapWave);
-      float foamAmt = clamp(max(shoreZone * lace * (0.28 + 0.22 * lapWave), shoreEdge * 0.56), 0.0, 0.68) * closeT;
+      float foamAmt = clamp(max(shoreZone * lace * (0.28 + 0.22 * lapWave), shoreEdge * 0.56), 0.0, 0.68) * closeT * oceanOnly;
       ocean = mix(ocean, vec3(0.86, 0.93, 0.95), foamAmt * 0.44);
     }
   }
@@ -646,6 +672,10 @@ uniform sampler2D uWorldTerrainTex;
 uniform vec4 uWorldBounds;
 uniform float uWorldSeaNorm;
 uniform float uHasWorldTerrain;
+uniform sampler2D uEuropeTerrainTex;
+uniform vec4 uEuropeBounds;
+uniform float uEuropeSeaNorm;
+uniform float uHasEuropeTerrain;
 
 out float vCamZ;
 out vec2 vScreenS;
@@ -659,19 +689,33 @@ void main() {
   vLonLatDeg = vec2(lonDeg, latDeg);
 
   vec3 pos = aPos;
+  float tiltT = smoothstep(0.04, 0.48, uTiltRad);
+  float hElev = 0.0;
+  float reliefAmp = 0.0036 + tiltT * 0.0040;
   if (uHasWorldTerrain > 0.5) {
-    vec2 uv = clamp(vec2(
+    vec2 wuv = clamp(vec2(
       (lonDeg - uWorldBounds.x) / (uWorldBounds.y - uWorldBounds.x),
       (uWorldBounds.w - latDeg) / (uWorldBounds.w - uWorldBounds.z)
     ), 0.0, 1.0);
-    float h = texture(uWorldTerrainTex, uv).r;
-    float elev = max(0.0, h - uWorldSeaNorm);
-    float coastGate = smoothstep(0.02, 0.14, elev);
-    float tiltT = smoothstep(0.04, 0.48, uTiltRad);
-    float reliefAmp = 0.0034 + tiltT * 0.0038;
-    float hElev = pow(min(elev, 0.88), 0.86) * coastGate;
-    pos *= 1.0 + hElev * reliefAmp;
+    float wh = texture(uWorldTerrainTex, wuv).r;
+    float welev = max(0.0, wh - uWorldSeaNorm);
+    hElev = pow(min(welev, 0.88), 0.86) * smoothstep(0.02, 0.14, welev);
   }
+  if (uHasEuropeTerrain > 0.5 &&
+      lonDeg >= uEuropeBounds.x && lonDeg <= uEuropeBounds.y &&
+      latDeg >= uEuropeBounds.z && latDeg <= uEuropeBounds.w) {
+    vec2 euv = vec2(
+      (lonDeg - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
+      (uEuropeBounds.w - latDeg) / (uEuropeBounds.w - uEuropeBounds.z)
+    );
+    float eh = texture(uEuropeTerrainTex, euv).r;
+    float eelev = max(0.0, eh - uEuropeSeaNorm);
+    float eH = pow(min(eelev, 0.88), 0.86) * smoothstep(0.02, 0.14, eelev);
+    float fx = min(smoothstep(uEuropeBounds.x, uEuropeBounds.x + 2.5, lonDeg), smoothstep(uEuropeBounds.y, uEuropeBounds.y - 2.5, lonDeg));
+    float fy = min(smoothstep(uEuropeBounds.z, uEuropeBounds.z + 2.5, latDeg), smoothstep(uEuropeBounds.w, uEuropeBounds.w - 2.5, latDeg));
+    hElev = mix(hElev, eH, fx * fy);
+  }
+  pos *= 1.0 + hElev * reliefAmp;
 
   float cz;
   float persp;
@@ -692,69 +736,121 @@ uniform sampler2D uWorldTerrainTex;
 uniform vec4 uWorldBounds;
 uniform float uWorldSeaNorm;
 uniform float uHasWorldTerrain;
+uniform sampler2D uEuropeTerrainTex;
+uniform vec4 uEuropeBounds;
+uniform float uEuropeSeaNorm;
+uniform float uHasEuropeTerrain;
 uniform float uDayNightPhase;
+uniform float uSeasonPhase;
 
 ${MASKED_SAMPLER_GLSL}
 ${ATMO_GRADE_GLSL}
+
+float wHash2(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float wNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(wHash2(i), wHash2(i + vec2(1.0, 0.0)), f.x),
+    mix(wHash2(i + vec2(0.0, 1.0)), wHash2(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
 
 void main() {
   if (vCamZ < -0.002) discard;
 
   vec3 col = vec3(0.32, 0.34, 0.27);
   if (uHasWorldTerrain > 0.5) {
-    vec2 uv = clamp(vec2(
+    vec2 wuv = clamp(vec2(
       (vLonLatDeg.x - uWorldBounds.x) / (uWorldBounds.y - uWorldBounds.x),
       (uWorldBounds.w - vLonLatDeg.y) / (uWorldBounds.w - uWorldBounds.z)
     ), 0.0, 1.0);
-    vec4 td = sampleMaskedTerrain(uWorldTerrainTex, uv, uWorldSeaNorm, true);
+    vec4 td = sampleMaskedTerrain(uWorldTerrainTex, wuv, uWorldSeaNorm, true);
     float landElev = clamp((td.r - uWorldSeaNorm) / max(0.001, 1.0 - uWorldSeaNorm), 0.0, 1.0);
+
+    // Blend seamlessly with high-res ETM1 inside Europe bounds (eliminates flat untextured cliff wall across Bosphorus/Anatolia & Maghreb!)
+    float euBlend = 0.0;
+    if (uHasEuropeTerrain > 0.5 &&
+        vLonLatDeg.x >= uEuropeBounds.x && vLonLatDeg.x <= uEuropeBounds.y &&
+        vLonLatDeg.y >= uEuropeBounds.z && vLonLatDeg.y <= uEuropeBounds.w) {
+      vec2 euv = vec2(
+        (vLonLatDeg.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
+        (uEuropeBounds.w - vLonLatDeg.y) / (uEuropeBounds.w - uEuropeBounds.z)
+      );
+      vec4 etd = sampleMaskedTerrain(uEuropeTerrainTex, euv, uEuropeSeaNorm, true);
+      float eElev = clamp((etd.r - uEuropeSeaNorm) / max(0.001, 1.0 - uEuropeSeaNorm), 0.0, 1.0);
+      float fx = min(smoothstep(uEuropeBounds.x, uEuropeBounds.x + 2.5, vLonLatDeg.x), smoothstep(uEuropeBounds.y, uEuropeBounds.y - 2.5, vLonLatDeg.x));
+      float fy = min(smoothstep(uEuropeBounds.z, uEuropeBounds.z + 2.5, vLonLatDeg.y), smoothstep(uEuropeBounds.w, uEuropeBounds.w - 2.5, vLonLatDeg.y));
+      euBlend = fx * fy;
+      td = mix(td, etd, euBlend);
+      landElev = mix(landElev, eElev, euBlend);
+    }
+
     float bio = td.a;
     float absLat = abs(vLonLatDeg.y);
+    vec2 geoKm = vec2(vLonLatDeg.x * cos(vLonLatDeg.y * 0.01745329), vLonLatDeg.y);
+    float microM = wNoise(geoKm * 8.0) * 0.55 + wNoise(geoKm * 22.0 + vec2(4.1, 9.7)) * 0.30 + wNoise(geoKm * 56.0) * 0.15;
 
     vec3 desertSand = vec3(0.68, 0.59, 0.43);
-    vec3 steppeScrub = vec3(0.54, 0.53, 0.37);
-    vec3 grassPlain = vec3(0.41, 0.49, 0.32);
-    vec3 deepForest = vec3(0.24, 0.36, 0.23);
-    vec3 uplandRock = vec3(0.48, 0.43, 0.36);
-    vec3 highRock = vec3(0.41, 0.37, 0.34);
-    vec3 snowCap = vec3(0.89, 0.87, 0.83);
+    vec3 steppeScrub = vec3(0.56, 0.53, 0.37);
+    vec3 grassPlain = vec3(0.42, 0.52, 0.31);
+    vec3 deepForest = vec3(0.24, 0.37, 0.22);
+    vec3 uplandRock = vec3(0.50, 0.45, 0.37);
+    vec3 highRock = vec3(0.42, 0.39, 0.36);
 
     float subTropArid = smoothstep(0.24, 0.05, bio) * smoothstep(42.0, 26.0, absLat);
     vec3 lowland = mix(steppeScrub, grassPlain, smoothstep(0.18, 0.52, bio));
     lowland = mix(lowland, deepForest, smoothstep(0.50, 0.88, bio));
     lowland = mix(lowland, desertSand, subTropArid);
     lowland = mix(lowland, vec3(0.56, 0.57, 0.52), smoothstep(64.0, 75.0, absLat));
+    lowland *= 0.90 + 0.20 * microM;
 
-    vec3 biome = mix(lowland, uplandRock, smoothstep(0.16, 0.45, landElev));
-    biome = mix(biome, highRock, smoothstep(0.45, 0.72, landElev));
-    float ridgeNoise = fract(sin(dot(floor(vLonLatDeg * 14.0), vec2(127.1, 311.7))) * 43758.5453);
-    float snowLine = mix(0.56, 0.24, smoothstep(37.0, 66.0, absLat)) + (ridgeNoise - 0.5) * 0.06;
-    float snowMask = smoothstep(snowLine, snowLine + 0.11, landElev);
+    vec3 biome = mix(lowland, uplandRock, smoothstep(0.14, 0.42, landElev));
+    biome = mix(biome, highRock, smoothstep(0.42, 0.70, landElev));
+
+    float sTheta = (uSeasonPhase - 0.04) * 6.2831853;
+    float winterW = pow(clamp(cos(sTheta), 0.0, 1.0), 1.35);
+    float snowLine = clamp(mix(0.58, 0.26, smoothstep(37.0, 66.0, absLat)) - winterW * 0.20 + (microM - 0.5) * 0.08, 0.16, 0.72);
+    float snowMask = smoothstep(snowLine - 0.05, snowLine + 0.11, landElev);
 
     float nx = td.g * 2.0 - 1.0;
     float ny = -(td.b * 2.0 - 1.0);
     float nz = sqrt(max(0.06, 1.0 - nx * nx - ny * ny));
-    vec3 nrm = normalize(vec3(nx * 1.15, ny * 1.15, nz));
+    vec3 nrm = normalize(vec3(nx * 1.25 + (microM - 0.5) * 0.16, ny * 1.25 + (microM - 0.5) * 0.16, nz));
     vec3 sunDir = normalize(vec3(-0.62, 0.56, 0.55));
-    float diff = clamp(dot(nrm, sunDir), 0.0, 1.0);
+    float diff = clamp(dot(nrm, sunDir) * 0.65 + 0.35, 0.0, 1.0);
     float ao = 0.80 + 0.20 * nz;
 
-    vec3 shadowTint = vec3(0.62, 0.64, 0.68);
-    vec3 sunTint = vec3(1.08, 1.04, 0.94);
+    vec3 shadowTint = vec3(0.54, 0.60, 0.70);
+    vec3 sunTint = vec3(1.16, 1.10, 0.96);
     col = biome * mix(shadowTint, sunTint, diff) * ao;
-    vec3 snowLit = mix(vec3(0.66, 0.73, 0.82), vec3(0.92, 0.90, 0.85), smoothstep(0.18, 0.78, diff)) * (0.90 + 0.10 * nz);
-    col = mix(col, snowLit, snowMask * 0.72);
-    // Victoria 3 / EU5 antique parchment-vellum cartographic finish on non-Europe continents (eliminates blurry low-res mud!)
+    vec3 snowLit = mix(vec3(0.58, 0.68, 0.82), vec3(0.95, 0.94, 0.90), smoothstep(0.18, 0.78, diff)) * (0.90 + 0.10 * nz);
+    col = mix(col, snowLit, snowMask * 0.76);
+
+    // Smoothly feather the first 5°–6° outside playable Europe (Anatolia/Bosphorus, Maghreb, Caucasus, Steppe)
+    // from matching painterly terrain into antique parchment vellum (ZERO harsh 68% grey polygon step!)
+    float dEastAnatolia = max(0.0, vLonLatDeg.x - 28.5) * smoothstep(42.5, 40.5, vLonLatDeg.y);
+    float dSouthMaghreb = max(0.0, 36.2 - vLonLatDeg.y);
+    float dFarEast = max(0.0, vLonLatDeg.x - 42.5);
+    float dNorth = max(0.0, vLonLatDeg.y - 69.5);
+    float dWest = max(0.0, -11.5 - vLonLatDeg.x);
+    float distFromPlayableDeg = max(max(dEastAnatolia, dSouthMaghreb), max(dFarEast, max(dNorth, dWest)));
+    float vellumFade = mix(0.06, 0.64, smoothstep(0.6, 6.2, distFromPlayableDeg));
+
     float luma = dot(col, vec3(0.299, 0.587, 0.114));
-    vec3 vellum = mix(vec3(0.36, 0.33, 0.27), vec3(0.66, 0.61, 0.50), clamp(luma * 1.12, 0.0, 1.0));
-    float paperGrain = fract(sin(dot(floor(vLonLatDeg * 42.0), vec2(127.1, 311.7))) * 43758.5453) - 0.5;
-    vellum += vec3(paperGrain * 0.032);
-    col = mix(col, vellum, 0.68);
+    vec3 vellum = mix(vec3(0.38, 0.35, 0.28), vec3(0.68, 0.63, 0.52), clamp(luma * 1.14, 0.0, 1.0));
+    vellum += vec3((microM - 0.5) * 0.045);
+    col = mix(col, vellum, vellumFade);
   }
 
-  float shade = 0.72 + 0.28 * pow(clamp(vCamZ, 0.0, 1.0), 0.52);
+  float shade = 0.76 + 0.24 * pow(clamp(vCamZ, 0.0, 1.0), 0.52);
   vec2 sunVec = vScreenS - vec2(-0.28, 0.30);
-  float sun = 1.04 - 0.12 * clamp(length(sunVec), 0.0, 1.2);
+  float sun = 1.04 - 0.10 * clamp(length(sunVec), 0.0, 1.2);
   vec3 finalW = applyAtmosphere(col * shade * sun, uDayNightPhase, 0.0);
   fragColor = vec4(applyAcesGrade(finalW), 1.0);
 }
@@ -856,7 +952,7 @@ void main() {
     float slopeMag = length(vec2(td.g * 2.0 - 1.0, -(td.b * 2.0 - 1.0)));
     float roadPass = texture(uRoadMaskTex, uv).r;
     if (landElev <= 0.001) discard;
-    if (roadPass < 0.12 && landElev >= 0.25 && (slopeMag >= 0.14 || landElev >= 0.34)) discard;
+    if (roadPass < 0.12 && landElev >= 0.32 && (slopeMag >= 0.17 || landElev >= 0.40)) discard;
   }
   uint lid = uint(max(0, vLocId + 1));
   uint sid = uint(max(0, vStateId + 1));
@@ -1179,63 +1275,53 @@ void main() {
     if (uZoomRatio > 2.8 && landElev < 0.30) {
       float agriT = smoothstep(2.8, 5.6, uZoomRatio);
       if (uHasParcelSdf > 0.5) {
-        // Clean single low-frequency organic UV warp eliminates 512x384 stair-stepped boxes WITHOUT marbled fingerprint ripples!
+        // Wrap-safe (mask, cos2θ, sin2θ, seed) Manor Lords irregular polygonal farmland (ZERO rectangular plaid grids!)
         vec2 pWarp = vec2(
-          vNoise(geoKm * 7.5 + vec2(2.3, 8.7)) - 0.5,
-          vNoise(geoKm * 7.5 + vec2(17.1, 4.9)) - 0.5
-        ) * 0.0022;
+          vNoise(geoKm * 7.0 + vec2(2.3, 8.7)) - 0.5,
+          vNoise(geoKm * 7.0 + vec2(17.1, 4.9)) - 0.5
+        ) * 0.0018;
         vec4 parcel = texture(uParcelMapTex, clamp(uv + pWarp, 0.001, 0.999));
-        float edgeBreak = (vNoise(geoKm * 14.0 + vec2(5.1, 3.7)) - 0.5) * 0.16;
-        float pMask = smoothstep(0.22, 0.68, parcel.a + edgeBreak) * agriT;
+        float edgeBreak = (vNoise(geoKm * 16.0 + vec2(5.1, 3.7)) - 0.5) * 0.10;
+        float pMask = smoothstep(0.14, 0.42, parcel.r + edgeBreak) * agriT;
         if (pMask > 0.01) {
-          // Align organic Manor Lords medieval crop strips to the local road/contour furrow orientation (zero rigid plaid stamps!)
-          float fAng = parcel.g * 3.14159265;
+          vec2 o2 = parcel.gb * 2.0 - 1.0;
+          float fAng = dot(o2, o2) > 0.0004 ? 0.5 * atan(o2.y, o2.x) : 0.0;
           vec2 fDir = vec2(cos(fAng), sin(fAng));
-          vec2 fPerp = vec2(-fDir.y, fDir.x);
-          vec2 stripWarp = vec2(
-            vNoise(geoKm * 8.5 + vec2(1.7, 6.2)) - 0.5,
-            vNoise(geoKm * 8.5 + vec2(12.4, 3.1)) - 0.5
-          ) * 0.52;
-          vec2 stripUv = vec2(dot(geoKm, fDir) * 14.0, dot(geoKm, fPerp) * 5.8) + stripWarp;
-          vec2 stripCell = floor(stripUv);
-          vec2 stripFrac = fract(stripUv);
-          float stripSeed = hash2(stripCell + vec2(floor(parcel.r * 13.0) * 3.1, 7.3));
-          float closeStripT = smoothstep(3.6, 8.2, uZoomRatio);
-          float cropT = mix(parcel.r, fract(parcel.r * 0.62 + stripSeed * 0.72), closeStripT * 0.76);
+          // True irregular per-polygon crop seed from parcel.a + subtle organic soil variation (ZERO floor() grid!)
+          float soilDrift = (vNoise(geoKm * 12.0 + vec2(4.7, 9.3)) - 0.5) * 0.14;
+          float cropT = clamp(parcel.a + soilDrift, 0.0, 1.0);
 
-          // High-contrast sunlit European patchwork (~25% brighter spring-green & golden-wheat pop matching Reference #1 & #2!)
+          // Sunlit organic European patchwork (emerald pasture -> spring barley -> golden wheat -> plowed ochre)
           vec3 parcelCol;
           if (cropT < 0.28) {
-            parcelCol = mix(vec3(0.40, 0.72, 0.25), vec3(0.56, 0.82, 0.31), cropT / 0.28);
+            parcelCol = mix(vec3(0.39, 0.68, 0.26), vec3(0.54, 0.78, 0.31), cropT / 0.28);
           } else if (cropT < 0.56) {
-            parcelCol = mix(vec3(0.66, 0.86, 0.34), vec3(0.82, 0.90, 0.40), (cropT - 0.28) / 0.28);
+            parcelCol = mix(vec3(0.62, 0.80, 0.33), vec3(0.78, 0.86, 0.39), (cropT - 0.28) / 0.28);
           } else if (cropT < 0.82) {
-            parcelCol = mix(vec3(0.96, 0.86, 0.38), vec3(1.04, 0.92, 0.44), (cropT - 0.56) / 0.26);
+            parcelCol = mix(vec3(0.92, 0.82, 0.38), vec3(0.99, 0.88, 0.43), (cropT - 0.56) / 0.26);
           } else {
-            parcelCol = mix(vec3(0.74, 0.58, 0.33), vec3(0.56, 0.43, 0.25), (cropT - 0.82) / 0.18);
+            parcelCol = mix(vec3(0.72, 0.57, 0.34), vec3(0.56, 0.43, 0.26), (cropT - 0.82) / 0.18);
           }
           // Subtle extra sunlit lift in open lowland clearings around cities (Paris, Loire, Po valley)
           float openClearing = (1.0 - smoothstep(0.06, 0.42, worldSdf.b)) * (1.0 - smoothstep(0.12, 0.26, landElev));
-          parcelCol *= 1.0 + openClearing * 0.14;
+          parcelCol *= 1.0 + openClearing * 0.12;
 
-          // Crisp road/contour-aligned plow furrows with raking-light normal perturbation!
-          float fPhase = dot(geoKm * 280.0, fDir);
+          // Subtle organic hand-plowed furrows aligned strictly along wrap-safe fDir (gentle contrast, never plaid!)
+          float fWarp = (vNoise(geoKm * 18.0 + vec2(3.1, 7.4)) - 0.5) * 2.2;
+          float fPhase = dot(geoKm * 240.0, fDir) + fWarp;
           float furrow = sin(fPhase);
           float furrowSlope = cos(fPhase);
-          float furrowFade = smoothstep(3.4, 7.2, uZoomRatio);
-          parcelCol *= 0.89 + 0.12 * furrow * furrowFade;
-          furrowNormalDelta = fDir * (furrowSlope * 0.28 * pMask * furrowFade);
+          float furrowFade = smoothstep(4.0, 8.5, uZoomRatio);
+          parcelCol *= 0.93 + 0.07 * furrow * furrowFade;
+          furrowNormalDelta = fDir * (furrowSlope * 0.22 * pMask * furrowFade);
 
-          // Soft natural dark-emerald hedgerows & organic field borders (broken along noise so zero rigid plaid tartan!)
-          float stripEdgeX = min(stripFrac.x, 1.0 - stripFrac.x);
-          float stripEdgeY = min(stripFrac.y, 1.0 - stripFrac.y);
-          float hedgeBreak = smoothstep(0.26, 0.76, vNoise(geoKm * 24.0 + vec2(3.3, 8.9)));
-          float subHedge = (1.0 - smoothstep(0.015, 0.068, min(stripEdgeX * 0.85, stripEdgeY))) * closeStripT * 0.28 * hedgeBreak;
-          float macroHedge = smoothstep(0.28, 0.74, parcel.b);
-          float hedgeMask = max(macroHedge, subHedge);
-          parcelCol = mix(parcelCol, vec3(0.16, 0.30, 0.14), hedgeMask * 0.68);
+          // Natural irregular polygon hedgerows decoded directly from parcel.r perimeter band!
+          float hedgeBreak = smoothstep(0.20, 0.74, vNoise(geoKm * 26.0 + vec2(3.3, 8.9)));
+          float macroHedge = smoothstep(0.10, 0.34, parcel.r) * (1.0 - smoothstep(0.58, 0.80, parcel.r));
+          float hedgeMask = macroHedge * (0.55 + 0.45 * hedgeBreak);
+          parcelCol = mix(parcelCol, vec3(0.17, 0.31, 0.14), hedgeMask * 0.64);
           farmBlendWeight = pMask;
-          biome = mix(biome, parcelCol, pMask * 0.86);
+          biome = mix(biome, parcelCol, pMask * 0.84);
         }
 
         // 3-Zone Organic Sandy-Ochre Road Verges & Warm Dirt/Cobble City Skirts from 4-Channel SDF (R=river, G=road, B=settlement)
@@ -1483,10 +1569,10 @@ void main() {
     biome *= mix(vec3(1.0), vec3(0.88, 0.91, 0.96), winterW * 0.35 * vegSeasonMask);
 
     // Impassable high mountain massif mask (Alps, Pyrenees, Sistema Iberico, Carpathians, Caucasus, Norway):
-    // Mountains show pure raw sculpted rock & snow with ZERO province/political color fill or hover boxes!
-    // Exaggerated wide carved historic mountain pass valleys cleanly interrupt the mask so gateways pop visibly & click cleanly!
-    float impassableRaw = smoothstep(0.22, 0.28, landElev)
-                        * max(smoothstep(0.11, 0.19, slopeMag), smoothstep(0.31, 0.37, landElev));
+    // Raised floor (0.29..0.36 / 0.36..0.43) so rolling lowlands & Minsk Uplands NEVER turn flat grey,
+    // while towering Alpine/Pyrenean peaks stay unmistakably impassable and carved passes open cleanly!
+    float impassableRaw = smoothstep(0.29, 0.36, landElev)
+                        * max(smoothstep(0.14, 0.22, slopeMag), smoothstep(0.36, 0.43, landElev));
     float passCarve = smoothstep(0.06, 0.34, roadCorridor);
     impassableMtn = impassableRaw * (1.0 - passCarve);
 
@@ -1558,16 +1644,24 @@ void main() {
                  * (0.90 + 0.10 * nz) * pbrAo + vec3(pbrSpec * 0.65);
     litBiome = mix(litBiome, snowLit, snowMask * 0.86);
 
-    // Latitude-aware Winter lowland frost & crisp snow blanket (Alps, Russia, Poland, Nordics, Germany frosted in Dec-Feb; Med stays mild!)
+    // Latitude-aware Winter lowland frost & multi-octave organic snowdrift blanket (ZERO sharp oval blobs over Loire!)
     float winterSnowCover = 0.0;
     if (winterW > 0.01) {
-      float latWinter = smoothstep(43.0, 52.5, vLonLatDeg.y);
-      float eastChill = smoothstep(8.0, 26.0, vLonLatDeg.x) * 0.28;
-      float coastWarmth = coastBevel * 0.34;
-      float winterNoise = vNoise(geoKm * 4.2 + vec2(3.1, 7.7)) * 0.60 + vNoise(geoKm * 17.0) * 0.40;
-      float lowlandFrost = winterW * clamp(latWinter + eastChill + landElev * 1.12 - coastWarmth, 0.0, 1.0);
-      winterSnowCover = smoothstep(0.18, 0.72, lowlandFrost + (winterNoise - 0.5) * 0.34) * (1.0 - roadClear * 0.68);
-      litBiome = mix(litBiome, snowLit * vec3(0.95, 0.98, 1.02), winterSnowCover * 0.84);
+      float latWinter = smoothstep(44.5, 54.0, vLonLatDeg.y);
+      float eastChill = smoothstep(8.0, 28.0, vLonLatDeg.x) * 0.32;
+      float coastWarmth = coastBevel * 0.36;
+      vec2 driftWarp = vec2(
+        vNoise(geoKm * 4.8 + vec2(2.1, 8.3)) - 0.5,
+        vNoise(geoKm * 4.8 + vec2(15.4, 3.7)) - 0.5
+      ) * 0.24;
+      vec2 swP = geoKm + driftWarp;
+      float winterNoise = vNoise(swP * 3.2 + vec2(3.1, 7.7)) * 0.34
+                        + vNoise(swP * 8.5 + vec2(11.3, 2.4)) * 0.28
+                        + vNoise(swP * 22.0 + vec2(5.7, 14.1)) * 0.22
+                        + vNoise(swP * 58.0 + vec2(9.2, 6.8)) * 0.16;
+      float lowlandFrost = winterW * clamp(latWinter + eastChill + landElev * 1.15 - coastWarmth, 0.0, 1.0);
+      winterSnowCover = smoothstep(0.12, 0.86, lowlandFrost + (winterNoise - 0.5) * 0.44) * (1.0 - roadClear * 0.55);
+      litBiome = mix(litBiome, snowLit * vec3(0.95, 0.98, 1.02), winterSnowCover * 0.80);
     }
 
     // Unmistakable sculpted alpine slate-granite massif material + sharp snow crests inside impassable ranges
@@ -1600,32 +1694,31 @@ void main() {
     } else {
       float reliefShare;
       if (isLens) {
-        reliefShare = 0.26;
+        reliefShare = 0.22;
       } else if (isPolitical) {
-        // Unmistakable rich cartographic political realm wash at continental overview (~74% opaque <= 4.5x),
-        // ~52% regional wash up to 12x, tapering gently at street zoom (12x -> 28x) so 3D cities & farmland shine!
-        float polToRegional = smoothstep(2.6, 12.0, uZoomRatio);
-        float regionalToStreet = smoothstep(12.0, 28.0, uZoomRatio);
-        reliefShare = mix(0.26, 0.48, polToRegional);
-        reliefShare = mix(reliefShare, 0.82, regionalToStreet);
+        // Unmistakable rich cartographic political realm wash (20% -> 36% relief up to 10x, tapering smoothly at street zoom!)
+        float polToRegional = smoothstep(2.6, 10.0, uZoomRatio);
+        float regionalToStreet = smoothstep(11.0, 28.0, uZoomRatio);
+        reliefShare = mix(0.20, 0.36, polToRegional);
+        reliefShare = mix(reliefShare, 0.80, regionalToStreet);
       } else {
-        // Data choropleths keep clear thematic colors while inheriting gentle drawn contours on zoom
-        reliefShare = mix(0.30, 0.42, drawnT);
+        // Data choropleths keep crisp, high-contrast thematic fills across every zoom level
+        reliefShare = mix(0.20, 0.26, drawnT);
       }
 
-      float polBoost = isPolitical ? mix(1.14, 1.03, smoothstep(2.6, 10.0, uZoomRatio)) : 1.0;
+      float polBoost = isPolitical ? mix(1.16, 1.05, smoothstep(2.6, 10.0, uZoomRatio)) : 1.04;
       float polLuma = dot(polCol, vec3(0.299, 0.587, 0.114));
       vec3 vividPol = clamp(mix(vec3(polLuma), polCol, polBoost), 0.0, 1.0);
-      vec3 glazed = vividPol * mix(vec3(1.0), imhofLight * 1.06, isPolitical ? 0.66 : 0.74);
+      vec3 glazed = vividPol * mix(vec3(1.0), imhofLight * 1.06, isPolitical ? 0.64 : 0.68);
       // Impassable mountain peaks NEVER get painted with political realm colors — pure natural rock & snow wasteland!
       float effReliefShare = mix(reliefShare, 1.0, impassableMtn);
       col = mix(glazed, litBiome, effReliefShare);
 
       // Keep crisp sunlit glacier snow caps & gentle winter frost glaze unmistakably legible across Stage 1–3!
-      float snowPeekAmt = isLens ? 0.18 : (isPolitical ? mix(0.62, 0.78, drawnT) : 0.40);
+      float snowPeekAmt = isLens ? 0.16 : (isPolitical ? mix(0.58, 0.74, drawnT) : 0.24);
       col = mix(col, snowLit, snowMask * snowPeekAmt);
       if (winterSnowCover > 0.01) {
-        float frostGlaze = isLens ? 0.14 : (isPolitical ? 0.34 : 0.22);
+        float frostGlaze = isLens ? 0.12 : (isPolitical ? 0.28 : 0.16);
         col = mix(col, snowLit * vec3(0.94, 0.97, 1.02), winterSnowCover * frostGlaze);
       }
     }
@@ -1893,15 +1986,16 @@ void main() {
     float coastWarp = (rNoise(geoKm * 34.0) - 0.5) * 0.011
                     + (rNoise(geoKm * 92.0 + vec2(11.3, 4.7)) - 0.5) * 0.0055;
     float hEff = rawH + coastWarp;
-    landMask = smoothstep(uEuropeSeaNorm - 0.006, uEuropeSeaNorm + 0.018, hEff);
+    landMask = smoothstep(uEuropeSeaNorm + 0.004, uEuropeSeaNorm + 0.022, hEff);
     if (landMask < 0.01) discard;
-    bankLandMask = smoothstep(uEuropeSeaNorm + 0.004, uEuropeSeaNorm + 0.028, hEff);
-    coastMix = 1.0 - smoothstep(uEuropeSeaNorm - 0.002, uEuropeSeaNorm + 0.036, hEff);
+    bankLandMask = smoothstep(uEuropeSeaNorm + 0.008, uEuropeSeaNorm + 0.032, hEff);
+    coastMix = 1.0 - smoothstep(uEuropeSeaNorm + 0.002, uEuropeSeaNorm + 0.038, hEff);
   }
 
-  // Smooth feathered headwater spring & seamless estuary mouth blend into ocean/lake water (no sharp triangle cutoff!)
+  // Smooth feathered headwater spring & complete 0.0 dissolve before estuary tip (ZERO triangular shoreline spikes!)
   float headFade = smoothstep(0.0, 0.055, tAlong);
-  float tailFade = 1.0 - smoothstep(0.88, 1.0, tAlong) * (0.45 + 0.50 * coastMix);
+  float tailFade = 1.0 - smoothstep(0.86, 0.985, tAlong) * (0.45 + 0.55 * coastMix);
+  tailFade *= 1.0 - smoothstep(0.955, 0.992, tAlong) * smoothstep(0.08, 0.35, coastMix);
   float endMask = headFade * tailFade * landMask;
   if (endMask < 0.01) discard;
 
@@ -3094,6 +3188,7 @@ out vec4 fragColor;
 uniform sampler2D uFoliageAtlas;
 uniform float uZoomRatio;
 uniform int uMapStyle;
+uniform int uForestPass; // 0 = soft alpha-blended ground shadow skirt (zero checkerboard dither!), 1 = A2C foliage canopies
 uniform float uAnimTime;
 uniform float uDayNightPhase;
 uniform float uSeasonPhase;
@@ -3102,6 +3197,8 @@ ${ATMO_GRADE_GLSL}
 
 void main() {
   if (vCamZ < 0.04) discard;
+  if (uForestPass == 0 && vIsShadow <= 0.5) discard;
+  if (uForestPass == 1 && vIsShadow > 0.5) discard;
   // Political Mode forests fade in smoothly from regional zoom (tinted with realm colors so they reinforce borders!)
   float polForestFade = (uMapStyle == 0) ? smoothstep(2.4, 4.2, uZoomRatio) : 1.0;
   // Data & Build Lens modes keep lush canopies (tinted strongly by state heatmap/lens color, never ghost-stippled!)
@@ -3487,6 +3584,7 @@ interface CityEndpointSnap {
   readonly rawLat: number;
   readonly placedLon: number;
   readonly placedLat: number;
+  readonly gateRad: number;
 }
 
 function buildRoadRibbonMesh(
@@ -3659,7 +3757,7 @@ function buildRoadRibbonMesh(
       }
     }
 
-    // Store the final city-snapped & lakeshore-detoured polyline for roadSdf & 3D river-bridge placement!
+    // Store full-resolution smoothed polyline for exact bridge yaw alignment + downsampled copy for fast SDF!
     const sdfPts: Array<[number, number]> = [];
     const strideSdf = Math.max(1, Math.floor(n / 48));
     for (let si = 0; si < n; si += strideSdf) sdfPts.push(pts[si]);
@@ -3670,7 +3768,7 @@ function buildRoadRibbonMesh(
     });
     resolvedRoads.push({
       tier: road.tier,
-      points: sdfPts,
+      points: pts,
     });
 
     const sph: Array<[number, number, number]> = new Array(n);
@@ -3756,6 +3854,30 @@ function buildRoadRibbonMesh(
           }
         }
         i = j;
+      }
+
+      // 2c. Terminate/trim road ribbons cleanly at city gate perimeters (`gateRad`) so highways never slice through walls/townhouses!
+      if (citySnaps && citySnaps.length > 0) {
+        for (let k = 0; k < n; k++) {
+          if (isCutPt[k] === 1) continue;
+          const pLon = pts[k][0];
+          const pLat = pts[k][1];
+          const cosL = Math.max(0.28, Math.cos(pLat * DEG2RAD));
+          for (let ci = 0; ci < citySnaps.length; ci++) {
+            const cs = citySnaps[ci];
+            if (cs.gateRad <= 0) continue;
+            const dLat = pLat - cs.placedLat;
+            if (Math.abs(dLat) > 0.12) continue;
+            const dLon = (pLon - cs.placedLon) * cosL;
+            if (Math.abs(dLon) > 0.12) continue;
+            const distRad = Math.hypot(dLon, dLat) * DEG2RAD;
+            if (distRad < cs.gateRad) {
+              isCutPt[k] = 1;
+              isBridgePt[k] = 0;
+              break;
+            }
+          }
+        }
       }
     }
 
@@ -4166,6 +4288,7 @@ const RIVER_FLOATS_PER_VERT = 7;
  */
 function buildRiverRibbonMesh(
   rivers: readonly GroundRiverPolyline[],
+  europeTerrain?: TerrainPackData | null,
 ): { data: Float32Array; vertCount: number } {
   const EARTH_KM = 6371;
   const toSphere = (lonDeg: number, latDeg: number): [number, number, number] => {
@@ -4173,6 +4296,14 @@ function buildRiverRibbonMesh(
     const pr = latDeg * DEG2RAD;
     const cp = Math.cos(pr);
     return [cp * Math.cos(lr), cp * Math.sin(lr), Math.sin(pr)];
+  };
+  const isOceanPt = (lon: number, lat: number): boolean => {
+    if (!europeTerrain) return false;
+    const { width, height, seaLevel, minLon, maxLon, minLat, maxLat, rgba } = europeTerrain;
+    if (lon < minLon || lon > maxLon || lat < minLat || lat > maxLat) return false;
+    const px = Math.min(width - 1, Math.max(0, Math.floor(((lon - minLon) / (maxLon - minLon)) * width)));
+    const py = Math.min(height - 1, Math.max(0, Math.floor(((maxLat - lat) / (maxLat - minLat)) * height)));
+    return rgba[(py * width + px) * 4] <= seaLevel;
   };
 
   const out: number[] = [];
@@ -4201,6 +4332,12 @@ function buildRiverRibbonMesh(
         }
       }
       pts.push([cur[0], cur[1]]);
+    }
+    // Trim overhanging sea-mouth ocean tail points cleanly back to the exact ETM1 shoreline (zero coastal spikes!)
+    if (rv.isSeaMouth && europeTerrain) {
+      while (pts.length > 3 && isOceanPt(pts[pts.length - 1][0], pts[pts.length - 1][1])) {
+        pts.pop();
+      }
     }
     const n = pts.length;
     if (n < 2) continue;
@@ -4235,11 +4372,12 @@ function buildRiverRibbonMesh(
         profileW = rv.widths[0] ?? 1.0;
       }
 
-      // Natural hydrological widening: delicate spring headwater -> broad lower valley -> gentle estuary flare at sea mouth
+      // Natural hydrological widening: delicate spring headwater -> broad lower valley -> gentle estuary flare tapering cleanly at coastline tip!
       const hydroTaper = 0.26 + 0.74 * Math.pow(t, 0.65);
       const estSpan = Math.max(0.06, 1.0 - rv.estuaryStartT);
       const estT = rv.isSeaMouth ? Math.max(0, Math.min(1, (t - rv.estuaryStartT) / estSpan)) : 0;
-      const estuaryFlare = rv.isSeaMouth ? 1.0 + 0.68 * estT * estT : 1.0;
+      const tipTaper = rv.isSeaMouth ? 1.0 - Math.max(0, (t - 0.92) / 0.08) * 0.58 : 1.0;
+      const estuaryFlare = rv.isSeaMouth ? (1.0 + 0.52 * estT * estT) * tipTaper : 1.0;
       let halfW = baseHalfW * profileW * hydroTaper * estuaryFlare;
 
       const p = sph[i];
@@ -5892,7 +6030,7 @@ export class WebGLGlobe {
   private pickDepthRbo: WebGLRenderbuffer | null = null;
   private pickW = 0;
   private pickH = 0;
-  private readonly pickPixel = new Uint8Array(4);
+  private readonly pickPatch = new Uint8Array(25 * 4);
   private lastRenderParams: WebGLRenderParams | null = null;
 
   private readonly europeBounds = new Float32Array([-25, 48, 34, 72]);
@@ -5990,7 +6128,9 @@ export class WebGLGlobe {
     this.worldProg = linkProgram(gl, WORLD_LAND_VS, WORLD_LAND_FS, [
       ...commonUniforms,
       'uDayNightPhase',
+      'uSeasonPhase',
       ...worldTerrainUniforms,
+      ...europeTerrainUniforms,
     ]);
     this.locProg = linkProgram(gl, LOCATIONS_VS, LOCATIONS_FS, [
       ...commonUniforms,
@@ -6068,6 +6208,7 @@ export class WebGLGlobe {
       ...commonUniforms,
       'uZoomRatio',
       'uMapStyle',
+      'uForestPass',
       'uAnimTime',
       'uDayNightPhase',
       'uSeasonPhase',
@@ -6807,14 +6948,14 @@ export class WebGLGlobe {
     const snaps: CityEndpointSnap[] = [];
     for (let i = 0; i < solved.length; i++) {
       const sc = solved[i];
-      if (Math.hypot(sc.originLon - sc.seed.lon, sc.originLat - sc.seed.lat) > 0.012) {
-        snaps.push({
-          rawLon: sc.seed.lon,
-          rawLat: sc.seed.lat,
-          placedLon: sc.originLon,
-          placedLat: sc.originLat,
-        });
-      }
+      const gateRad = sc.hasWalls ? sc.wallOuterRad * 0.92 : sc.clusterScale * 0.45;
+      snaps.push({
+        rawLon: sc.seed.lon,
+        rawLat: sc.seed.lat,
+        placedLon: sc.originLon,
+        placedLat: sc.originLat,
+        gateRad,
+      });
     }
     return snaps;
   }
@@ -6849,7 +6990,7 @@ export class WebGLGlobe {
     if (rSig === this.lastRiverSig && this.hasBuiltWorldInstances) return;
     this.lastRiverSig = rSig;
     this.lastRivers = rivers;
-    const built = buildRiverRibbonMesh(rivers);
+    const built = buildRiverRibbonMesh(rivers, this.europeTerrainData);
     this.riverVertCount = built.vertCount;
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.riverVbo);
@@ -7215,13 +7356,12 @@ export class WebGLGlobe {
     uploadBatch(this.cityBatches.towerQuay, cityBuilt.towerQuay, cityBuilt.towerQuayCount);
 
     // True 3D Sculpted Arched Stone Bridges at exact perpendicular Road ∩ River intersections (1 draw call!)
+    // Uses full-resolution smoothed road curves & bridgeDockMeshes.ts's 32° / 0.0032 anti-graze defaults!
     if (!citiesOnly && this.lastRoads.length > 0 && this.lastRivers.length > 0) {
       const bridgeRoads = this.lastResolvedRoads.length > 0 ? this.lastResolvedRoads : this.lastRoads;
       const bridges = computeRiverCrossingBridges(bridgeRoads, this.lastRivers, this.isInsideLakeFn, {
         smoothRoadPasses: this.lastResolvedRoads.length > 0 ? 0 : 3,
         smoothRiverPasses: 2,
-        minDedupDistRad: 0.0011,
-        minCrossingSin: Math.sin(24 * DEG2RAD),
       });
       const bridgeData = packBridgeInstances(bridges);
       uploadBatch(this.cityBatches.bridge3d, bridgeData, bridgeData.length / BRIDGE_DOCK_INST_FLOATS);
@@ -7557,6 +7697,8 @@ export class WebGLGlobe {
     gl.useProgram(this.worldProg.program);
     this.bindCameraUniforms(this.worldProg, p);
     this.bindWorldTerrainUniforms(this.worldProg);
+    this.bindEuropeTerrainUniforms(this.worldProg);
+    gl.uniform1f(this.worldProg.uniforms.uSeasonPhase, p.seasonPhase ?? 0);
     gl.bindVertexArray(this.worldLandVao);
     gl.drawElements(gl.TRIANGLES, this.worldTriCount, gl.UNSIGNED_INT, 0);
     drawCalls++;
@@ -7654,12 +7796,10 @@ export class WebGLGlobe {
       }
     }
 
-    // Pass 3b: Single-Draw-Call Crossed-Card Botanical Foliage & Multi-Climate Grasses (Hardware Alpha-to-Coverage!)
-    // Tinted dynamically from uPalette (TEXTURE0) so Political, Data, and Build Lens map modes color every forest & undergrowth!
+    // Pass 3b: Crossed-Card Botanical Foliage & Multi-Climate Grasses:
+    //   Sub-pass 0: Soft alpha-blended woodland ground shadows (BLEND ON, A2C OFF -> ZERO checkerboard dither halos on snow!)
+    //   Sub-pass 1: Crisp depth-tested canopies (Hardware Alpha-to-Coverage, tinted dynamically by uPalette & uSeasonPhase!)
     if (this.forestInstanceCount > 0 && p.zoomRatio >= (p.mapStyle === 0 ? 2.4 : 2.0)) {
-      gl.depthMask(true);
-      gl.disable(gl.BLEND);
-      gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
       gl.useProgram(this.forestProg.program);
       this.bindCameraUniforms(this.forestProg, p);
       this.bindEuropeTerrainUniforms(this.forestProg);
@@ -7672,8 +7812,23 @@ export class WebGLGlobe {
       gl.bindTexture(gl.TEXTURE_2D, this.foliageAtlasTex);
       gl.uniform1i(this.forestProg.uniforms.uFoliageAtlas, 4);
       gl.bindVertexArray(this.forestVao);
+
+      // Sub-pass 0: Smooth alpha-blended ground shadow skirts
+      gl.depthMask(false);
+      gl.enable(gl.BLEND);
+      gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+      gl.uniform1i(this.forestProg.uniforms.uForestPass, 0);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestUnitVertCount, this.forestInstanceCount);
       drawCalls++;
+
+      // Sub-pass 1: Crisp A2C 3D botanical foliage cards
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+      gl.uniform1i(this.forestProg.uniforms.uForestPass, 1);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestUnitVertCount, this.forestInstanceCount);
+      drawCalls++;
+
       gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
       gl.enable(gl.BLEND);
     }
@@ -7844,10 +7999,19 @@ export class WebGLGlobe {
     const px = Math.max(0, Math.min(this.pickW - 1, Math.floor((cssX / p.width) * this.pickW)));
     const py = Math.max(0, Math.min(this.pickH - 1, Math.floor((1.0 - cssY / p.height) * this.pickH)));
 
+    // Scissor a compact 5x5 patch (25 pixels = 100 bytes): center pixel wins immediately, with nearest-valid
+    // fallback inside the 5x5 neighborhood so tiny 4-8px city-states (Malta, Geneva, Lucca, Ragusa) click effortlessly!
+    const x0 = Math.max(0, px - 2);
+    const y0 = Math.max(0, py - 2);
+    const x1 = Math.min(this.pickW - 1, px + 2);
+    const y1 = Math.min(this.pickH - 1, py + 2);
+    const pw = x1 - x0 + 1;
+    const ph = y1 - y0 + 1;
+
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.pickFbo);
     gl.viewport(0, 0, this.pickW, this.pickH);
     gl.enable(gl.SCISSOR_TEST);
-    gl.scissor(px, py, 1, 1);
+    gl.scissor(x0, y0, pw, ph);
     gl.disable(gl.BLEND);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
@@ -7875,17 +8039,42 @@ export class WebGLGlobe {
     gl.bindVertexArray(this.locVao);
     gl.drawElements(gl.TRIANGLES, this.locTriCount, gl.UNSIGNED_INT, 0);
 
-    gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.pickPixel);
+    gl.readPixels(x0, y0, pw, ph, gl.RGBA, gl.UNSIGNED_BYTE, this.pickPatch);
 
     gl.disable(gl.SCISSOR_TEST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.enable(gl.BLEND);
     gl.bindVertexArray(null);
 
-    const lid1 = this.pickPixel[0] | (this.pickPixel[1] << 8);
-    const sid1 = this.pickPixel[2] | (this.pickPixel[3] << 8);
-    if (lid1 === 0 || sid1 === 0) return null;
-    return { locationId: lid1 - 1, stateId: sid1 - 1 };
+    // Check exact center pixel first, then nearest valid non-zero neighbor in the 5x5 patch
+    const cOff = ((py - y0) * pw + (px - x0)) * 4;
+    const cLid1 = this.pickPatch[cOff] | (this.pickPatch[cOff + 1] << 8);
+    const cSid1 = this.pickPatch[cOff + 2] | (this.pickPatch[cOff + 3] << 8);
+    if (cLid1 !== 0 && cSid1 !== 0) {
+      return { locationId: cLid1 - 1, stateId: cSid1 - 1 };
+    }
+
+    let bestDistSq = 999;
+    let bestLid = -1;
+    let bestSid = -1;
+    for (let dy = 0; dy < ph; dy++) {
+      const sy = y0 + dy - py;
+      for (let dx = 0; dx < pw; dx++) {
+        const sx = x0 + dx - px;
+        const d2 = sx * sx + sy * sy;
+        if (d2 >= bestDistSq) continue;
+        const off = (dy * pw + dx) * 4;
+        const lid1 = this.pickPatch[off] | (this.pickPatch[off + 1] << 8);
+        const sid1 = this.pickPatch[off + 2] | (this.pickPatch[off + 3] << 8);
+        if (lid1 !== 0 && sid1 !== 0) {
+          bestDistSq = d2;
+          bestLid = lid1 - 1;
+          bestSid = sid1 - 1;
+        }
+      }
+    }
+    if (bestLid < 0 || bestSid < 0) return null;
+    return { locationId: bestLid, stateId: bestSid };
   }
 
   dispose(): void {

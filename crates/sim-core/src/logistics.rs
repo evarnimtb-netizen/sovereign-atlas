@@ -529,9 +529,10 @@ fn recompute_state_infra(state: &mut SimState) {
         };
         let control_mult = 0.5 + 0.5 * state.state_control[s].clamp(0.0, 1.0);
         let dev_mult = 1.0 - 0.5 * state.state_devastation[s].clamp(0.0, 1.0);
+        let decree_infra_mult = if state.state_decree[s] == 1 { 1.15 } else { 1.0 };
 
         let supplied =
-            ((terrain_base + coastal_base + river_base + bld_infra) * infra_scale * control_mult * dev_mult)
+            ((terrain_base + coastal_base + river_base + bld_infra) * infra_scale * control_mult * dev_mult * decree_infra_mult)
                 .max(0.5);
         state.state_infra[s] = sanitize_finite(supplied, 1.0);
 
@@ -872,7 +873,15 @@ pub fn recompute_logistics_if_dirty(state: &mut SimState) {
             state.state_proximity[s] = sanitize_finite(prox, 0.5);
 
             let admin_local_bonus = (bld_effect(state, s, BLD_ADMIN_CENTER) * 0.008).min(0.25);
-            let control = (0.35 + 0.65 * prox + admin_local_bonus).clamp(0.20, 1.0);
+            let decree_ctrl_bonus = if state.state_decree[s] == 3 { 0.12 } else { 0.0 };
+            let inst_ctrl_bonus = if owner >= 0 && (owner as usize) < nc {
+                let inst = state.country_institutions[owner as usize];
+                inst[2] as f32 * 0.02 + inst[4] as f32 * 0.015
+            } else {
+                0.0
+            };
+            let control = (0.35 + 0.65 * prox + admin_local_bonus + decree_ctrl_bonus + inst_ctrl_bonus)
+                .clamp(0.20, 1.0);
             state.state_control[s] = sanitize_finite(control, 0.75);
 
             let infra_ratio = (state.state_infra[s] / state.state_infra_used[s].max(0.5)).min(1.0);
@@ -884,8 +893,17 @@ pub fn recompute_logistics_if_dirty(state: &mut SimState) {
             };
             let control_factor = 0.45 + 0.55 * control;
             let dev_factor = 1.0 - 0.35 * state.state_devastation[s].clamp(0.0, 1.0);
+            let road_decree_boost = if state.state_decree[s] == 1 { 0.15 } else { 0.0 };
+            let free_port_boost = if state.state_free_port[s] != 0 && state.state_coastal[s] != 0 {
+                0.10
+            } else {
+                0.0
+            };
 
-            let access = (local_factor * dist_factor * control_factor * dev_factor).clamp(0.05, 1.0);
+            let access = (local_factor * dist_factor * control_factor * dev_factor
+                + road_decree_boost
+                + free_port_boost)
+                .clamp(0.05, 1.0);
             state.state_market_access[s] = sanitize_finite(access, 0.5);
         }
 
@@ -944,6 +962,36 @@ pub fn rebuild_rail_edges(state: &mut SimState) {
             state.export_rail_edges.push(e.to as f32);
         }
     }
+}
+
+/// On-demand transparent causal breakdown of state administrative control for the State Inspector.
+pub fn state_control_breakdown(state: &SimState, state_id: usize) -> Vec<(&'static str, f32)> {
+    if state_id >= state.n_states {
+        return Vec::new();
+    }
+    let prox = state.state_proximity[state_id].clamp(0.0, 1.0);
+    let admin_local = (bld_effect(state, state_id, BLD_ADMIN_CENTER) * 0.008).min(0.25);
+    let mut rows = vec![
+        ("Base Governance", 0.35),
+        ("Capital Proximity", 0.65 * prox),
+    ];
+    if admin_local > 0.001 {
+        rows.push(("Local Administration", admin_local));
+    }
+    if state.state_decree[state_id] == 3 {
+        rows.push(("Martial Law Decree", 0.12));
+    }
+    let owner = state.state_owner[state_id];
+    if owner >= 0 && (owner as usize) < state.n_countries {
+        let inst = state.country_institutions[owner as usize];
+        if inst[2] > 0 {
+            rows.push(("Policing Institution", inst[2] as f32 * 0.02));
+        }
+        if inst[4] > 0 {
+            rows.push(("Provincial Administration", inst[4] as f32 * 0.015));
+        }
+    }
+    rows
 }
 
 /// Marks the logistics graph dirty so the next tick recomputes shortest paths.

@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BUILDINGS } from '../data/buildings.ts';
 import { getRegimeFlagSpec, type FlagSpec } from '../data/flags.ts';
 import { GOODS } from '../data/goods.ts';
@@ -139,25 +139,26 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
     hoveredStateId !== null &&
     !!graph?.states[hoveredStateId];
 
-  useEffect(() => {
-    const syncPos = () => {
-      const el = elRef.current;
-      if (!el) return;
-      const { x, y, onGlobe } = posRef.current;
-      if (!onGlobe || x < 0) {
-        el.style.opacity = '0';
-        return;
-      }
-      const w = el.offsetWidth || 236;
-      const h = el.offsetHeight || 52;
-      let left = x + 16;
-      let top = y + 14;
-      if (left + w > window.innerWidth - 10) left = Math.max(10, x - w - 14);
-      if (top + h > window.innerHeight - 10) top = Math.max(10, y - h - 12);
-      el.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
-      el.style.opacity = '1';
-    };
+  const syncPos = useCallback(() => {
+    const el = elRef.current;
+    if (!el) return;
+    const { x, y, onGlobe } = posRef.current;
+    if (!onGlobe || x < 0) {
+      el.style.opacity = '0';
+      return;
+    }
+    const w = el.offsetWidth || 236;
+    const h = el.offsetHeight || 52;
+    let left = x + 16;
+    let top = y + 14;
+    if (left + w > window.innerWidth - 10) left = Math.max(10, x - w - 14);
+    if (top + h > window.innerHeight - 10) top = Math.max(10, y - h - 12);
+    el.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
+    el.style.opacity = '1';
+  }, []);
 
+  // Mount global mouse/keyboard listeners ONCE (zero teardown churn on hover changes)
+  useEffect(() => {
     const onMove = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       const onGlobe = !!target && target.classList.contains('globe-canvas');
@@ -183,7 +184,6 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
-    syncPos();
     return () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseleave', onLeave);
@@ -191,7 +191,11 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [visible, hoveredStateId, hoveredLoc?.id, inLobby]);
+  }, [syncPos]);
+
+  useLayoutEffect(() => {
+    if (visible) syncPos();
+  }, [visible, hoveredStateId, hoveredLoc?.id, inLobby, syncPos]);
 
   if (!visible || hoveredStateId === null || !graph) return null;
 
@@ -324,7 +328,7 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
         break;
       }
       case 'resources': {
-        line2Label = `RGO: ${rgoName}`;
+        line2Label = `Local Resource: ${rgoName}`;
         line2Val = metric > 0.1 ? `Trade ${metric.toFixed(1)}` : capFirst(st.terrain);
         break;
       }

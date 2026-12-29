@@ -17,6 +17,7 @@ import {
 import {
   buildCurvedRealmLabels,
   drawCurvedRealmLabels,
+  type CollisionDisc,
   type CurvedRealmLabel,
 } from './curvedLabels.ts';
 import { CityRenderer } from './cityRenderer.ts';
@@ -402,6 +403,7 @@ export class GlobeRenderer {
   private hoverRafPending = false;
   private lastHoverX = -1;
   private lastHoverY = -1;
+  private lastCameraHoverSyncMs = 0;
 
   // Render loop & FPS tracking
   private rafId: number | null = null;
@@ -1384,7 +1386,10 @@ export class GlobeRenderer {
     }
     this.activePointerId = null;
     this.dragMode = 'none';
-    this.overlayCanvas.style.cursor = 'grab';
+    this.lastHoverX = x;
+    this.lastHoverY = y;
+    this.updateHover(x, y);
+    this.overlayCanvas.style.cursor = this.hoveredStateId !== null ? 'pointer' : 'grab';
 
     if (mode === 'orbit') {
       this.camera.endOrbit();
@@ -1610,6 +1615,17 @@ export class GlobeRenderer {
     this.lastFrameTime = now;
 
     const cameraMoved = this.camera.update(dtSec);
+    // Keep hover tooltip & cursor live-synced while panning/zooming via WASD, wheel, flyTo, or drag inertia (zero stuck tooltips!)
+    if (
+      cameraMoved &&
+      this.activePointerId === null &&
+      this.lastHoverX >= 0 &&
+      this.lastHoverY >= 0 &&
+      now - this.lastCameraHoverSyncMs >= 50
+    ) {
+      this.lastCameraHoverSyncMs = now;
+      this.updateHover(this.lastHoverX, this.lastHoverY);
+    }
     // Smoothly ease Day/Dusk/Night atmospheric color-grading when toggled (~0.55s transition, zero idle cost once settled)
     let atmoMoving = false;
     const atmoDiff = this.targetAtmoPhase - this.currentAtmoPhase;
@@ -1996,7 +2012,8 @@ export class GlobeRenderer {
       fastSpin,
     );
 
-    // 2d. Gold Capital Stars & City-State Harbor Diamonds
+    // 2d. Gold Capital Stars & City-State Harbor Diamonds (registered in unified collision obstacles!)
+    const markerObstacles: CollisionDisc[] = [];
     if (zoomRatio >= 1.8 && !this.lensActive) {
       const starScale = Math.max(3.6, Math.min(6.4, 2.8 + zoomRatio * 0.45));
       for (const sid of this.capitalStateIds) {
@@ -2010,7 +2027,9 @@ export class GlobeRenderer {
         const pt = this.projectLonLatFn(s.lon, s.lat);
         if (!pt) continue;
         if (pt[0] < 8 || pt[0] > w - 8 || pt[1] < 8 || pt[1] > h - 8) continue;
-        drawGoldStar(ctx, pt[0], pt[1] - (zoomRatio >= 2.6 ? 9 : 0), starScale, starScale * 0.46);
+        const sy = pt[1] - (zoomRatio >= 2.6 ? 9 : 0);
+        drawGoldStar(ctx, pt[0], sy, starScale, starScale * 0.46);
+        markerObstacles.push({ x: pt[0], y: sy, r: starScale + 7 });
       }
     }
 
@@ -2042,6 +2061,7 @@ export class GlobeRenderer {
         ctx.strokeStyle = '#1c140e';
         ctx.lineWidth = 1.25;
         ctx.stroke();
+        markerObstacles.push({ x: mx, y: my, r: dSize + 6 });
       }
     }
 
@@ -2076,12 +2096,17 @@ export class GlobeRenderer {
 
     ctx.restore(); // end sphere clip
 
-    // 2f. HUGE Curved Paradox Serif Country Names (sweeping across realms, fading smoothly on deep zoom)
-    if (!this.lensActive && zoomRatio < 5.6) {
-      const curvedAlpha =
-        zoomRatio <= 3.6
-          ? 0.94
-          : Math.max(0, 1 - (zoomRatio - 3.6) / 2.0);
+    // 2f. HUGE Curved Paradox Serif Country Names (full crisp opacity through campaign start zoom 5.2, fade 5.2 -> 7.2!)
+    if (zoomRatio < 7.2) {
+      const rawCurvedAlpha =
+        zoomRatio <= 5.2
+          ? 0.96
+          : Math.max(0, 1 - (zoomRatio - 5.2) / 2.0);
+      const curvedAlpha = this.lensActive
+        ? rawCurvedAlpha * 0.52
+        : this.mode === 'terrain'
+          ? rawCurvedAlpha * 0.78
+          : rawCurvedAlpha;
       drawCurvedRealmLabels(
         ctx,
         this.curvedRealmLabels,
@@ -2091,13 +2116,14 @@ export class GlobeRenderer {
         zoomRatio,
         w,
         h,
-        this.mode === 'terrain' ? curvedAlpha * 0.72 : curvedAlpha,
+        curvedAlpha,
         this.projectLonLatFn,
+        markerObstacles,
       );
     }
 
     // 2g. Collision-culled Capitals, City-States & close-zoom Administrative Center labels
-    this.drawLabels(ctx, zoomRatio, camVec, cosCone);
+    this.drawLabels(ctx, zoomRatio, camVec, cosCone, markerObstacles);
 
     ctx.restore();
   }
@@ -2107,6 +2133,7 @@ export class GlobeRenderer {
     zoomRatio: number,
     camVec: [number, number, number],
     cosCone: number,
+    markerObstacles: readonly CollisionDisc[] = [],
   ): void {
     const candidates: LabelCandidate[] = [];
 
@@ -2223,6 +2250,10 @@ export class GlobeRenderer {
     candidates.sort((a, b) => b.priority - a.priority);
 
     const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+    for (let mi = 0; mi < markerObstacles.length; mi++) {
+      const m = markerObstacles[mi];
+      placed.push({ x1: m.x - m.r, y1: m.y - m.r, x2: m.x + m.r, y2: m.y + m.r });
+    }
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';

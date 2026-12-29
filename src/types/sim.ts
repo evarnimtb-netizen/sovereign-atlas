@@ -221,6 +221,11 @@ export interface StateInspectorData {
   pops: StatePopSummary[];
   constructionQueueLen: number;
   marketBottleneck?: MarketBottleneck;
+  decreeId?: number;
+  freePort?: boolean;
+  controlBreakdown?: Array<{ label: string; delta: number }>;
+  unrestDrivers?: Array<{ label: string; delta: number }>;
+  topExpensiveGoods?: Array<{ goodId: number; name: string; premiumPct: number }>;
 }
 
 export interface CountrySnapshot {
@@ -292,6 +297,10 @@ export interface TradeRouteView {
   tariffPaid: number;
   active: boolean;
   embargoed: boolean;
+  srcPrice?: number;
+  dstPrice?: number;
+  shipCost?: number;
+  unitTariff?: number;
 }
 
 export interface MarketView {
@@ -343,6 +352,8 @@ export interface PoliticsView {
   allowsParties?: boolean;
   legitimacyBreakdown?: LegitimacyFactor[];
   laws: number[];
+  institutions?: number[];
+  enactmentBreakdown?: Array<{ label: string; delta: number }>;
   igs: IgView[];
   recommendedGovernments?: RecommendedGovernmentView[];
   parties?: PartyPoliticsView[];
@@ -370,6 +381,10 @@ export interface TheaterView {
   defenderSupply: number;
   attackerStrength: number;
   defenderStrength: number;
+  attackerTroops?: number;
+  defenderTroops?: number;
+  priority?: number;
+  generalIdx?: number;
   casualtiesA: number;
   casualtiesB: number;
   focusStateId: number;
@@ -388,6 +403,19 @@ export interface WarRoomView {
     goalStateId: number;
   }>;
   theaters: TheaterView[];
+  totalTroops?: number;
+  totalRegiments?: number;
+  peaceBreakdown?: Record<
+    number,
+    { acceptance: number; willAccept: boolean; reasons: Array<{ label: string; delta: number }> }
+  >;
+  theaterMeta?: Array<{ theaterId: number; priority: number; generalIdx: number }>;
+  battleModifiers?: {
+    riverPenaltyPct: number;
+    supplyRatio: number;
+    weeklyDrainA: number;
+    weeklyDrainB: number;
+  };
 }
 
 export interface EventChoice {
@@ -520,6 +548,7 @@ export interface DiplomacyView {
   plays: DiplomaticPlayView[];
   envoyCount?: number;
   envoys?: EnvoySlotView[];
+  actionThresholds?: Record<number, { allianceMinRel: number; pactMinRel: number; currentRel: number }>;
 }
 
 export interface GoodDetailView {

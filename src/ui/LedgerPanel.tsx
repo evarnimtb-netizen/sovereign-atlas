@@ -934,24 +934,43 @@ function GroupRows({
 const DrillTab = memo(function DrillTab() {
   const graph = useStoreSlice((s) => s.graph);
   const owners = useStoreSlice((s) => s.mapBuffers?.stateOwners ?? null);
+  const stateDev = useStoreSlice((s) => s.mapBuffers?.stateDevelopment ?? null);
   const bookmark = useStoreSlice((s) => s.bookmark);
   const playerCountryId = useStoreSlice((s) => s.playerCountryId);
   const inspector = useStoreSlice((s) => s.stateInspector);
   const countries = getBookmarkCountries(bookmark);
   const [countryId, setCountryId] = useState<number>(playerCountryId);
   const [stateId, setStateId] = useState<number | null>(null);
+  const [provinceSearch, setProvinceSearch] = useState('');
+  const [provinceSort, setProvinceSort] = useState<'name' | 'gdp' | 'pop' | 'unrest'>('gdp');
 
   const states = useMemo(() => {
     if (!graph || !owners) return [];
-    return graph.states.filter((st) => owners[st.id] === countryId);
-  }, [graph, owners, countryId]);
+    const q = provinceSearch.trim().toLowerCase();
+    const list = graph.states
+      .filter((st) => owners[st.id] === countryId)
+      .filter((st) => !q || st.name.toLowerCase().includes(q) || st.terrain.toLowerCase().includes(q));
+
+    const devScore = (id: number) => (stateDev && id < stateDev.length ? stateDev[id] : 0);
+    const popProxy = (st: (typeof list)[number]) =>
+      Math.max(1, st.areaKm2) * (1 + devScore(st.id) * 0.25);
+    const unrestProxy = (st: (typeof list)[number]) =>
+      inspector && inspector.stateId === st.id ? inspector.unrest : 0;
+
+    return [...list].sort((a, b) => {
+      if (provinceSort === 'name') return a.name.localeCompare(b.name);
+      if (provinceSort === 'gdp') return devScore(b.id) - devScore(a.id) || a.name.localeCompare(b.name);
+      if (provinceSort === 'pop') return popProxy(b) - popProxy(a);
+      return unrestProxy(b) - unrestProxy(a) || a.name.localeCompare(b.name);
+    });
+  }, [graph, owners, countryId, provinceSearch, provinceSort, stateDev, inspector]);
 
   const slotMap = inspector && stateId === inspector.stateId ? inspector.buildings : null;
 
   return (
     <div className="col-gap-md">
       <div className="card">
-        <div className="row-between u-gap-2">
+        <div className="row-between ledger-drill-controls">
           <select
             className="atlas-select"
             value={countryId}
@@ -966,6 +985,34 @@ const DrillTab = memo(function DrillTab() {
               </option>
             ))}
           </select>
+          <input
+            type="text"
+            className="atlas-input ledger-search-input"
+            placeholder="Filter provinces…"
+            value={provinceSearch}
+            onChange={(e) => setProvinceSearch(e.target.value)}
+            aria-label="Filter provinces"
+          />
+          <div className="row-center u-gap-1">
+            <span className="muted u-fs-sm">Sort</span>
+            {(
+              [
+                ['gdp', 'GDP'],
+                ['pop', 'Pop'],
+                ['unrest', 'Unrest'],
+                ['name', 'A–Z'],
+              ] as const
+            ).map(([k, lbl]) => (
+              <AtlasButton
+                key={k}
+                size="sm"
+                active={provinceSort === k}
+                onClick={() => setProvinceSort(k)}
+              >
+                {lbl}
+              </AtlasButton>
+            ))}
+          </div>
           <span className="badge num">{states.length} provinces</span>
         </div>
       </div>
@@ -979,25 +1026,39 @@ const DrillTab = memo(function DrillTab() {
             <span>Provinces</span>
           </span>
         </div>
-        <div className="col-gap-sm">
-          {states.map((st) => (
-            <button
-              key={st.id}
-              type="button"
-              className={`diplo-roster-row ${stateId === st.id ? 'active' : ''}`}
-              onClick={() => {
-                setStateId(st.id);
-                locateStateOnGlobe(st.id);
-              }}
-            >
-              <span className="u-fw-bold">{st.name}</span>
-              <span className="muted u-fs-sm">
-                {st.terrain.charAt(0).toUpperCase() + st.terrain.slice(1)}
-                {st.coastal ? ' · Coastal' : ''}
-              </span>
-            </button>
-          ))}
-        </div>
+        {states.length === 0 ? (
+          <EmptyActionState
+            icon="search"
+            title="No Matching Provinces"
+            hint="Clear your province filter or pick another realm above."
+            actionLabel={provinceSearch ? 'Clear Filter' : undefined}
+            onAction={provinceSearch ? () => setProvinceSearch('') : undefined}
+          />
+        ) : (
+          <div className="col-gap-sm">
+            {states.map((st) => {
+              const dev = stateDev && st.id < stateDev.length ? stateDev[st.id] : 0;
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  className={`diplo-roster-row ${stateId === st.id ? 'active' : ''}`}
+                  onClick={() => {
+                    setStateId(st.id);
+                    locateStateOnGlobe(st.id);
+                  }}
+                >
+                  <span className="u-fw-bold">{st.name}</span>
+                  <span className="muted u-fs-sm num">
+                    {st.terrain.charAt(0).toUpperCase() + st.terrain.slice(1)}
+                    {st.coastal ? ' · Coastal' : ''}
+                    {dev > 0 ? ` · Dev ${dev.toFixed(1)}` : ''}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {stateId !== null && (
@@ -1020,7 +1081,7 @@ const DrillTab = memo(function DrillTab() {
                       <BuildingIcon buildingId={b.buildingId} size={32} />
                       <span>{BUILDINGS[b.buildingId]?.name ?? `Building ${b.buildingId}`}</span>
                     </span>
-                    <span className="num">Lv.{b.level}</span>
+                    <span className="num">Level {b.level}</span>
                   </div>
                 ))}
               {slotMap.every((b) => b.level === 0) && (
@@ -1038,22 +1099,72 @@ const DrillTab = memo(function DrillTab() {
   );
 });
 
+const AI_DOMAIN_META: readonly { bit: number; label: string; icon: UiIconName }[] = [
+  { bit: 0, label: 'Economy', icon: 'construction' },
+  { bit: 1, label: 'Trade', icon: 'trade' },
+  { bit: 2, label: 'Budget', icon: 'tax' },
+  { bit: 3, label: 'Military', icon: 'war' },
+  { bit: 4, label: 'Diplomacy', icon: 'envoys' },
+  { bit: 5, label: 'Research', icon: 'literacy' },
+  { bit: 6, label: 'Politics', icon: 'legitimacy' },
+];
+
 const AiLogTab = memo(function AiLogTab() {
+  const aiActionLog = useStoreSlice((s) => s.aiActionLog);
+  const aiAutoMask = useStoreSlice((s) => s.aiAutoMask);
+  const activeDomains = AI_DOMAIN_META.filter((d) => (aiAutoMask & (1 << d.bit)) !== 0);
+
   return (
-    <div className="card">
-      <div className="card-title">
-        <span className="u-row u-gap-1">
-          <UiIcon name="cabinet" size={14} tone="brass" />
-          <span>AI Minister Log</span>
-        </span>
+    <div className="col-gap-md">
+      <div className="card">
+        <div className="card-title">
+          <span className="u-row u-gap-2">
+            <span className="folio-icon-badge is-sm">
+              <UiIcon name="cabinet" size={18} />
+            </span>
+            <span>AI Minister Log</span>
+          </span>
+          <span className="badge badge-brass num">
+            {activeDomains.length}/7 domains delegated
+          </span>
+        </div>
+
+        {activeDomains.length > 0 && (
+          <div className="badge-row ledger-ai-domains">
+            {activeDomains.map((d) => (
+              <span key={d.bit} className="badge badge-sage u-row u-gap-1">
+                <UiIcon name={d.icon} size={13} />
+                <span>{d.label}: Auto</span>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {aiActionLog.length === 0 ? (
+          <EmptyActionState
+            icon="cabinet"
+            title="No Automated Actions Recorded"
+            hint="Delegate economy, trade, diplomacy, or research domains to AI ministers via the Ministers control in the top bar."
+            actionLabel="Inspect Politics & Cabinet"
+            onAction={() => setActiveDrawer('politics', true)}
+          />
+        ) : (
+          <div className="col-gap-sm">
+            {aiActionLog
+              .slice()
+              .reverse()
+              .map((entry, idx) => (
+                <div key={`${entry.date}-${idx}`} className="row-between ledger-ai-log-row">
+                  <span className="u-row u-gap-2 u-min-w-0">
+                    <span className="badge badge-brass num ledger-ai-date">{entry.date}</span>
+                    <strong className="ledger-ai-domain">{entry.domain}</strong>
+                    <span className="u-min-w-0">{entry.summary}</span>
+                  </span>
+                </div>
+              ))}
+          </div>
+        )}
       </div>
-      <EmptyActionState
-        icon="cabinet"
-        title="No Automated Actions Recorded"
-        hint="Delegate economy, trade, diplomacy, or research domains to AI ministers via the Ministers control in the top bar."
-        actionLabel="Inspect Politics & Cabinet"
-        onAction={() => setActiveDrawer('politics', true)}
-      />
     </div>
   );
 });

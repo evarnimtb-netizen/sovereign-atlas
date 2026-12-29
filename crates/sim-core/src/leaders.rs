@@ -25,18 +25,113 @@ pub const TRAIT_AMBITIOUS: u32 = 1 << 5;
 pub const TRAIT_SCHOLAR: u32 = 1 << 6;
 pub const TRAIT_LOGISTICIAN: u32 = 1 << 7;
 
-const FIRST_NAMES: [&str; 24] = [
-    "Henrik", "Matteo", "Lukas", "Willem", "Charles", "Tomasz",
-    "Anton", "Filippo", "Martin", "Stefan", "Nikolai", "Rafael",
-    "Pietro", "Jan", "Edward", "Kaspar", "Georg", "Aleksei",
-    "Clara", "Elena", "Sofia", "Maria", "Anna", "Beatrice",
+pub const NAME_CULTURE_COUNT: usize = 9;
+
+/// 9 regional cultural first-name pools:
+/// 0=French, 1=Iberian, 2=British, 3=Italian, 4=Germanic, 5=Nordic, 6=Polish/Slavic, 7=Russian, 8=Ottoman/Balkan
+const FIRST_NAMES_BY_CULTURE: [[&str; 16]; NAME_CULTURE_COUNT] = [
+    // 0: French
+    [
+        "Louis", "Henri", "Jean", "Francois", "Charles", "Philippe", "Armand", "Nicolas",
+        "Antoine", "Sebastien", "Gaston", "Claude", "Jacques", "Michel", "Marguerite", "Catherine",
+    ],
+    // 1: Iberian
+    [
+        "Felipe", "Carlos", "Fernando", "Alonso", "Diego", "Rodrigo", "Juan", "Pedro",
+        "Gaspar", "Baltasar", "Manuel", "Sebastiao", "Afonso", "Francisco", "Isabel", "Leonor",
+    ],
+    // 2: British
+    [
+        "Edward", "William", "Thomas", "Henry", "George", "Richard", "Robert", "Arthur",
+        "James", "John", "Francis", "Samuel", "Charles", "Oliver", "Eleanor", "Elizabeth",
+    ],
+    // 3: Italian
+    [
+        "Lorenzo", "Matteo", "Giovanni", "Filippo", "Marco", "Niccolo", "Carlo", "Francesco",
+        "Pietro", "Alessandro", "Vittorio", "Cesare", "Antonio", "Giulio", "Beatrice", "Caterina",
+    ],
+    // 4: Germanic
+    [
+        "Friedrich", "Wilhelm", "Karl", "Johann", "Heinrich", "Leopold", "Otto", "Kaspar",
+        "Maximilian", "Georg", "Lukas", "Albrecht", "Rudolf", "Ernst", "Maria", "Sophia",
+    ],
+    // 5: Nordic
+    [
+        "Gustav", "Karl", "Erik", "Axel", "Henrik", "Johan", "Christian", "Frederik",
+        "Niels", "Olof", "Magnus", "Anders", "Peder", "Sven", "Christina", "Hedvig",
+    ],
+    // 6: Polish / Slavic
+    [
+        "Jan", "Stanislaw", "Kazimierz", "Zygmunt", "Wladyslaw", "Michal", "Tomasz", "Andrzej",
+        "Jerzy", "Krzysztof", "Stefan", "Piotr", "Marek", "Jozef", "Jadwiga", "Barbara",
+    ],
+    // 7: Russian
+    [
+        "Aleksei", "Pyotr", "Ivan", "Nikolai", "Mikhail", "Dmitri", "Sergei", "Vasili",
+        "Boris", "Fyodor", "Aleksandr", "Grigori", "Pavel", "Andrei", "Ekaterina", "Natalia",
+    ],
+    // 8: Ottoman / Balkan
+    [
+        "Mehmed", "Ahmed", "Mustafa", "Ibrahim", "Selim", "Suleyman", "Osman", "Murad",
+        "Halil", "Hasan", "Yusuf", "Mahmud", "Sinan", "Kemal", "Mihail", "Radu",
+    ],
 ];
 
-const LAST_NAMES: [&str; 24] = [
-    "Vermeer", "Contarini", "Weber", "Moreau", "Kowalski", "Lindholm",
-    "Richter", "Bellini", "Novak", "Harding", "Almeida", "Volkov",
-    "Sorensen", "Ferenc", "Bauer", "Vance", "Marchetti", "Rousseau",
-    "Keller", "Bergstrom", "Navarro", "Petrov", "Olsen", "Bianchi",
+const LAST_NAMES_BY_CULTURE: [[&str; 16]; NAME_CULTURE_COUNT] = [
+    // 0: French
+    [
+        "Colbert", "de Louvois", "de Vauban", "de Montmorency", "de Rohan", "de Turenne",
+        "Moreau", "de Conde", "Delacroix", "Beauchamp", "Lavoisier", "de Saint-Simon",
+        "de Villars", "de Choiseul", "Rousseau", "de Vergennes",
+    ],
+    // 1: Iberian
+    [
+        "de Guzman", "de Mendoza", "de Toledo", "de Velasco", "de Vargas", "de Braganca",
+        "de Almeida", "Pombal", "Navarro", "de Castro", "de Sandoval", "de Alba",
+        "de Cordoba", "de Silva", "de Aragon", "de Zuniga",
+    ],
+    // 2: British
+    [
+        "Churchill", "Walpole", "Cavendish", "Howard", "Cecil", "Russell",
+        "Pitt", "Seymour", "Wentworth", "Stanhope", "Grey", "Montagu",
+        "Hyde", "Spencer", "Pelham", "Talbot",
+    ],
+    // 3: Italian
+    [
+        "Contarini", "Visconti", "de' Medici", "Farnese", "Orsini", "Colonna",
+        "Doria", "Morosini", "Dandolo", "Barberini", "d'Este", "Grimani",
+        "Sforza", "Borromeo", "Spinola", "Bellini",
+    ],
+    // 4: Germanic
+    [
+        "von Habsburg", "von Wallenstein", "von Metternich", "von Kaunitz", "von Blucher", "von Scharnhorst",
+        "von Hardenberg", "von Stein", "Richter", "Weber", "von Zinzendorf", "von Moltke",
+        "von Liechtenstein", "von Dietrichstein", "von Bismarck", "von Schwerin",
+    ],
+    // 5: Nordic
+    [
+        "Oxenstierna", "Wrangel", "De la Gardie", "Baner", "Bernstorff", "Griffenfeld",
+        "Lindholm", "Brahe", "Gyldenlove", "Horn", "Bonde", "Trolle",
+        "Sture", "Rosenkrantz", "Juel", "Sparre",
+    ],
+    // 6: Polish / Slavic
+    [
+        "Sobieski", "Radziwill", "Czartoryski", "Potocki", "Zamoyski", "Sapieha",
+        "Lubomirski", "Poniatowski", "Wisniowiecki", "Ossolinski", "Jablonowski", "Chodkiewicz",
+        "Tarnowski", "Sanguszko", "Leszczynski", "Koniecpolski",
+    ],
+    // 7: Russian
+    [
+        "Romanov", "Dolgorukov", "Golitsyn", "Sheremetev", "Menshikov", "Orlov",
+        "Shuvalov", "Vorontsov", "Potemkin", "Suvorov", "Rumyantsev", "Apraksin",
+        "Stroganov", "Naryshkin", "Kurakin", "Bestuzhev",
+    ],
+    // 8: Ottoman / Balkan
+    [
+        "Koprulu", "Pasha", "Kara", "Candarli", "Sokollu", "Fazil",
+        "Reis", "Bey", "Effendi", "Bayraktar", "Alemdar", "Brancoveanu",
+        "Cantemir", "Mavrocordat", "Ghica", "Tepedelenli",
+    ],
 ];
 
 /// Returns `(primary_trait_id, trait_name, trait_effect)` for a leader's `trait_flags` bitmask.
@@ -79,11 +174,20 @@ pub fn roll_personal_ideology_for_ig(ig_id: u8, roll: u32) -> u8 {
     pool[(roll as usize) % pool.len()]
 }
 
-/// Generates a deterministic universal name from `name_seed`.
-pub fn leader_name_from_seed(seed: u32) -> String {
-    let f = FIRST_NAMES[(seed as usize) % FIRST_NAMES.len()];
-    let l = LAST_NAMES[((seed >> 8) as usize) % LAST_NAMES.len()];
+/// Generates a deterministic regional cultural name from `name_seed` and `culture_id` (`0..8`).
+pub fn leader_name_for_culture(seed: u32, culture_id: u8) -> String {
+    let pool = (culture_id as usize) % NAME_CULTURE_COUNT;
+    let firsts = &FIRST_NAMES_BY_CULTURE[pool];
+    let lasts = &LAST_NAMES_BY_CULTURE[pool];
+    let f = firsts[(seed as usize) % firsts.len()];
+    let l = lasts[(((seed >> 8) ^ (seed >> 16)) as usize) % lasts.len()];
     format!("{} {}", f, l)
+}
+
+/// Generates a deterministic universal name from `name_seed` (for unattached talent-pool candidates).
+pub fn leader_name_from_seed(seed: u32) -> String {
+    let culture = ((seed >> 20) as u8) % (NAME_CULTURE_COUNT as u8);
+    leader_name_for_culture(seed, culture)
 }
 
 /// Computes a country's universal talent quality modifier (1.0 .. ~4.5 extra stat points)

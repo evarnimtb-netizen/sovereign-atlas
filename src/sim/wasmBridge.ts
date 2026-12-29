@@ -44,6 +44,10 @@ interface WasmExports {
   sim_set_ig_stance?: (countryId: number, igId: number, stance: number) => number;
   sim_set_party_stance?: (countryId: number, partyId: number, stance: number) => number;
   sim_set_activist_stance?: (countryId: number, movementId: number, stance: number) => number;
+  sim_set_state_decree?: (stateId: number, countryId: number, decreeId: number) => number;
+  sim_set_free_port?: (stateId: number, countryId: number, enabled: number) => number;
+  sim_set_institution_level?: (countryId: number, instId: number, level: number) => number;
+  sim_set_theater_meta?: (theaterId: number, priority: number, generalIdx: number) => number;
   sim_register_state_monument?: (
     stateId: number,
     prestigePct: number,
@@ -141,6 +145,87 @@ const ROLE_TO_NUM: Record<string, number> = {
   marshal: 3,
   admiral: 4,
 };
+
+/**
+ * Maps polity keys to the 9 regional cultural leader name pools in `crates/sim-core/src/leaders.rs`:
+ * 0=French, 1=Iberian, 2=British, 3=Italian, 4=Germanic, 5=Nordic, 6=Polish/Slavic, 7=Russian, 8=Ottoman/Balkan.
+ */
+function nameCultureCodeForCountry(key: string): number {
+  switch (key) {
+    case 'france':
+    case 'belgium':
+    case 'burgundy':
+    case 'savoy':
+    case 'lorraine':
+    case 'switzerland':
+      return 0;
+    case 'spain':
+    case 'portugal':
+    case 'castile':
+    case 'aragon':
+      return 1;
+    case 'britain':
+    case 'england':
+    case 'scotland':
+    case 'ireland':
+      return 2;
+    case 'venice':
+    case 'piedmont':
+    case 'sardinia':
+    case 'papal':
+    case 'naples':
+    case 'sicily':
+    case 'two_sicilies':
+    case 'tuscany':
+    case 'milan':
+    case 'genoa':
+    case 'italy':
+      return 3;
+    case 'austria':
+    case 'prussia':
+    case 'bavaria':
+    case 'saxony':
+    case 'hanover':
+    case 'brandenburg':
+    case 'wurttemberg':
+    case 'baden':
+    case 'netherlands':
+    case 'dutch':
+    case 'bohemia':
+    case 'germany':
+    case 'hre':
+      return 4;
+    case 'sweden':
+    case 'denmark':
+    case 'norway':
+    case 'finland':
+      return 5;
+    case 'poland':
+    case 'lithuania':
+    case 'hungary':
+    case 'croatia':
+    case 'czechia':
+      return 6;
+    case 'russia':
+    case 'muscovy':
+    case 'novgorod':
+    case 'ukraine':
+      return 7;
+    case 'ottoman':
+    case 'greece':
+    case 'serbia':
+    case 'wallachia':
+    case 'moldavia':
+    case 'bulgaria':
+    case 'romania':
+    case 'morocco':
+    case 'algiers':
+    case 'tunis':
+      return 8;
+    default:
+      return 0;
+  }
+}
 
 /** Maps polity keys to Varn `CulturePack` codes: 0=WesternCentral, 1=EasternOrthodox, 2=OttomanIslamic. */
 function culturePackCodeForCountry(key: string): number {
@@ -356,7 +441,7 @@ export function encodeScenarioInitBuffer(
       view.setUint8(off++, startLaws[cat]);
     }
     view.setUint8(off++, culturePackCodeForCountry(c.key));
-    view.setUint8(off++, 0);
+    view.setUint8(off++, nameCultureCodeForCountry(c.key));
     view.setFloat32(off, c.treasury, true); off += 4;
     view.setFloat32(off, c.taxRate, true); off += 4;
     view.setFloat32(off, c.tariffLevel, true); off += 4;
@@ -558,6 +643,58 @@ export class SimWasmBridge {
         countryId,
         movementId,
         stance,
+      ) === 1
+    );
+  }
+
+  setStateDecree(countryId: number, stateId: number, decreeId: number): boolean {
+    if (this.exports.sim_set_state_decree) {
+      return this.exports.sim_set_state_decree(stateId, countryId, decreeId) === 1;
+    }
+    return (
+      this.exports.sim_apply_command(CommandOpcode.SetStateDecree, stateId, countryId, decreeId) ===
+      1
+    );
+  }
+
+  setFreePort(countryId: number, stateId: number, enabled: boolean): boolean {
+    if (this.exports.sim_set_free_port) {
+      return this.exports.sim_set_free_port(stateId, countryId, enabled ? 1 : 0) === 1;
+    }
+    return (
+      this.exports.sim_apply_command(
+        CommandOpcode.SetFreePort,
+        stateId,
+        countryId,
+        enabled ? 1 : 0,
+      ) === 1
+    );
+  }
+
+  setInstitutionLevel(countryId: number, instId: number, level: number): boolean {
+    if (this.exports.sim_set_institution_level) {
+      return this.exports.sim_set_institution_level(countryId, instId, level) === 1;
+    }
+    return (
+      this.exports.sim_apply_command(
+        CommandOpcode.SetInstitutionLevel,
+        countryId,
+        instId,
+        level,
+      ) === 1
+    );
+  }
+
+  setTheaterMeta(theaterId: number, priority: number, generalIdx: number): boolean {
+    if (this.exports.sim_set_theater_meta) {
+      return this.exports.sim_set_theater_meta(theaterId, priority, generalIdx) === 1;
+    }
+    return (
+      this.exports.sim_apply_command(
+        CommandOpcode.SetTheaterMeta,
+        theaterId,
+        priority,
+        generalIdx,
       ) === 1
     );
   }
@@ -772,6 +909,26 @@ export class SimWasmBridge {
         arg1 = cmd.countryId;
         arg2 = cmd.movementId;
         val = cmd.stance;
+        break;
+      case CommandOpcode.SetStateDecree:
+        arg1 = cmd.stateId;
+        arg2 = cmd.countryId;
+        val = cmd.decreeId;
+        break;
+      case CommandOpcode.SetFreePort:
+        arg1 = cmd.stateId;
+        arg2 = cmd.countryId;
+        val = cmd.enabled ? 1 : 0;
+        break;
+      case CommandOpcode.SetInstitutionLevel:
+        arg1 = cmd.countryId;
+        arg2 = cmd.instId;
+        val = cmd.level;
+        break;
+      case CommandOpcode.SetTheaterMeta:
+        arg1 = cmd.theaterId;
+        arg2 = cmd.priority;
+        val = cmd.generalIdx;
         break;
     }
     this.exports.sim_apply_command(cmd.op, arg1, arg2, val);

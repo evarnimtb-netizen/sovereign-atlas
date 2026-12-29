@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { getRegimeFlagSpec, type FlagSpec } from '../data/flags.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
 import { CommandOpcode } from '../types/commands.ts';
@@ -9,9 +9,11 @@ import {
   fmtPct,
   openEntityRef,
   openGoodDetail,
+  pushToast,
   sendCommand,
   setActiveDrawer,
   setMilitaryFactorsLocal,
+  setTheaterMeta,
   setTheaterMetaLocal,
   useStoreSlice,
 } from '../store/gameStore.ts';
@@ -23,7 +25,7 @@ import {
   type UiIconName,
 } from './icons/index.tsx';
 import { EmptyActionState, ThresholdBar } from './primitives/index.ts';
-import { NestedTooltip } from './NestedTooltip.tsx';
+import { NestedTooltip, type TooltipRow } from './NestedTooltip.tsx';
 
 const WAR_GOALS = [
   { id: 0, label: 'Open Market' },
@@ -35,6 +37,25 @@ const WAR_GOALS = [
 
 const MAJOR_RIVERS = new Set(['Rhine', 'Danube', 'Volga', 'Vistula', 'Rhone', 'Po', 'Elbe']);
 const REGIONAL_RIVERS = new Set(['Seine', 'Thames']);
+
+interface PeaceBreakdownEntry {
+  acceptance: number;
+  willAccept: boolean;
+  reasons: Array<{ label: string; delta: number }>;
+}
+
+interface WarRoomExtFields {
+  totalTroops?: number;
+  totalRegiments?: number;
+  peaceBreakdown?: Record<number, PeaceBreakdownEntry>;
+  theaterMeta?: Array<{ theaterId: number; priority: number; generalIdx: number }>;
+  battleModifiers?: {
+    riverPenaltyPct: number;
+    supplyRatio: number;
+    weeklyDrainA: number;
+    weeklyDrainB: number;
+  };
+}
 
 function riverCrossingBadge(riverId: string | null | undefined): {
   label: string;
@@ -119,38 +140,93 @@ function MiniWarFlag({ spec, width = 20, height = 13 }: { spec: FlagSpec; width?
 
 export const WarRoomPanel = memo(function WarRoomPanel() {
   const warRoom = useStoreSlice((s) => s.warRoomView);
+  const diplomacy = useStoreSlice((s) => s.diplomacyView);
+  const countriesCompact = useStoreSlice((s) => s.snapshot?.countriesCompact ?? []);
   const country = useStoreSlice((s) => s.snapshot?.country ?? null);
   const cabinet = useStoreSlice((s) => s.cabinet);
   const pool = useStoreSlice((s) => s.leaderPool);
   const playerCountryId = useStoreSlice((s) => s.playerCountryId);
   const bookmark = useStoreSlice((s) => s.bookmark);
   const graph = useStoreSlice((s) => s.graph);
+  const owners = useStoreSlice((s) => s.mapBuffers?.stateOwners ?? null);
   const theaterMeta = useStoreSlice((s) => s.prefs.theaterMeta);
+  const prefs = useStoreSlice((s) => s.prefs);
   const countries = getBookmarkCountries(bookmark);
+
+  const warExt = (warRoom ?? null) as (typeof warRoom & WarRoomExtFields) | null;
 
   const [targetCountryId, setTargetCountryId] = useState<number>(playerCountryId === 7 ? 3 : 7);
   const [goalKind, setGoalKind] = useState<number>(0);
   const [goalStateId, setGoalStateId] = useState<number>(0);
-  const prefs = useStoreSlice((s) => s.prefs);
-  const manpowerScale = prefs.milManpower;
-  const qualityScale = prefs.milQuality;
-  const supplyScale = prefs.milSupply;
+  const [confirmingWar, setConfirmingWar] = useState<boolean>(false);
 
-  const applyMilitaryFactors = (mp: number, q: number, sup: number) => {
+  // Debounced military sliders (commit WASM + SFX on pointer-up / blur / key-up)
+  const [draftManpower, setDraftManpower] = useState<number>(prefs.milManpower);
+  const [draftQuality, setDraftQuality] = useState<number>(prefs.milQuality);
+  const [draftSupply, setDraftSupply] = useState<number>(prefs.milSupply);
+  const [draftTheaterPrio, setDraftTheaterPrio] = useState<Record<number, number>>({});
+
+  useEffect(() => {
+    setDraftManpower(prefs.milManpower);
+    setDraftQuality(prefs.milQuality);
+    setDraftSupply(prefs.milSupply);
+  }, [prefs.milManpower, prefs.milQuality, prefs.milSupply]);
+
+  // Filter State Cession targets strictly to `targetCountryId`'s owned states
+  const targetOwnedStates = useMemo(() => {
+    if (!graph) return [];
+    if (owners) return graph.states.filter((st) => owners[st.id] === targetCountryId);
+    return graph.states.slice(0, 60);
+  }, [graph, owners, targetCountryId]);
+
+  useEffect(() => {
+    if (targetOwnedStates.length > 0 && !targetOwnedStates.some((s) => s.id === goalStateId)) {
+      setGoalStateId(targetOwnedStates[0].id);
+    }
+  }, [targetOwnedStates, goalStateId]);
+
+  // Reset war confirmation if target or goal changes
+  useEffect(() => {
+    setConfirmingWar(false);
+  }, [targetCountryId, goalKind, goalStateId]);
+
+  const commitMilitaryFactors = (mp: number, q: number, sup: number) => {
     setMilitaryFactorsLocal(mp, q, sup);
   };
 
   const generals = [...cabinet, ...pool];
   const targetSeed = countries[targetCountryId] ?? countries[0];
+  const targetRel = diplomacy?.relations.find((r) => r.countryId === targetCountryId);
+  const targetCompact = countriesCompact.find((c) => c.countryId === targetCountryId);
 
-  const handleDeclareWar = () => {
+  // Unified Army Count matching `[Country]` tab (uses WASM `totalTroops`/`totalRegiments` when exported)
+  const fallbackPower = country?.militaryPower ?? 30;
+  const totalTroops = warExt?.totalTroops ?? Math.round(fallbackPower * 1150);
+  const totalRegiments = warExt?.totalRegiments ?? Math.max(1, Math.round(totalTroops / 1000));
+  const estUpkeep = (country?.weeklyExpense ?? 0) * 0.28;
+  const estWarUpkeep = estUpkeep * 1.45;
+  const enemyPower =
+    (targetCompact as { militaryPower?: number } | undefined)?.militaryPower ?? 35;
+  const enemyEstTroops = Math.round(enemyPower * 1150);
+
+  // Known diplomatic allies/warnings for war confirmation
+  const ourAlliesWithTarget = targetRel?.allied || targetRel?.defensivePact;
+  const targetGoalLabel = WAR_GOALS[goalKind]?.label ?? 'Open Market';
+  const targetStateName =
+    goalKind === 4
+      ? targetOwnedStates.find((s) => s.id === goalStateId)?.name ?? 'Border Province'
+      : null;
+
+  const confirmAndDeclareWar = () => {
     sendCommand({
       op: CommandOpcode.DeclareWar,
       attackerId: playerCountryId,
       defenderId: targetCountryId,
       goalKind,
-      goalStateId,
+      goalStateId: goalKind === 4 ? goalStateId : 0,
     });
+    setConfirmingWar(false);
+    pushToast(`Declared war on ${targetSeed.shortName} (${targetGoalLabel})`, 'warn');
   };
 
   const getCountryFlagSpec = (cid: number): FlagSpec => {
@@ -158,8 +234,464 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
     return getRegimeFlagSpec(c.key, c.laws[0], bookmark, c.laws[2]);
   };
 
+  const hasActiveWars = (warRoom?.activeWars.length ?? 0) > 0;
+  const hasTheaters = (warRoom?.theaters.length ?? 0) > 0;
+  const battleMods = warExt?.battleModifiers;
+
+  const wasmTheaterMetaById = useMemo(() => {
+    const map = new Map<number, { priority: number; generalIdx: number }>();
+    for (const tm of warExt?.theaterMeta ?? []) {
+      map.set(tm.theaterId, { priority: tm.priority, generalIdx: tm.generalIdx });
+    }
+    return map;
+  }, [warExt?.theaterMeta]);
+
+  const activeWarsSection = (
+    <div className="card">
+      <div className="card-title">
+        <span className="pd-row">
+          <span className="pd-icon-badge">
+            <UiIcon name="war" size={22} tone="neg" />
+          </span>
+          <span>Active Wars ({warRoom?.activeWars.length ?? 0})</span>
+        </span>
+      </div>
+      {!warRoom || warRoom.activeWars.length === 0 ? (
+        <EmptyActionState
+          icon={<UiIcon name="envoys" size={24} tone="brass" />}
+          title="Europe Is at Peace"
+          hint="Prepare a diplomatic play or rally allies before opening theaters."
+          actionLabel="Open Diplomacy →"
+          onAction={() => setActiveDrawer('diplomacy', true)}
+          className="war-empty-peace"
+        />
+      ) : (
+        <div className="col-gap-sm">
+          {warRoom.activeWars.map((w) => {
+            const atk = countries[w.attackerId]?.shortName ?? `C${w.attackerId}`;
+            const def = countries[w.defenderId]?.shortName ?? `C${w.defenderId}`;
+            const isMine = w.attackerId === playerCountryId || w.defenderId === playerCountryId;
+            const goal = WAR_GOALS[w.goalKind]?.label ?? 'Conquest';
+            const supportAPct = Math.max(0, Math.min(100, (w.warSupportA + 100) / 2));
+            const supportBPct = Math.max(0, Math.min(100, (w.warSupportB + 100) / 2));
+            const pb = warExt?.peaceBreakdown?.[w.warId];
+            const peaceRows: TooltipRow[] = pb
+              ? pb.reasons.map((r) => ({
+                  label: r.label,
+                  value: `${r.delta >= 0 ? '+' : ''}${Math.round(r.delta)}`,
+                  tone: r.delta > 0 ? 'pos' : r.delta < 0 ? 'neg' : 'muted',
+                }))
+              : [
+                  { label: `${atk} War Support`, value: `${Math.round(w.warSupportA)}`, tone: 'neutral' },
+                  { label: `${def} War Support`, value: `${Math.round(w.warSupportB)}`, tone: 'neutral' },
+                ];
+            const peaceBadgeText = pb
+              ? `${pb.willAccept ? 'Accept' : 'Refuse'} ${pb.acceptance >= 0 ? '+' : ''}${Math.round(pb.acceptance)}`
+              : null;
+
+            return (
+              <div key={w.warId} className="building-card">
+                <div className="pd-between">
+                  <strong className="pd-row u-fs-md">
+                    <MiniWarFlag spec={getCountryFlagSpec(w.attackerId)} width={18} height={12} />
+                    <button
+                      type="button"
+                      className="entity-link"
+                      onClick={() => openEntityRef({ kind: 'country', countryId: w.attackerId })}
+                    >
+                      {atk}
+                    </button>
+                    <UiIcon name="war" size={11} tone="muted" />
+                    <MiniWarFlag spec={getCountryFlagSpec(w.defenderId)} width={18} height={12} />
+                    <button
+                      type="button"
+                      className="entity-link"
+                      onClick={() => openEntityRef({ kind: 'country', countryId: w.defenderId })}
+                    >
+                      {def}
+                    </button>
+                  </strong>
+                  <span className="badge badge-terracotta">{goal}</span>
+                </div>
+
+                <div className="pd-between muted pd-muted-sm">
+                  <span>{atk} Support</span>
+                  <span className="num">{Math.round(w.warSupportA)}</span>
+                </div>
+                <div className="meter pd-meter-sm">
+                  <div className="meter-fill war-support-a" style={{ width: `${supportAPct}%` }} />
+                </div>
+
+                <div className="pd-between muted pd-muted-sm">
+                  <span>{def} Support</span>
+                  <span className="num">{Math.round(w.warSupportB)}</span>
+                </div>
+                <div className="meter pd-meter-sm">
+                  <div className="meter-fill war-support-b" style={{ width: `${supportBPct}%` }} />
+                </div>
+
+                {isMine && (
+                  <div className="pd-between-tight pd-mt-1">
+                    <NestedTooltip
+                      content={{
+                        title: 'Offer White Peace',
+                        value: pb ? `${pb.willAccept ? 'Will Accept' : 'Will Refuse'} (${pb.acceptance >= 0 ? '+' : ''}${Math.round(pb.acceptance)})` : 'Negotiate',
+                        category: 'military',
+                        description: 'Ends the war with status quo borders and no reparations.',
+                        rows: peaceRows,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="btn btn-xs u-flex-1"
+                        onClick={() =>
+                          sendCommand({
+                            op: CommandOpcode.OfferPeace,
+                            warId: w.warId,
+                            fromCountryId: playerCountryId,
+                            whitePeace: true,
+                          })
+                        }
+                      >
+                        <UiIcon name="truce" size={14} />
+                        <span>White Peace</span>
+                      </button>
+                    </NestedTooltip>
+                    <NestedTooltip
+                      content={{
+                        title: `Enforce ${goal}`,
+                        value: peaceBadgeText ?? 'Press Demand',
+                        category: 'military',
+                        description:
+                          'Demands full victory terms. Enemy accepts once war support and front progress tip decisively in your favor.',
+                        rows: peaceRows,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="btn btn-xs btn-sage u-flex-1"
+                        onClick={() =>
+                          sendCommand({
+                            op: CommandOpcode.OfferPeace,
+                            warId: w.warId,
+                            fromCountryId: playerCountryId,
+                            whitePeace: false,
+                          })
+                        }
+                      >
+                        <UiIcon name="check" size={14} />
+                        <span>{peaceBadgeText ? `Enforce (${peaceBadgeText})` : 'Enforce Goal'}</span>
+                      </button>
+                    </NestedTooltip>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+  const strategicTheatersSection = hasTheaters && warRoom ? (
+    <div className="card">
+      <div className="card-title">
+        <span className="pd-row">
+          <span className="pd-icon-badge">
+            <UiIcon name="globe" size={20} tone="brass" />
+          </span>
+          <span>Strategic Theaters ({warRoom.theaters.length})</span>
+        </span>
+      </div>
+      <div className="col-gap-sm">
+        {warRoom.theaters.map((th) => {
+          const localMeta = theaterMeta[th.theaterId] ?? {
+            generalId: null,
+            targetStateId: th.focusStateId,
+            supplyPriority: 1.0,
+            posture: 1 as 0 | 1 | 2,
+          };
+          const wasmMeta = wasmTheaterMetaById.get(th.theaterId);
+          const effectivePriority =
+            draftTheaterPrio[th.theaterId] ?? wasmMeta?.priority ?? localMeta.supplyPriority;
+          const assignedGeneralIdx =
+            wasmMeta && wasmMeta.generalIdx >= 0
+              ? wasmMeta.generalIdx
+              : localMeta.generalId !== null
+                ? generals.findIndex((g) => g.leaderId === localMeta.generalId)
+                : -1;
+          const isAtk = th.attackerId === playerCountryId;
+          const supply = isAtk ? th.attackerSupply : th.defenderSupply;
+          const supplyToneCls =
+            supply >= 0.75 ? 'tone-pos' : supply >= 0.45 ? 'tone-warn' : 'tone-neg';
+          const focusState = graph?.states[th.focusStateId];
+          const focusName = focusState?.name ?? `State ${th.focusStateId}`;
+          const crossing = riverCrossingBadge(focusState?.riverId);
+          const frontPct = Math.max(4, Math.min(96, Math.round(th.frontProgress * 100)));
+          const atkName = countries[th.attackerId]?.shortName ?? `C${th.attackerId}`;
+          const defName = countries[th.defenderId]?.shortName ?? `C${th.defenderId}`;
+
+          return (
+            <div key={th.theaterId} className="building-card">
+              <div className="pd-between">
+                <button
+                  type="button"
+                  className="entity-link pd-row u-fs-sm u-fw-bold"
+                  onClick={() => flyToState(th.focusStateId)}
+                  title={`Center globe on ${focusName}`}
+                >
+                  <UiIcon name="locate" size={14} tone="brass" />
+                  <span>Theater #{th.theaterId} · {focusName}</span>
+                </button>
+                <span className="badge badge-ochre num">
+                  Front {Math.round(th.frontProgress * 100)}%
+                </span>
+              </div>
+
+              {/* Visual Front Tug-of-War Bar */}
+              <div className="war-tug-box">
+                <div className="war-tug-sides">
+                  <span className="war-tug-side">
+                    <MiniWarFlag spec={getCountryFlagSpec(th.attackerId)} width={18} height={12} />
+                    <strong>{atkName}</strong>
+                    <UiIcon name="manpower" size={12} tone="info" />
+                    <span className="num">{fmtCompact(th.attackerStrength)}</span>
+                    <UiIcon name="supply" size={12} tone="brass" />
+                    <span className="num">{Math.round(th.attackerSupply * 100)}%</span>
+                  </span>
+                  <span className="war-tug-side war-tug-side-right">
+                    <span className="num">{Math.round(th.defenderSupply * 100)}%</span>
+                    <UiIcon name="supply" size={12} tone="brass" />
+                    <span className="num">{fmtCompact(th.defenderStrength)}</span>
+                    <UiIcon name="manpower" size={12} tone="neg" />
+                    <strong>{defName}</strong>
+                    <MiniWarFlag spec={getCountryFlagSpec(th.defenderId)} width={18} height={12} />
+                  </span>
+                </div>
+                <div
+                  className="war-tug-track"
+                  role="img"
+                  aria-label={`Front line progress ${frontPct}% (${atkName} vs ${defName})`}
+                >
+                  <div className="war-tug-atk" style={{ width: `${frontPct}%` }} />
+                  <div className="war-tug-def" />
+                  <div className="war-tug-mid" aria-hidden="true" />
+                  <span className="war-tug-marker" style={{ left: `${frontPct}%` }} aria-hidden="true">
+                    <UiIcon name="war" size={14} />
+                  </span>
+                </div>
+              </div>
+
+              <div className="war-battle-mods">
+                <NestedTooltip
+                  content={{
+                    title: 'Hydrological River Crossing',
+                    value: crossing.label,
+                    description:
+                      focusState?.riverId && MAJOR_RIVERS.has(focusState.riverId)
+                        ? `Advancing across a major navigable river (${focusState.riverId}) heavily penalizes attacker combat projection.`
+                        : focusState?.riverId && REGIONAL_RIVERS.has(focusState.riverId)
+                          ? `Crossing a regional river (${focusState.riverId}) imposes a moderate tactical penalty on advancing troops.`
+                          : 'Minor streams and creeks offer negligible resistance to advancing armies.',
+                    rows: [
+                      {
+                        label: 'Attacker Strength (Advance)',
+                        value:
+                          battleMods && battleMods.riverPenaltyPct > 0
+                            ? `−${Math.round(battleMods.riverPenaltyPct)}%`
+                            : focusState?.riverId && MAJOR_RIVERS.has(focusState.riverId)
+                              ? '−28% (0.72×)'
+                              : focusState?.riverId && REGIONAL_RIVERS.has(focusState.riverId)
+                                ? '−12% (0.88×)'
+                                : '−2% (0.98×)',
+                        tone:
+                          focusState?.riverId && MAJOR_RIVERS.has(focusState.riverId)
+                            ? 'neg'
+                            : focusState?.riverId && REGIONAL_RIVERS.has(focusState.riverId)
+                              ? 'warn'
+                              : 'pos',
+                      },
+                      { label: 'Applies To', value: 'Advance posture only', tone: 'muted' },
+                    ],
+                  }}
+                >
+                  <span className={`badge pd-badge-sm u-help ${crossing.cls}`}>
+                    <UiIcon name="access" size={12} />
+                    <span>{crossing.label}</span>
+                  </span>
+                </NestedTooltip>
+                <span className="badge num pd-badge-sm">
+                  Cas {fmtCompact(th.casualtiesA)}/{fmtCompact(th.casualtiesB)}
+                </span>
+                {battleMods && (
+                  <span className="badge badge-ochre num pd-badge-sm">
+                    Drain {battleMods.weeklyDrainA.toFixed(1)}/{battleMods.weeklyDrainB.toFixed(1)}/w
+                  </span>
+                )}
+              </div>
+
+              <NestedTooltip
+                content={{
+                  title: 'Theater Supply Health',
+                  value: fmtPct(supply),
+                  description:
+                    'Measures frontline Arms, Grain, and Steel deliveries along your national market logistics.',
+                  rows: [
+                    {
+                      label: 'Effect',
+                      value: supply >= 0.75 ? 'Full combat strength' : 'Severe attrition & collapse',
+                      tone: supply >= 0.75 ? 'pos' : 'neg',
+                    },
+                    ...(battleMods
+                      ? [{ label: 'Logistics Ratio', value: fmtPct(battleMods.supplyRatio), tone: 'neutral' as const }]
+                      : []),
+                  ],
+                }}
+              >
+                <div className="u-full-w u-help">
+                  <div className="pd-between pd-muted-sm">
+                    <span className="pd-row-tight muted nt-term">
+                      <UiIcon name="supply" size={14} />
+                      <span>Supply Health</span>
+                    </span>
+                    <span className={`num war-supply-val ${supplyToneCls}`}>
+                      {fmtPct(supply)}
+                    </span>
+                  </div>
+                  <ThresholdBar
+                    value={supply}
+                    normalized
+                    thresholds={[45, 75]}
+                    ariaLabel="Theater Supply Health"
+                  />
+                </div>
+              </NestedTooltip>
+
+              <div className="pd-between-tight">
+                {(
+                  [
+                    {
+                      id: 0 as const,
+                      label: 'Hold',
+                      icon: 'defensive-pact' as UiIconName,
+                      desc: 'Entrench along natural rivers and fortifications (+5% defense, lower casualties).',
+                    },
+                    {
+                      id: 1 as const,
+                      label: 'Advance',
+                      icon: 'war' as UiIconName,
+                      desc: 'Push the frontline forward (+15% attack projection, subject to river crossing debuffs).',
+                    },
+                    {
+                      id: 2 as const,
+                      label: 'Raid',
+                      icon: 'radicals' as UiIconName,
+                      desc: 'Disrupt enemy supply lines (-20% enemy supply health, -10% direct combat strength).',
+                    },
+                  ]
+                ).map((st) => (
+                  <NestedTooltip
+                    key={st.id}
+                    content={{
+                      title: `Posture: ${st.label}`,
+                      category: 'military',
+                      description: st.desc,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className={`btn btn-xs war-posture-btn ${localMeta.posture === st.id ? 'btn-active' : ''}`}
+                      onClick={() => {
+                        setTheaterMetaLocal(th.theaterId, { posture: st.id });
+                        sendCommand({
+                          op: CommandOpcode.SetTheaterPosture,
+                          theaterId: th.theaterId,
+                          countryId: playerCountryId,
+                          posture: st.id,
+                        });
+                      }}
+                    >
+                      <UiIcon name={st.icon} size={22} />
+                      <span>{st.label}</span>
+                    </button>
+                  </NestedTooltip>
+                ))}
+              </div>
+
+              <div className="war-select-wrap">
+                <UiIcon name="cabinet" size={20} tone="brass" />
+                <select
+                  className="atlas-select u-flex-1"
+                  value={assignedGeneralIdx >= 0 ? String(assignedGeneralIdx) : ''}
+                  aria-label={`Assign general to theater ${th.theaterId}`}
+                  onChange={(e) => {
+                    const idx = e.target.value === '' ? -1 : Number(e.target.value);
+                    const gen = idx >= 0 ? generals[idx] : null;
+                    setTheaterMetaLocal(th.theaterId, {
+                      generalId: gen ? gen.leaderId : null,
+                    });
+                    setTheaterMeta(th.theaterId, effectivePriority, idx);
+                  }}
+                >
+                  <option value="">Assign General…</option>
+                  {generals.map((g, idx) => (
+                    <option key={g.leaderId} value={idx}>
+                      {g.name} (MIL {g.military})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <div className="pd-between pd-muted-xs">
+                  <span className="muted pd-row-tight">
+                    <UiIcon name="supply" size={14} />
+                    <span>Supply Priority</span>
+                  </span>
+                  <span className="num">{Math.round(effectivePriority * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.5}
+                  max={1.5}
+                  step={0.1}
+                  value={effectivePriority}
+                  className="atlas-slider"
+                  aria-label={`Supply priority for theater ${th.theaterId}`}
+                  onChange={(e) => {
+                    const nextPrio = Number(e.target.value);
+                    setDraftTheaterPrio((prev) => ({ ...prev, [th.theaterId]: nextPrio }));
+                  }}
+                  onPointerUp={(e) => {
+                    const nextPrio = Number((e.target as HTMLInputElement).value);
+                    setTheaterMetaLocal(th.theaterId, { supplyPriority: nextPrio });
+                    setTheaterMeta(th.theaterId, nextPrio, assignedGeneralIdx);
+                  }}
+                  onBlur={(e) => {
+                    const nextPrio = Number(e.target.value);
+                    setTheaterMetaLocal(th.theaterId, { supplyPriority: nextPrio });
+                    setTheaterMeta(th.theaterId, nextPrio, assignedGeneralIdx);
+                  }}
+                  onKeyUp={(e) => {
+                    const nextPrio = Number((e.target as HTMLInputElement).value);
+                    setTheaterMetaLocal(th.theaterId, { supplyPriority: nextPrio });
+                    setTheaterMeta(th.theaterId, nextPrio, assignedGeneralIdx);
+                  }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  ) : null;
+
   return (
     <div className="war-room-root">
+      {/* When at war, Active Wars & Strategic Theaters come FIRST (immediately above the fold!) */}
+      {hasActiveWars && activeWarsSection}
+      {hasActiveWars && strategicTheatersSection}
+
       {/* Standing Forces Summary & Direct Entity Links */}
       <div className="card">
         <div className="card-title">
@@ -181,9 +713,8 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
             </span>
             <div className="war-kpi-meta">
               <div className="war-stat-label">Troops</div>
-              <div className="war-stat-val num">
-                {fmtCompact(Math.round((country?.militaryPower ?? 30) * 140))}
-              </div>
+              <div className="war-stat-val num">{fmtCompact(totalTroops)}</div>
+              <div className="war-stat-sub num">{totalRegiments} reg.</div>
             </div>
           </div>
           <div className="stat-box war-kpi-box">
@@ -192,9 +723,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
             </span>
             <div className="war-kpi-meta">
               <div className="war-stat-label">Upkeep</div>
-              <div className="war-stat-val num">
-                {fmtMoney((country?.weeklyExpense ?? 0) * 0.28)}/w
-              </div>
+              <div className="war-stat-val num">{fmtMoney(estUpkeep)}/w</div>
             </div>
           </div>
           <div className="stat-box war-kpi-box">
@@ -203,9 +732,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
             </span>
             <div className="war-kpi-meta">
               <div className="war-stat-label">Wars</div>
-              <div className="war-stat-val num">
-                {warRoom?.activeWars.length ?? 0}
-              </div>
+              <div className="war-stat-val num">{warRoom?.activeWars.length ?? 0}</div>
             </div>
           </div>
         </div>
@@ -249,7 +776,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
         </div>
       </div>
 
-      {/* 3-Factor Military Split: Manpower Size / Troop Quality / Supply & Logistics */}
+      {/* 3-Factor Military Split: Manpower Size / Troop Quality / Supply & Logistics (Debounced on Pointer-Up) */}
       <div className="card card-brass">
         <div className="card-title">
           <span className="pd-row">
@@ -264,7 +791,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
           <NestedTooltip
             content={{
               title: 'Manpower Size',
-              value: `${Math.round(manpowerScale * 100)}%`,
+              value: `${Math.round(draftManpower * 100)}%`,
               category: 'military',
               description: 'Levies & conscription depth — allows mass armies even with modest industry.',
             }}
@@ -276,17 +803,20 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
               <div className="war-doctrine-body">
                 <div className="pd-between">
                   <span className="war-doctrine-label">Manpower Size</span>
-                  <span className="num war-doctrine-pct">{Math.round(manpowerScale * 100)}%</span>
+                  <span className="num war-doctrine-pct">{Math.round(draftManpower * 100)}%</span>
                 </div>
                 <input
                   type="range"
                   min={0.25}
                   max={2.0}
                   step={0.05}
-                  value={manpowerScale}
+                  value={draftManpower}
                   className="atlas-slider"
                   aria-label="Manpower Size"
-                  onChange={(e) => applyMilitaryFactors(Number(e.target.value), qualityScale, supplyScale)}
+                  onChange={(e) => setDraftManpower(Number(e.target.value))}
+                  onPointerUp={(e) => commitMilitaryFactors(Number((e.target as HTMLInputElement).value), draftQuality, draftSupply)}
+                  onBlur={(e) => commitMilitaryFactors(Number(e.target.value), draftQuality, draftSupply)}
+                  onKeyUp={(e) => commitMilitaryFactors(Number((e.target as HTMLInputElement).value), draftQuality, draftSupply)}
                 />
               </div>
             </div>
@@ -295,7 +825,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
           <NestedTooltip
             content={{
               title: 'Troop Quality',
-              value: `${Math.round(qualityScale * 100)}%`,
+              value: `${Math.round(draftQuality * 100)}%`,
               category: 'military',
               description: 'Officer corps, drill, equipment & pay — boosts combat efficiency & morale.',
             }}
@@ -307,17 +837,20 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
               <div className="war-doctrine-body">
                 <div className="pd-between">
                   <span className="war-doctrine-label">Troop Quality</span>
-                  <span className="num war-doctrine-pct">{Math.round(qualityScale * 100)}%</span>
+                  <span className="num war-doctrine-pct">{Math.round(draftQuality * 100)}%</span>
                 </div>
                 <input
                   type="range"
                   min={0.25}
                   max={2.0}
                   step={0.05}
-                  value={qualityScale}
+                  value={draftQuality}
                   className="atlas-slider"
                   aria-label="Troop Quality"
-                  onChange={(e) => applyMilitaryFactors(manpowerScale, Number(e.target.value), supplyScale)}
+                  onChange={(e) => setDraftQuality(Number(e.target.value))}
+                  onPointerUp={(e) => commitMilitaryFactors(draftManpower, Number((e.target as HTMLInputElement).value), draftSupply)}
+                  onBlur={(e) => commitMilitaryFactors(draftManpower, Number(e.target.value), draftSupply)}
+                  onKeyUp={(e) => commitMilitaryFactors(draftManpower, Number((e.target as HTMLInputElement).value), draftSupply)}
                 />
               </div>
             </div>
@@ -326,7 +859,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
           <NestedTooltip
             content={{
               title: 'Supply & Logistics',
-              value: `${Math.round(supplyScale * 100)}%`,
+              value: `${Math.round(draftSupply * 100)}%`,
               category: 'military',
               description: 'Arms, grain, roads, rail & ports — sustains fronts and prevents attrition.',
             }}
@@ -338,17 +871,20 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
               <div className="war-doctrine-body">
                 <div className="pd-between">
                   <span className="war-doctrine-label">Supply &amp; Logistics</span>
-                  <span className="num war-doctrine-pct">{Math.round(supplyScale * 100)}%</span>
+                  <span className="num war-doctrine-pct">{Math.round(draftSupply * 100)}%</span>
                 </div>
                 <input
                   type="range"
                   min={0.25}
                   max={2.0}
                   step={0.05}
-                  value={supplyScale}
+                  value={draftSupply}
                   className="atlas-slider"
                   aria-label="Supply and Logistics"
-                  onChange={(e) => applyMilitaryFactors(manpowerScale, qualityScale, Number(e.target.value))}
+                  onChange={(e) => setDraftSupply(Number(e.target.value))}
+                  onPointerUp={(e) => commitMilitaryFactors(draftManpower, draftQuality, Number((e.target as HTMLInputElement).value))}
+                  onBlur={(e) => commitMilitaryFactors(draftManpower, draftQuality, Number(e.target.value))}
+                  onKeyUp={(e) => commitMilitaryFactors(draftManpower, draftQuality, Number((e.target as HTMLInputElement).value))}
                 />
               </div>
             </div>
@@ -356,7 +892,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
         </div>
       </div>
 
-      {/* Declare Diplomatic Play / War */}
+      {/* Declare Diplomatic Play / War (with 2-Step Confirmation Preview!) */}
       <div className="card card-brass">
         <div className="card-title">
           <span className="pd-row">
@@ -405,7 +941,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
               </select>
             </div>
           </div>
-          {goalKind === 4 && graph && (
+          {goalKind === 4 && targetOwnedStates.length > 0 && (
             <div className="war-select-wrap">
               <UiIcon name="pin" size={22} tone="brass" />
               <select
@@ -414,7 +950,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
                 aria-label="Target province"
                 onChange={(e) => setGoalStateId(Number(e.target.value))}
               >
-                {graph.states.slice(0, 120).map((st) => (
+                {targetOwnedStates.map((st) => (
                   <option key={st.id} value={st.id}>
                     {st.name}
                   </option>
@@ -422,380 +958,62 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
               </select>
             </div>
           )}
-          <button type="button" className="btn btn-danger war-btn-cta" onClick={handleDeclareWar}>
-            <UiIcon name="war" size={22} />
-            <span>Launch Campaign</span>
-          </button>
+
+          {confirmingWar ? (
+            <div className="war-confirm-card">
+              <div className="war-confirm-head">
+                <span className="pd-row">
+                  <UiIcon name="warn" size={18} tone="neg" />
+                  <span>Confirm War vs {targetSeed.shortName}</span>
+                </span>
+                <span className="badge badge-terracotta pd-badge-xs">
+                  {targetStateName ? `${targetGoalLabel}: ${targetStateName}` : targetGoalLabel}
+                </span>
+              </div>
+              <div className="war-confirm-stats">
+                <div className="war-confirm-stat">
+                  <span className="muted">Force Balance</span>
+                  <strong className="num">
+                    {fmtCompact(totalTroops)} vs {fmtCompact(enemyEstTroops)}
+                  </strong>
+                </div>
+                <div className="war-confirm-stat">
+                  <span className="muted">Est. Wartime Upkeep</span>
+                  <strong className="num">{fmtMoney(estWarUpkeep)}/wk</strong>
+                </div>
+              </div>
+              {ourAlliesWithTarget && (
+                <div className="badge badge-terracotta pd-badge-sm">
+                  <UiIcon name="warn" size={13} />
+                  <span>Warning: Breaks active Alliance / Pact with {targetSeed.shortName}!</span>
+                </div>
+              )}
+              <div className="war-confirm-actions">
+                <button type="button" className="btn btn-danger war-btn-cta" onClick={confirmAndDeclareWar}>
+                  <UiIcon name="war" size={18} />
+                  <span>Confirm War</span>
+                </button>
+                <button type="button" className="btn" onClick={() => setConfirmingWar(false)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-danger war-btn-cta"
+              onClick={() => setConfirmingWar(true)}
+            >
+              <UiIcon name="war" size={22} />
+              <span>Launch Campaign</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Active Wars */}
-      <div className="card">
-        <div className="card-title">
-          <span className="pd-row">
-            <span className="pd-icon-badge">
-              <UiIcon name="war" size={22} tone="neg" />
-            </span>
-            <span>Active Wars ({warRoom?.activeWars.length ?? 0})</span>
-          </span>
-        </div>
-        {!warRoom || warRoom.activeWars.length === 0 ? (
-          <EmptyActionState
-            icon={<UiIcon name="envoys" size={24} tone="brass" />}
-            title="Europe Is at Peace"
-            hint="Prepare a diplomatic play or rally allies before opening theaters."
-            actionLabel="Open Diplomacy →"
-            onAction={() => setActiveDrawer('diplomacy', true)}
-            className="war-empty-peace"
-          />
-        ) : (
-          <div className="col-gap-sm">
-            {warRoom.activeWars.map((w) => {
-              const atk = countries[w.attackerId]?.shortName ?? `C${w.attackerId}`;
-              const def = countries[w.defenderId]?.shortName ?? `C${w.defenderId}`;
-              const isMine = w.attackerId === playerCountryId || w.defenderId === playerCountryId;
-              const goal = WAR_GOALS[w.goalKind]?.label ?? 'Conquest';
-              const supportAPct = Math.max(0, Math.min(100, (w.warSupportA + 100) / 2));
-              const supportBPct = Math.max(0, Math.min(100, (w.warSupportB + 100) / 2));
-              return (
-                <div key={w.warId} className="building-card">
-                  <div className="pd-between">
-                    <strong className="pd-row u-fs-md">
-                      <MiniWarFlag spec={getCountryFlagSpec(w.attackerId)} width={18} height={12} />
-                      <button
-                        type="button"
-                        className="entity-link"
-                        onClick={() => openEntityRef({ kind: 'country', countryId: w.attackerId })}
-                      >
-                        {atk}
-                      </button>
-                      <UiIcon name="war" size={11} tone="muted" />
-                      <MiniWarFlag spec={getCountryFlagSpec(w.defenderId)} width={18} height={12} />
-                      <button
-                        type="button"
-                        className="entity-link"
-                        onClick={() => openEntityRef({ kind: 'country', countryId: w.defenderId })}
-                      >
-                        {def}
-                      </button>
-                    </strong>
-                    <span className="badge badge-terracotta">{goal}</span>
-                  </div>
-
-                  <div className="pd-between muted pd-muted-sm">
-                    <span>{atk} Support</span>
-                    <span className="num">{Math.round(w.warSupportA)}</span>
-                  </div>
-                  <div className="meter pd-meter-sm">
-                    <div className="meter-fill war-support-a" style={{ width: `${supportAPct}%` }} />
-                  </div>
-
-                  <div className="pd-between muted pd-muted-sm">
-                    <span>{def} Support</span>
-                    <span className="num">{Math.round(w.warSupportB)}</span>
-                  </div>
-                  <div className="meter pd-meter-sm">
-                    <div className="meter-fill war-support-b" style={{ width: `${supportBPct}%` }} />
-                  </div>
-
-                  {isMine && (
-                    <div className="pd-between-tight pd-mt-1">
-                      <button
-                        type="button"
-                        className="btn btn-xs u-flex-1"
-                        onClick={() =>
-                          sendCommand({
-                            op: CommandOpcode.OfferPeace,
-                            warId: w.warId,
-                            fromCountryId: playerCountryId,
-                            whitePeace: true,
-                          })
-                        }
-                      >
-                        <UiIcon name="truce" size={12} />
-                        <span>White Peace</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-xs btn-sage u-flex-1"
-                        onClick={() =>
-                          sendCommand({
-                            op: CommandOpcode.OfferPeace,
-                            warId: w.warId,
-                            fromCountryId: playerCountryId,
-                            whitePeace: false,
-                          })
-                        }
-                      >
-                        <UiIcon name="check" size={12} />
-                        <span>Enforce Goal</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Strategic Theaters with Visual Front Tug-of-War Bar */}
-      {warRoom && warRoom.theaters.length > 0 && (
-        <div className="card">
-          <div className="card-title">
-            <span className="pd-row">
-              <span className="pd-icon-badge">
-                <UiIcon name="globe" size={20} tone="brass" />
-              </span>
-              <span>Strategic Theaters ({warRoom.theaters.length})</span>
-            </span>
-          </div>
-          <div className="col-gap-sm">
-            {warRoom.theaters.map((th) => {
-              const meta = theaterMeta[th.theaterId] ?? {
-                generalId: null,
-                targetStateId: th.focusStateId,
-                supplyPriority: 1.0,
-                posture: 1 as 0 | 1 | 2,
-              };
-              const isAtk = th.attackerId === playerCountryId;
-              const supply = isAtk ? th.attackerSupply : th.defenderSupply;
-              const supplyToneCls =
-                supply >= 0.75 ? 'tone-pos' : supply >= 0.45 ? 'tone-warn' : 'tone-neg';
-              const focusState = graph?.states[th.focusStateId];
-              const focusName = focusState?.name ?? `State ${th.focusStateId}`;
-              const crossing = riverCrossingBadge(focusState?.riverId);
-              const frontPct = Math.max(4, Math.min(96, Math.round(th.frontProgress * 100)));
-              const atkName = countries[th.attackerId]?.shortName ?? `C${th.attackerId}`;
-              const defName = countries[th.defenderId]?.shortName ?? `C${th.defenderId}`;
-
-              return (
-                <div key={th.theaterId} className="building-card">
-                  <div className="pd-between">
-                    <button
-                      type="button"
-                      className="entity-link pd-row u-fs-sm u-fw-bold"
-                      onClick={() => flyToState(th.focusStateId)}
-                      title={`Center globe on ${focusName}`}
-                    >
-                      <UiIcon name="locate" size={12} tone="brass" />
-                      <span>Theater #{th.theaterId} · {focusName}</span>
-                    </button>
-                    <span className="badge badge-ochre num">
-                      Front {Math.round(th.frontProgress * 100)}%
-                    </span>
-                  </div>
-
-                  {/* Visual Front Tug-of-War Bar (Our Flag + Strength/Supply vs Enemy Flag) */}
-                  <div className="war-tug-box">
-                    <div className="war-tug-sides">
-                      <span className="war-tug-side">
-                        <MiniWarFlag spec={getCountryFlagSpec(th.attackerId)} width={18} height={12} />
-                        <strong>{atkName}</strong>
-                        <UiIcon name="manpower" size={10} tone="info" />
-                        <span className="num">{fmtCompact(th.attackerStrength)}</span>
-                        <UiIcon name="supply" size={10} tone="brass" />
-                        <span className="num">{Math.round(th.attackerSupply * 100)}%</span>
-                      </span>
-                      <span className="war-tug-side war-tug-side-right">
-                        <span className="num">{Math.round(th.defenderSupply * 100)}%</span>
-                        <UiIcon name="supply" size={10} tone="brass" />
-                        <span className="num">{fmtCompact(th.defenderStrength)}</span>
-                        <UiIcon name="manpower" size={10} tone="neg" />
-                        <strong>{defName}</strong>
-                        <MiniWarFlag spec={getCountryFlagSpec(th.defenderId)} width={18} height={12} />
-                      </span>
-                    </div>
-                    <div
-                      className="war-tug-track"
-                      role="img"
-                      aria-label={`Front line progress ${frontPct}% (${atkName} vs ${defName})`}
-                    >
-                      <div className="war-tug-atk" style={{ width: `${frontPct}%` }} />
-                      <div className="war-tug-def" />
-                      <div className="war-tug-mid" aria-hidden="true" />
-                      <span className="war-tug-marker" style={{ left: `${frontPct}%` }} aria-hidden="true">
-                        <UiIcon name="war" size={14} />
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="badge-row">
-                    <NestedTooltip
-                      content={{
-                        title: 'Hydrological River Crossing',
-                        value: crossing.label,
-                        description:
-                          focusState?.riverId && MAJOR_RIVERS.has(focusState.riverId)
-                            ? `Advancing across a major navigable river (${focusState.riverId}) heavily penalizes attacker combat projection.`
-                            : focusState?.riverId && REGIONAL_RIVERS.has(focusState.riverId)
-                              ? `Crossing a regional river (${focusState.riverId}) imposes a moderate tactical penalty on advancing troops.`
-                              : 'Minor streams and creeks offer negligible resistance to advancing armies.',
-                        rows: [
-                          {
-                            label: 'Attacker Strength (Advance)',
-                            value:
-                              focusState?.riverId && MAJOR_RIVERS.has(focusState.riverId)
-                                ? '−28% (0.72×)'
-                                : focusState?.riverId && REGIONAL_RIVERS.has(focusState.riverId)
-                                  ? '−12% (0.88×)'
-                                  : '−2% (0.98×)',
-                            tone:
-                              focusState?.riverId && MAJOR_RIVERS.has(focusState.riverId)
-                                ? 'neg'
-                                : focusState?.riverId && REGIONAL_RIVERS.has(focusState.riverId)
-                                  ? 'warn'
-                                  : 'pos',
-                          },
-                          { label: 'Applies To', value: 'Advance posture only', tone: 'muted' },
-                        ],
-                      }}
-                    >
-                      <span className={`badge pd-badge-md u-help ${crossing.cls}`}>
-                        <UiIcon name="access" size={11} />
-                        <span>{crossing.label}</span>
-                      </span>
-                    </NestedTooltip>
-                    <span className="badge num pd-badge-sm">
-                      Cas {fmtCompact(th.casualtiesA)}/{fmtCompact(th.casualtiesB)}
-                    </span>
-                  </div>
-
-                  <NestedTooltip
-                    content={{
-                      title: 'Theater Supply Health',
-                      value: fmtPct(supply),
-                      description:
-                        'Measures frontline Arms, Grain, and Steel deliveries along your national market logistics.',
-                      rows: [
-                        {
-                          label: 'Effect',
-                          value: supply >= 0.75 ? 'Full combat strength' : 'Severe attrition & collapse',
-                          tone: supply >= 0.75 ? 'pos' : 'neg',
-                        },
-                      ],
-                    }}
-                  >
-                    <div className="u-full-w u-help">
-                      <div className="pd-between pd-muted-sm">
-                        <span className="pd-row-tight muted nt-term">
-                          <UiIcon name="supply" size={12} />
-                          <span>Supply Health</span>
-                        </span>
-                        <span className={`num war-supply-val ${supplyToneCls}`}>
-                          {fmtPct(supply)}
-                        </span>
-                      </div>
-                      <ThresholdBar
-                        value={supply}
-                        normalized
-                        thresholds={[45, 75]}
-                        ariaLabel="Theater Supply Health"
-                      />
-                    </div>
-                  </NestedTooltip>
-
-                  <div className="pd-between-tight">
-                    {(
-                      [
-                        {
-                          id: 0 as const,
-                          label: 'Hold',
-                          icon: 'defensive-pact' as UiIconName,
-                          desc: 'Entrench along natural rivers and fortifications (+5% defense, lower casualties).',
-                        },
-                        {
-                          id: 1 as const,
-                          label: 'Advance',
-                          icon: 'war' as UiIconName,
-                          desc: 'Push the frontline forward (+15% attack projection, subject to river crossing debuffs).',
-                        },
-                        {
-                          id: 2 as const,
-                          label: 'Raid',
-                          icon: 'radicals' as UiIconName,
-                          desc: 'Disrupt enemy supply lines (-20% enemy supply health, -10% direct combat strength).',
-                        },
-                      ]
-                    ).map((st) => (
-                      <NestedTooltip
-                        key={st.id}
-                        content={{
-                          title: `Posture: ${st.label}`,
-                          category: 'military',
-                          description: st.desc,
-                        }}
-                      >
-                        <button
-                          type="button"
-                          className={`btn btn-xs war-posture-btn ${meta.posture === st.id ? 'btn-active' : ''}`}
-                          onClick={() => {
-                            setTheaterMetaLocal(th.theaterId, { posture: st.id });
-                            sendCommand({
-                              op: CommandOpcode.SetTheaterPosture,
-                              theaterId: th.theaterId,
-                              countryId: playerCountryId,
-                              posture: st.id,
-                            });
-                          }}
-                        >
-                          <UiIcon name={st.icon} size={22} />
-                          <span>{st.label}</span>
-                        </button>
-                      </NestedTooltip>
-                    ))}
-                  </div>
-
-                  <div className="war-select-wrap">
-                    <UiIcon name="cabinet" size={20} tone="brass" />
-                    <select
-                      className="atlas-select u-flex-1"
-                      value={meta.generalId ?? ''}
-                      aria-label={`Assign general to theater ${th.theaterId}`}
-                      onChange={(e) =>
-                        setTheaterMetaLocal(th.theaterId, {
-                          generalId: e.target.value ? Number(e.target.value) : null,
-                        })
-                      }
-                    >
-                      <option value="">Assign General…</option>
-                      {generals.map((g) => (
-                        <option key={g.leaderId} value={g.leaderId}>
-                          {g.name} (MIL {g.military})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <div className="pd-between pd-muted-xs">
-                      <span className="muted pd-row-tight">
-                        <UiIcon name="supply" size={11} />
-                        <span>Supply Priority</span>
-                      </span>
-                      <span className="num">{Math.round(meta.supplyPriority * 100)}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0.5}
-                      max={1.5}
-                      step={0.1}
-                      value={meta.supplyPriority}
-                      className="atlas-slider"
-                      aria-label={`Supply priority for theater ${th.theaterId}`}
-                      onChange={(e) =>
-                        setTheaterMetaLocal(th.theaterId, {
-                          supplyPriority: Number(e.target.value),
-                        })
-                      }
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      {/* When at peace, show Active Wars (0) EmptyActionState cleanly below Declare War */}
+      {!hasActiveWars && activeWarsSection}
+      {!hasActiveWars && strategicTheatersSection}
     </div>
   );
 });

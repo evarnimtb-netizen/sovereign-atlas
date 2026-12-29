@@ -501,6 +501,38 @@ describe('Map data CI invariants (europe-graph, europe-locations, europe-globe-m
       ).toBeGreaterThanOrEqual(2);
       expect(maxWaterR - minWaterR, `${lake.name} must have non-zero depth spread`).toBeGreaterThanOrEqual(1);
     }
+
+    // Alpine lake-rim taper guardrail: dry land immediately touching Geneva/Constance/Neuchatel must taper cleanly near seaLevel (no vertical cliff shear!)
+    for (const alpineLake of CARVED_INLAND_LAKES.slice(0, 3)) {
+      let rimChecked = 0;
+      let maxRimR = 0;
+      for (let py = 1; py < height - 1; py++) {
+        const lat = maxLat - (py / (height - 1)) * (maxLat - minLat);
+        if (lat < alpineLake.minLat || lat > alpineLake.maxLat) continue;
+        for (let px = 1; px < width - 1; px++) {
+          const lon = minLon + (px / (width - 1)) * (maxLon - minLon);
+          if (lon < alpineLake.minLon || lon > alpineLake.maxLon) continue;
+          const r = rgba[(py * width + px) * 4];
+          if (r <= seaLevel) continue;
+          const touchesLake =
+            rgba[((py - 1) * width + px) * 4] <= seaLevel ||
+            rgba[((py + 1) * width + px) * 4] <= seaLevel ||
+            rgba[(py * width + (px - 1)) * 4] <= seaLevel ||
+            rgba[(py * width + (px + 1)) * 4] <= seaLevel;
+          if (!touchesLake) continue;
+          rimChecked++;
+          if (r > maxRimR) maxRimR = r;
+        }
+      }
+      expect(rimChecked, `${alpineLake.name} should have dry shore rim texels`).toBeGreaterThan(4);
+      expect(
+        maxRimR,
+        `${alpineLake.name} shore rim texels must taper cleanly near seaLevel (no vertical cliff shear)`,
+      ).toBeLessThanOrEqual(seaLevel + 8);
+    }
+
+    // Eastern Anatolia context continuity guardrail: Bosphorus/Anatolia across from Constantinople must carry dry ETM1 land relief (not r=40 ocean cutoff!)
+    expect(sampleNearestElevByte(terrain, 29.5, 40.8)).toBeGreaterThan(seaLevel);
   });
 
   it('verifies settlement land-placement invariants: 0 wet state hubs and 0 deep-ocean locations', async () => {

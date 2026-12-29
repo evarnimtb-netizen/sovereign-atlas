@@ -15,7 +15,7 @@ import {
   useStoreSlice,
 } from '../store/gameStore.ts';
 import { GoodIcon, UiIcon, type UiIconName } from './icons/index.tsx';
-import { PriceHeatBar } from './primitives/index.ts';
+import { EmptyActionState, PriceHeatBar } from './primitives/index.ts';
 import { NestedTooltip } from './NestedTooltip.tsx';
 import { Sparkline } from './Sparkline.tsx';
 
@@ -218,6 +218,7 @@ export const TradePanel = memo(function TradePanel() {
   const techLevel = useStoreSlice((s) => s.snapshot?.country.techLevel ?? 0);
   const bookmark = useStoreSlice((s) => s.bookmark);
   const agreements = useStoreSlice((s) => s.prefs.agreements);
+  const diplomacyView = useStoreSlice((s) => s.diplomacyView);
   const ledger = useStoreSlice((s) => s.ledgerView);
   const graph = useStoreSlice((s) => s.graph);
   const owners = useStoreSlice((s) => s.mapBuffers?.stateOwners ?? null);
@@ -255,13 +256,18 @@ export const TradePanel = memo(function TradePanel() {
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setTariffOpenGoodId(null);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        setTariffOpenGoodId(null);
+      }
     };
     window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     return () => {
       window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
     };
   }, [tariffOpenGoodId]);
 
@@ -283,6 +289,31 @@ export const TradePanel = memo(function TradePanel() {
     return set;
   }, [graph, owners, playerCountryId]);
 
+  const relationByCountry = useMemo(() => {
+    const map = new Map<number, { tradePact: boolean; customsUnion: boolean; embargoed: boolean }>();
+    if (diplomacyView && diplomacyView.actorCountryId === playerCountryId) {
+      for (const rel of diplomacyView.relations) {
+        map.set(rel.countryId, {
+          tradePact: rel.tradePact,
+          customsUnion: rel.customsUnion,
+          embargoed: rel.embargoed,
+        });
+      }
+    }
+    return map;
+  }, [diplomacyView, playerCountryId]);
+
+  const getTreatyFlags = (otherId: number) => {
+    const live = relationByCountry.get(otherId);
+    const key = `${Math.min(playerCountryId, otherId)}:${Math.max(playerCountryId, otherId)}`;
+    const localSet = agreements[key];
+    return {
+      hasPact: live ? live.tradePact : (localSet?.has(DiplomaticKind.TradePact) ?? false),
+      hasCU: live ? live.customsUnion : (localSet?.has(DiplomaticKind.CustomsUnion) ?? false),
+      hasEmb: live ? live.embargoed : (localSet?.has(DiplomaticKind.Embargo) ?? false),
+    };
+  };
+
   const activeTreatyEntries = useMemo(() => {
     const list: Array<{
       country: (typeof countries)[number];
@@ -292,17 +323,13 @@ export const TradePanel = memo(function TradePanel() {
     }> = [];
     for (const c of countries) {
       if (c.id === playerCountryId) continue;
-      const key = `${Math.min(playerCountryId, c.id)}:${Math.max(playerCountryId, c.id)}`;
-      const set = agreements[key];
-      const hasPact = set?.has(DiplomaticKind.TradePact) ?? false;
-      const hasCU = set?.has(DiplomaticKind.CustomsUnion) ?? false;
-      const hasEmb = set?.has(DiplomaticKind.Embargo) ?? false;
+      const { hasPact, hasCU, hasEmb } = getTreatyFlags(c.id);
       if (hasPact || hasCU || hasEmb) {
         list.push({ country: c, hasPact, hasCU, hasEmb });
       }
     }
     return list;
-  }, [countries, playerCountryId, agreements]);
+  }, [countries, playerCountryId, agreements, relationByCountry]);
 
   const treatyCandidates = useMemo(() => {
     const q = treatySearch.trim().toLowerCase();
@@ -338,7 +365,13 @@ export const TradePanel = memo(function TradePanel() {
     : (activeTradeGoods[0]?.id ?? 0);
 
   if (!market) {
-    return <div className="empty-state">Loading Market…</div>;
+    return (
+      <EmptyActionState
+        icon="trade"
+        title="Loading National Market"
+        hint="Waiting for live commodity prices, tariffs, and trade corridor balances."
+      />
+    );
   }
 
   const handleOpenRoute = () => {
@@ -354,8 +387,13 @@ export const TradePanel = memo(function TradePanel() {
   };
 
   const toggleAgreement = (otherId: number, kind: DiplomaticKind) => {
-    const key = `${Math.min(playerCountryId, otherId)}:${Math.max(playerCountryId, otherId)}`;
-    const has = agreements[key]?.has(kind) ?? false;
+    const flags = getTreatyFlags(otherId);
+    const has =
+      kind === DiplomaticKind.TradePact
+        ? flags.hasPact
+        : kind === DiplomaticKind.CustomsUnion
+          ? flags.hasCU
+          : flags.hasEmb;
     recordAgreementLocal(playerCountryId, otherId, kind, !has);
     sendCommand({
       op: has ? CommandOpcode.BreakAgreement : CommandOpcode.CreateAgreement,
@@ -862,6 +900,28 @@ export const TradePanel = memo(function TradePanel() {
                           </span>
                           {r.embargoed && <span className="badge badge-terracotta">Embargoed</span>}
                         </div>
+                        {(() => {
+                          const ext = r as unknown as {
+                            srcPrice?: number;
+                            dstPrice?: number;
+                            shipCost?: number;
+                            unitTariff?: number;
+                          };
+                          if (ext.srcPrice === undefined || ext.dstPrice === undefined) return null;
+                          const ship = ext.shipCost ?? 0;
+                          const unitT = ext.unitTariff ?? 0;
+                          return (
+                            <div className="market-route-margin num muted">
+                              <span>Buy £{ext.srcPrice.toFixed(1)} → Sell £{ext.dstPrice.toFixed(1)}</span>
+                              <span>Freight −£{ship.toFixed(1)}/u</span>
+                              <span>
+                                {unitT < -0.02
+                                  ? `Subsidy +£${Math.abs(unitT).toFixed(1)}/u`
+                                  : `Duty −£${Math.max(0, unitT).toFixed(1)}/u`}
+                              </span>
+                            </div>
+                          );
+                        })()}
                       </div>
                     );
                   })}
@@ -989,11 +1049,7 @@ export const TradePanel = memo(function TradePanel() {
 
               <div className="treaty-partner-matrix">
                 {treatyCandidates.map((c) => {
-                  const key = `${Math.min(playerCountryId, c.id)}:${Math.max(playerCountryId, c.id)}`;
-                  const set = agreements[key];
-                  const hasPact = set?.has(DiplomaticKind.TradePact) ?? false;
-                  const hasCU = set?.has(DiplomaticKind.CustomsUnion) ?? false;
-                  const hasEmb = set?.has(DiplomaticKind.Embargo) ?? false;
+                  const { hasPact, hasCU, hasEmb } = getTreatyFlags(c.id);
                   const flagSpec = getRegimeFlagSpec(c.key, c.laws[0], bookmark, c.laws[2]);
 
                   return (

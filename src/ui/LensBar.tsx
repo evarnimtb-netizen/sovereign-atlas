@@ -96,13 +96,17 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMoreOpen(false);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setMoreOpen(false);
+      }
     };
     document.addEventListener('mousedown', onDocDown);
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     return () => {
       document.removeEventListener('mousedown', onDocDown);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
     };
   }, [moreOpen]);
 

@@ -11,6 +11,7 @@ pub const SAVE_VERSION: u32 = 1;
 pub const MAX_CABINET_ROLES: usize = 5; // 0=ruler, 1=chancellor, 2=treasurer, 3=marshal, 4=admiral
 pub const MAX_ENVOYS: usize = 4; // 3 active by default, 4th unlocked for Great Powers / Diplomacy Era >= 2
 pub const ACTIVIST_COUNT: usize = 6; // 6 dynamic organic Political Activist movements per country
+pub const INSTITUTION_COUNT: usize = 5; // 0=Education, 1=Health, 2=Policing, 3=Social Welfare, 4=Colonial/Admin
 pub const HISTORY_CAP: usize = 120;
 pub const CHRONICLE_CAP: usize = 64;
 
@@ -205,6 +206,10 @@ pub struct Theater {
     pub casualties_a: f32,
     pub casualties_b: f32,
     pub focus_state_id: u16,
+    /// Theater supply priority: 0=Normal, 1=High Supply (+15% supply, extra arms draw), 2=Economy (-15% supply, lower arms draw).
+    pub priority: u8,
+    /// Assigned general index (`0` = Marshal, `1..=4` = cabinet/commander slot).
+    pub general_idx: u8,
     pub active: bool,
 }
 
@@ -332,6 +337,10 @@ pub struct SimState {
     pub state_avg_lit: Vec<f32>,
     pub state_trade_vol: Vec<f32>,
     pub state_devastation: Vec<f32>,
+    /// Per-state active Decree (`0=None, 1=Road Maintenance, 2=Encourage Industry, 3=Martial Law, 4=Promote Literacy, 5=Tax Relief`).
+    pub state_decree: Vec<u8>,
+    /// Per-state Free Port designation (`1` = coastal Free Port waiving port friction & boosting access).
+    pub state_free_port: Vec<u8>,
     /// Per-state Historical Monument buffs (zero-initialized; dynamically follows state owner).
     pub state_monuments: Vec<StateMonumentBuffs>,
     pub has_any_monument: bool,
@@ -421,6 +430,10 @@ pub struct SimState {
     pub ai_log: Vec<AiLogEntry>,
     /// Flat (n_countries * LAW_CATEGORY_COUNT)
     pub country_laws: Vec<u8>,
+    /// Per-country 5 national institutions (`0..=5`): [Education, Health, Policing, Social Welfare, Colonial/Admin].
+    pub country_institutions: Vec<[u8; INSTITUTION_COUNT]>,
+    /// Regional cultural leader naming pool (`0=French, 1=Iberian, 2=British, 3=Italian, 4=Germanic, 5=Nordic, 6=Polish/Slavic, 7=Russian, 8=Ottoman/Balkan`).
+    pub country_name_culture: Vec<u8>,
     pub country_enactments: Vec<LawEnactment>,
     pub country_cabinet: Vec<[i32; MAX_CABINET_ROLES]>,
 
@@ -566,6 +579,8 @@ impl SimState {
             state_avg_lit: vec![0.25; n_states],
             state_trade_vol: vec![0.0; n_states],
             state_devastation: vec![0.0; n_states],
+            state_decree: vec![0; n_states],
+            state_free_port: vec![0; n_states],
             state_monuments: vec![StateMonumentBuffs::default(); n_states],
             has_any_monument: false,
             country_monument_prestige_pct: vec![0.0; n_countries],
@@ -640,6 +655,8 @@ impl SimState {
             locked_routes: Vec::new(),
             ai_log: Vec::with_capacity(AI_LOG_CAP),
             country_laws: vec![0; n_countries * LAW_CATEGORY_COUNT],
+            country_institutions: vec![[1, 1, 1, 0, 0]; n_countries],
+            country_name_culture: vec![0; n_countries],
             country_enactments: vec![LawEnactment::default(); n_countries],
             country_cabinet: vec![[-1; MAX_CABINET_ROLES]; n_countries],
             envoy_tasks: vec![[0u8; MAX_ENVOYS]; n_countries],

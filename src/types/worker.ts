@@ -51,6 +51,10 @@ export type WorkerInboundMessage =
   | { type: 'set_ig_stance'; countryId: number; igId: number; stance: -1 | 0 | 1 }
   | { type: 'set_party_stance'; countryId: number; partyId: number; stance: -1 | 0 | 1 }
   | { type: 'set_activist_stance'; countryId: number; movementId: number; stance: -1 | 0 | 1 }
+  | { type: 'set_state_decree'; countryId: number; stateId: number; decreeId: number }
+  | { type: 'set_free_port'; countryId: number; stateId: number; enabled: boolean }
+  | { type: 'set_institution_level'; countryId: number; instId: number; level: number }
+  | { type: 'set_theater_meta'; theaterId: number; priority: number; generalIdx: number }
   | { type: 'save' }
   | { type: 'load'; data: Uint8Array };
 

@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useEffect } from 'react';
 import { INTEREST_GROUPS, LAW_CATEGORIES } from '../data/politics.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
 import {
@@ -295,6 +295,53 @@ function PanoramicVignette({ theme }: { theme: EventTheme }) {
   );
 }
 
+const PRE_INDUSTRIAL_IG_NAMES: Readonly<Record<number, string>> = {
+  0: 'Landed Nobility',
+  1: 'Mercantile Guilds',
+  2: 'Journeymen Guilds',
+  3: 'Scholars & Jurists',
+  4: 'Burghers & Artisans',
+  5: 'Peasantry',
+  6: 'Royal Officer Corps',
+  7: 'Clergy & Prelates',
+};
+
+function eraAuthenticIgName(igId: number, year: number): string {
+  if (year < 1789 && PRE_INDUSTRIAL_IG_NAMES[igId]) {
+    return PRE_INDUSTRIAL_IG_NAMES[igId];
+  }
+  return INTEREST_GROUPS[igId]?.name ?? 'the Estates';
+}
+
+function chamberLabelForGov(govLaw: number, year: number): { kicker: string; venue: string; edictBtn: string } {
+  if (govLaw === 5) {
+    return {
+      kicker: 'Sejm Deliberation',
+      venue: 'the noble Sejm',
+      edictBtn: 'Press the Measure Through the Sejm',
+    };
+  }
+  if (govLaw === 6) {
+    return {
+      kicker: 'Council of Ten Deliberation',
+      venue: 'the Doge’s Council',
+      edictBtn: 'Enforce the Council Decree',
+    };
+  }
+  if (govLaw === 2 || govLaw === 3 || govLaw === 4) {
+    return {
+      kicker: 'Parliamentary Debate',
+      venue: 'the chamber of deputies',
+      edictBtn: 'Force the Measure Through Chamber',
+    };
+  }
+  return {
+    kicker: year < 1789 ? 'Privy Council & Estates Debate' : 'Crown Council Debate',
+    venue: 'the royal estates',
+    edictBtn: 'Enforce by Royal Edict',
+  };
+}
+
 /** Builds rich narrative copy & variable 1–4 meaningful choices backed by real WASM opcodes. */
 function buildEventFolio(
   event: EventData,
@@ -302,6 +349,8 @@ function buildEventFolio(
   lawCatName: string | undefined,
   targetLawName: string | undefined,
   igName: string,
+  govLaw: number,
+  year: number,
   currentTaxRate: number,
   currentBudget: { admin: number; military: number; infra: number },
 ): {
@@ -314,17 +363,18 @@ function buildEventFolio(
   const c1 = event.choices[1];
   const c2 = event.choices[2];
   const cid = event.countryId;
+  const chamber = chamberLabelForGov(govLaw, year);
 
   if (event.kind === 0) {
     const billTitle = targetLawName
-      ? `The ${targetLawName} Bill`
+      ? `The ${targetLawName} Statute`
       : lawCatName
         ? `Deliberations on ${lawCatName}`
         : prettifyTitle(event.titleKey);
 
     if (event.eventId % 5 === 0) {
       return {
-        kicker: 'Solemn Chamber Proclamation',
+        kicker: 'Solemn Crown Proclamation',
         title: `${billTitle} — Royal Reading`,
         prose: `Envoys and jurists across ${realmName} have assembled beneath the vaulted gallery as ${igName} registers its formal remonstrance on ${billTitle}. The Chancellor awaits your seal to enter the reading into the realm's statutes.`,
         plaques: [
@@ -351,8 +401,8 @@ function buildEventFolio(
       {
         id: 'law-0',
         wasmChoiceIndex: 0,
-        label: c0?.label || 'Force the Measure Through Chamber',
-        quote: '“Authority hesitates only when it doubts its own mandate.”',
+        label: c0?.label || chamber.edictBtn,
+        quote: '“The Crown hesitates only when it doubts its own mandate.”',
         emblem: 'seal',
         effects: [
           { label: '+30% Progress', tone: 'pos' },
@@ -361,7 +411,7 @@ function buildEventFolio(
         ],
         tooltipTitle: 'Executive Cloture',
         tooltipDescription:
-          'Pushes the active law enactment directly toward completion at the cost of estranging the petitioning interest group.',
+          'Pushes the active law enactment directly toward completion at the cost of estranging the petitioning estate.',
       },
       {
         id: 'law-1',
@@ -376,12 +426,12 @@ function buildEventFolio(
         ],
         tooltipTitle: 'Treasury Brokerage',
         tooltipDescription:
-          'Disburses £150 from the state treasury to secure committee votes, advancing the law while warming relations with the faction.',
+          'Disburses £150 from the state treasury to secure committee votes, advancing the law while warming relations with the estate.',
       },
       {
         id: 'law-2',
         wasmChoiceIndex: 2,
-        label: c2?.label || 'Amend Clauses to Appease Faction',
+        label: c2?.label || 'Amend Clauses to Appease Estate',
         quote: '“Patience preserves the coalition when haste would fracture it.”',
         emblem: 'scales',
         effects: [
@@ -390,7 +440,7 @@ function buildEventFolio(
         ],
         tooltipTitle: 'Conciliatory Amendment',
         tooltipDescription:
-          'Delays enactment progress slightly in exchange for a strong surge in interest-group approval.',
+          'Delays enactment progress slightly in exchange for a strong surge in estate approval.',
       },
     ];
 
@@ -398,11 +448,11 @@ function buildEventFolio(
       plaques.push({
         id: 'law-3-withdraw',
         wasmChoiceIndex: 2,
-        label: 'Withdraw the Bill for Domestic Harmony',
+        label: 'Withdraw the Statute for Domestic Harmony',
         quote: '“Better to shelve a contentious charter than divide the realm.”',
         emblem: 'scroll',
         effects: [
-          { label: 'Cancels Active Bill', tone: 'warn' },
+          { label: 'Cancels Active Statute', tone: 'warn' },
           { label: `${igName} +25%`, tone: 'pos' },
         ],
         tooltipTitle: 'Formal Withdrawal',
@@ -413,9 +463,9 @@ function buildEventFolio(
     }
 
     return {
-      kicker: 'Parliamentary Debate',
+      kicker: chamber.kicker,
       title: billTitle,
-      prose: `Spokesmen for ${igName} have risen in the estates of ${realmName} to contest ${billTitle}. Pamphleteers crowd the porticoes outside while ministers urge a decisive ruling before the session stalls.`,
+      prose: `Spokesmen for ${igName} have risen in ${chamber.venue} of ${realmName} to contest ${billTitle}. Pamphleteers crowd the porticoes outside while ministers urge a decisive ruling before the session stalls.`,
       plaques,
     };
   }
@@ -662,7 +712,23 @@ export const EventModal = memo(function EventModal() {
   const playerCountryId = useStoreSlice((s) => s.playerCountryId);
   const autoPauseOnEvents = useStoreSlice((s) => s.autoPauseOnEvents);
   const taxRate = useStoreSlice((s) => s.snapshot?.country.taxRate ?? 0.2);
+  const govLaw = useStoreSlice((s) => s.snapshot?.country.laws?.[0] ?? 0);
   const prefs = useStoreSlice((s) => s.prefs);
+
+  // Capture Escape while EventModal is active so it cleanly defers the decree without closing drawers behind it
+  useEffect(() => {
+    if (!event) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        dismissEventModal();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [event]);
 
   if (!event) return null;
 
@@ -670,7 +736,7 @@ export const EventModal = memo(function EventModal() {
   const realmName = countries[playerCountryId]?.name ?? 'the Realm';
   const lawCat = LAW_CATEGORIES[event.lawCategory];
   const targetLaw = lawCat?.options[event.targetLaw];
-  const ig = INTEREST_GROUPS[event.igId];
+  const igLabel = eraAuthenticIgName(event.igId, clock.year);
   const theme = pickEventTheme(event);
 
   const folio = buildEventFolio(
@@ -678,7 +744,9 @@ export const EventModal = memo(function EventModal() {
     realmName,
     lawCat?.name,
     targetLaw?.name,
-    ig?.name ?? 'the Estates',
+    igLabel,
+    govLaw,
+    clock.year,
     taxRate,
     {
       admin: prefs.adminScale,
@@ -704,19 +772,17 @@ export const EventModal = memo(function EventModal() {
       role="dialog"
       aria-modal="true"
       aria-label={folio.title}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) dismissEventModal();
+      }}
     >
       <div className="modal-card event-modal-card">
-        {/* Ornate Illuminated Decree Header with Embossed Wax Seal */}
+        {/* Ornate Illuminated Decree Header with Heraldic Wax Seal */}
         <header className="modal-header event-modal-header">
           <div className="event-header-lead">
-            <svg viewBox="0 0 40 40" width="38" height="38" className="event-wax-seal" aria-hidden="true">
-              <circle cx="20" cy="20" r="18" fill="#8d221c" stroke="#d8ab53" strokeWidth="1.6" />
-              <circle cx="20" cy="20" r="13.5" fill="none" stroke="rgba(255,224,158,0.62)" strokeWidth="1" strokeDasharray="2.5 1.8" />
-              <polygon
-                points="20,9 22.8,16 30,16 24.2,20.4 26.4,27.5 20,23.2 13.6,27.5 15.8,20.4 10,16 17.2,16"
-                fill="#f2d282"
-              />
-            </svg>
+            <span className="event-wax-medallion" aria-hidden="true">
+              <UiIcon name={event.kind === 3 ? 'trade' : event.kind === 1 ? 'treasury' : 'cabinet'} size={22} />
+            </span>
             <div className="u-min-w-0">
               <div className="event-header-kicker">
                 {folio.kicker} · {dateLabel}

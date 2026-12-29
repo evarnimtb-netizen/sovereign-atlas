@@ -171,6 +171,46 @@
   --folio-cols: 0.96fr 1.36fr 0.98fr;
 }
 
+.pol-folio-grid .folio-col {
+  padding-bottom: 14px;
+}
+
+/* Prominent Above-the-Fold Active Law Enactment Card */
+.pol-enact-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+}
+
+.pol-enact-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pol-enact-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pol-confirm-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  border: 1.5px solid var(--oxblood-border);
+  background: var(--oxblood-bg);
+  font-size: 12px;
+}
+
+.pol-court-actions-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .pol-folio-grid .card-title {
   font-size: 15px;
   gap: 7px;
@@ -985,22 +1025,24 @@
 }
 
 .law-opt-chip {
-  font-size: 12.5px;
-  padding: 4px 9px !important;
-  min-height: 30px !important;
-  gap: 5px;
+  font-size: 12px;
+  padding: 3px 8px !important;
+  min-height: 27px !important;
+  gap: 4px;
 }
 
 .pol-law-opt-enacting {
-  border-color: var(--brass-dark);
-  background: #eee0be;
-  color: #4a320b;
+  opacity: 1 !important;
+  border-color: var(--brass-dark) !important;
+  background: #eee0be !important;
+  color: #4a320b !important;
 }
 
 .atlas-shell[data-atmo='night'] .pol-law-opt-enacting {
-  border-color: #dfb96e;
-  background: rgba(168, 126, 46, 0.34);
-  color: #fce7b2;
+  opacity: 1 !important;
+  border-color: #dfb96e !important;
+  background: rgba(168, 126, 46, 0.38) !important;
+  color: #fce7b2 !important;
 }
 
 /* Guarantee active-disabled law chips hit >= 7:1 in Day, Dusk, and Night */
@@ -1440,6 +1482,87 @@
   width: 100%;
   min-height: 32px;
   font-size: 13.5px;
+}
+
+/* 2-Step War Confirmation Card (WarRoom & Diplomacy) */
+.war-confirm-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 9px;
+  border-radius: var(--radius-xs);
+  border: 1.5px solid var(--oxblood-border);
+  background: var(--oxblood-bg);
+  color: var(--ink);
+}
+
+.war-confirm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.war-confirm-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  font-size: 11.5px;
+}
+
+.war-confirm-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 6px;
+  border-radius: 3px;
+  background: var(--parchment-bright);
+  border: 1px solid var(--parchment-line-soft);
+}
+
+.war-confirm-actions {
+  display: grid;
+  grid-template-columns: 1.4fr 0.8fr;
+  gap: 5px;
+}
+
+.atlas-shell[data-atmo='night'] .war-confirm-card {
+  background: rgba(132, 34, 28, 0.28);
+  border-color: #e0766c;
+  color: #f6eedc;
+}
+
+.atlas-shell[data-atmo='night'] .war-confirm-stat {
+  background: #141d2d;
+  border-color: rgba(212, 182, 118, 0.25);
+}
+
+.war-stat-sub {
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  line-height: 1.1;
+}
+
+.war-battle-mods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.eu-lock-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.atlas-shell[data-atmo='night'] .eu-lock-hint {
+  color: #d6cbb5;
 }
 
 /* Compact Empty Peace State so "Open Diplomacy ->" sits comfortably above fold at 1280x800 */

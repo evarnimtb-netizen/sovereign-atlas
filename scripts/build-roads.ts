@@ -19,16 +19,19 @@ const GH = 512;
 
 /**
  * Strict impassable mountain plateau threshold (normalized ETM1 land elevation in [0..1]).
- * Matches Alpine & Pyrenees snow plateaus in LOCATIONS_FS so ZERO roads climb onto snow peaks.
+ * Tightly aligned with LOCATIONS_FS impassable snow-mountain wasteland (0.30..0.38) and
+ * the 11 explicit carved historic mountain passes (0.07..0.38) so ZERO roads climb snowy Alpine peaks.
  */
-export const IMPASSABLE_ELEV_THRESHOLD = 0.60;
+export const IMPASSABLE_ELEV_THRESHOLD = 0.41;
 
 // Civil-engineering A* cost parameters (Section 4: Civil-Engineering A* Roads)
-const DIR_SLOPE_SQ_WEIGHT = 46.0;    // Quadratic directional road grade S(u,v)^2 -> contour hugging & switchbacks
-const TERRAIN_GRAD_SQ_WEIGHT = 160.0; // Local 3x3 heightfield roughness -> valley floors over choppy ridges
-const ELEV_LINEAR_WEIGHT = 1.4;      // Smooth elevation bias -> stay inside carved valleys/passes
-const ELEV_EXCESS_WEIGHT = 22.0;     // Soft quadratic upland penalty above 0.16
-const ALPINE_APPROACH_WEIGHT = 95.0; // Steep ramp above 0.36 approaching snow-plateau barrier
+const DIR_SLOPE_SQ_WEIGHT = 48.0;    // Quadratic directional road grade S(u,v)^2 -> contour hugging & switchbacks
+const TERRAIN_GRAD_SQ_WEIGHT = 165.0; // Local 3x3 heightfield roughness -> valley floors over choppy ridges
+const ELEV_LINEAR_WEIGHT = 1.6;      // Smooth elevation bias -> stay inside carved valleys/passes
+const ELEV_EXCESS_WEIGHT = 28.0;     // Soft quadratic upland penalty above 0.14
+const ALPINE_APPROACH_WEIGHT = 135.0; // Steep ramp above 0.26 approaching snow-plateau barrier (0.41)
+const CITY_CORE_AVOID_PENALTY = 900.0; // Strictly bypass non-endpoint city walls/citadels (~10 km core)
+const CITY_HALO_AVOID_PENALTY = 48.0;  // Softly sweep around neighboring town outskirts (~15 km halo)
 const CURVATURE_WEIGHT = 4.2;        // Turn-angle penalty w_k * (1 - t_uv . t_prev)^2 -> sweeping curves
 const TRUNK_REUSE_FACTOR = 0.45;     // Shared arterial highway reuse -> clean imperial trunks & Y-junctions
 const BRIDGE_REUSE_FACTOR = 0.25;    // Reuse existing river bridge cells -> funnel crossings into one bridge
@@ -739,6 +742,7 @@ function douglasPeuckerSafe(
   etm: TerrainGrid,
   isRiverPoint: (lon: number, lat: number) => boolean,
   riverIdx: RiverSegmentIndex,
+  touchesNonEndpointCity?: (ax: number, ay: number, bx: number, by: number) => boolean,
 ): Array<[number, number]> {
   if (pts.length <= 2) return pts;
   const keep = new Uint8Array(pts.length);
@@ -780,9 +784,11 @@ function douglasPeuckerSafe(
     const segLenDeg = Math.hypot(bx - ax, by - ay);
     const segSamples = Math.min(20, Math.max(8, (hi - lo) * 2));
     // Cap max simplified chord length to 0.28 deg (~28 km) so runtime city warping never swings a long chord into lakes!
+    const cityHit = touchesNonEndpointCity ? touchesNonEndpointCity(ax, ay, bx, by) : false;
     let mustSplit =
       maxD > tolDeg ||
       segLenDeg > 0.28 ||
+      cityHit ||
       segmentTouchesBlocked(etm, ax, ay, bx, by, segSamples);
 
     // NEVER let Douglas-Peucker simplify a dry curve into a chord that grazes/dips into a Tier 2/3 river!
@@ -1085,9 +1091,9 @@ function main() {
       const gradSq = gxElev * gxElev + gyElev * gyElev;
 
       let cost = 1.0 + gradSq * TERRAIN_GRAD_SQ_WEIGHT + elevNorm * ELEV_LINEAR_WEIGHT;
-      const altExcess = Math.max(0, elevNorm - 0.16);
+      const altExcess = Math.max(0, elevNorm - 0.14);
       cost += altExcess * altExcess * ELEV_EXCESS_WEIGHT;
-      const highApproach = Math.max(0, elevNorm - 0.36);
+      const highApproach = Math.max(0, elevNorm - 0.26);
       cost += highApproach * highApproach * ALPINE_APPROACH_WEIGHT;
 
       if (elevNorm >= 0.01 && elevNorm <= 0.15 && gradSq < 0.0012) {
@@ -1371,6 +1377,34 @@ function main() {
     } else {
       peakOrSeaLockedStates.push(s.name);
     }
+  }
+
+  // Rasterize non-endpoint settlement footprints (both resolved anchor and raw hub centroid) so highways bypass intermediate cities!
+  const cellCityCore = new Int16Array(nCells);
+  cellCityCore.fill(-1);
+  const cellCityHalo = new Int16Array(nCells);
+  cellCityHalo.fill(-1);
+  const stampCityFootprint = (sid: number, cx: number, cy: number) => {
+    for (let dy = -3; dy <= 3; dy++) {
+      const ny = cy + dy;
+      if (ny < 0 || ny >= GH) continue;
+      for (let dx = -3; dx <= 3; dx++) {
+        const nx = cx + dx;
+        if (nx < 0 || nx >= GW) continue;
+        const d2 = dx * dx + dy * dy;
+        const nIdx = ny * GW + nx;
+        if (d2 <= 3) {
+          cellCityCore[nIdx] = sid;
+        } else if (d2 <= 8 && cellCityHalo[nIdx] < 0) {
+          cellCityHalo[nIdx] = sid;
+        }
+      }
+    }
+  };
+  for (const [sid, anc] of stateAnchor) {
+    stampCityFootprint(sid, anc.gx, anc.gy);
+    const st = stateById.get(sid);
+    if (st) stampCityFootprint(sid, lonToGx(st.lon), latToGy(st.lat));
   }
 
   const initialDev = new Float32Array(maxStateId + 1);
@@ -1688,9 +1722,12 @@ function main() {
   function routeAStar(
     anchorA: ResolvedAnchor,
     anchorB: ResolvedAnchor,
+    stateIdA: number,
+    stateIdB: number,
     padMult = 1.0,
     noBridgeDiscount = false,
     extraPolyPenaltyId = -1,
+    allowOneCrossingOfDip = false,
   ): { pts: Array<[number, number]>; cells: number[] } | null {
     const sx = anchorA.gx;
     const sy = anchorA.gy;
@@ -1840,6 +1877,17 @@ function main() {
 
         let stepCost = stepKm * baseEdgeCost;
 
+        // Avoid slicing through non-endpoint intermediate cities' walls & central districts
+        const coreCity = cellCityCore[v];
+        if (coreCity >= 0 && coreCity !== stateIdA && coreCity !== stateIdB) {
+          stepCost += CITY_CORE_AVOID_PENALTY;
+        } else {
+          const haloCity = cellCityHalo[v];
+          if (haloCity >= 0 && haloCity !== stateIdA && haloCity !== stateIdB) {
+            stepCost += CITY_HALO_AVOID_PENALTY;
+          }
+        }
+
         // River crossing, shallow-graze ban, double-dip guard & channel-wading prohibition
         if (vRiver > 0 || cornerCrossRiverCell >= 0) {
           const rIdx = vRiver > 0 ? v : cornerCrossRiverCell;
@@ -1859,13 +1907,16 @@ function main() {
             const bridgeDiscount = !noBridgeDiscount && roadUsage[rIdx] > 0 ? BRIDGE_REUSE_FACTOR : 1.0;
             stepCost += pBase * obliqueMult * chokeMult * bridgeDiscount;
             if (extraPolyPenaltyId >= 0) {
-              // On double-dip retry, forbid dipping across `extraPolyPenaltyId` anywhere away from endpoints
               const hitsDip =
                 riverPolyId[rIdx] === extraPolyPenaltyId ||
                 riverSegIndex
                   .querySegment(uLon, uLat, vLon, vLat)
                   .some((h) => h.polyIdx === extraPolyPenaltyId);
-              if (hitsDip && u !== startIdx && v !== goalIdx) continue;
+              if (hitsDip && u !== startIdx && v !== goalIdx) {
+                if (!allowOneCrossingOfDip || recentlyCrossedSameRiver(u, extraPolyPenaltyId, 400)) {
+                  continue;
+                }
+              }
             }
 
             // Strongly ban shallow/parallel crossings (< ~50 deg) on Tier 2/3 rivers
@@ -1994,16 +2045,24 @@ function main() {
   const routeClean = (
     anchorA: ResolvedAnchor,
     anchorB: ResolvedAnchor,
+    stateIdA: number,
+    stateIdB: number,
     padMult = 1.2,
   ): { pts: Array<[number, number]>; cells: number[] } | null => {
-    let routed = routeAStar(anchorA, anchorB, padMult);
+    let routed = routeAStar(anchorA, anchorB, stateIdA, stateIdB, padMult);
     if (!routed) return null;
     const dipPoly = findDoubleDipPoly(routed.pts);
     if (dipPoly >= 0) {
-      // Re-route without bridge-reuse shortcut and penalize dipping into `dipPoly`
-      const retry = routeAStar(anchorA, anchorB, Math.max(padMult, 1.8), true, dipPoly);
-      if (retry && findDoubleDipPoly(retry.pts) < 0) {
-        routed = retry;
+      // Retry 1: stay strictly on ONE dry bank of `dipPoly` (0 crossings)
+      const retry0 = routeAStar(anchorA, anchorB, stateIdA, stateIdB, Math.max(padMult, 3.0), true, dipPoly, false);
+      if (retry0 && findDoubleDipPoly(retry0.pts) < 0) {
+        routed = retry0;
+      } else {
+        // Retry 2: allow at most 1 clean crossing of `dipPoly` (forbid 2nd crossing)
+        const retry1 = routeAStar(anchorA, anchorB, stateIdA, stateIdB, Math.max(padMult, 3.0), true, dipPoly, true);
+        if (retry1 && findDoubleDipPoly(retry1.pts) < 0) {
+          routed = retry1;
+        }
       }
     }
     return routed;
@@ -2020,8 +2079,19 @@ function main() {
       if (roadUsage[idx] < 65535) roadUsage[idx]++;
     }
 
+    const touchesOtherCityCore = (ax: number, ay: number, bx: number, by: number): boolean => {
+      for (let s = 1; s <= 5; s++) {
+        const f = s / 6;
+        const gx = lonToGx(ax + (bx - ax) * f);
+        const gy = latToGy(ay + (by - ay) * f);
+        const cid = cellCityCore[gy * GW + gx];
+        if (cid >= 0 && cid !== c.lo && cid !== c.hi) return true;
+      }
+      return false;
+    };
+
     const smoothed = chaikinSmoothSafe(routed.pts, etm, isRiverCoord, riverSegIndex, 2);
-    const simplified = douglasPeuckerSafe(smoothed, 0.013, etm, isRiverCoord, riverSegIndex);
+    const simplified = douglasPeuckerSafe(smoothed, 0.013, etm, isRiverCoord, riverSegIndex, touchesOtherCityCore);
     const filleted = smoothAcuteKinks(simplified, etm, riverSegIndex);
 
     const hasBlockedSeg = (arr: ReadonlyArray<readonly [number, number]>): boolean => {
@@ -2095,14 +2165,14 @@ function main() {
   };
 
   for (const c of chosen) {
-    const routed = routeClean(c.anchorA, c.anchorB, c.isHistoricalTrunk ? 1.8 : 1.2);
+    const routed = routeClean(c.anchorA, c.anchorB, c.lo, c.hi, c.isHistoricalTrunk ? 1.8 : 1.2);
     if (!routed) {
       skippedWallOrSea++;
       continue;
     }
     const directKm = Math.max(1, haversineKm(c.anchorA.lon, c.anchorA.lat, c.anchorB.lon, c.anchorB.lat));
     const pathKm = polylineLengthKm(routed.pts);
-    if (directKm > 55 && pathKm / directKm > MAX_CORRIDOR_DETOUR) {
+    if ((directKm > 55 && pathKm / directKm > MAX_CORRIDOR_DETOUR) || findDoubleDipPoly(routed.pts) >= 0) {
       skippedWallOrSea++;
       continue;
     }
@@ -2138,7 +2208,7 @@ function main() {
     const gB = gridComp[c.anchorB.gy * GW + c.anchorB.gx];
     if (gA !== gB) continue;
     if (findRoad(c.lo) === findRoad(c.hi)) continue;
-    const routed = routeClean(c.anchorA, c.anchorB, 2.2);
+    const routed = routeClean(c.anchorA, c.anchorB, c.lo, c.hi, 2.2);
     if (!routed) continue;
     const directKm = Math.max(1, haversineKm(c.anchorA.lon, c.anchorA.lat, c.anchorB.lon, c.anchorB.lat));
     const pathKm = polylineLengthKm(routed.pts);
@@ -2208,7 +2278,7 @@ function main() {
         triedPairs.add(pk);
         const ancA = stateAnchor.get(lo)!;
         const ancB = stateAnchor.get(hi)!;
-        const routed = routeClean(ancA, ancB, 4.0);
+        const routed = routeClean(ancA, ancB, lo, hi, 4.0);
         if (routed) {
           commitCorridor(
             {

@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { GOODS } from '../data/goods.ts';
 import { TECH_ERAS } from '../data/politics.ts';
 import { CommandOpcode } from '../types/commands.ts';
@@ -16,7 +16,7 @@ import {
   useStoreSlice,
 } from '../store/gameStore.ts';
 import { GoodIcon, UiIcon } from './icons/index.tsx';
-import { ThresholdBar } from './primitives/index.ts';
+import { EmptyActionState, ThresholdBar } from './primitives/index.ts';
 
 const CONSUMPTION_TAX_GOODS = [0, 1, 10, 11, 12]; // Grain, Timber, Clothes, Furniture, Luxury
 const TAX_TIERS: readonly { rate: number; label: string; pct: string }[] = [
@@ -36,9 +36,62 @@ export const BudgetPanel = memo(function BudgetPanel({
   const playerCountryId = useStoreSlice((s) => s.playerCountryId);
   const prefs = useStoreSlice((s) => s.prefs);
 
+  // Local draft slider values prevent 60/sec WASM + SFX spam while dragging;
+  // real WASM command commits once on pointer-up / key-up / blur.
+  const [draftAdmin, setDraftAdmin] = useState(prefs.adminScale);
+  const [draftQuality, setDraftQuality] = useState(prefs.milQuality);
+  const [draftSupply, setDraftSupply] = useState(prefs.milSupply);
+  const [draftManpower, setDraftManpower] = useState(prefs.milManpower);
+  const [draftInfra, setDraftInfra] = useState(prefs.infraScale);
+
+  useEffect(() => {
+    setDraftAdmin(prefs.adminScale);
+  }, [prefs.adminScale]);
+  useEffect(() => {
+    setDraftQuality(prefs.milQuality);
+  }, [prefs.milQuality]);
+  useEffect(() => {
+    setDraftSupply(prefs.milSupply);
+  }, [prefs.milSupply]);
+  useEffect(() => {
+    setDraftManpower(prefs.milManpower);
+  }, [prefs.milManpower]);
+  useEffect(() => {
+    setDraftInfra(prefs.infraScale);
+  }, [prefs.infraScale]);
+
   if (!country) {
-    return <div className="empty-state">Waiting for treasury data…</div>;
+    return (
+      <EmptyActionState
+        icon="treasury"
+        title="Loading Treasury Ledger"
+        hint="Waiting for live weekly revenue, tax, and expenditure figures from the simulation."
+      />
+    );
   }
+
+  const commitAdminInfra = (adminVal = draftAdmin, infraVal = draftInfra) => {
+    if (
+      Math.abs(adminVal - prefs.adminScale) > 0.001 ||
+      Math.abs(infraVal - prefs.infraScale) > 0.001
+    ) {
+      setBudgetSlidersLocal(adminVal, prefs.militaryScale, infraVal);
+    }
+  };
+
+  const commitMilitary = (
+    mpVal = draftManpower,
+    qVal = draftQuality,
+    supVal = draftSupply,
+  ) => {
+    if (
+      Math.abs(mpVal - prefs.milManpower) > 0.001 ||
+      Math.abs(qVal - prefs.milQuality) > 0.001 ||
+      Math.abs(supVal - prefs.milSupply) > 0.001
+    ) {
+      setMilitaryFactorsLocal(mpVal, qVal, supVal);
+    }
+  };
 
   const debtRatio = country.creditLimit > 0 ? Math.min(1, country.debt / country.creditLimit) : 0;
   const currentEra = TECH_ERAS[Math.min(TECH_ERAS.length - 1, Math.max(0, country.techLevel))];
@@ -52,15 +105,15 @@ export const BudgetPanel = memo(function BudgetPanel({
     0,
     country.weeklyExpense - (country.taxBreakdown?.interestCost ?? (country.debt * country.interestRate) / 52),
   );
-  const milPayWeight = 0.22 * prefs.milQuality;
-  const milSupWeight = 0.18 * prefs.milSupply;
-  const milLevWeight = 0.14 * prefs.milManpower;
-  const wSum = 0.28 * prefs.adminScale + milPayWeight + milSupWeight + milLevWeight + 0.18 * prefs.infraScale;
-  const adminWeekly = nonInterestExp * ((0.28 * prefs.adminScale) / Math.max(0.01, wSum));
+  const milPayWeight = 0.22 * draftQuality;
+  const milSupWeight = 0.18 * draftSupply;
+  const milLevWeight = 0.14 * draftManpower;
+  const wSum = 0.28 * draftAdmin + milPayWeight + milSupWeight + milLevWeight + 0.18 * draftInfra;
+  const adminWeekly = nonInterestExp * ((0.28 * draftAdmin) / Math.max(0.01, wSum));
   const milPayWeekly = nonInterestExp * (milPayWeight / Math.max(0.01, wSum));
   const milSupWeekly = nonInterestExp * (milSupWeight / Math.max(0.01, wSum));
   const milLevWeekly = nonInterestExp * (milLevWeight / Math.max(0.01, wSum));
-  const infraWeekly = nonInterestExp * ((0.18 * prefs.infraScale) / Math.max(0.01, wSum));
+  const infraWeekly = nonInterestExp * ((0.18 * draftInfra) / Math.max(0.01, wSum));
 
   return (
     <div className="col-gap-md">
@@ -154,7 +207,7 @@ export const BudgetPanel = memo(function BudgetPanel({
                 <span>Administration Wages</span>
               </span>
               <span className="num">
-                {Math.round(prefs.adminScale * 100)}% · £{fmtMoney(adminWeekly)}/wk
+                {Math.round(draftAdmin * 100)}% · £{fmtMoney(adminWeekly)}/wk
               </span>
             </div>
             <div className="muted budget-slider-sub">
@@ -176,16 +229,13 @@ export const BudgetPanel = memo(function BudgetPanel({
               min={0.6}
               max={1.5}
               step={0.05}
-              value={prefs.adminScale}
+              value={draftAdmin}
               className="atlas-slider"
               aria-label="Administration Wages"
-              onChange={(e) =>
-                setBudgetSlidersLocal(
-                  Number(e.target.value),
-                  prefs.militaryScale,
-                  prefs.infraScale,
-                )
-              }
+              onChange={(e) => setDraftAdmin(Number(e.target.value))}
+              onPointerUp={() => commitAdminInfra()}
+              onKeyUp={() => commitAdminInfra()}
+              onBlur={() => commitAdminInfra()}
             />
           </div>
 
@@ -198,7 +248,7 @@ export const BudgetPanel = memo(function BudgetPanel({
                 <span>Soldier &amp; Officer Pay</span>
               </span>
               <span className="num">
-                {Math.round(prefs.milQuality * 100)}% · £{fmtMoney(milPayWeekly)}/wk
+                {Math.round(draftQuality * 100)}% · £{fmtMoney(milPayWeekly)}/wk
               </span>
             </div>
             <div className="muted budget-slider-sub">
@@ -209,20 +259,20 @@ export const BudgetPanel = memo(function BudgetPanel({
               <button type="button" className="atlas-inline-link" onClick={() => openEntityRef({ kind: 'ig', igId: 6 })}>
                 Armed Forces
               </button>
-              {' · Discipline, officer loyalty & combat quality (independent of supply)'}
+              {' · Discipline, officer loyalty & combat quality (synced with War Room)'}
             </div>
             <input
               type="range"
-              min={0.4}
-              max={1.8}
+              min={0.25}
+              max={2.0}
               step={0.05}
-              value={prefs.milQuality}
+              value={draftQuality}
               className="atlas-slider"
               aria-label="Soldier and Officer Pay"
-              onChange={(e) => {
-                const q = Number(e.target.value);
-                setMilitaryFactorsLocal(prefs.milManpower, q, prefs.milSupply);
-              }}
+              onChange={(e) => setDraftQuality(Number(e.target.value))}
+              onPointerUp={() => commitMilitary()}
+              onKeyUp={() => commitMilitary()}
+              onBlur={() => commitMilitary()}
             />
           </div>
 
@@ -235,7 +285,7 @@ export const BudgetPanel = memo(function BudgetPanel({
                 <span>Army Supply &amp; Munitions</span>
               </span>
               <span className="num">
-                {Math.round(prefs.milSupply * 100)}% · £{fmtMoney(milSupWeekly)}/wk
+                {Math.round(draftSupply * 100)}% · £{fmtMoney(milSupWeekly)}/wk
               </span>
             </div>
             <div className="muted budget-slider-sub">
@@ -246,20 +296,20 @@ export const BudgetPanel = memo(function BudgetPanel({
               <button type="button" className="atlas-inline-link" onClick={() => openGoodDetail(0)}>
                 Grain
               </button>
-              {' & Logistics · Feeds & equips troops regardless of troop quality'}
+              {' & Logistics · Feeds & equips troops (synced with War Room)'}
             </div>
             <input
               type="range"
-              min={0.4}
-              max={1.8}
+              min={0.25}
+              max={2.0}
               step={0.05}
-              value={prefs.milSupply}
+              value={draftSupply}
               className="atlas-slider"
               aria-label="Army Supply and Munitions"
-              onChange={(e) => {
-                const sup = Number(e.target.value);
-                setMilitaryFactorsLocal(prefs.milManpower, prefs.milQuality, sup);
-              }}
+              onChange={(e) => setDraftSupply(Number(e.target.value))}
+              onPointerUp={() => commitMilitary()}
+              onKeyUp={() => commitMilitary()}
+              onBlur={() => commitMilitary()}
             />
           </div>
 
@@ -272,27 +322,27 @@ export const BudgetPanel = memo(function BudgetPanel({
                 <span>Levies &amp; Manpower Depth</span>
               </span>
               <span className="num">
-                {Math.round(prefs.milManpower * 100)}% · £{fmtMoney(milLevWeekly)}/wk
+                {Math.round(draftManpower * 100)}% · £{fmtMoney(milLevWeekly)}/wk
               </span>
             </div>
             <div className="muted budget-slider-sub">
               <button type="button" className="atlas-inline-link" onClick={() => openEntityRef({ kind: 'pop', professionId: 0 })}>
                 Peasants
               </button>
-              {' & Barracks · Raw army headcount (mass levies vs small elite force)'}
+              {' & Barracks · Raw army headcount (synced with War Room)'}
             </div>
             <input
               type="range"
-              min={0.4}
-              max={1.8}
+              min={0.25}
+              max={2.0}
               step={0.05}
-              value={prefs.milManpower}
+              value={draftManpower}
               className="atlas-slider"
               aria-label="Levies and Manpower Depth"
-              onChange={(e) => {
-                const mp = Number(e.target.value);
-                setMilitaryFactorsLocal(mp, prefs.milQuality, prefs.milSupply);
-              }}
+              onChange={(e) => setDraftManpower(Number(e.target.value))}
+              onPointerUp={() => commitMilitary()}
+              onKeyUp={() => commitMilitary()}
+              onBlur={() => commitMilitary()}
             />
           </div>
 
@@ -305,7 +355,7 @@ export const BudgetPanel = memo(function BudgetPanel({
                 <span>Infrastructure Upkeep</span>
               </span>
               <span className="num">
-                {Math.round(prefs.infraScale * 100)}% · £{fmtMoney(infraWeekly)}/wk
+                {Math.round(draftInfra * 100)}% · £{fmtMoney(infraWeekly)}/wk
               </span>
             </div>
             <div className="muted budget-slider-sub">
@@ -316,22 +366,19 @@ export const BudgetPanel = memo(function BudgetPanel({
               min={0.6}
               max={1.5}
               step={0.05}
-              value={prefs.infraScale}
+              value={draftInfra}
               className="atlas-slider"
               aria-label="Infrastructure Upkeep"
-              onChange={(e) =>
-                setBudgetSlidersLocal(
-                  prefs.adminScale,
-                  prefs.militaryScale,
-                  Number(e.target.value),
-                )
-              }
+              onChange={(e) => setDraftInfra(Number(e.target.value))}
+              onPointerUp={() => commitAdminInfra()}
+              onKeyUp={() => commitAdminInfra()}
+              onBlur={() => commitAdminInfra()}
             />
           </div>
         </div>
       </div>
 
-      {/* Consumption Tax Toggles — 26px Nano Banana GoodIcon + Est. Yield */}
+      {/* Consumption Tax Toggles — 28px Nano Banana GoodIcon + Est. Yield */}
       <div className="card">
         <div className="card-title">
           <span className="econ-card-heading">
@@ -394,7 +441,7 @@ export const BudgetPanel = memo(function BudgetPanel({
               <span>Sovereign Credit</span>
             </span>
             <span className="num muted econ-meta-num">
-              APR {fmtPct(country.interestRate, 2)}
+              {fmtPct(country.interestRate, 2)} Interest/yr
             </span>
           </div>
           <div className="row-between budget-credit-head">
@@ -453,7 +500,7 @@ export const BudgetPanel = memo(function BudgetPanel({
         </div>
       </div>
 
-      {/* Tech Era & Innovation (omitted in Economy folio where Tech Tree has its own F7 folio) */}
+      {/* Tech Era & Innovation */}
       {!compact && (
         <div className="card card-brass">
           <div className="card-title">

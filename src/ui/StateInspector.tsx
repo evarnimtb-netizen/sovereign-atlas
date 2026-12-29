@@ -25,9 +25,9 @@ import {
   openGoodDetail,
   sendCommand,
   setActiveDrawer,
+  setFreePort,
   setLens,
-  setStateDecreeLocal,
-  toggleFreePortLocal,
+  setStateDecree,
   useStoreSlice,
 } from '../store/gameStore.ts';
 import { CountryFlag } from './CountryFlag.tsx';
@@ -60,13 +60,13 @@ const PILLARS: readonly { id: BuildingPillar; label: string; shortLabel: string;
 /** 8 key constitutional pillars shown on the Country sidebar tab. */
 const KEY_LAW_IDS: readonly number[] = [0, 1, 2, 3, 4, 5, 7, 10];
 
-const DECREES: readonly { id: string; label: string; upkeep: number; chip: string }[] = [
-  { id: 'none', label: 'No Decree (£0/wk)', upkeep: 0, chip: '' },
-  { id: 'road_maintenance', label: 'Road Maintenance (+15% Access · £10/wk)', upkeep: 10, chip: '+15% Access · -£10/wk' },
-  { id: 'encourage_industry', label: 'Encourage Workshops (+12% Output · £12/wk)', upkeep: 12, chip: '+12% Output · -£12/wk' },
-  { id: 'social_mobility', label: 'Public Schooling (+25% Literacy · £10/wk)', upkeep: 10, chip: '+25% Literacy · -£10/wk' },
-  { id: 'emergency_relief', label: 'Grain Relief (+1.2 SoL · £15/wk)', upkeep: 15, chip: '+1.2 SoL · -£15/wk' },
-  { id: 'violent_suppression', label: 'Garrison Order (-25% Unrest · £12/wk)', upkeep: 12, chip: '-25% Unrest · -£12/wk' },
+const DECREES: readonly { id: number; label: string; upkeep: number; chip: string }[] = [
+  { id: 0, label: 'No Decree (£0/wk)', upkeep: 0, chip: '' },
+  { id: 1, label: 'Road Maintenance (+15% Access · £10/wk)', upkeep: 10, chip: '+15% Access · -£10/wk' },
+  { id: 2, label: 'Encourage Industry (+12% Output · £12/wk)', upkeep: 12, chip: '+12% Output · -£12/wk' },
+  { id: 3, label: 'Martial Law (-25% Unrest · £12/wk)', upkeep: 12, chip: '-25% Unrest · -£12/wk' },
+  { id: 4, label: 'Promote Literacy (+25% Literacy · £10/wk)', upkeep: 10, chip: '+25% Literacy · -£10/wk' },
+  { id: 5, label: 'Tax Relief (+1.2 Living Std · £15/wk)', upkeep: 15, chip: '+1.2 Living Std · -£15/wk' },
 ];
 
 const BOTTLENECK_LABELS: Readonly<Record<string, string>> = {
@@ -128,12 +128,19 @@ export const StateInspector = memo(function StateInspector() {
       ? s.selectedLocation
       : null,
   );
-  const isFreePort = useStoreSlice((s) =>
+  const prefFreePort = useStoreSlice((s) =>
     data ? !!s.prefs.freePortStates[data.stateId] : false,
   );
-  const activeDecree = useStoreSlice((s) =>
-    data ? s.prefs.stateDecrees[data.stateId] ?? 'none' : 'none',
+  const prefDecree = useStoreSlice((s) =>
+    data ? s.prefs.stateDecrees[data.stateId] : undefined,
   );
+  const isFreePort = data?.freePort ?? prefFreePort;
+  const activeDecreeId: number =
+    typeof data?.decreeId === 'number'
+      ? data.decreeId
+      : typeof prefDecree === 'number'
+        ? prefDecree
+        : 0;
 
   // Wave F primary split: local Province view vs owning Country realm overview
   const [sidebarMode, setSidebarMode] = useState<'province' | 'country'>('province');
@@ -150,9 +157,11 @@ export const StateInspector = memo(function StateInspector() {
 
   if (!data) {
     return (
-      <div className="empty-state">
-        Click any European province on the globe to inspect its local economy, buildings, population, or its ruling country.
-      </div>
+      <EmptyActionState
+        icon="globe"
+        title="Select a Province"
+        hint="Click any European province on the globe to inspect its local economy, buildings, population, or ruling country."
+      />
     );
   }
 
@@ -395,10 +404,10 @@ export const StateInspector = memo(function StateInspector() {
                   type="button"
                   className="badge badge-brass state-rgo-badge"
                   onClick={() => openGoodDetail(selectedLoc.rgoGoodId)}
-                  title="Open local RGO commodity detail ledger"
+                  title="Open local resource commodity ledger"
                 >
                   <GoodIcon goodId={selectedLoc.rgoGoodId} size={26} />
-                  <span>RGO: {GOODS[selectedLoc.rgoGoodId]?.name ?? `Good ${selectedLoc.rgoGoodId}`}</span>
+                  <span>Local Resource: {GOODS[selectedLoc.rgoGoodId]?.name ?? `Good ${selectedLoc.rgoGoodId}`}</span>
                 </button>
               )}
               <span className="badge badge-ochre u-row u-gap-1">
@@ -458,6 +467,16 @@ export const StateInspector = memo(function StateInspector() {
                     'Measures how comfortably local pops afford staple and luxury goods; higher SoL drives population growth and lowers unrest.',
                   rows: [
                     { label: 'Local Unrest', value: fmtPct(data.unrest), tone: data.unrest > 0.25 ? 'neg' : 'pos' },
+                    ...(data.unrestDrivers ?? []).slice(0, 4).map((d) => ({
+                      label: d.label,
+                      value: `${d.delta >= 0 ? '+' : ''}${Math.round(d.delta * 100)}%`,
+                      tone: (d.delta > 0.005 ? 'neg' : 'pos') as 'neg' | 'pos',
+                    })),
+                    ...(data.topExpensiveGoods ?? []).slice(0, 3).map((g) => ({
+                      label: `Costly: ${g.name}`,
+                      value: `+${Math.round(g.premiumPct)}%`,
+                      tone: 'warn' as const,
+                    })),
                   ],
                   termKeys: ['sol'],
                 }}
@@ -467,7 +486,7 @@ export const StateInspector = memo(function StateInspector() {
                     <span className="econ-icon-badge-sm econ-badge-pos">
                       <UiIcon name="sol" size={18} />
                     </span>
-                    <span>SoL</span>
+                    <span>Living Std</span>
                   </div>
                   <div className="stat-box-val">{data.sol.toFixed(1)}</div>
                 </div>
@@ -606,6 +625,11 @@ export const StateInspector = memo(function StateInspector() {
                             tone: prox >= 0.7 ? 'pos' : 'muted',
                             termKey: 'proximity',
                           },
+                          ...(data.controlBreakdown ?? []).slice(0, 5).map((f) => ({
+                            label: f.label,
+                            value: `${f.delta >= 0 ? '+' : ''}${Math.round(f.delta * 100)}%`,
+                            tone: (f.delta >= 0 ? 'pos' : 'neg') as 'pos' | 'neg',
+                          })),
                         ],
                         termKeys: ['market_access', 'tax_waste'],
                       }}
@@ -677,6 +701,56 @@ export const StateInspector = memo(function StateInspector() {
                 </NestedTooltip>
               </div>
 
+              {/* Causal Living Cost & Unrest Drivers (real WASM telemetry) */}
+              {((data.topExpensiveGoods && data.topExpensiveGoods.length > 0) ||
+                (data.unrestDrivers && data.unrestDrivers.length > 0 && data.unrest > 0.12)) && (
+                <div className="state-causal-strip">
+                  {data.topExpensiveGoods && data.topExpensiveGoods.length > 0 && (
+                    <>
+                      <span className="state-causal-head">
+                        <UiIcon name="warn" size={14} tone="warn" />
+                        <span>Costly Local Goods (Lowering Living Standard)</span>
+                      </span>
+                      <div className="state-causal-chips">
+                        {data.topExpensiveGoods.slice(0, 3).map((g) => (
+                          <button
+                            key={g.goodId}
+                            type="button"
+                            className="state-expensive-chip"
+                            onClick={() => openGoodDetail(g.goodId)}
+                            title={`Inspect ${g.name} shortage & build producers`}
+                          >
+                            <GoodIcon goodId={g.goodId} size={20} />
+                            <span>
+                              {g.name} +{Math.round(g.premiumPct)}%
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  {data.unrestDrivers && data.unrestDrivers.length > 0 && data.unrest > 0.12 && (
+                    <>
+                      <span className="state-causal-head">
+                        <UiIcon name="radicals" size={14} tone="neg" />
+                        <span>Unrest Drivers</span>
+                      </span>
+                      <div className="state-causal-chips">
+                        {data.unrestDrivers.slice(0, 3).map((d) => (
+                          <span
+                            key={d.label}
+                            className={`badge num ${d.delta > 0 ? 'badge-terracotta' : 'badge-sage'}`}
+                          >
+                            {d.label} {d.delta >= 0 ? '+' : ''}
+                            {Math.round(d.delta * 100)}%
+                          </span>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
               {/* Live Bottleneck Suggestion CTA */}
               {hasBottleneckCta && data.marketBottleneck && (
                 <div className="row-between state-bottleneck-banner">
@@ -695,15 +769,15 @@ export const StateInspector = memo(function StateInspector() {
                 </div>
               )}
 
-              {/* Local Free Port Toggle, Decree & Construction CTA */}
+              {/* Local Free Port Toggle, Decree & Construction CTA — wired to real WASM commands */}
               <div className="state-action-row">
                 {data.coastal && (
                   <button
                     type="button"
                     className={`btn btn-xs u-row u-gap-1 ${isFreePort ? 'btn-active' : ''}`}
                     disabled={!isOwned}
-                    onClick={() => toggleFreePortLocal(data.stateId)}
-                    title="Toggle zero-duty Free Port Zone to attract entrepôt trade"
+                    onClick={() => setFreePort(data.stateId, !isFreePort)}
+                    title="Charter a zero-duty Free Port Zone in WASM to boost coastal trade and market access"
                   >
                     <UiIcon name={isFreePort ? 'star' : 'trade'} size={15} />
                     <span>Free Port</span>
@@ -715,13 +789,13 @@ export const StateInspector = memo(function StateInspector() {
                   </span>
                   <select
                     className="atlas-select state-decree-select decree-select"
-                    value={activeDecree}
+                    value={activeDecreeId}
                     disabled={!isOwned}
-                    onChange={(e) => setStateDecreeLocal(data.stateId, e.target.value)}
+                    onChange={(e) => setStateDecree(data.stateId, Number(e.target.value))}
                     aria-label="State decree"
                     title={
-                      DECREES.find((d) => d.id === activeDecree)?.chip ||
-                      'Funded from weekly treasury — no mana cost'
+                      DECREES.find((d) => d.id === activeDecreeId)?.chip ||
+                      'Funded from weekly treasury — applies live provincial modifiers'
                     }
                   >
                     {DECREES.map((d) => (
@@ -840,7 +914,7 @@ export const StateInspector = memo(function StateInspector() {
                               >
                                 {b.name}
                               </button>{' '}
-                              <span className="num muted state-bld-lv">Lv.{level}</span>
+                              <span className="num muted state-bld-lv">Level {level}</span>
                             </div>
                             {level > 0 && (
                               <div className="muted state-bld-meta">
@@ -1209,8 +1283,8 @@ export const StateInspector = memo(function StateInspector() {
                   <tr>
                     <th>Profession</th>
                     <th>Pop</th>
-                    <th>SoL</th>
-                    <th>Lit</th>
+                    <th>Living</th>
+                    <th>Literacy</th>
                     <th>Unrest</th>
                   </tr>
                 </thead>
@@ -1428,9 +1502,9 @@ export const StateInspector = memo(function StateInspector() {
                 <span className="econ-icon-badge-sm econ-badge-pos">
                   <UiIcon name="sol" size={17} />
                 </span>
-                <span>SoL &amp; Literacy</span>
+                <span>Living &amp; Literacy</span>
               </div>
-              <div className="country-kpi-val num">{cAvgSol.toFixed(1)} SoL</div>
+              <div className="country-kpi-val num">{cAvgSol.toFixed(1)} Std</div>
               <div className="country-kpi-sub num">{fmtPct(cLiteracy)} Literacy</div>
             </div>
 

@@ -325,7 +325,7 @@ function FloatingCard({
         ref={cardRef}
         className={`nt-portal ${pinned ? 'pinned' : ''}`}
         data-nt-card="true"
-        style={{ top: finalTop, left: finalLeft, zIndex: 60 + depth * 2 }}
+        style={{ top: finalTop, left: finalLeft, zIndex: 85 + depth * 2 }}
         onMouseEnter={onMouseEnter}
         onMouseLeave={onMouseLeave}
         onContextMenu={(e) => {
@@ -625,12 +625,14 @@ export function NestedTooltip({ content, children, className }: NestedTooltipPro
     };
   }, [charging, open, pinned, closeAll, cancelChargingImmediate]);
 
-  // Dismiss pinned tooltip on Escape or outside left-click
+  // Dismiss pinned tooltip on Escape (capture phase so drawers/folios behind it are NOT double-closed) or outside left-click
   useEffect(() => {
     if (!pinned) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
         closeAll();
       }
     };
@@ -644,10 +646,10 @@ export function NestedTooltip({ content, children, className }: NestedTooltipPro
       closeAll();
     };
 
-    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('mousedown', onMouseDown);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('mousedown', onMouseDown);
     };
   }, [pinned, closeAll]);

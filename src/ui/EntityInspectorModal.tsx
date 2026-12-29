@@ -152,7 +152,9 @@ const MonumentDossierModal = memo(function MonumentDossierModal({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         e.stopPropagation();
+        e.stopImmediatePropagation();
         closeMonumentDossier();
       }
     };
@@ -167,9 +169,9 @@ const MonumentDossierModal = memo(function MonumentDossierModal({
   if (b.authorityPct) buffRows.push({ label: 'Government Stability', scope: 'Realm', val: `+${b.authorityPct}%` });
   if (b.tradePct) buffRows.push({ label: 'Trade Capacity', scope: 'Realm', val: `+${b.tradePct}%` });
   if (b.militaryQualityPct) buffRows.push({ label: 'Military & Naval Quality', scope: 'Realm', val: `+${b.militaryQualityPct}%` });
-  if (b.stateGdpPct) buffRows.push({ label: 'Provincial GDP Output', scope: 'Local State', val: `+${b.stateGdpPct}%` });
-  if (b.literacyGain) buffRows.push({ label: 'Annual Literacy Gain', scope: 'Local State', val: `+${(b.literacyGain * 100).toFixed(0)} bp/yr` });
-  if (b.defensePct) buffRows.push({ label: 'Fortification Defense', scope: 'Local State', val: `+${b.defensePct}%` });
+  if (b.stateGdpPct) buffRows.push({ label: 'Provincial GDP Output', scope: 'Province', val: `+${b.stateGdpPct}%` });
+  if (b.literacyGain) buffRows.push({ label: 'Annual Literacy Gain', scope: 'Province', val: `+${(b.literacyGain * 100).toFixed(2)}%/yr` });
+  if (b.defensePct) buffRows.push({ label: 'Fortification Defense', scope: 'Province', val: `+${b.defensePct}%` });
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={closeMonumentDossier}>
@@ -356,7 +358,9 @@ const LeaderDossierModal = memo(function LeaderDossierModal({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         e.stopPropagation();
+        e.stopImmediatePropagation();
         closeLeaderDossier();
       }
     };
@@ -819,7 +823,7 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                       setActiveDrawer('politics');
                     }}
                   >
-                    Open Politics Folio →
+                    Open Politics →
                   </button>
                 </div>
                 <div className="stat-grid">
@@ -1608,7 +1612,7 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                   setActiveDrawer('politics');
                 }}
               >
-                Enact in Politics Folio →
+                Enact in Politics →
               </button>
             </div>
             <div className="col-gap-sm u-gap-1">

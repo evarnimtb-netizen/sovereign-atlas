@@ -579,7 +579,8 @@ pub fn tick_economy_week(state: &mut SimState) {
             let qual_pool_skilled = total_pop * 0.03 * lit * mobility;
             let qual_pool_unskilled = total_pop * 0.14;
             let access_mult = 0.65 + 0.35 * access;
-            let base_mult = dev_mult * access_mult;
+            let decree_prod_mult = if state.state_decree[s] == 2 { 1.12 } else { 1.0 };
+            let base_mult = dev_mult * access_mult * decree_prod_mult;
 
             for b in 0..BUILDING_COUNT {
                 let bi = b_base + b;
@@ -1148,8 +1149,15 @@ pub fn tick_economy_week(state: &mut SimState) {
             }
 
             let tax_rate = state.country_tax_rate[owner].clamp(0.0, 0.70);
+            let relief_law = state.country_laws[SimState::law_idx(owner, 14)] as f32;
+            let inst = state.country_institutions[owner];
+            let tax_relief_decree = if state.state_decree[s] == 5 { 0.80 } else { 0.0 };
             let health_sol_bonus = state.bld_level[b_base + BLD_PRESS_HOSPITAL].max(0.0) * 0.35
-                + law_fx.welfare_cost * 12.0;
+                + law_fx.welfare_cost * 12.0
+                + relief_law * 0.35
+                + inst[1] as f32 * 0.25
+                + inst[3] as f32 * 0.35
+                + tax_relief_decree;
 
             let disp_over_cpi: [f32; 3] = [
                 {
@@ -1794,24 +1802,49 @@ pub fn tick_pops_month(state: &mut SimState) {
             let univ_lvl = state.bld_level[b_base + BLD_UNIVERSITY].max(0.0);
             let dev = state.state_devastation[s].clamp(0.0, 1.0);
             let inflation = state.country_inflation[owner].clamp(-0.05, 0.30);
+            let edu_law = state.country_laws[SimState::law_idx(owner, 12)] as f32;
+            let relief_law = state.country_laws[SimState::law_idx(owner, 14)] as f32;
+            let inst = state.country_institutions[owner];
+            let decree = state.state_decree[s];
 
             let mon_lit = if state.has_any_monument {
                 state.state_monuments[s].literacy_gain
             } else {
                 0.0
             };
-            let lit_target_boost =
-                (law_fx.literacy_mod + 0.03 * univ_lvl + 0.02 * health_lvl + mon_lit).clamp(-0.15, 0.42);
-            let lit_rate = 0.012 + 0.004 * univ_lvl + 0.003 * health_lvl;
-            let unrest_const =
-                0.30 + 0.45 * dev + 0.90 * inflation.max(0.0) - 0.02 * health_lvl - 0.60 * law_fx.welfare_cost;
+            let decree_lit_bonus = if decree == 4 { 0.08 } else { 0.0 };
+            let lit_target_boost = (law_fx.literacy_mod
+                + 0.03 * univ_lvl
+                + 0.02 * health_lvl
+                + 0.04 * edu_law
+                + 0.03 * inst[0] as f32
+                + decree_lit_bonus
+                + mon_lit)
+                .clamp(-0.15, 0.55);
+            let lit_rate = (0.012 + 0.004 * univ_lvl + 0.003 * health_lvl + 0.002 * inst[0] as f32)
+                * if decree == 4 { 1.20 } else { 1.0 };
+            let decree_unrest_mod = match decree {
+                3 => -0.12, // Martial Law
+                5 => -0.08, // Tax Relief
+                _ => 0.0,
+            };
+            let unrest_const = 0.30
+                + 0.45 * dev
+                + 0.90 * inflation.max(0.0)
+                - 0.02 * health_lvl
+                - 0.60 * law_fx.welfare_cost
+                - 0.025 * inst[2] as f32
+                + decree_unrest_mod;
+
+            let health_growth_bonus =
+                health_lvl * 0.00015 + relief_law * 0.00018 + inst[1] as f32 * 0.00014;
 
             let p_base = s * PROFESSION_COUNT;
             for p in 0..PROFESSION_COUNT {
                 let pi = p_base + p;
                 let sol = state.pop_sol[pi];
                 let growth = if sol >= 6.0 {
-                    0.0004 + (sol - 6.0).min(12.0) * 0.00012 + health_lvl * 0.00015 - dev * 0.004
+                    0.0004 + (sol - 6.0).min(12.0) * 0.00012 + health_growth_bonus - dev * 0.004
                 } else {
                     -0.0018 * (6.0 - sol).min(5.0) * 0.2 - dev * 0.005
                 };

@@ -13,7 +13,7 @@ const ROADS_URL = new URL('../../public/maps/europe-roads.json', import.meta.url
 
 const DEG2RAD = Math.PI / 180;
 const EARTH_RADIUS_KM = 6371;
-const IMPASSABLE_ELEV_THRESHOLD = 0.60;
+const IMPASSABLE_ELEV_THRESHOLD = 0.41;
 const COS_35_DEG = Math.cos(35 * DEG2RAD);
 
 interface RoadCorridorJson {
@@ -213,6 +213,43 @@ describe('Civil-Engineering A* Historical Road Network (public/maps/europe-roads
     expect(lakeViolations).toBe(0);
     expect(impassableTraversals).toBe(0);
     expect(maxPeakElev).toBeLessThan(IMPASSABLE_ELEV_THRESHOLD);
+  });
+
+  it('bypasses non-endpoint settlement footprints so highways never slice through intermediate cities', async () => {
+    const { graph, roads } = await fixturesPromise;
+    const hubs = graph.states.map((s) => ({ id: s.id, lon: s.lon, lat: s.lat }));
+    let slicedCities = 0;
+
+    for (const cor of roads.corridors) {
+      const pts = cor.points;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [ax, ay] = pts[i];
+        const [bx, by] = pts[i + 1];
+        const minX = Math.min(ax, bx) - 0.12;
+        const maxX = Math.max(ax, bx) + 0.12;
+        const minY = Math.min(ay, by) - 0.12;
+        const maxY = Math.max(ay, by) + 0.12;
+
+        for (const h of hubs) {
+          if (h.id === cor.from || h.id === cor.to) continue;
+          if (h.lon < minX || h.lon > maxX || h.lat < minY || h.lat > maxY) continue;
+          // Closest point on segment [a,b] to non-endpoint hub h
+          const cosLat = Math.max(0.25, Math.cos(h.lat * DEG2RAD));
+          const dx = (bx - ax) * cosLat;
+          const dy = by - ay;
+          const l2 = dx * dx + dy * dy;
+          const t = l2 > 1e-12 ? Math.max(0, Math.min(1, (((h.lon - ax) * cosLat) * dx + (h.lat - ay) * dy) / l2)) : 0;
+          const cx = ax + (bx - ax) * t;
+          const cy = ay + (by - ay) * t;
+          if (haversineKm(cx, cy, h.lon, h.lat) < 6.5) {
+            slicedCities++;
+            break;
+          }
+        }
+      }
+    }
+
+    expect(slicedCities).toBe(0);
   });
 
   it('enforces zero shallow (<35 deg) river grazes, zero double-dips, and near-perpendicular bridges', async () => {

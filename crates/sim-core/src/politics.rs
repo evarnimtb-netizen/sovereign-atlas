@@ -85,6 +85,62 @@ pub const ACTIVIST_TEMPLATES: [ActivistTemplate; ACTIVIST_COUNT] = [
     },
 ];
 
+/// Returns an era-authentic display name for organic Political Activist movement `m`.
+/// Before 1789 (Era < 2), anachronistic industrial/constitutional labels map to authentic Estates/Guild petitions.
+#[inline]
+pub fn activist_display_name(m: usize, year: u16, tech_era: u8) -> &'static str {
+    let idx = m % ACTIVIST_COUNT;
+    if year < 1789 && tech_era < 2 {
+        match idx {
+            0 => "Estates Charter Petition",
+            3 => "Urban Artisan Charter League",
+            _ => ACTIVIST_TEMPLATES[idx].name,
+        }
+    } else {
+        ACTIVIST_TEMPLATES[idx].name
+    }
+}
+
+/// Syncs `varn.countries[country_id].parties[].in_gov` with the active IG ruling coalition bitmask
+/// so Varn cabinet indicators and the 8 Interest Groups NEVER contradict each other.
+pub fn sync_varn_gov_from_igs(state: &mut SimState, country_id: usize) {
+    if country_id >= state.n_countries {
+        return;
+    }
+    let coalition_mask = current_coalition_mask(state, country_id);
+    let voting_law = state.country_laws[SimState::law_idx(country_id, 1)];
+    if allows_parties(voting_law) {
+        let memberships = compute_party_ig_memberships(state, country_id);
+        if let Some(vc) = state.varn.countries.get_mut(country_id) {
+            let mut any_in = false;
+            for &(pid, _, member_mask) in &memberships {
+                if let Some(pa) = vc.parties.get_mut(pid) {
+                    if pa.alive {
+                        pa.in_gov = (member_mask & coalition_mask) != 0;
+                        if pa.in_gov {
+                            any_in = true;
+                        }
+                    }
+                }
+            }
+            if !any_in {
+                if let Some(pa) = vc.parties.iter_mut().find(|p| p.alive) {
+                    pa.in_gov = true;
+                }
+            }
+        }
+    } else if let Some(vc) = state.varn.countries.get_mut(country_id) {
+        // Under Autocracy / Sortition, align Varn court factions' `in_gov` with their dominant IG.
+        for (pi, pa) in vc.parties.iter_mut().enumerate() {
+            if !pa.alive {
+                continue;
+            }
+            let (dom_ig, _) = infer_party_ig_and_pidg(&pa.prog, pi);
+            pa.in_gov = (coalition_mask & (1u8 << dom_ig)) != 0;
+        }
+    }
+}
+
 /// Returns the active target law option for movement `m` in `country_id`
 /// (steps up to `alt_law_option` if `primary_law_option` is already enacted).
 #[inline]
@@ -801,6 +857,7 @@ pub fn set_government_coalition(state: &mut SimState, country_id: usize, coaliti
     for ig in 0..IG_COUNT {
         state.ig_in_gov[ig_base + ig] = if (coalition_mask & (1u8 << ig)) != 0 { 1 } else { 0 };
     }
+    sync_varn_gov_from_igs(state, country_id);
     let (new_leg, _) = compute_legitimacy_breakdown(state, country_id);
     state.country_legitimacy[country_id] = new_leg;
     true
@@ -995,6 +1052,88 @@ pub fn enactment_odds(
     };
     let raw = 0.30 + leg * 0.25 + support * 0.60 - oppose * 0.50 + varn_mod + activist_mod + veto_pen;
     (support, oppose, raw.clamp(0.06, 0.92))
+}
+
+/// On-demand transparent causal breakdown of law enactment chance for `PoliticsView.enactmentBreakdown`.
+pub fn enactment_breakdown(
+    state: &SimState,
+    country_id: usize,
+    category: usize,
+    target_law: u8,
+) -> Vec<(&'static str, f32)> {
+    if country_id >= state.n_countries || category >= LAW_CATEGORY_COUNT {
+        return Vec::new();
+    }
+    let cur_law = state.country_laws[SimState::law_idx(country_id, category)];
+    let mut support = 0.0f32;
+    let mut oppose = 0.0f32;
+    for ig in 0..IG_COUNT {
+        let idx = SimState::ig_idx(country_id, ig);
+        if state.ig_marginalized[idx] != 0 {
+            continue;
+        }
+        let clout = state.ig_clout[idx];
+        let in_gov = state.ig_in_gov[idx] != 0;
+        let idg = state.ig_ideology[idx] as usize;
+        let pidg = ig_leader_personal_ideology(state, country_id, ig);
+        let delta = effective_ig_law_stance(idg, pidg, category, target_law)
+            - effective_ig_law_stance(idg, pidg, category, cur_law);
+        let weight = if in_gov { 1.35 } else { 0.85 };
+        if delta > 0.15 {
+            support += clout * weight * delta.min(1.5);
+        } else if delta < -0.15 {
+            oppose += clout * weight * (-delta).min(1.5);
+        }
+    }
+    let leg = state.country_legitimacy[country_id].clamp(0.0, 1.0);
+    let mut varn_mod = 0.0f32;
+    if let Some(vc) = state.varn.countries.get(country_id) {
+        let axis = LAW_TO_VARN_AXIS[category];
+        let max_opt = (LAW_OPTION_COUNTS[category].saturating_sub(1)).max(1) as f32;
+        let cur_norm = (cur_law as f32 / max_opt) * 2.0 - 1.0;
+        let tgt_norm = (target_law as f32 / max_opt) * 2.0 - 1.0;
+        let dir = (tgt_norm - cur_norm).signum();
+        if dir != 0.0 {
+            let press = vc.axis_pressure();
+            let lean = press.cabinet[axis] * 0.65 + press.public[axis] * 0.35;
+            varn_mod = (lean * dir * 0.18).clamp(-0.18, 0.22);
+        }
+    }
+    let mut activist_mod = 0.0f32;
+    let act_base = country_id * ACTIVIST_COUNT;
+    if act_base + ACTIVIST_COUNT <= state.activist_support.len() {
+        for m in 0..ACTIVIST_COUNT {
+            let tpl = &ACTIVIST_TEMPLATES[m];
+            if tpl.target_law_category as usize == category
+                && activist_target_option(state, country_id, m) == target_law
+            {
+                let sup = state.activist_support[act_base + m].clamp(0.0, 1.0);
+                let st = state.activist_stance[act_base + m];
+                let mult = if st > 0 { 0.35 } else if st < 0 { 0.12 } else { 0.25 };
+                activist_mod += sup * mult;
+            }
+        }
+    }
+    let mut rows = vec![
+        ("Base Procedure", 0.30),
+        ("Government Legitimacy", leg * 0.25),
+    ];
+    if support > 0.005 {
+        rows.push(("Supporting Interest Groups", support * 0.60));
+    }
+    if oppose > 0.005 {
+        rows.push(("Opposing Interest Groups", -(oppose * 0.50)));
+    }
+    if varn_mod.abs() > 0.005 {
+        rows.push(("Court & Public Opinion", varn_mod));
+    }
+    if activist_mod > 0.005 {
+        rows.push(("Activist Movements", activist_mod));
+    }
+    if state.country_laws[SimState::law_idx(country_id, 0)] == 5 {
+        rows.push(("Liberum Veto Friction", -0.14));
+    }
+    rows
 }
 
 /// Derives universal `RegimeMode` from Governance (cat 0) & Voting (cat 1) laws.
@@ -1198,12 +1337,30 @@ pub fn tick_politics_week(state: &mut SimState) {
             let tax_law = state.country_laws[SimState::law_idx(c, 4)];
             let land_law = state.country_laws[SimState::law_idx(c, 7)];
             let bank_law = state.country_laws[SimState::law_idx(c, 15)];
+            let edu_law = state.country_laws[SimState::law_idx(c, 12)] as f32;
+            let inst = state.country_institutions[c];
+            let decree = state.state_decree[s];
+            let decree_unrest_delta = match decree {
+                3 => -0.025, // Martial Law (-25% unrest pressure)
+                5 => -0.015, // Tax Relief (-15% unrest pressure)
+                _ => 0.0,
+            };
+            let inst_police_unrest = -(inst[2] as f32) * 0.012;
             let esoteric_unrest = (if gov_law == 6 { -0.018 } else { 0.0 }) // Serene Doge & Council of Ten
                 + (if tax_law == 5 { 0.015 } else { 0.0 })                 // Tax Farming (Ferme Generale)
                 + (if land_law == 4 { -0.016 } else { 0.0 })               // Mir Peasant Communes
                 + (if bank_law == 5 { 0.012 } else { 0.0 });               // Land-Backed Assignats
-            let base_drift_const = tax_pain + dev * 0.04 - eff.welfare_cost * 0.15 + esoteric_unrest;
-            let lit_bld_bonus = (uni_lvl * 0.04 + press_lvl * 0.03).min(0.28) + eff.literacy_mod * 0.9;
+            let base_drift_const = tax_pain + dev * 0.04 - eff.welfare_cost * 0.15
+                + esoteric_unrest
+                + decree_unrest_delta
+                + inst_police_unrest;
+            let decree_lit_bonus = if decree == 4 { 0.10 } else { 0.0 };
+            let lit_rate_mult = if decree == 4 { 1.20 } else { 1.0 };
+            let lit_bld_bonus = (uni_lvl * 0.04 + press_lvl * 0.03).min(0.28)
+                + eff.literacy_mod * 0.9
+                + edu_law * 0.035
+                + inst[0] as f32 * 0.03
+                + decree_lit_bonus;
 
             let mut st_unrest_num = 0.0f32;
             let mut st_pop_sum = 0.0f32;
@@ -1223,7 +1380,7 @@ pub fn tick_politics_week(state: &mut SimState) {
                 let drift = (base_drift_const + sol_pain) * 0.15;
                 let u = (state.pop_unrest[pidx] + drift).clamp(0.01, 0.98);
                 let lit_target = (pdef.literacy_drift * 0.65 + lit_bld_bonus).clamp(0.05, 0.99);
-                state.pop_literacy[pidx] += (lit_target - state.pop_literacy[pidx]) * 0.002;
+                state.pop_literacy[pidx] += (lit_target - state.pop_literacy[pidx]) * (0.002 * lit_rate_mult);
                 state.pop_unrest[pidx] = u;
 
                 st_unrest_num += u * cnt;
@@ -1409,7 +1566,11 @@ pub fn tick_politics_week(state: &mut SimState) {
                     } else {
                         0.0
                     };
-                    let target_rad = (0.04 + unmet * 0.08 + tax_strain * 0.45 + stance_rad)
+                    // Press & Speech law (cat 10): State Censorship pushes movements underground (+rad); Free Speech provides peaceful civic outlet (-rad).
+                    let press_law = laws_slice[10].min(3) as usize;
+                    let press_rad = [0.04f32, 0.01, -0.02, -0.05][press_law];
+                    let police_rad = -(state.country_institutions[c][2] as f32) * 0.015;
+                    let target_rad = (0.04 + unmet * 0.08 + tax_strain * 0.45 + stance_rad + press_rad + police_rad)
                         .clamp(0.02, 0.92);
                     let next_rad = state.activist_radicalism[aidx]
                         + (target_rad - state.activist_radicalism[aidx]) * 0.12;

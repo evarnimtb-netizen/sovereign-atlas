@@ -144,7 +144,7 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
         <div className="modal-header">
           <div className="row-between">
             <div>
-              <div className="modal-kicker">Commodity Ledger · MAPI &amp; Market Balance</div>
+              <div className="modal-kicker">Commodity Ledger · Market Prices &amp; Balance</div>
               <h2 className="modal-title goods-modal-title">
                 <GoodIcon goodId={activeGoodId} size={44} />
                 <span>{def.name}</span>

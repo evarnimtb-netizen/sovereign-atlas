@@ -211,6 +211,12 @@ const CRISIS_NAME: [&str; K] = [
     "Bank Committee",
 ];
 const CLASS_ADJ: [&str; N_CLASS] = ["Peasants'", "Workers'", "Merchants'", "Scholars'", "Landowners'"];
+const CLASS_ADJ_EARLY: [&str; N_CLASS] = ["Peasantry", "Artisans'", "Burghers'", "Jurists'", "Nobles'"];
+const COURT_NOUNS_VARIED: [[&str; 6]; 3] = [
+    ["Court Circle", "Privy Faction", "Noble League", "Chancery Bloc", "Royal Council", "Estate Order"],
+    ["Boyar Retinue", "Tsar's Circle", "Duma Faction", "Prikaz Bloc", "Service Order", "Boyar League"],
+    ["Divan Circle", "Imperial Entourage", "Vizier's Faction", "Palace Bloc", "Ayan League", "Porte Council"],
+];
 const QUAL: [&str; 10] = [
     "", "Old", "Continuing", "Regular", "True", "Revolutionary", "Independent", "Free", "Reformed", "United",
 ];
@@ -541,8 +547,27 @@ impl OrgName {
         ((self.banner as u32) << 16) | ((self.noun as u32) << 8) | self.class_adj as u32
     }
     pub fn render(&self, reg: Register, ws: u64) -> String {
+        self.render_for_year(reg, ws, 1836)
+    }
+
+    pub fn render_for_year(&self, reg: Register, ws: u64, year: u16) -> String {
         let (ax, pole) = ((self.banner / 2) as usize, (self.banner % 2) as usize);
-        let (banner, press, slur) = AX[ax % K][pole];
+        let (raw_banner, press, slur) = AX[ax % K][pole];
+        let early = year < 1789;
+        let banner = if early {
+            match raw_banner {
+                "Labour" => "Guildsmen",
+                "Democratic" => "Estates'",
+                "Secular" => "Gallican",
+                "Constitutional" => "Parlementaire",
+                "Relief" => "Alms-House",
+                "Enterprise" => "Mercantile",
+                "Liberal" => "Pamphlet",
+                other => other,
+            }
+        } else {
+            raw_banner
+        };
         let c = self.culture.idx();
         let qual = QUAL[(self.qual as usize).min(QUAL.len() - 1)];
         match reg {
@@ -563,8 +588,14 @@ impl OrgName {
                 }
             }
             Register::SelfName => {
-                let noun = NOUNS[c][self.regime as usize][(self.noun as usize).min(2)];
-                let mut s = String::with_capacity(40);
+                let noun = if self.regime == RegimeMode::Court {
+                    let slot = (self.noun as usize + self.class_adj as usize * 2 + self.banner as usize) % 6;
+                    COURT_NOUNS_VARIED[c][slot]
+                } else {
+                    NOUNS[c][self.regime as usize][(self.noun as usize).min(2)]
+                };
+                let class_table = if early { &CLASS_ADJ_EARLY } else { &CLASS_ADJ };
+                let mut s = String::with_capacity(48);
                 if self.qual != 0 {
                     s.push_str(qual);
                     s.push(' ');
@@ -572,7 +603,7 @@ impl OrgName {
                 s.push_str(banner);
                 if self.class_adj != 0 && !banner.ends_with('\'') {
                     s.push(' ');
-                    s.push_str(CLASS_ADJ[(self.class_adj as usize - 1) % N_CLASS]);
+                    s.push_str(class_table[(self.class_adj as usize - 1) % N_CLASS]);
                 }
                 s.push(' ');
                 s.push_str(noun);

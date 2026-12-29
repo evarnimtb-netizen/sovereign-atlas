@@ -4,7 +4,7 @@ import { BudgetPanel } from './BudgetPanel.tsx';
 import { MacroBuilder } from './MacroBuilder.tsx';
 import { AtlasButton } from './AtlasButton.tsx';
 import { UiIcon, type UiIconName } from './icons/index.tsx';
-import { ThresholdBar } from './primitives/index.ts';
+import { EmptyActionState, ThresholdBar } from './primitives/index.ts';
 import { NestedTooltip } from './NestedTooltip.tsx';
 import {
   fmtCompact,
@@ -30,7 +30,13 @@ export const EconomyPanel = memo(function EconomyPanel() {
   const [confirmBankrupt, setConfirmBankrupt] = useState(false);
 
   if (!country) {
-    return <div className="empty-state">Waiting for treasury data…</div>;
+    return (
+      <EmptyActionState
+        icon="treasury"
+        title="Loading National Treasury"
+        hint="Waiting for live weekly tax, tariff, and budget ledger figures."
+      />
+    );
   }
 
   const tb = country.taxBreakdown;
@@ -206,7 +212,7 @@ export const EconomyPanel = memo(function EconomyPanel() {
               <span>Debt &amp; Bankruptcy</span>
             </span>
             <span className="num muted econ-meta-num">
-              {fmtPct(country.interestRate, 1)} APR
+              {fmtPct(country.interestRate, 1)} Interest/yr
             </span>
           </div>
           <div className="row-between econ-debt-head">

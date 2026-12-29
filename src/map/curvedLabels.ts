@@ -26,7 +26,7 @@ export interface CurvedRealmLabel {
   widthRad: number;
 }
 
-interface CollisionDisc {
+export interface CollisionDisc {
   x: number;
   y: number;
   r: number;
@@ -450,6 +450,7 @@ export function drawCurvedRealmLabels(
   viewportH: number,
   baseAlpha: number,
   projectPoint?: (lon: number, lat: number) => [number, number] | null,
+  obstacles?: readonly CollisionDisc[],
 ): void {
   if (baseAlpha <= 0.04 || labels.length === 0) return;
 
@@ -457,7 +458,7 @@ export function drawCurvedRealmLabels(
   const safeBottom = Math.max(safeTop + 40, viewportH - 84);
   const SAMPLES = 12;
   const cumLen = new Float32Array(SAMPLES + 1);
-  const placedDiscs: CollisionDisc[] = [];
+  const placedDiscs: CollisionDisc[] = obstacles ? obstacles.slice() : [];
 
   ctx.save();
   ctx.textAlign = 'center';
@@ -466,7 +467,7 @@ export function drawCurvedRealmLabels(
 
   for (let i = 0; i < labels.length; i++) {
     const lbl = labels[i];
-    if (lbl.stateCount <= 1 && zoomRatio < 2.8) continue;
+    if (lbl.stateCount <= 1 && zoomRatio < 2.1) continue;
 
     const dot =
       lbl.centerVec[0] * camVec[0] +
@@ -510,12 +511,13 @@ export function drawCurvedRealmLabels(
     if (baseArcLen < 26) continue;
 
     // Cap base font size by BOTH spine length and territory lateral thickness (`widthRad`)
+    // Bold readable Paradox macro serif sizing (11..38px) so France/Prussia/Ottomans read unmistakably at campaign start!
     const charCount = Math.max(3, lbl.text.length);
     const aspectRatio = lbl.spanRad > 1e-4 ? lbl.widthRad / lbl.spanRad : 0.45;
-    const widthCapPx = clamp(baseArcLen * aspectRatio * 0.92, 10.5, 29);
-    const rawFontSize = clamp(Math.min(baseArcLen / (charCount * 0.88), widthCapPx), 9.5, 28);
-    const startFontSize = lbl.stateCount <= 2 ? Math.min(rawFontSize, 13.5) : rawFontSize;
-    if (startFontSize < 9.5) continue;
+    const widthCapPx = clamp(baseArcLen * aspectRatio * 1.02, 11.5, 38);
+    const rawFontSize = clamp(Math.min(baseArcLen / (charCount * 0.82), widthCapPx), 11.0, 38);
+    const startFontSize = lbl.stateCount <= 2 ? Math.min(rawFontSize, 15.5) : rawFontSize;
+    if (startFontSize < 10.0) continue;
 
     // Unit perpendicular vector to the screen-space chord (for curving & nudging around neighbors)
     const chordDx = baseCx - baseAx;
@@ -625,8 +627,8 @@ export function drawCurvedRealmLabels(
     }
     buildArcTable(finalAx, finalAy, finalBx, finalBy, finalCx, finalCy, SAMPLES, cumLen);
 
-    const sizeFade = clamp((chosen.arcLen - 26) / 48, 0.28, 1.0);
-    const alpha = baseAlpha * sizeFade * (lbl.stateCount <= 1 ? 0.80 : 0.94);
+    const sizeFade = clamp((chosen.arcLen - 26) / 44, 0.42, 1.0);
+    const alpha = baseAlpha * sizeFade * (lbl.stateCount <= 1 ? 0.88 : 0.98);
 
     ctx.font = `700 ${chosen.fontSize.toFixed(1)}px "Crimson Pro", "Palatino Linotype", "Georgia", serif`;
     ctx.globalAlpha = alpha;
@@ -645,11 +647,16 @@ export function drawCurvedRealmLabels(
       ctx.translate(gx, gy);
       ctx.rotate(angle);
 
-      ctx.strokeStyle = 'rgba(18, 12, 7, 0.80)';
-      ctx.lineWidth = Math.max(2.6, chosen.fontSize * 0.21);
-      ctx.strokeText(ch, 0, 0.8);
+      ctx.shadowColor = 'rgba(8, 5, 3, 0.72)';
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 1.4;
 
-      ctx.fillStyle = '#f6eedc';
+      ctx.strokeStyle = 'rgba(14, 9, 5, 0.92)';
+      ctx.lineWidth = Math.max(3.2, chosen.fontSize * 0.24);
+      ctx.strokeText(ch, 0, 0.6);
+
+      ctx.fillStyle = '#fbf4e4';
       ctx.fillText(ch, 0, 0);
 
       ctx.restore();

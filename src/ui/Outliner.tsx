@@ -99,7 +99,7 @@ const OutlinerBody = memo(function OutlinerBody() {
           <div className="section-label">
             <span className="outliner-sec-title">
               <span className="outliner-sec-icon">
-                <UiIcon name="construction" size={20} />
+                <UiIcon name="construction" size={14} />
               </span>
               <span>Construction</span>
             </span>
@@ -126,7 +126,7 @@ const OutlinerBody = memo(function OutlinerBody() {
                     <div className="outliner-queue-top">
                       <span className="outliner-row-lead">
                         <span className="outliner-icon-frame">
-                          <BuildingIcon buildingId={item.buildingId} size={32} />
+                          <BuildingIcon buildingId={item.buildingId} size={24} />
                         </span>
                         <span className="outliner-truncate">
                           {stateLabel} · {bName}
@@ -175,7 +175,7 @@ const OutlinerBody = memo(function OutlinerBody() {
           <div className="section-label">
             <span className="outliner-sec-title">
               <span className="outliner-sec-icon">
-                <UiIcon name="envoys" size={20} />
+                <UiIcon name="envoys" size={14} />
               </span>
               <span>Envoys</span>
             </span>
@@ -219,7 +219,7 @@ const OutlinerBody = memo(function OutlinerBody() {
           <div className="section-label">
             <span className="outliner-sec-title">
               <span className="outliner-sec-icon">
-                <UiIcon name="decree" size={20} />
+                <UiIcon name="decree" size={14} />
               </span>
               <span>Law Enactment</span>
             </span>
@@ -264,7 +264,7 @@ const OutlinerBody = memo(function OutlinerBody() {
           <div className="section-label">
             <span className="outliner-sec-title">
               <span className="outliner-sec-icon">
-                <UiIcon name="trade" size={20} />
+                <UiIcon name="trade" size={14} />
               </span>
               <span>Market Shortages</span>
             </span>
@@ -283,7 +283,7 @@ const OutlinerBody = memo(function OutlinerBody() {
                     title={`Inspect ${goodName} market dossier`}
                   >
                     <span className="outliner-row-lead">
-                      <GoodIcon goodId={g.goodId} size={28} />
+                      <GoodIcon goodId={g.goodId} size={22} />
                       <span className="outliner-truncate">{goodName}</span>
                     </span>
                     <span className={`num ${pct > 30 ? 'neg' : 'warn-txt'}`}>+{pct}%</span>
@@ -316,7 +316,7 @@ const OutlinerBody = memo(function OutlinerBody() {
             <div className="section-label">
               <span className="outliner-sec-title">
                 <span className="outliner-sec-icon">
-                  <UiIcon name="info" size={20} />
+                  <UiIcon name="info" size={14} />
                 </span>
                 <span>Journal</span>
               </span>
@@ -331,7 +331,7 @@ const OutlinerBody = memo(function OutlinerBody() {
                   className="outliner-row"
                   onClick={() => setActiveDrawer('journal', true)}
                 >
-                  <span className="outliner-truncate">{entry.title}</span>
+                  <span className="outliner-wrap-title">{entry.title}</span>
                   <span className="num outliner-brass-cta">{Math.round(entry.progress)}%</span>
                 </button>
               ))}
@@ -344,7 +344,7 @@ const OutlinerBody = memo(function OutlinerBody() {
             <div className="section-label">
               <span className="outliner-sec-title">
                 <span className="outliner-sec-icon">
-                  <UiIcon name="warn" size={20} />
+                  <UiIcon name="warn" size={14} />
                 </span>
                 <span>Diplomatic Plays</span>
               </span>
@@ -377,7 +377,7 @@ const OutlinerBody = memo(function OutlinerBody() {
           <div className="section-label">
             <span className="outliner-sec-title">
               <span className="outliner-sec-icon">
-                <UiIcon name="war" size={20} />
+                <UiIcon name="war" size={14} />
               </span>
               <span>War Theaters</span>
             </span>

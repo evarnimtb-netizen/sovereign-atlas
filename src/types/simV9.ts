@@ -162,6 +162,8 @@ export interface VarnView {
   tier: VarnTierName;
   regimeMode: VarnRegimeModeName;
   regimeLabel: string;
+  allowsParties?: boolean;
+  courtLabel?: string;
   regimeNouns: {
     chamber: string;
     bloc: string;

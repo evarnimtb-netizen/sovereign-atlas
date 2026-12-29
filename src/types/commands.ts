@@ -46,6 +46,10 @@ export const enum CommandOpcode {
   SetIgStance = 45,
   SetPartyStance = 46,
   SetActivistStance = 47,
+  SetStateDecree = 48,
+  SetFreePort = 49,
+  SetInstitutionLevel = 50,
+  SetTheaterMeta = 51,
 }
 
 export const enum DiplomaticKind {
@@ -109,7 +113,11 @@ export type SimCommand =
   | { op: CommandOpcode.SetGovernmentCoalition; countryId: number; coalitionMask: number }
   | { op: CommandOpcode.SetIgStance; countryId: number; igId: number; stance: -1 | 0 | 1 }
   | { op: CommandOpcode.SetPartyStance; countryId: number; partyId: number; stance: -1 | 0 | 1 }
-  | { op: CommandOpcode.SetActivistStance; countryId: number; movementId: number; stance: -1 | 0 | 1 };
+  | { op: CommandOpcode.SetActivistStance; countryId: number; movementId: number; stance: -1 | 0 | 1 }
+  | { op: CommandOpcode.SetStateDecree; countryId: number; stateId: number; decreeId: number }
+  | { op: CommandOpcode.SetFreePort; countryId: number; stateId: number; enabled: boolean }
+  | { op: CommandOpcode.SetInstitutionLevel; countryId: number; instId: number; level: number }
+  | { op: CommandOpcode.SetTheaterMeta; theaterId: number; priority: number; generalIdx: number };
 
 /** Binary command buffer layout: 16 bytes per command (Int32 + Int32 + Int32 + Float32). */
 export const CMD_STRIDE_BYTES = 16 as const;

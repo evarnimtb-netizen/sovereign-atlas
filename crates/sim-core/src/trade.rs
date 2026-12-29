@@ -85,19 +85,28 @@ fn commerce_metrics(state: &SimState, country_id: usize) -> (f32, f32, f32) {
         let bank = state.bld_level[SimState::bld_idx(s, BLD_BANK_EXCHANGE)].max(0.0);
         let road = state.bld_level[SimState::bld_idx(s, BLD_ROAD_DEPOT)].max(0.0);
         let wh = state.bld_level[SimState::bld_idx(s, BLD_WAREHOUSE)].max(0.0);
+        let is_fp = state.state_free_port[s] != 0 && state.state_coastal[s] != 0;
 
-        convoy += port * 36.0 + trade_co * 24.0 + road * 6.0;
-        bourse += bank * 1.2 + trade_co * 1.5;
+        convoy += port * (if is_fp { 45.0 } else { 36.0 })
+            + (if is_fp { 14.0 } else { 0.0 })
+            + trade_co * 24.0
+            + road * 6.0;
+        bourse += bank * 1.2 + trade_co * 1.5 + if is_fp { 1.6 } else { 0.0 };
         warehouse += wh * 1.0 + trade_co * 0.6;
     }
 
+    let overseas_law = state.country_laws[country_id * LAW_CATEGORY_COUNT + 13].min(3) as usize;
+    let overseas_convoy_mult = [1.0f32, 1.12, 1.22, 1.35][overseas_law];
+    let admin_inst_mult = 1.0 + state.country_institutions[country_id][4] as f32 * 0.06;
     let mon_trade = if state.has_any_monument {
         state.country_monument_trade_pct[country_id]
     } else {
         0.0
     };
-    let convoy = (convoy * (1.0 + mon_trade)).max(20.0);
-    let friction_mult = (1.0 / (1.0 + 0.08 * bourse + 0.5 * mon_trade)).clamp(0.25, 1.0);
+    let convoy = (convoy * overseas_convoy_mult * admin_inst_mult * (1.0 + mon_trade)).max(20.0);
+    let friction_mult =
+        (1.0 / (1.0 + 0.08 * bourse + 0.04 * overseas_law as f32 + 0.5 * mon_trade))
+            .clamp(0.25, 1.0);
     (convoy, friction_mult, warehouse)
 }
 
@@ -294,19 +303,30 @@ pub fn tick_trade_week(state: &mut SimState) {
             let bank = state.bld_level[SimState::bld_idx(s, BLD_BANK_EXCHANGE)].max(0.0);
             let road = state.bld_level[SimState::bld_idx(s, BLD_ROAD_DEPOT)].max(0.0);
             let wh = state.bld_level[SimState::bld_idx(s, BLD_WAREHOUSE)].max(0.0);
+            let is_fp = state.state_free_port[s] != 0 && state.state_coastal[s] != 0;
 
-            sc.convoy_cap[c] += port * 36.0 + trade_co * 24.0 + road * 6.0;
-            sc.fric_mult[c] += bank * 1.2 + trade_co * 1.5; // bourse score
+            sc.convoy_cap[c] += port * (if is_fp { 45.0 } else { 36.0 })
+                + (if is_fp { 14.0 } else { 0.0 })
+                + trade_co * 24.0
+                + road * 6.0;
+            sc.fric_mult[c] += bank * 1.2 + trade_co * 1.5 + if is_fp { 1.6 } else { 0.0 };
             sc.warehouse[c] += wh * 1.0 + trade_co * 0.6;
         }
         for c in 0..nc {
+            let overseas_law = state.country_laws[c * LAW_CATEGORY_COUNT + 13].min(3) as usize;
+            let overseas_convoy_mult = [1.0f32, 1.12, 1.22, 1.35][overseas_law];
+            let admin_inst_mult = 1.0 + state.country_institutions[c][4] as f32 * 0.06;
             let mon_trade = if state.has_any_monument {
                 state.country_monument_trade_pct[c]
             } else {
                 0.0
             };
-            sc.convoy_cap[c] = (sc.convoy_cap[c] * (1.0 + mon_trade)).max(20.0);
-            sc.fric_mult[c] = (1.0 / (1.0 + 0.08 * sc.fric_mult[c] + 0.5 * mon_trade)).clamp(0.25, 1.0);
+            sc.convoy_cap[c] =
+                (sc.convoy_cap[c] * overseas_convoy_mult * admin_inst_mult * (1.0 + mon_trade))
+                    .max(20.0);
+            sc.fric_mult[c] = (1.0
+                / (1.0 + 0.08 * sc.fric_mult[c] + 0.04 * overseas_law as f32 + 0.5 * mon_trade))
+                .clamp(0.25, 1.0);
         }
 
         // Precompute war/embargo/trade-pact/CU lookup tables.

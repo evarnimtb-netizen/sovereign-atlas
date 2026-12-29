@@ -737,6 +737,124 @@ pub fn tick_diplomatic_plays_week(state: &mut SimState) {
     }
 }
 
+/// Army & Conscription Law (`laws[9]`) combat modifiers: `(manpower_mult, quality_mult)`.
+#[inline]
+pub fn army_law_modifiers(army_law: u8) -> (f32, f32) {
+    match army_law {
+        0 => (0.90, 0.85), // Noble Levies
+        1 => (0.95, 1.18), // Professional Army
+        2 => (1.12, 0.92), // National Militia
+        _ => (1.35, 0.95), // Mass Conscription
+    }
+}
+
+/// Canonical unified standing army size `(total_troops, total_regiments)` for `country_id`.
+/// Used identically by Country Profile, War Room, and Theater readouts so numbers NEVER contradict.
+pub fn country_army_troops(state: &SimState, country_id: usize) -> (u32, u32) {
+    if country_id >= state.n_countries {
+        return (500, 1);
+    }
+    let cid = country_id as i32;
+    let mut barracks_troops = 0.0f32;
+    let mut soldier_pops = 0.0f32;
+    for sid in 0..state.n_states {
+        if state.state_owner[sid] != cid {
+            continue;
+        }
+        let bi = SimState::bld_idx(sid, BLD_BARRACKS);
+        let lvl = state.bld_level[bi].max(0.0);
+        if lvl > 0.01 {
+            let occ = state.bld_occupancy[bi].clamp(0.25, 1.0);
+            barracks_troops += lvl * occ * 1000.0;
+        }
+        soldier_pops += state.pop_count[SimState::pop_idx(sid, 6)].max(0.0);
+    }
+    let mp_scale = state.country_mil_manpower[country_id].clamp(0.4, 2.0);
+    let (army_mp_mult, _) = army_law_modifiers(state.country_laws[SimState::law_idx(country_id, 9)]);
+    let mil_power = if state.country_military_power[country_id].is_finite() {
+        state.country_military_power[country_id].max(0.0)
+    } else {
+        0.0
+    };
+    let raw_troops = (barracks_troops + soldier_pops * 0.35) * mp_scale * army_mp_mult;
+    let floor_troops = mil_power * 220.0;
+    let army_troops = raw_troops.max(floor_troops).max(500.0).round() as u32;
+    let regiments = ((army_troops + 999) / 1000).max(1);
+    (army_troops, regiments)
+}
+
+/// Computes commander skill multiplier (`0.88..=1.18`) for theater `general_idx` (`0` = Marshal, `1..=4` = cabinet slots).
+fn theater_general_mult(state: &SimState, country_id: usize, general_idx: u8) -> f32 {
+    if country_id >= state.n_countries {
+        return 1.0;
+    }
+    let role = match general_idx % 5 {
+        0 => 3, // Marshal
+        1 => 0, // Ruler
+        2 => 4, // Admiral
+        3 => 1, // Chancellor
+        _ => 2, // Treasurer
+    };
+    let lid = state.country_cabinet[country_id][role];
+    if lid >= 0 {
+        if let Some(l) = state.leaders.iter().find(|x| x.id == lid as u32 && x.alive) {
+            return (0.88 + (l.military as f32) * 0.03).clamp(0.88, 1.18);
+        }
+    }
+    1.0
+}
+
+/// Sets theater supply priority (`0=Normal, 1=High Supply, 2=Economy`) and commander index (`0..=4`).
+pub fn set_theater_meta(
+    state: &mut SimState,
+    theater_id: u32,
+    priority: u8,
+    general_idx: u8,
+) -> bool {
+    if let Some(th) = state.theaters.iter_mut().find(|t| t.id == theater_id && t.active) {
+        th.priority = priority.min(2);
+        th.general_idx = general_idx.min(4);
+        return true;
+    }
+    false
+}
+
+/// On-demand transparent peace acceptance breakdown for `WarRoomView.peaceBreakdown`.
+/// Returns `(acceptance_score, will_accept, reasons)`.
+pub fn peace_acceptance_breakdown(
+    state: &SimState,
+    war_id: u32,
+    from_country_id: u16,
+) -> (i32, bool, Vec<(&'static str, i32)>) {
+    let Some(war) = state.wars.iter().find(|w| w.id == war_id && w.active) else {
+        return (-100, false, Vec::new());
+    };
+    let is_attacker = from_country_id == war.attacker_id;
+    let progress = state
+        .theaters
+        .iter()
+        .find(|t| t.war_id == war_id && t.active)
+        .map(|t| t.front_progress)
+        .unwrap_or(0.0);
+    let my_prog = if is_attacker { progress } else { -progress };
+    let enemy_ws = if is_attacker { war.war_support_b } else { war.war_support_a };
+    let my_ws = if is_attacker { war.war_support_a } else { war.war_support_b };
+
+    let base_reluctance = -35i32;
+    let front_score = (my_prog * 1.15).round() as i32;
+    let enemy_exh = ((100.0 - enemy_ws) * 0.65).round() as i32;
+    let own_exh = -(((100.0 - my_ws) * 0.25).round() as i32);
+    let total = base_reluctance + front_score + enemy_exh + own_exh;
+    let will_accept = total >= 0 || my_prog > 30.0 || enemy_ws < 25.0;
+    let reasons = vec![
+        ("Base Reluctance", base_reluctance),
+        ("Frontline Progress", front_score),
+        ("Enemy War Exhaustion", enemy_exh),
+        ("Own War Exhaustion", own_exh),
+    ];
+    (total, will_accept, reasons)
+}
+
 /// 3-Factor Military decomposition: `(manpower_size, troop_quality, supply_logistics)`.
 /// 100% universal: allows large peasant-horde armies with low quality, or small elite
 /// well-supplied armies, without any hardcoded national spirits.
@@ -760,12 +878,14 @@ pub fn military_factors(state: &SimState, country_id: usize) -> (f32, f32, f32) 
     let qual_scale = state.country_mil_quality[country_id].clamp(0.4, 2.0);
     let sup_scale = state.country_mil_supply[country_id].clamp(0.4, 2.0);
     let mil_scale = state.country_military_scale[country_id].clamp(0.3, 1.8);
+    let (army_mp_mult, army_qual_mult) =
+        army_law_modifiers(state.country_laws[SimState::law_idx(country_id, 9)]);
 
-    // 1. Manpower Size: barracks + recruitable population + mobilization scale
+    // 1. Manpower Size: barracks + recruitable population + mobilization scale + Army Law
     let pop_term = (pop / 450_000.0).sqrt().clamp(0.5, 14.0);
-    let manpower_size = ((10.0 + barracks * 8.0 + pop_term * 5.0) * mp_scale).max(4.0);
+    let manpower_size = ((10.0 + barracks * 8.0 + pop_term * 5.0) * mp_scale * army_mp_mult).max(4.0);
 
-    // 2. Troop Quality: tech era + literacy + officer/soldier ratio + marshal skill + soldier/officer pay (decoupled from supply!)
+    // 2. Troop Quality: tech era + literacy + officer/soldier ratio + marshal skill + soldier/officer pay + Army Law
     let tech_q = 1.0 + state.country_tech_level[country_id] as f32 * 0.22;
     let lit = state.country_literacy[country_id].clamp(0.05, 1.0);
     let officer_ratio = (officers / (soldiers + 100.0)).clamp(0.02, 0.25);
@@ -777,7 +897,12 @@ pub fn military_factors(state: &SimState, country_id: usize) -> (f32, f32, f32) 
     } else {
         1.0
     };
-    let troop_quality = (tech_q * (0.72 + 0.38 * lit + officer_ratio * 0.9) * mil_skill * pay_mult * mon_q)
+    let troop_quality = (tech_q
+        * (0.72 + 0.38 * lit + officer_ratio * 0.9)
+        * mil_skill
+        * pay_mult
+        * army_qual_mult
+        * mon_q)
         .clamp(0.35, 4.5);
 
     // 3. Supply & Logistics: strictly decoupled from soldier pay — depends ONLY on Arms/Grain/Gunpowder/Steel market
@@ -897,6 +1022,8 @@ pub fn declare_war(
         casualties_a: 0.0,
         casualties_b: 0.0,
         focus_state_id: focus_state,
+        priority: 0,
+        general_idx: 0,
         active: true,
     });
 
@@ -1143,9 +1270,12 @@ pub fn tick_warfare_week(state: &mut SimState) {
             let mp_scale = state.country_mil_manpower[c].clamp(0.4, 2.0);
             let qual_scale = state.country_mil_quality[c].clamp(0.4, 2.0);
             let mil_scale = state.country_military_scale[c].clamp(0.3, 1.8);
+            let (army_mp_mult, army_qual_mult) =
+                army_law_modifiers(state.country_laws[SimState::law_idx(c, 9)]);
 
             let pop_term = (sc.pop[c] / 450_000.0).sqrt().clamp(0.5, 14.0);
-            let manpower_size = ((10.0 + sc.barracks[c] * 8.0 + pop_term * 5.0) * mp_scale).max(4.0);
+            let manpower_size =
+                ((10.0 + sc.barracks[c] * 8.0 + pop_term * 5.0) * mp_scale * army_mp_mult).max(4.0);
 
             let tech_q = 1.0 + state.country_tech_level[c] as f32 * 0.22;
             let lit = state.country_literacy[c].clamp(0.05, 1.0);
@@ -1157,7 +1287,12 @@ pub fn tick_warfare_week(state: &mut SimState) {
             } else {
                 1.0
             };
-            let troop_quality = (tech_q * (0.72 + 0.38 * lit + officer_ratio * 0.9) * mil_skill * pay_mult * mon_q)
+            let troop_quality = (tech_q
+                * (0.72 + 0.38 * lit + officer_ratio * 0.9)
+                * mil_skill
+                * pay_mult
+                * army_qual_mult
+                * mon_q)
                 .clamp(0.35, 4.5);
 
             state.country_military_power[c] = (manpower_size * troop_quality).max(5.0);
@@ -1174,8 +1309,27 @@ pub fn tick_warfare_week(state: &mut SimState) {
                 continue;
             }
 
+            let prio = state.theaters[i].priority;
+            let gen_idx = state.theaters[i].general_idx;
+            let (prio_sup_mult, prio_arms_draw) = match prio {
+                1 => (1.15f32, 2.3f32), // High Supply
+                2 => (0.85f32, 0.9f32), // Economy
+                _ => (1.00f32, 1.5f32), // Normal
+            };
+
             let mut sup_a = supply_health_fast(state, a).clamp(0.10, 1.15);
             let mut sup_d = supply_health_fast(state, d).clamp(0.10, 1.15);
+            let player_u = state.player_country_id as usize;
+            let (arms_draw_a, arms_draw_d, gen_mult_a, gen_mult_d) = if a == player_u {
+                sup_a = (sup_a * prio_sup_mult).clamp(0.10, 1.25);
+                (prio_arms_draw, 1.5f32, theater_general_mult(state, a, gen_idx), 1.0f32)
+            } else if d == player_u {
+                sup_d = (sup_d * prio_sup_mult).clamp(0.10, 1.25);
+                (1.5f32, prio_arms_draw, 1.0f32, theater_general_mult(state, d, gen_idx))
+            } else {
+                sup_a = (sup_a * prio_sup_mult).clamp(0.10, 1.25);
+                (prio_arms_draw, 1.5f32, theater_general_mult(state, a, gen_idx), 1.0f32)
+            };
 
             if state.theaters[i].attacker_posture == POSTURE_RAID_BLOCKADE {
                 sup_d *= 0.80;
@@ -1208,13 +1362,13 @@ pub fn tick_warfare_week(state: &mut SimState) {
             } else {
                 1.0
             };
-            let str_a = state.country_military_power[a] * sup_a * posture_mult_a * river_mult;
-            let str_d = state.country_military_power[d] * sup_d * posture_mult_d * def_mon_mult;
+            let str_a = state.country_military_power[a] * sup_a * posture_mult_a * river_mult * gen_mult_a;
+            let str_d = state.country_military_power[d] * sup_d * posture_mult_d * def_mon_mult * gen_mult_d;
 
             state.mkt_stockpile[SimState::mkt_idx(a, GOOD_ARMS)] =
-                (state.mkt_stockpile[SimState::mkt_idx(a, GOOD_ARMS)] - 1.5).max(0.0);
+                (state.mkt_stockpile[SimState::mkt_idx(a, GOOD_ARMS)] - arms_draw_a).max(0.0);
             state.mkt_stockpile[SimState::mkt_idx(d, GOOD_ARMS)] =
-                (state.mkt_stockpile[SimState::mkt_idx(d, GOOD_ARMS)] - 1.5).max(0.0);
+                (state.mkt_stockpile[SimState::mkt_idx(d, GOOD_ARMS)] - arms_draw_d).max(0.0);
 
             let ratio = (str_a - str_d) / (str_a + str_d).max(1.0);
             let swing = ratio * 6.5;

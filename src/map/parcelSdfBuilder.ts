@@ -1,7 +1,7 @@
 /**
  * Fast CPU 4-Channel Euclidean SDF & Irregular Farmland ParcelMap Generator for Sovereign Atlas.
  *
- * Executes in ~15–25 ms on CPU for 512×384 typed arrays using exact separable 2D Felzenszwalb-
+ * Executes in ~20–30 ms on CPU for 512×384 typed arrays using exact separable 2D Felzenszwalb-
  * Huttenlocher Euclidean Distance Transforms (EDT) with latitude aspect-ratio correction and
  * Voronoi nearest-seed tracking (exact O(W*H) linear-time equivalent of multi-pass JFA SDF).
  *
@@ -12,17 +12,29 @@
  *        B: Unsigned distance to nearest settlement  (0 in city   -> 255 at maxSettlementDistKm)
  *        A: Unsigned distance to coastline / lake    (0 at water  -> 255 at maxCoastDistKm)
  *
- *   2. `parcelRgba` (TEXTURE13) — Manor Lords irregular agricultural strip patchwork:
- *        R: Crop patch albedo variation              (0..255: emerald pasture -> spring barley -> golden wheat -> plowed ochre)
- *        G: Furrow orientation angle                 (0..255 encoding 0..pi, aligned to local parcel/road/contour)
- *        B: Hedgerow / field boundary border mask    (255 along strip perimeter -> 0 interior)
- *        A: Agricultural parcel presence mask        (0 untouched meadow/forest/water/mountain/road -> 255 cultivated strip)
+ *   2. `parcelRgba` (TEXTURE13) — Wrap-Safe Irregular Agricultural Patchwork (Phase 2 Layout):
+ *        R: Parcel edge & presence mask              (0 strictly on excluded/untouched meadow/water/mountain/road/river/city;
+ *                                                     ~80..185 along irregular hedgerow perimeters -> 200..255 in cultivated interiors)
+ *        G: Wrap-safe orientation X                  (cos(2θ) * 0.5 + 0.5 in 0..255; 128 neutral on non-farmland)
+ *        B: Wrap-safe orientation Y                  (sin(2θ) * 0.5 + 0.5 in 0..255; 128 neutral on non-farmland)
+ *        A: Irregular per-parcel crop/variation seed (0 on non-farmland; 22..252 per irregular polygonal field:
+ *                                                     emerald pasture -> spring barley -> golden wheat -> plowed ochre)
+ *
+ * Shader decoding (100% GL_LINEAR wrap-safe with zero 0/π angle smears):
+ *   vec2 o2 = parcel.gb * 2.0 - 1.0;
+ *   float theta = length(o2) > 0.02 ? 0.5 * atan(o2.y, o2.x) : 0.0;
+ *   vec2 fDir = vec2(cos(theta), sin(theta));
+ *   float pMask = smoothstep(0.14, 0.42, parcel.r);
+ *   float hedgeMask = smoothstep(0.10, 0.34, parcel.r) * (1.0 - smoothstep(0.56, 0.82, parcel.r));
+ *   float cropSeed = parcel.a;
  */
 
 import type { TerrainPackData } from './pickBuffer.ts';
 
 export const DEFAULT_PARCEL_SDF_WIDTH = 512;
 export const DEFAULT_PARCEL_SDF_HEIGHT = 384;
+
+export const PARCEL_CHANNEL_LAYOUT = 'mask-cos2-sin2-seed' as const;
 
 export const DEFAULT_SDF_MAX_DIST_KM = {
   river: 90,
@@ -81,11 +93,11 @@ export interface WorldParcelSdfParams {
   maxRoadDistKm?: number;
   maxSettlementDistKm?: number;
   maxCoastDistKm?: number;
-  /** Maximum normalized land elevation (0..1 above seaLevel) allowed for farmland (default 0.24). */
+  /** Maximum normalized land elevation (0..1 above seaLevel) allowed for farmland (default 0.28). */
   maxFarmElevNorm?: number;
-  /** Maximum terrain slope magnitude allowed for farmland (default 0.14). */
+  /** Maximum terrain slope magnitude allowed for farmland (default 0.18). */
   maxFarmSlope?: number;
-  /** Deterministic PRNG seed for organic strip layout (default 1453). */
+  /** Deterministic PRNG seed for organic parcel layout (default 1453). */
   seed?: number;
 }
 
@@ -95,7 +107,13 @@ export interface WorldParcelSdfResult {
   bounds: ParcelSdfBounds;
   /** 4-Channel Unsigned SDF (RGBA8, width*height*4): R=river, G=road, B=settlement, A=coast/lake. */
   sdfRgba: Uint8Array;
-  /** Irregular Farmland ParcelMap (RGBA8, width*height*4): R=crop, G=furrow angle, B=hedgerow, A=presence. */
+  /**
+   * Wrap-Safe Irregular Farmland ParcelMap (RGBA8, width*height*4):
+   *   R = parcel edge/mask (0 excluded, ~80..185 hedgerow perimeter, 200..255 interior)
+   *   G = cos(2θ) * 0.5 + 0.5 (128 neutral on non-farmland)
+   *   B = sin(2θ) * 0.5 + 0.5 (128 neutral on non-farmland)
+   *   A = irregular per-parcel crop/variation seed (0 excluded, 22..252 active)
+   */
   parcelRgba: Uint8Array;
   /** Physical distances (km) corresponding to 255 in each channel of `sdfRgba`. */
   maxDistKm: {
@@ -136,6 +154,16 @@ function valueNoise2(x: number, y: number, seed: number): number {
   const n01 = hash2i(ix, iy + 1, seed);
   const n11 = hash2i(ix + 1, iy + 1, seed);
   return (n00 * (1 - sx) + n10 * sx) * (1 - sy) + (n01 * (1 - sx) + n11 * sx) * sy;
+}
+
+/** Decodes wrap-safe `(G, B)` double-angle bytes back to axial orientation `θ ∈ [0, π)`. */
+export function decodeParcelOrientationRad(gByte: number, bByte: number): number {
+  const c2 = (gByte / 255) * 2 - 1;
+  const s2 = (bByte / 255) * 2 - 1;
+  if (c2 * c2 + s2 * s2 < 1e-4) return 0;
+  let theta = 0.5 * Math.atan2(s2, c2);
+  if (theta < 0) theta += Math.PI;
+  return theta >= Math.PI ? theta - Math.PI : theta;
 }
 
 interface EdtScratch {
@@ -421,8 +449,8 @@ function rasterizeLakePolygons(
 }
 
 /**
- * Generates the 4-channel unsigned Euclidean SDF (`sdfRgba`) and Manor Lords irregular agricultural
- * strip patchwork (`parcelRgba`) over the specified bounds.
+ * Generates the 4-channel unsigned Euclidean SDF (`sdfRgba`) and wrap-safe irregular agricultural
+ * patchwork (`parcelRgba`) over the specified bounds.
  */
 export function buildWorldParcelAndSdfTextures(params: WorldParcelSdfParams): WorldParcelSdfResult {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -650,15 +678,22 @@ export function buildWorldParcelAndSdfTextures(params: WorldParcelSdfParams): Wo
     sdfRgba[p + 3] = aV >= 255 ? 255 : (aV + 0.5) | 0;
   }
 
-  // --- Irregular Farmland ParcelMap (`parcelRgba`) ---
-  // Two-level Manor Lords strip patchwork:
-  //   Level 1: Irregular Voronoi estate macro-cells (~14 px) aligning each estate's axis to the
-  //            nearest road tangent or local terrain contour!
-  //   Level 2: Oriented trapezoidal/anisotropic agricultural strip fields inside each estate with
-  //            per-strip crop albedo (R), furrow angle (G), hedgerow borders (B), and organic presence (A).
+  // --- Wrap-Safe Irregular Farmland ParcelMap (`parcelRgba`) ---
+  // Channel layout (GL_LINEAR safe, zero 0/π orientation smears or plaid stripes):
+  //   R: parcel edge/mask (0 excluded, ~80..185 hedgerow border, 200..255 cultivated interior)
+  //   G: cos(2θ) * 0.5 + 0.5 (128 neutral on excluded/untouched pixels -> preserves neighbor angle under GL_LINEAR!)
+  //   B: sin(2θ) * 0.5 + 0.5 (128 neutral on excluded/untouched pixels -> preserves neighbor angle under GL_LINEAR!)
+  //   A: irregular per-parcel crop/variation seed (0 excluded, 22..252 emerald pasture -> barley -> wheat -> ochre)
   const parcelRgba = new Uint8Array(total * 4);
+  // Pre-seed neutral (G=128, B=128) for every texel so excluded/meadow borders NEVER bias GL_LINEAR angle vectors!
+  for (let i = 0; i < total; i++) {
+    const p = i * 4;
+    parcelRgba[p + 1] = 128;
+    parcelRgba[p + 2] = 128;
+  }
 
-  // Precompute coarse estate grid (`estateCellPx` spacing) so estate center lookups are O(1) per texel
+  // Level 1: Coarse irregular Voronoi estate macro-cells (~14 px) aligning each estate's axis to
+  // nearest road tangent or hillside contour.
   const estateCellPx = Math.max(10, Math.min(20, Math.round(Math.min(width, height) / 26)));
   const eGridW = Math.ceil(width / estateCellPx) + 2;
   const eGridH = Math.ceil(height / estateCellPx) + 2;
@@ -705,8 +740,9 @@ export function buildWorldParcelAndSdfTextures(params: WorldParcelSdfParams): Wo
   // Strict exclusion margins (in km) so farmland NEVER bleeds onto water, rivers, roads, or city walls
   const riverExcludeKm = Math.max(minCellKm * 0.95, 3.0);
   const roadExcludeKm = Math.max(minCellKm * 0.95, 3.0);
-  const stripW = Math.max(3.0, estateCellPx * 0.25); // ~3.5 px strip width (clean interior + 1px hedgerow)
-  const stripL = stripW * 2.35; // ~1:2.35 historical Manor Lords strip aspect ratio
+  // Level 2: Anisotropic jittered Voronoi strip-polygons inside each estate (eliminates rectangular tartan!)
+  const stripW = Math.max(4.2, estateCellPx * 0.35);
+  const stripL = stripW * 2.15;
   const invStripW = 1.0 / stripW;
   const invStripL = 1.0 / stripL;
 
@@ -725,17 +761,14 @@ export function buildWorldParcelAndSdfTextures(params: WorldParcelSdfParams): Wo
       // Strict exclusions: water/lakes, rivers, roads, settlement cores, mountains, steep slopes, arctic
       if (
         !latArable ||
-        waterSeed[idx] !== 0 ||
-        riverSeed[idx] !== 0 ||
-        roadSeed[idx] !== 0 ||
-        settleSeed[idx] !== 0 ||
+        (waterSeed[idx] | riverSeed[idx] | roadSeed[idx] | settleSeed[idx]) !== 0 ||
         riverDistKm[idx] < riverExcludeKm ||
         roadDistKm[idx] < roadExcludeKm ||
         elevNorm[idx] > maxFarmElevNorm ||
         slopeMag[idx] > maxFarmSlope ||
         bioGrid[idx] > 0.86
       ) {
-        continue; // parcelRgba stays (0, 0, 0, 0)
+        continue; // parcelRgba stays (R=0, G=128, B=128, A=0)
       }
 
       // Organic agricultural attraction around settlements, lowland roads, and fertile valleys
@@ -760,8 +793,8 @@ export function buildWorldParcelAndSdfTextures(params: WorldParcelSdfParams): Wo
       if (macroAttract <= 0.06) continue;
 
       // Level 1: Find nearest & second-nearest Voronoi estate cell (with gentle domain warp for organic borders)
-      const warpX = (valueNoise2(x * 0.09, y * 0.09, seed + 211) - 0.5) * 2.2;
-      const warpY = (valueNoise2(x * 0.09 + 17.3, y * 0.09 - 9.1, seed + 257) - 0.5) * 2.2;
+      const warpX = (valueNoise2(x * 0.085, y * 0.085, seed + 211) - 0.5) * 2.4;
+      const warpY = (valueNoise2(x * 0.085 + 17.3, y * 0.085 - 9.1, seed + 257) - 0.5) * 2.4;
       const wx = x + warpX;
       const wy = y + warpY;
 
@@ -793,77 +826,67 @@ export function buildWorldParcelAndSdfTextures(params: WorldParcelSdfParams): Wo
 
       const d1 = Math.sqrt(d1Sq);
       const d2 = Math.sqrt(d2Sq);
-      // True Euclidean distance (in px) to the Voronoi estate bisector border
       const estateEdgePx = (d2 - d1) * 0.5;
 
-      // Level 2: Rotate into estate-aligned local frame and subdivide into irregular Manor Lords strips
+      // Level 2: Rotate into estate-aligned frame and partition into irregular anisotropic Voronoi field polygons
+      // (eliminates rectangular floor-grid stripes while keeping natural road/contour-aligned strip proportions!)
       const eAng = estateAngle[bestEi];
       const cosA = Math.cos(eAng);
       const sinA = Math.sin(eAng);
       const relX = wx - estateX[bestEi];
       const relY = wy - estateY[bestEi];
-      // u = along strip/road axis, v = across strip rows (note: image Y points south, so -relY is north)
       const lu = relX * cosA - relY * sinA;
       const lv = relX * sinA + relY * cosA;
 
-      // Partition estate into strip columns (u) and staggered strip rows (v) with trapezoidal skew
-      const colF = lu * invStripL;
-      const colI = Math.floor(colF);
+      const bendU = (valueNoise2(wx * 0.065 + 4.1, wy * 0.065 + 9.3, seed + 281) - 0.5) * 1.4;
+      const bendV = (valueNoise2(wx * 0.065 + 19.7, wy * 0.065 - 5.2, seed + 293) - 0.5) * 1.4;
+      const su = (lu + bendU) * invStripL;
+      const sv = (lv + bendV) * invStripW;
+      const baseCu = Math.floor(su);
+      const baseCv = Math.floor(sv);
+
       const eSeed = estateId[bestEi];
-      const rowOffset = hash2i(colI, eSeed & 0xffff, seed + 307) * 0.85;
-      // Subtle trapezoidal taper per strip column breaks any synthetic grid feel!
-      const skew = (hash2i(colI, (eSeed >>> 8) & 0xffff, seed + 353) - 0.5) * 0.28;
-      const rowF = lv * invStripW + rowOffset + (colF - colI - 0.5) * skew;
-      const rowI = Math.floor(rowF);
+      const eSeedLo = eSeed & 0xffff;
+      const eSeedHi = (eSeed >>> 8) & 0xffff;
 
-      const fu = colF - colI; // 0..1 along strip length
-      const fv = rowF - rowI; // 0..1 across strip width
+      let sd1Sq = 1e18;
+      let sd2Sq = 1e18;
+      let bestCu = baseCu;
+      let bestCv = baseCv;
 
-      const stripHash0 = hash2i(colI + (eSeed & 1023), rowI + ((eSeed >>> 10) & 1023), seed + 401);
-      const stripHash1 = hash2i(colI * 3 + (eSeed & 511), rowI * 5 + ((eSeed >>> 9) & 511), seed + 449);
-      const stripHash2 = hash2i(colI * 7 + (eSeed & 255), rowI * 11 + ((eSeed >>> 8) & 255), seed + 503);
+      for (let dv = -1; dv <= 1; dv++) {
+        const cv = baseCv + dv;
+        for (let du = -1; du <= 1; du++) {
+          const cu = baseCu + du;
+          const jU = 0.16 + 0.68 * hash2i(cu + eSeedLo, cv + eSeedHi, seed + 317);
+          const jV = 0.16 + 0.68 * hash2i(cu + eSeedHi, cv + eSeedLo, seed + 359);
+          const ddu = su - (cu + jU);
+          const ddv = sv - (cv + jV);
+          const dd2 = ddu * ddu + ddv * ddv;
+          if (dd2 < sd1Sq) {
+            sd2Sq = sd1Sq;
+            sd1Sq = dd2;
+            bestCu = cu;
+            bestCv = cv;
+          } else if (dd2 < sd2Sq) {
+            sd2Sq = dd2;
+          }
+        }
+      }
 
-      // Coherent whole-strip activation (creates Reference #1 irregular field clusters sitting in meadow!)
+      const stripHash0 = hash2i(bestCu + (eSeed & 1023), bestCv + ((eSeed >>> 10) & 1023), seed + 401);
+      const stripHash1 = hash2i(bestCu * 3 + (eSeed & 511), bestCv * 5 + ((eSeed >>> 9) & 511), seed + 449);
+      const stripHash2 = hash2i(bestCu * 7 + (eSeed & 255), bestCv * 11 + ((eSeed >>> 8) & 255), seed + 503);
+
+      // Coherent whole-polygon activation (creates Reference #1 irregular field clusters sitting in meadow!)
       const activeThreshold = 0.72 - macroAttract * 0.66 - (estateBias[bestEi] - 0.5) * 0.22;
       if (stripHash0 < activeThreshold) continue;
 
-      // Distance in pixels to the nearest internal strip perimeter or outer estate hedgerow
-      const distStripUPx = Math.min(fu, 1.0 - fu) * stripL;
-      const distStripVPx = Math.min(fv, 1.0 - fv) * stripW;
-      const borderDistPx = Math.min(estateEdgePx, distStripUPx, distStripVPx);
+      // Distance in pixels to the nearest irregular field border or outer estate hedgerow
+      const stripEdgePx = (Math.sqrt(sd2Sq) - Math.sqrt(sd1Sq)) * 0.5 * stripW;
+      const borderDistPx = Math.min(estateEdgePx, stripEdgePx);
 
-      // R: Crop patch albedo variation (0..255: emerald pasture -> spring barley -> golden wheat -> plowed ochre)
-      const cropVal = clamp01(stripHash1 * 0.84 + medCropShift + (stripHash2 - 0.5) * 0.14);
-      let cropByte: number;
-      if (cropVal < 0.28) {
-        // Lush emerald pasture (22..76)
-        cropByte = Math.round(22 + (cropVal / 0.28) * 54);
-      } else if (cropVal < 0.58) {
-        // Fresh spring barley / sunlit chartreuse (86..142)
-        cropByte = Math.round(86 + ((cropVal - 0.28) / 0.30) * 56);
-      } else if (cropVal < 0.85) {
-        // Golden ripe wheat (152..212)
-        cropByte = Math.round(152 + ((cropVal - 0.58) / 0.27) * 60);
-      } else {
-        // Plowed warm ochre earth / fallow (220..252)
-        cropByte = Math.round(220 + ((cropVal - 0.85) / 0.15) * 32);
-      }
-
-      // G: Furrow orientation angle (0..255 encoding 0..pi):
-      //    ~70% follow strip long axis (road/contour-aligned), ~30% perpendicular cross-strips + subtle organic twist
-      let furrowAngle = eAng + (stripHash2 < 0.30 ? Math.PI * 0.5 : 0.0) + (stripHash1 - 0.5) * 0.18;
-      furrowAngle = ((furrowAngle % Math.PI) + Math.PI) % Math.PI;
-      const furrowByte = Math.min(255, Math.max(0, Math.round((furrowAngle / Math.PI) * 255)));
-
-      // B: Hedgerow / field boundary border mask (255 on crisp 1px perimeter -> 0 in field interior)
-      let hedge = 0;
-      if (borderDistPx < 0.92) {
-        const t = 1.0 - borderDistPx / 0.92;
-        hedge = t * t * (3.0 - 2.0 * t);
-      }
-      const hedgeByte = Math.min(255, Math.max(0, Math.round(hedge * 255)));
-
-      // A: Agricultural parcel presence mask (solid inside active strips, softly tapered near exclusions)
+      // R: Parcel presence + edge/hedgerow mask (0 outside, ~80..180 along irregular hedgerow borders, 204..255 interior)
       const clearFade = clamp01(
         Math.min(
           (riverDistKm[idx] - riverExcludeKm) / Math.max(1.5, minCellKm * 0.9),
@@ -871,14 +894,41 @@ export function buildWorldParcelAndSdfTextures(params: WorldParcelSdfParams): Wo
           coastDistKm[idx] / Math.max(1.5, minCellKm * 0.8),
         ),
       );
-      const presence = clamp01((0.74 + 0.26 * macroAttract) * (0.45 + 0.55 * clearFade));
-      const presenceByte = Math.min(255, Math.max(1, Math.round(presence * 255)));
+      const presence = clamp01(0.84 + 0.16 * macroAttract * clearFade);
+      let edgeFactor = 1.0;
+      if (borderDistPx < 0.62) {
+        const t = borderDistPx / 0.62;
+        const s = t * t * (3.0 - 2.0 * t);
+        // Dip smoothly to 0.38 at hedgerow perimeter so shader extracts crisp hedgerow borders from R alone!
+        edgeFactor = 0.38 + 0.62 * s;
+      }
+      const maskByte = Math.min(255, Math.max(1, Math.round(presence * edgeFactor * 255)));
+
+      // G & B: Wrap-safe double-angle orientation (cos(2θ) * 0.5 + 0.5, sin(2θ) * 0.5 + 0.5)
+      // ~72% align with local road/contour estate axis, ~28% perpendicular cross-fields + organic polygon twist
+      const furrowAngle = eAng + (stripHash2 < 0.28 ? Math.PI * 0.5 : 0.0) + (stripHash1 - 0.5) * 0.24;
+      const twoTheta = furrowAngle * 2.0;
+      const cos2Byte = Math.min(255, Math.max(0, Math.round((Math.cos(twoTheta) * 0.5 + 0.5) * 255)));
+      const sin2Byte = Math.min(255, Math.max(0, Math.round((Math.sin(twoTheta) * 0.5 + 0.5) * 255)));
+
+      // A: Irregular per-parcel crop/variation seed (22..252: emerald pasture -> spring barley -> golden wheat -> plowed ochre)
+      const cropVal = clamp01(stripHash1 * 0.84 + medCropShift + (stripHash2 - 0.5) * 0.14);
+      let seedByte: number;
+      if (cropVal < 0.28) {
+        seedByte = Math.round(22 + (cropVal / 0.28) * 54);
+      } else if (cropVal < 0.58) {
+        seedByte = Math.round(86 + ((cropVal - 0.28) / 0.30) * 56);
+      } else if (cropVal < 0.85) {
+        seedByte = Math.round(152 + ((cropVal - 0.58) / 0.27) * 60);
+      } else {
+        seedByte = Math.round(220 + ((cropVal - 0.85) / 0.15) * 32);
+      }
 
       const p = idx * 4;
-      parcelRgba[p] = cropByte;
-      parcelRgba[p + 1] = furrowByte;
-      parcelRgba[p + 2] = hedgeByte;
-      parcelRgba[p + 3] = presenceByte;
+      parcelRgba[p] = maskByte;
+      parcelRgba[p + 1] = cos2Byte;
+      parcelRgba[p + 2] = sin2Byte;
+      parcelRgba[p + 3] = seedByte;
     }
   }
 

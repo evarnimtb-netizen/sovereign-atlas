@@ -47,12 +47,19 @@ export const GameMenuModal = memo(function GameMenuModal({
   return <GameMenuModalContent onClose={onClose} activeSkin={activeSkin} />;
 });
 
+type ConfirmAction =
+  | null
+  | { type: 'quickload' }
+  | { type: 'lobby' }
+  | { type: 'switch'; id: number; name: string };
+
 const GameMenuModalContent = memo(function GameMenuModalContent({
   onClose,
   activeSkin,
 }: Omit<GameMenuModalProps, 'open'>) {
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [realmQuery, setRealmQuery] = useState('');
+  const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
 
   const clock = useStoreSlice((s) => s.clock);
   const bookmark = useStoreSlice((s) => s.bookmark);
@@ -175,10 +182,7 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
               <button
                 type="button"
                 className="btn u-flex-1"
-                onClick={() => {
-                  loadGame();
-                  onClose();
-                }}
+                onClick={() => setConfirmAction({ type: 'quickload' })}
               >
                 Quick Load
               </button>
@@ -190,6 +194,31 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
                 Import .sav
               </button>
             </div>
+            {confirmAction?.type === 'quickload' && (
+              <div className="game-menu-confirm-bar" role="alert">
+                <span>Load last saved campaign? Unsaved progress will be lost.</span>
+                <div className="u-row u-gap-1">
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-danger"
+                    onClick={() => {
+                      setConfirmAction(null);
+                      loadGame();
+                      onClose();
+                    }}
+                  >
+                    Confirm Load
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    onClick={() => setConfirmAction(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
             <input
               ref={fileRef}
               type="file"
@@ -290,12 +319,12 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
             </div>
           </section>
 
-          {/* Switch Realm (Tag Switch across all 28 European powers) */}
+          {/* Switch Realm across all European powers */}
           <section className="game-menu-section">
             <div className="row-between">
               <div className="game-menu-section-title game-menu-section-title-inline u-row u-gap-1">
                 <UiIcon name="europe" size={18} />
-                <span>Switch Realm (Tag Switch)</span>
+                <span>Switch Realm</span>
               </div>
               <span className="badge num">{filteredRealms.length} / {countries.length}</span>
             </div>
@@ -307,6 +336,31 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
               placeholder="Filter European powers or capitals…"
               aria-label="Filter realms to switch to"
             />
+            {confirmAction?.type === 'switch' && (
+              <div className="game-menu-confirm-bar" role="alert">
+                <span>Take command of <strong>{confirmAction.name}</strong>?</span>
+                <div className="u-row u-gap-1">
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-primary"
+                    onClick={() => {
+                      const targetId = confirmAction.id;
+                      setConfirmAction(null);
+                      handleTagSwitch(targetId);
+                    }}
+                  >
+                    Confirm Switch
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    onClick={() => setConfirmAction(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="game-menu-realm-list">
               {filteredRealms.map((c) => {
                 const isCurrent = c.id === playerCountryId;
@@ -315,7 +369,13 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
                     key={c.id}
                     type="button"
                     className={`game-menu-realm-row ${isCurrent ? 'active' : ''}`}
-                    onClick={() => handleTagSwitch(c.id)}
+                    onClick={() => {
+                      if (isCurrent) {
+                        onClose();
+                      } else {
+                        setConfirmAction({ type: 'switch', id: c.id, name: c.name });
+                      }
+                    }}
                   >
                     <span className="game-menu-realm-swatch" style={{ background: c.color }} />
                     <span className="game-menu-realm-name">{c.name}</span>
@@ -328,16 +388,39 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
 
           {/* Footer: Return to Pre-Game Lobby */}
           <div className="game-menu-footer">
-            <button
-              type="button"
-              className="btn btn-danger u-full-w"
-              onClick={() => {
-                onClose();
-                returnToLobby();
-              }}
-            >
-              Return to Pre-Game Lobby
-            </button>
+            {confirmAction?.type === 'lobby' ? (
+              <div className="game-menu-confirm-bar u-full-w" role="alert">
+                <span>Return to Pre-Game Lobby? Unsaved progress will be lost.</span>
+                <div className="u-row u-gap-1">
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-danger"
+                    onClick={() => {
+                      setConfirmAction(null);
+                      onClose();
+                      returnToLobby();
+                    }}
+                  >
+                    Confirm Return
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    onClick={() => setConfirmAction(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-danger u-full-w"
+                onClick={() => setConfirmAction({ type: 'lobby' })}
+              >
+                Return to Pre-Game Lobby
+              </button>
+            )}
           </div>
         </div>
       </div>

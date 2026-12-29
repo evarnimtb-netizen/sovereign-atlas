@@ -84,11 +84,17 @@ export interface ToastItem {
   severity: 'info' | 'warn' | 'alert';
 }
 
+export interface AiActionLogEntry {
+  date: string;
+  domain: string;
+  summary: string;
+}
+
 export interface LocalUiPreferences {
   freePortStates: Record<number, boolean>;
-  stateDecrees: Record<number, string>;
+  stateDecrees: Record<number, string | number>;
   consumptionTaxes: Record<number, boolean>;
-  institutions: [number, number, number, number];
+  institutions: [number, number, number, number, number];
   adminScale: number;
   militaryScale: number;
   infraScale: number;
@@ -125,7 +131,9 @@ export interface GameStoreState {
   mapBuffers: MapModeBuffers | null;
   railEdges: Float32Array | null;
   activeDrawer: DrawerTab;
+  activeAlertPopover: string | null;
   outlinerOpen: boolean;
+  aiActionLog: AiActionLogEntry[];
 
   activeLens: LensKind;
   lensBuildingId: number;
@@ -208,20 +216,70 @@ const DEFAULT_CLOCK: SimClock = {
   speed: 1,
 };
 
-const initialPrefs: LocalUiPreferences = {
-  freePortStates: {},
-  stateDecrees: {},
-  consumptionTaxes: {},
-  institutions: [1, 1, 1, 0],
-  adminScale: 1.0,
-  militaryScale: 1.0,
-  infraScale: 1.0,
-  milManpower: 1.0,
-  milQuality: 1.0,
-  milSupply: 1.0,
-  agreements: {},
-  theaterMeta: {},
-};
+function freshPrefs(): LocalUiPreferences {
+  return {
+    freePortStates: {},
+    stateDecrees: {},
+    consumptionTaxes: {},
+    institutions: [1, 1, 1, 0, 1],
+    adminScale: 1.0,
+    militaryScale: 1.0,
+    infraScale: 1.0,
+    milManpower: 1.0,
+    milQuality: 1.0,
+    milSupply: 1.0,
+    agreements: {},
+    theaterMeta: {},
+  };
+}
+
+const DECREE_ID_TO_KEY: readonly string[] = [
+  'none',
+  'road_maintenance',
+  'encourage_industry',
+  'martial_law',
+  'promote_literacy',
+  'tax_relief',
+];
+
+const DECREE_LABELS: readonly string[] = [
+  'No Decree',
+  'Road Maintenance',
+  'Encourage Industry',
+  'Martial Law',
+  'Promote Literacy',
+  'Tax Relief',
+];
+
+function decreeKeyToId(decree: string | number): number {
+  if (typeof decree === 'number') return Math.max(0, Math.min(5, Math.round(decree)));
+  const norm = decree.trim().toLowerCase();
+  const idx = DECREE_ID_TO_KEY.indexOf(norm);
+  if (idx >= 0) return idx;
+  if (norm.includes('road')) return 1;
+  if (norm.includes('industr') || norm.includes('mfg') || norm.includes('manufact')) return 2;
+  if (norm.includes('martial') || norm.includes('order') || norm.includes('garrison')) return 3;
+  if (norm.includes('lit') || norm.includes('school') || norm.includes('educ')) return 4;
+  if (norm.includes('tax') || norm.includes('relief')) return 5;
+  return 0;
+}
+
+const LOG_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function formatClockDate(c: SimClock): string {
+  return `${String(c.day).padStart(2, '0')} ${LOG_MONTHS[(c.month - 1) % 12] ?? 'Jan'} ${c.year}`;
+}
+
+const AI_DOMAIN_NAMES = [
+  'Economy & Construction',
+  'Trade & Tariffs',
+  'Taxes & Budget',
+  'Military',
+  'Diplomacy',
+  'Research',
+  'Politics & Laws',
+] as const;
+
+const initialPrefs: LocalUiPreferences = freshPrefs();
 
 let state: GameStoreState = {
   ready: false,
@@ -245,7 +303,9 @@ let state: GameStoreState = {
   mapBuffers: null,
   railEdges: null,
   activeDrawer: 'state',
+  activeAlertPopover: null,
   outlinerOpen: true,
+  aiActionLog: [],
 
   activeLens: 'none',
   lensBuildingId: 15,
@@ -507,6 +567,38 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
 
       const rails = msg.railEdges ?? msg.mapBuffers.railEdges ?? state.railEdges;
       const railsChanged = !railEdgesEqual(rails, state.railEdges);
+      const extMsg = msg as unknown as {
+        stateInspector?: StateInspectorData;
+        marketView?: MarketView;
+        politicsView?: PoliticsView;
+        diplomacyView?: DiplomacyView;
+        warRoomView?: WarRoomView;
+        techTreeView?: TechTreeView;
+        journalView?: JournalView;
+        ledgerView?: LedgerView;
+        aiActionLog?: AiActionLogEntry[];
+      };
+      const prevQueueLen = state.snapshot?.country.constructionQueue?.length ?? 0;
+      const nextQueue = msg.snapshot.country.constructionQueue ?? [];
+      let nextAiLog = state.aiActionLog;
+      if (Array.isArray(extMsg.aiActionLog) && extMsg.aiActionLog.length > 0) {
+        nextAiLog = extMsg.aiActionLog.slice(-60);
+      } else if ((state.aiAutoMask & 0x01) !== 0 && nextQueue.length > prevQueueLen) {
+        const newest = nextQueue[nextQueue.length - 1];
+        if (newest) {
+          nextAiLog = [
+            ...nextAiLog.slice(-59),
+            {
+              date: formatClockDate(msg.clock),
+              domain: 'Economy & Construction',
+              summary: `Queued construction in ${newest.stateName ?? `Province #${newest.stateId}`}`,
+            },
+          ];
+        }
+      }
+      if (extMsg.marketView) {
+        recordPriceHistory(extMsg.marketView);
+      }
       state = {
         ...state,
         clock: msg.clock,
@@ -514,17 +606,60 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
         mapBuffers: msg.mapBuffers,
         railEdges: railsChanged ? rails : state.railEdges,
         simMsPerWeek: nextMs,
+        aiActionLog: nextAiLog,
+        ...(extMsg.stateInspector ? { stateInspector: extMsg.stateInspector } : {}),
+        ...(extMsg.marketView ? { marketView: extMsg.marketView } : {}),
+        ...(extMsg.politicsView ? { politicsView: extMsg.politicsView } : {}),
+        ...(extMsg.diplomacyView ? { diplomacyView: extMsg.diplomacyView } : {}),
+        ...(extMsg.warRoomView ? { warRoomView: extMsg.warRoomView } : {}),
+        ...(extMsg.techTreeView ? { techTreeView: extMsg.techTreeView } : {}),
+        ...(extMsg.journalView ? { journalView: extMsg.journalView } : {}),
+        ...(extMsg.ledgerView ? { ledgerView: extMsg.ledgerView } : {}),
       };
       mapBufferCallback?.(msg.mapBuffers);
       if (railsChanged) {
         railEdgesCallback?.(rails);
       }
       emit();
-      refreshActivePanelViews();
+      const hasBundledActiveView =
+        (state.activeDrawer === 'state' && Boolean(extMsg.stateInspector)) ||
+        ((state.activeDrawer === 'market' || state.activeDrawer === 'trade') && Boolean(extMsg.marketView)) ||
+        (state.activeDrawer === 'politics' && Boolean(extMsg.politicsView)) ||
+        (state.activeDrawer === 'diplomacy' && Boolean(extMsg.diplomacyView)) ||
+        (state.activeDrawer === 'tech' && Boolean(extMsg.techTreeView)) ||
+        (state.activeDrawer === 'journal' && Boolean(extMsg.journalView)) ||
+        (state.activeDrawer === 'ledger' && Boolean(extMsg.ledgerView)) ||
+        (state.activeDrawer === 'war' && Boolean(extMsg.warRoomView));
+      if (!hasBundledActiveView) {
+        refreshActivePanelViews();
+      }
       break;
     }
     case 'state_inspector': {
-      setState({ stateInspector: msg.data });
+      const ext = msg.data as StateInspectorData & { decreeId?: number; freePort?: boolean };
+      let nextPrefs = state.prefs;
+      if (ext.decreeId !== undefined || ext.freePort !== undefined) {
+        nextPrefs = {
+          ...state.prefs,
+          ...(ext.decreeId !== undefined
+            ? {
+                stateDecrees: {
+                  ...state.prefs.stateDecrees,
+                  [msg.data.stateId]: ext.decreeId,
+                },
+              }
+            : {}),
+          ...(ext.freePort !== undefined
+            ? {
+                freePortStates: {
+                  ...state.prefs.freePortStates,
+                  [msg.data.stateId]: ext.freePort,
+                },
+              }
+            : {}),
+        };
+      }
+      setState({ stateInspector: msg.data, prefs: nextPrefs });
       if (msg.data.ownerId >= 0) {
         post({ type: 'request_country_profile', countryId: msg.data.ownerId });
       }
@@ -550,7 +685,19 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
       }
       const openedNewEvent =
         nextActive !== null && (prevActive === null || prevActive.eventId !== nextActive.eventId);
-      setState({ politicsView: msg.data, activeEvent: nextActive });
+      const extPol = msg.data as PoliticsView & { institutions?: number[] };
+      let nextPrefs = state.prefs;
+      if (Array.isArray(extPol.institutions) && extPol.institutions.length >= 4) {
+        const inst: [number, number, number, number, number] = [
+          extPol.institutions[0] ?? state.prefs.institutions[0],
+          extPol.institutions[1] ?? state.prefs.institutions[1],
+          extPol.institutions[2] ?? state.prefs.institutions[2],
+          extPol.institutions[3] ?? state.prefs.institutions[3],
+          extPol.institutions[4] ?? state.prefs.institutions[4],
+        ];
+        nextPrefs = { ...state.prefs, institutions: inst };
+      }
+      setState({ politicsView: msg.data, activeEvent: nextActive, prefs: nextPrefs });
       if (openedNewEvent) {
         playPaperRustle();
         if (state.autoPauseOnEvents && !state.clock.paused) {
@@ -566,7 +713,28 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
       break;
     }
     case 'war_room_view': {
-      setState({ warRoomView: msg.data });
+      const extWar = msg.data as WarRoomView & {
+        theaterMeta?: Array<{ theaterId: number; priority: number; generalIdx: number }>;
+      };
+      let nextPrefs = state.prefs;
+      if (Array.isArray(extWar.theaterMeta) && extWar.theaterMeta.length > 0) {
+        const tm = { ...state.prefs.theaterMeta };
+        for (const row of extWar.theaterMeta) {
+          const prev = tm[row.theaterId] ?? {
+            generalId: null,
+            targetStateId: null,
+            supplyPriority: 1.0,
+            posture: 1 as const,
+          };
+          tm[row.theaterId] = {
+            ...prev,
+            supplyPriority: row.priority,
+            generalId: row.generalIdx >= 0 ? row.generalIdx : null,
+          };
+        }
+        nextPrefs = { ...state.prefs, theaterMeta: tm };
+      }
+      setState({ warRoomView: msg.data, prefs: nextPrefs });
       break;
     }
     case 'techTreeView': {
@@ -622,6 +790,13 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
         playerCountryId: msg.snapshot.playerCountryId,
         mapBuffers: msg.mapBuffers,
         activeEvent: null,
+        activeGoodModalId: null,
+        activeAlertPopover: null,
+        dismissedEventIds: new Set<number>(),
+        entityRefStack: [],
+        inspectedCountryProfile: null,
+        prefs: freshPrefs(),
+        aiActionLog: [],
       });
       mapBufferCallback?.(msg.mapBuffers);
       refreshActivePanelViews();
@@ -725,6 +900,13 @@ export function setBookmark(bookmark: BookmarkId) {
     railEdges: null,
     priceHistory: Array.from({ length: GOOD_COUNT }, () => []),
     activeEvent: null,
+    activeGoodModalId: null,
+    activeAlertPopover: null,
+    dismissedEventIds: new Set<number>(),
+    entityRefStack: [],
+    inspectedCountryProfile: null,
+    prefs: freshPrefs(),
+    aiActionLog: [],
     techTreeView: null,
     journalView: null,
     diplomacyView: null,
@@ -804,12 +986,43 @@ function loadAiAutoMask(): number {
 /** Persist the delegation mask locally; the caller dispatches the SimCommand to the kernel. */
 export function setAiAutoMaskLocal(mask: number) {
   playBrassClick();
+  const prev = state.aiAutoMask;
   try {
     localStorage.setItem(AI_AUTO_STORAGE_KEY, String(mask));
   } catch {
     // ignore storage quota errors
   }
-  setState({ aiAutoMask: mask });
+  const diff = prev ^ mask;
+  const additions: AiActionLogEntry[] = [];
+  const dateStr = formatClockDate(state.clock);
+  for (let bit = 0; bit < AI_DOMAIN_NAMES.length; bit++) {
+    if ((diff & (1 << bit)) !== 0) {
+      const enabled = (mask & (1 << bit)) !== 0;
+      additions.push({
+        date: dateStr,
+        domain: AI_DOMAIN_NAMES[bit],
+        summary: enabled ? 'Delegated to AI Minister' : 'Returned to Manual Control',
+      });
+    }
+  }
+  setState({
+    aiAutoMask: mask,
+    ...(additions.length > 0 ? { aiActionLog: [...state.aiActionLog, ...additions].slice(-60) } : {}),
+  });
+}
+
+export function pushAiActionLog(domain: string, summary: string, date?: string) {
+  const entry: AiActionLogEntry = {
+    date: date ?? formatClockDate(state.clock),
+    domain,
+    summary,
+  };
+  setState({ aiActionLog: [...state.aiActionLog.slice(-59), entry] });
+}
+
+export function setActiveAlertPopover(id: string | null) {
+  if (state.activeAlertPopover === id) return;
+  setState({ activeAlertPopover: id });
 }
 
 export function setSkinOverride(pref: AtlasSkinPreference) {
@@ -930,7 +1143,7 @@ export function setActiveDrawer(tab: DrawerTab, forceOpen = false) {
   const normalized: DrawerTab = tab === 'budget' ? 'market' : tab;
   const next = !forceOpen && state.activeDrawer === normalized ? null : normalized;
   if (next !== state.activeDrawer) playPaperRustle();
-  setState({ activeDrawer: next });
+  setState({ activeDrawer: next, activeAlertPopover: null });
   const cid = state.playerCountryId;
   if (next === 'state' && state.selectedStateId !== null) {
     post({ type: 'inspect_state', stateId: state.selectedStateId });
@@ -1082,9 +1295,6 @@ export function sendCommand(command: SimCommand) {
     playBrassClick();
   }
   post({ type: 'command', command });
-  window.setTimeout(() => {
-    refreshActivePanelViews();
-  }, 45);
 }
 
 export function setEnvoyTask(slot: number, taskMode: number) {
@@ -1280,6 +1490,13 @@ export function switchPlayerCountry(countryId: number) {
     diplomacyTargetId: nextTarget,
     priceHistory: Array.from({ length: GOOD_COUNT }, () => []),
     activeEvent: null,
+    activeGoodModalId: null,
+    activeAlertPopover: null,
+    dismissedEventIds: new Set<number>(),
+    entityRefStack: [],
+    inspectedCountryProfile: null,
+    prefs: freshPrefs(),
+    aiActionLog: [],
   });
   post({ type: 'request_market', countryId });
   post({ type: 'request_politics', countryId });
@@ -1344,18 +1561,90 @@ export function dismissEventModal() {
   setState({ activeEvent: null, dismissedEventIds: dismissed });
 }
 
-/* ---------- Lightweight local UI preference helpers ---------- */
+/* ---------- Real WASM Policy Dispatchers (with Optimistic Sync) ---------- */
 
-export function toggleFreePortLocal(stateId: number) {
-  playBrassClick();
-  const next = { ...state.prefs.freePortStates, [stateId]: !state.prefs.freePortStates[stateId] };
-  setState({ prefs: { ...state.prefs, freePortStates: next } });
-  pushToast(next[stateId] ? 'Free Port Zone chartered' : 'Standard customs restored');
+const OP_SET_STATE_DECREE = 48;
+const OP_SET_FREE_PORT = 49;
+const OP_SET_INSTITUTION_LEVEL = 50;
+const OP_SET_THEATER_META = 51;
+
+export function setStateDecree(stateId: number, decreeId: number) {
+  const clamped = Math.max(0, Math.min(5, Math.round(decreeId)));
+  const next = { ...state.prefs.stateDecrees, [stateId]: clamped };
+  setState({ prefs: { ...state.prefs, stateDecrees: next } });
+  sendCommand({
+    op: OP_SET_STATE_DECREE as CommandOpcode,
+    countryId: state.playerCountryId,
+    stateId,
+    decreeId: clamped,
+  } as unknown as SimCommand);
+  const label = DECREE_LABELS[clamped] ?? `Decree ${clamped}`;
+  pushToast(clamped === 0 ? 'Provincial decree lifted' : `Enacted ${label}`);
 }
 
-export function setStateDecreeLocal(stateId: number, decree: string) {
-  const next = { ...state.prefs.stateDecrees, [stateId]: decree };
-  setState({ prefs: { ...state.prefs, stateDecrees: next } });
+export function setFreePort(stateId: number, enabled: boolean) {
+  const next = { ...state.prefs.freePortStates, [stateId]: enabled };
+  setState({ prefs: { ...state.prefs, freePortStates: next } });
+  sendCommand({
+    op: OP_SET_FREE_PORT as CommandOpcode,
+    countryId: state.playerCountryId,
+    stateId,
+    enabled,
+  } as unknown as SimCommand);
+  pushToast(enabled ? 'Free Port Zone chartered' : 'Standard port customs restored');
+}
+
+export function setInstitutionLevel(instId: number, level: number) {
+  const idx = Math.max(0, Math.min(4, Math.round(instId)));
+  const clamped = Math.max(0, Math.min(5, Math.round(level)));
+  const nextInst = [...state.prefs.institutions] as [number, number, number, number, number];
+  nextInst[idx] = clamped;
+  setState({ prefs: { ...state.prefs, institutions: nextInst } });
+  sendCommand({
+    op: OP_SET_INSTITUTION_LEVEL as CommandOpcode,
+    countryId: state.playerCountryId,
+    instId: idx,
+    level: clamped,
+  } as unknown as SimCommand);
+}
+
+export function setTheaterMeta(theaterId: number, priority: number, generalIdx: number) {
+  const clampedPriority = Math.max(0.5, Math.min(1.5, Number(priority.toFixed(2))));
+  const prev = state.prefs.theaterMeta[theaterId] ?? {
+    generalId: null,
+    targetStateId: null,
+    supplyPriority: 1.0,
+    posture: 1 as const,
+  };
+  setState({
+    prefs: {
+      ...state.prefs,
+      theaterMeta: {
+        ...state.prefs.theaterMeta,
+        [theaterId]: {
+          ...prev,
+          supplyPriority: clampedPriority,
+          generalId: generalIdx >= 0 ? generalIdx : null,
+        },
+      },
+    },
+  });
+  sendCommand({
+    op: OP_SET_THEATER_META as CommandOpcode,
+    countryId: state.playerCountryId,
+    theaterId,
+    priority: clampedPriority,
+    generalIdx,
+  } as unknown as SimCommand);
+}
+
+/* Backwards-compatible aliases delegating directly to real WASM dispatchers */
+export function toggleFreePortLocal(stateId: number) {
+  setFreePort(stateId, !state.prefs.freePortStates[stateId]);
+}
+
+export function setStateDecreeLocal(stateId: number, decree: string | number) {
+  setStateDecree(stateId, decreeKeyToId(decree));
 }
 
 export function toggleConsumptionTaxLocal(goodId: number) {
@@ -1364,11 +1653,8 @@ export function toggleConsumptionTaxLocal(goodId: number) {
   setState({ prefs: { ...state.prefs, consumptionTaxes: next } });
 }
 
-export function setInstitutionLocal(idx: 0 | 1 | 2 | 3, level: number) {
-  playBrassClick();
-  const nextInst = [...state.prefs.institutions] as [number, number, number, number];
-  nextInst[idx] = Math.max(0, Math.min(5, level));
-  setState({ prefs: { ...state.prefs, institutions: nextInst } });
+export function setInstitutionLocal(idx: 0 | 1 | 2 | 3 | 4, level: number) {
+  setInstitutionLevel(idx, level);
 }
 
 export function setBudgetSlidersLocal(adminScale: number, militaryScale: number, infraScale: number) {
@@ -1416,17 +1702,21 @@ export function setTheaterMetaLocal(
     generalId: null,
     targetStateId: null,
     supplyPriority: 1.0,
-    posture: 1,
+    posture: 1 as const,
   };
+  const merged = { ...prev, ...patch };
   setState({
     prefs: {
       ...state.prefs,
       theaterMeta: {
         ...state.prefs.theaterMeta,
-        [theaterId]: { ...prev, ...patch },
+        [theaterId]: merged,
       },
     },
   });
+  if (patch.supplyPriority !== undefined || patch.generalId !== undefined) {
+    setTheaterMeta(theaterId, merged.supplyPriority, merged.generalId ?? -1);
+  }
 }
 
 /* ---------- Fine-Grained Selector Hook ---------- */

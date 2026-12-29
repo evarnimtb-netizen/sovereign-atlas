@@ -339,6 +339,45 @@ pub struct FiscalDetail {
     pub can_declare_bankruptcy: bool,
 }
 
+/// Weekly treasury upkeep for a single active State Decree (`0..=5`).
+#[inline]
+pub fn decree_weekly_cost(decree_id: u8) -> f32 {
+    match decree_id {
+        1 => 10.0, // Road Maintenance
+        2 => 15.0, // Encourage Industry
+        3 => 12.0, // Martial Law
+        4 => 10.0, // Promote Literacy
+        5 => 12.0, // Tax Relief
+        _ => 0.0,
+    }
+}
+
+/// Sums active State Decree upkeep across all states owned by `country_id`.
+pub fn country_decree_expense(state: &SimState, country_id: usize) -> f32 {
+    if country_id >= state.n_countries {
+        return 0.0;
+    }
+    let cid = country_id as i32;
+    let mut sum = 0.0f32;
+    for s in 0..state.n_states {
+        if state.state_owner[s] == cid {
+            sum += decree_weekly_cost(state.state_decree[s]);
+        }
+    }
+    sum
+}
+
+/// Army & Conscription Law (`laws[9]`) military upkeep multiplier.
+#[inline]
+pub fn army_law_upkeep_mult(army_law: u8) -> f32 {
+    match army_law {
+        0 => 0.75, // Noble Levies
+        1 => 1.15, // Professional Army
+        2 => 0.85, // National Militia
+        _ => 1.25, // Mass Conscription
+    }
+}
+
 /// Computes transparent fiscal line items & wage effects on demand for `country_id`.
 pub fn fiscal_detail(state: &SimState, country_id: usize) -> FiscalDetail {
     if country_id >= state.n_countries {
@@ -408,24 +447,37 @@ pub fn fiscal_detail(state: &SimState, country_id: usize) -> FiscalDetail {
         + 0.30 * state.country_mil_supply[country_id])
         .clamp(0.35, 1.85);
     let mil_scale = state.country_military_scale[country_id].clamp(0.4, 1.8);
+    let inst = state.country_institutions[country_id];
 
-    let edu_lvl = ((univ_score / 12.0) + tech as f32 * 0.35 + laws[6] as f32 * 0.4).clamp(0.0, 5.0);
-    let health_lvl = ((health_press / 12.0) + laws[6] as f32 * 0.5).clamp(0.0, 5.0);
-    let police_lvl = ((admin_cap / 24.0) + laws[5] as f32 * 0.4).clamp(0.0, 5.0);
-    let welfare_lvl = (laws[6] as f32 * 1.1).clamp(0.0, 5.0);
+    let edu_lvl =
+        ((univ_score / 12.0) + tech as f32 * 0.25 + laws[12] as f32 * 0.65 + inst[0] as f32 * 0.75)
+            .clamp(0.0, 5.0);
+    let health_lvl =
+        ((health_press / 12.0) + laws[14] as f32 * 0.75 + inst[1] as f32 * 0.75).clamp(0.0, 5.0);
+    let police_lvl =
+        ((admin_cap / 24.0) + laws[5] as f32 * 0.35 + inst[2] as f32 * 0.75).clamp(0.0, 5.0);
+    let welfare_lvl =
+        (laws[6] as f32 * 0.55 + laws[14] as f32 * 0.55 + inst[3] as f32 * 0.80).clamp(0.0, 5.0);
+    let admin_inst_lvl = inst[4] as f32 * 0.75;
 
-    let inst_expense = (edu_lvl * 0.8 + health_lvl * 0.7 + police_lvl * 0.6 + welfare_lvl * 1.1)
+    let inst_expense = (edu_lvl * 0.8
+        + health_lvl * 0.7
+        + police_lvl * 0.6
+        + welfare_lvl * 1.1
+        + admin_inst_lvl * 0.65)
         * (pop_sum / 100_000.0).max(0.5)
         * (0.6 + 0.4 * admin_scale)
         * 0.16
-        + crate::politics::political_stance_expense(state, country_id);
+        + crate::politics::political_stance_expense(state, country_id)
+        + country_decree_expense(state, country_id);
     let admin_expense = civic_log_upkeep * FISCAL_SCALE * 1.65 * admin_scale;
     let military_expense = barracks_lvl
         * (10.0 + tech as f32 * 2.5)
         * FISCAL_SCALE
         * 5.5
         * mil_scale
-        * mil_factor_cost;
+        * mil_factor_cost
+        * army_law_upkeep_mult(laws[9]);
     let gdp_fiscal = state.country_gdp[country_id].max(100.0) * FISCAL_SCALE;
     let welfare_expense =
         gdp_fiscal * law_fx.welfare_cost * 0.45 + good_subsidy_expense(state, country_id);
@@ -631,16 +683,32 @@ pub fn tick_budget_week(state: &mut SimState) {
                 import_val * state.country_tariff_level[c].clamp(0.0, 0.60) * FISCAL_SCALE * 0.25;
             let income = (tax_income + consumption_income + tariff_income).max(0.0);
 
-            let edu_lvl =
-                ((univ_score / 12.0) + tech as f32 * 0.35 + laws[6] as f32 * 0.4).clamp(0.0, 5.0);
-            let health_lvl = ((health_press / 12.0) + laws[6] as f32 * 0.5).clamp(0.0, 5.0);
-            let police_lvl = ((admin_cap / 24.0) + laws[5] as f32 * 0.4).clamp(0.0, 5.0);
-            let welfare_lvl = (laws[6] as f32 * 1.1).clamp(0.0, 5.0);
-            let inst_cost = (edu_lvl * 0.8 + health_lvl * 0.7 + police_lvl * 0.6 + welfare_lvl * 1.1)
+            let inst = state.country_institutions[c];
+            let edu_lvl = ((univ_score / 12.0)
+                + tech as f32 * 0.25
+                + laws[12] as f32 * 0.65
+                + inst[0] as f32 * 0.75)
+                .clamp(0.0, 5.0);
+            let health_lvl =
+                ((health_press / 12.0) + laws[14] as f32 * 0.75 + inst[1] as f32 * 0.75)
+                    .clamp(0.0, 5.0);
+            let police_lvl =
+                ((admin_cap / 24.0) + laws[5] as f32 * 0.35 + inst[2] as f32 * 0.75)
+                    .clamp(0.0, 5.0);
+            let welfare_lvl =
+                (laws[6] as f32 * 0.55 + laws[14] as f32 * 0.55 + inst[3] as f32 * 0.80)
+                    .clamp(0.0, 5.0);
+            let admin_inst_lvl = inst[4] as f32 * 0.75;
+            let inst_cost = (edu_lvl * 0.8
+                + health_lvl * 0.7
+                + police_lvl * 0.6
+                + welfare_lvl * 1.1
+                + admin_inst_lvl * 0.65)
                 * (pop_sum / 100_000.0).max(0.5)
                 * (0.6 + 0.4 * state.country_admin_scale[c].clamp(0.4, 1.8))
                 * 0.16
-                + crate::politics::political_stance_expense(state, c);
+                + crate::politics::political_stance_expense(state, c)
+                + country_decree_expense(state, c);
 
             let admin_expense = sc.civic_log_upkeep[c]
                 * FISCAL_SCALE
@@ -655,7 +723,8 @@ pub fn tick_budget_week(state: &mut SimState) {
                 * FISCAL_SCALE
                 * 5.5
                 * state.country_military_scale[c].clamp(0.4, 1.8)
-                * mil_factor_cost;
+                * mil_factor_cost
+                * army_law_upkeep_mult(laws[9]);
             let welfare_expense =
                 gdp_fiscal * law_fx.welfare_cost * 0.45 + good_subsidy_expense(state, c);
 
@@ -765,11 +834,13 @@ pub fn tick_budget_week(state: &mut SimState) {
             } else {
                 1.0
             };
+            let overseas_pres_mult = [1.0f32, 1.05, 1.10, 1.15][laws[13].min(3) as usize];
             let prestige_target = (5.0
                 + (state.country_gdp[c] / 1200.0).min(80.0)
                 + tech as f32 * 8.0
                 + state.country_military_power[c] * 0.25)
-                * mon_pres;
+                * mon_pres
+                * overseas_pres_mult;
             let pres_cap = if state.has_any_monument { 350.0 } else { 200.0 };
             state.country_prestige[c] =
                 (0.95 * state.country_prestige[c] + 0.05 * prestige_target).clamp(1.0, pres_cap);
@@ -976,12 +1047,15 @@ pub fn tick_research_month(state: &mut SimState) {
                 state.country_active_tech[c] = active;
             }
 
+            let press_law = state.country_laws[SimState::law_idx(c, 10)].min(3) as usize;
+            let press_spread = [1.12f32, 1.22, 1.32, 1.42][press_law];
+            let press_base = [0.95f32, 1.00, 1.04, 1.08][press_law];
             let spread_mult = if active >= 0
                 && (sc.neighbor_tech_mask[c] & (1u32 << (active as usize))) != 0
             {
-                1.25
+                press_spread
             } else {
-                1.0
+                press_base
             };
 
             let gain = state.country_innovation[c].max(0.1) * 1.0 * spread_mult;

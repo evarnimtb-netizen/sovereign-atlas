@@ -305,7 +305,7 @@ export const TopBar = memo(function TopBar({
                             : `Gold Reserve (${Math.round(reservePct * 100)}% full)`}
                         </span>
                         <strong className="num">
-                          {(country.interestRate * 100).toFixed(1)}% APR
+                          {(country.interestRate * 100).toFixed(1)}% Interest/yr
                         </strong>
                       </div>
                       <div className="nt-credit-bar">
@@ -638,7 +638,7 @@ export const TopBar = memo(function TopBar({
           className="topbar-menu-medallion"
           data-skin={activeSkin}
           onClick={onOpenMenu}
-          title="Campaign Menu — Save, Load, Sound, Era Craft Skin & Tag Switch (Esc / Tab)"
+          title="Campaign Menu — Save, Load, Sound, Era Craft Skin & Switch Realm (Esc / Tab)"
           aria-label="Open Campaign Menu"
         >
           <OrnateMenuEmblem activeSkin={activeSkin} />
