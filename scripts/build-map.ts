@@ -2450,13 +2450,13 @@ function smoothOrganicCartographicArcs(topo: any, arcIsOceanCoast?: Uint8Array):
     const arcTx = arcChordDeg > 1e-6 ? arcDx / arcChordDeg : 1;
     const arcTy = arcChordDeg > 1e-6 ? arcDy / arcChordDeg : 0;
 
-    // Subdivide straight Voronoi segments cleanly into ~0.14° steps
+    // Subdivide straight Voronoi segments cleanly into ~0.16° steps so 2-pass Chaikin produces silky organic curves within 12 MB budget
     const warped: Array<[number, number]> = [pts[0]];
     for (let k = 0; k < pts.length - 1; k++) {
       const [x0, y0] = pts[k];
       const [x1, y1] = pts[k + 1];
       const segLen = Math.hypot((x1 - x0) * cosMid, y1 - y0);
-      const sub = segLen > 0.12 ? Math.min(4, Math.max(2, Math.ceil(segLen / 0.14))) : 1;
+      const sub = segLen > 0.16 ? Math.min(3, Math.max(2, Math.ceil(segLen / 0.16))) : 1;
       for (let s = 1; s < sub; s++) {
         const t = s / sub;
         warped.push([x0 + (x1 - x0) * t, y0 + (y1 - y0) * t]);
@@ -2492,9 +2492,9 @@ function smoothOrganicCartographicArcs(topo: any, arcIsOceanCoast?: Uint8Array):
       warped[k] = [wx, wy];
     }
 
-    // 1 pass of Chaikin corner-rounding with endpoints strictly pinned (keeps curves silky & EGM3 <= 11 MB!)
+    // 2 passes of Chaikin corner-rounding with endpoints strictly pinned so BOTH province fills & border lines are silky smooth!
     let cur: Array<[number, number]> = warped;
-    for (let pass = 0; pass < 1; pass++) {
+    for (let pass = 0; pass < 2; pass++) {
       if (cur.length < 3) break;
       const next: Array<[number, number]> = [cur[0]];
       for (let k = 0; k < cur.length - 1; k++) {

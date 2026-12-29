@@ -411,6 +411,9 @@ export class GlobeRenderer {
   private rafId: number | null = null;
   private inFrame = false;
   private pendingFollowup = false;
+  private autoDprScale = 1.0;
+  private slowFrameStreak = 0;
+  private fastFrameStreak = 0;
   private lastFrameTime = 0;
   private lastIdleDrawMs = 0;
   private fpsFrames = 0;
@@ -1289,9 +1292,9 @@ export class GlobeRenderer {
       : this.overlayCanvas.getBoundingClientRect();
     const w = Math.max(120, Math.round(rect.width || window.innerWidth));
     const h = Math.max(120, Math.round(rect.height || window.innerHeight));
-    const nextDpr = Math.min(1.25, window.devicePixelRatio || 1);
+    const nextDpr = Math.min(1.25, (window.devicePixelRatio || 1) * this.autoDprScale);
 
-    if (w !== this.cssWidth || h !== this.cssHeight || nextDpr !== this.dpr || resetToEurope) {
+    if (w !== this.cssWidth || h !== this.cssHeight || Math.abs(nextDpr - this.dpr) > 0.02 || resetToEurope) {
       this.cssWidth = w;
       this.cssHeight = h;
       this.dpr = nextDpr;
@@ -1313,11 +1316,11 @@ export class GlobeRenderer {
     const rw = rect.width;
     const rh = rect.height;
     if (rw > 0 && rh > 0) {
-      const nextDpr = Math.min(1.25, window.devicePixelRatio || 1);
+      const nextDpr = Math.min(1.25, (window.devicePixelRatio || 1) * this.autoDprScale);
       if (
         Math.round(rw) !== this.cssWidth ||
         Math.round(rh) !== this.cssHeight ||
-        nextDpr !== this.dpr
+        Math.abs(nextDpr - this.dpr) > 0.02
       ) {
         this.measureCanvas(false);
       }
@@ -1711,6 +1714,28 @@ export class GlobeRenderer {
       this.drawFrame((now - this.startTimeMs) / 1000);
       const frameCostMs = performance.now() - t0;
       this.avgFrameMs = this.avgFrameMs * 0.88 + frameCostMs * 0.12;
+      // Adaptive potato-GPU / TV / integrated graphics DPR scaler: keeps dragging silky even on weak hardware!
+      if (needsImmediate && dtMs > 0 && dtMs < 150) {
+        if (dtMs > 30) {
+          this.slowFrameStreak += 1;
+          this.fastFrameStreak = 0;
+          if (this.slowFrameStreak >= 10 && this.autoDprScale > 0.72) {
+            this.autoDprScale = Math.max(0.72, Number((this.autoDprScale - 0.14).toFixed(2)));
+            this.slowFrameStreak = 0;
+            this.measureCanvas(false);
+          }
+        } else if (dtMs < 19) {
+          this.fastFrameStreak += 1;
+          this.slowFrameStreak = 0;
+          if (this.fastFrameStreak >= 45 && this.autoDprScale < 1.0) {
+            this.autoDprScale = Math.min(1.0, Number((this.autoDprScale + 0.14).toFixed(2)));
+            this.fastFrameStreak = 0;
+            this.measureCanvas(false);
+          }
+        } else {
+          this.slowFrameStreak = 0;
+        }
+      }
       this.sceneDirty = false;
       this.camera.markClean();
 

@@ -1490,17 +1490,17 @@ void main() {
       }
     }
 
-    // Living Lowland Meadow, Earth & Dappled Woodland Floor micro-albedo (eliminates flat painted ground at 20x-68x!)
+    // Living Lowland Meadow, Earth & Dappled Woodland Floor micro-albedo (high-contrast tactile Victoria 3 close-up!)
     if (closeMicroT > 0.01 && landElev < 0.36) {
       float groundFade = smoothstep(0.36, 0.16, landElev) * closeMicroT;
       float macroPatch = vNoise(geoKm * 42.0 + vec2(5.1, 13.7));
-      vec3 lushClover = biome * vec3(0.92, 1.06, 0.88);
-      vec3 sunlitMeadow = biome * vec3(1.08, 1.04, 0.86);
-      vec3 dampEarth = mix(biome * 0.82, vec3(0.42, 0.37, 0.27), 0.34);
-      vec3 variedGround = mix(lushClover, sunlitMeadow, smoothstep(0.28, 0.74, macroPatch));
-      variedGround = mix(variedGround, dampEarth, smoothstep(0.68, 0.92, microN) * 0.28);
-      variedGround *= 1.0 + (fineGrain - 0.5) * 0.11 * ultraFineT;
-      biome = mix(biome, variedGround, groundFade * 0.78);
+      vec3 lushClover = biome * vec3(0.84, 1.10, 0.80);
+      vec3 sunlitMeadow = biome * vec3(1.16, 1.09, 0.84);
+      vec3 dampEarth = mix(biome * 0.72, vec3(0.38, 0.32, 0.22), 0.42);
+      vec3 variedGround = mix(lushClover, sunlitMeadow, smoothstep(0.24, 0.76, macroPatch));
+      variedGround = mix(variedGround, dampEarth, smoothstep(0.62, 0.90, microN) * 0.36);
+      variedGround *= 1.0 + (fineGrain - 0.5) * 0.20 * ultraFineT;
+      biome = mix(biome, variedGround, groundFade * 0.86);
     }
 
     // Deep mossy woodland undergrowth carpet beneath forested biomes so miniature 3D copses feel cohesive
@@ -1674,14 +1674,13 @@ void main() {
     float passCarve = smoothstep(0.06, 0.34, roadCorridor);
     impassableMtn = impassableRaw * (1.0 - passCarve);
 
-    // Combine macro Float64 terrain normal + crisp PBR tangent-space normal map + ultra-close grain (boosted micro-crag relief inside impassable massifs!)
-    vec2 pbrTanN = (nrmBase.rg * 2.0 - 1.0) * pbrT * mix(0.50, 1.12, clamp(rockWeight + snowMask * 0.45 + impassableMtn * 0.40, 0.0, 1.0));
+    // Combine macro Float64 terrain normal + crisp PBR tangent-space normal map + ultra-close grain (sharp Victoria 3 diorama micro-relief!)
+    vec2 pbrTanN = (nrmBase.rg * 2.0 - 1.0) * pbrT * mix(0.88, 1.48, clamp(rockWeight + snowMask * 0.45 + impassableMtn * 0.40, 0.0, 1.0));
     float pbrRough = mix(0.86, nrmBase.b, pbrT);
-    // Damp wet coastal/lake shoreline & alluvial riverbanks drop roughness for natural sunlit water-edge glint!
-    pbrRough = mix(pbrRough, 0.22, clamp(coastWetRim * 0.85 + riverWetRim * 0.60, 0.0, 0.90));
-    float pbrAo = mix(1.0, nrmBase.a, pbrT * 0.82);
-    float reliefGain = 1.24 + clamp((uZoomRatio - 2.0) * 0.11, 0.0, 0.38) + tiltT * 0.36 + impassableMtn * 0.65;
-    float microAmp = closeMicroT * mix(0.12, 0.26, smoothstep(0.08, 0.42, landElev) + slopeMag * 0.5) + impassableMtn * 0.14;
+    pbrRough = mix(pbrRough, 0.18, clamp(coastWetRim * 0.90 + riverWetRim * 0.65, 0.0, 0.92));
+    float pbrAo = mix(1.0, nrmBase.a, pbrT * 0.92);
+    float reliefGain = 1.42 + clamp((uZoomRatio - 2.0) * 0.14, 0.0, 0.48) + tiltT * 0.42 + impassableMtn * 0.72;
+    float microAmp = closeMicroT * mix(0.24, 0.42, smoothstep(0.08, 0.42, landElev) + slopeMag * 0.5) + impassableMtn * 0.18;
     vec3 nrm = normalize(vec3(
       nx * reliefGain + pbrTanN.x + microDx * microAmp + furrowNormalDelta.x,
       ny * reliefGain + pbrTanN.y + microDy * microAmp + furrowNormalDelta.y,
@@ -1852,61 +1851,70 @@ void main() {
         col *= 1.0 + (pGrain - 0.5) * 0.09 * paperLandT;
       }
 
-      // Transparent Government-Law Territory Pattern (decoded from vStateMeta low 6 bits; visible at strategic/mid zoom!)
+      // Continuous, Sweeping, fwidth()-Antialiased Government-Law Territory Lines (ZERO moiré/noise speckles!)
       int lowMeta = vStateMeta - (vStateMeta >= 128 ? 128 : 0);
       int isOccupied = (lowMeta >= 64) ? 1 : 0;
       int govPat = lowMeta - isOccupied * 64; // 1=AbsMon, 2=ConstMon, 3/4=Republic, 5/9=Council/Synd, 6=Sejm, 7=Doge, 8=Technocrat
-      float patFade = isPolitical ? (1.0 - smoothstep(5.4, 9.6, uZoomRatio)) * (1.0 - impassableMtn) : 0.0;
+      float patFade = isPolitical ? (1.0 - smoothstep(5.8, 10.2, uZoomRatio)) * (1.0 - impassableMtn) : 0.0;
       if (patFade > 0.01 && govPat > 0) {
-        vec2 pUv = geoKm * 2.35;
+        // Broad continuous world-anchored coordinates (~3.5x wider spacing -> unbroken sweeping atlas lines!)
+        vec2 pUv = geoKm * 0.58;
         float patMask = 0.0;
         if (govPat == 1) {
-          // Absolute Monarchy: subtle engraved royal diamond-crown lattice
-          vec2 dUv = vec2(pUv.x + pUv.y, pUv.x - pUv.y) * 0.95;
-          vec2 f = abs(fract(dUv) - 0.5);
-          float edge = 1.0 - smoothstep(0.03, 0.075, min(f.x, f.y));
-          float dotC = 1.0 - smoothstep(0.08, 0.14, length(fract(dUv + 0.5) - 0.5));
-          patMask = max(edge * 0.65, dotC * 0.85);
+          // Absolute Monarchy: sweeping continuous royal diamond lattice lines
+          float a = (pUv.x + pUv.y) * 0.72;
+          float b = (pUv.x - pUv.y) * 0.72;
+          float fwA = max(0.015, fwidth(a) * 1.15);
+          float fwB = max(0.015, fwidth(b) * 1.15);
+          float la = 1.0 - smoothstep(0.032 - fwA, 0.032 + fwA, abs(fract(a) - 0.5));
+          float lb = 1.0 - smoothstep(0.032 - fwB, 0.032 + fwB, abs(fract(b) - 0.5));
+          patMask = max(la, lb) * 0.85;
         } else if (govPat == 2) {
-          // Constitutional Monarchy: refined fine royal diagonal crosshatch
-          vec2 dUv = vec2(pUv.x + pUv.y, pUv.x - pUv.y) * 1.15;
-          vec2 f = abs(fract(dUv) - 0.5);
-          patMask = 1.0 - smoothstep(0.025, 0.065, min(f.x, f.y));
+          // Constitutional Monarchy: fine sweeping 45° copperplate diagonal lines
+          float d = (pUv.x + pUv.y) * 0.92;
+          float fw = max(0.015, fwidth(d) * 1.15);
+          patMask = 1.0 - smoothstep(0.028 - fw, 0.028 + fw, abs(fract(d) - 0.5));
         } else if (govPat == 3 || govPat == 4) {
-          // Presidential / Parliamentary Republic: clean classical vertical pinstripes
-          float fx = abs(fract(pUv.x * 1.65) - 0.5);
-          patMask = 1.0 - smoothstep(0.035, 0.085, fx);
+          // Presidential / Parliamentary Republic: crisp continuous vertical meridian lines
+          float x = pUv.x * 1.05;
+          float fw = max(0.015, fwidth(x) * 1.15);
+          patMask = 1.0 - smoothstep(0.034 - fw, 0.034 + fw, abs(fract(x) - 0.5));
         } else if (govPat == 5 || govPat == 9) {
-          // Council Republic / Syndicalist Commune: bold 45° vanguard diagonal hatching
-          float fd = abs(fract((pUv.x + pUv.y) * 1.25) - 0.5);
-          patMask = 1.0 - smoothstep(0.07, 0.13, fd);
+          // Council Republic / Syndicalist Commune: bold continuous 45° diagonal stripes
+          float d = (pUv.x - pUv.y) * 0.82;
+          float fw = max(0.015, fwidth(d) * 1.15);
+          patMask = 1.0 - smoothstep(0.068 - fw, 0.068 + fw, abs(fract(d) - 0.5));
         } else if (govPat == 6) {
-          // Noble Sejm: heraldic chequered lozenge pattern
-          vec2 dUv = vec2(pUv.x + pUv.y, pUv.x - pUv.y) * 0.72;
-          vec2 cell = floor(dUv);
-          float chk = mod(cell.x + cell.y, 2.0);
-          patMask = chk * 0.52;
+          // Noble Sejm: continuous horizontal parallel ledger lines (clean, zero noisy checkerboard!)
+          float y = pUv.y * 1.05;
+          float fw = max(0.015, fwidth(y) * 1.15);
+          patMask = 1.0 - smoothstep(0.036 - fw, 0.036 + fw, abs(fract(y) - 0.5));
         } else if (govPat == 7) {
-          // Serene Doge / Merchant Republic: engraved Venetian maritime scallop waves
-          float wy = fract(pUv.y * 1.35 + 0.22 * sin(pUv.x * 8.4));
-          patMask = 1.0 - smoothstep(0.04, 0.10, abs(wy - 0.5));
+          // Serene Doge / Merchant Republic: smooth continuous maritime wave lines across the realm
+          float w = pUv.y * 0.96 + 0.16 * sin(pUv.x * 2.8);
+          float fw = max(0.015, fwidth(w) * 1.15);
+          patMask = 1.0 - smoothstep(0.036 - fw, 0.036 + fw, abs(fract(w) - 0.5));
         } else if (govPat == 8) {
-          // Technocratic Directorate: precision isometric hex-grid
-          vec2 h1 = abs(fract(vec2(pUv.x * 1.4, pUv.y * 1.21)) - 0.5);
-          float diagH = abs(fract((pUv.x * 0.7 + pUv.y * 1.21)) - 0.5);
-          patMask = 1.0 - smoothstep(0.025, 0.065, min(min(h1.x, h1.y), diagH));
+          // Technocratic Directorate: crisp wide isometric horizontal + diagonal grid lines
+          float y = pUv.y * 0.88;
+          float d = (pUv.x * 0.5 + pUv.y * 0.866) * 0.88;
+          float fwy = max(0.015, fwidth(y) * 1.15);
+          float fwd = max(0.015, fwidth(d) * 1.15);
+          float ly = 1.0 - smoothstep(0.028 - fwy, 0.028 + fwy, abs(fract(y) - 0.5));
+          float ld = 1.0 - smoothstep(0.028 - fwd, 0.028 + fwd, abs(fract(d) - 0.5));
+          patMask = max(ly, ld);
         }
-        // Subtle transparent parchment-gold / sepia-ink blend (clearly visible yet never loud!)
         vec3 patCol = polLuma < 0.44 ? vec3(0.96, 0.92, 0.82) : vec3(0.18, 0.14, 0.10);
-        col = mix(col, patCol, patMask * patFade * mix(0.14, 0.22, paperLandT));
+        col = mix(col, patCol, patMask * patFade * mix(0.13, 0.21, paperLandT));
       }
 
-      // Live War Occupation Diagonal Stripes (unmistakable crimson-charcoal frontline capture hatching!)
+      // Live War Occupation Diagonal Stripes (fwidth-antialiased crisp crimson-charcoal frontline capture bands!)
       if (isOccupied == 1) {
-        float occD = abs(fract((geoKm.x * 0.78 - geoKm.y * 0.62) * 3.8) - 0.5);
-        float occStripe = 1.0 - smoothstep(0.12, 0.20, occD);
+        float occCoord = (geoKm.x * 0.78 - geoKm.y * 0.62) * 1.95;
+        float occFw = max(0.018, fwidth(occCoord) * 1.15);
+        float occStripe = 1.0 - smoothstep(0.14 - occFw, 0.14 + occFw, abs(fract(occCoord) - 0.5));
         vec3 occCol = mix(vec3(0.58, 0.12, 0.10), vec3(0.12, 0.10, 0.10), 0.35);
-        col = mix(col, occCol, occStripe * 0.62);
+        col = mix(col, occCol, occStripe * 0.60);
       }
     }
 
@@ -2021,16 +2029,16 @@ void main() {
     col = mix(col, col * 1.18 + vec3(0.06, 0.05, 0.02), 0.55 * playableMask);
   }
   if (uSelectedStateId >= 0 && vStateId == uSelectedStateId && !isLens) {
-    col = mix(col, vec3(0.95, 0.80, 0.46), 0.16 * playableMask);
+    col = mix(col, vec3(0.95, 0.80, 0.46), 0.14 * playableMask);
   }
-  if (uSelectedLocId >= 0 && vLocId == uSelectedLocId && !isLens) {
-    col = mix(col, vec3(0.97, 0.84, 0.52), 0.24 * playableMask);
+  if (uSelectedLocId >= 0 && vLocId == uSelectedLocId && !isLens && uZoomRatio >= 10.0) {
+    col = mix(col, vec3(0.97, 0.84, 0.52), 0.14 * playableMask);
   }
   if (uHoveredStateId >= 0 && vStateId == uHoveredStateId) {
-    col = mix(col, isLens ? vec3(0.533, 0.843, 0.647) : vec3(0.96, 0.92, 0.82), (isLens ? 0.24 : 0.11) * playableMask);
+    col = mix(col, isLens ? vec3(0.533, 0.843, 0.647) : vec3(0.96, 0.92, 0.82), (isLens ? 0.22 : 0.09) * playableMask);
   }
-  if (uHoveredLocId >= 0 && vLocId == uHoveredLocId) {
-    col = mix(col, isLens ? vec3(0.94, 0.76, 0.42) : vec3(0.99, 0.96, 0.88), 0.22 * playableMask);
+  if (uHoveredLocId >= 0 && vLocId == uHoveredLocId && uZoomRatio >= 10.0) {
+    col = mix(col, isLens ? vec3(0.94, 0.76, 0.42) : vec3(0.99, 0.96, 0.88), 0.11 * playableMask);
   }
 
   fragColor = vec4(col, coastAlpha);
@@ -2846,7 +2854,7 @@ void main() {
   vec3 basePos = upVec;
   if (uHasEuropeTerrain > 0.5) {
     float tiltT = smoothstep(0.04, 0.48, uTiltRad);
-    float reliefAmpV = 0.0055 + tiltT * 0.0060;
+    float reliefAmpV = 0.0036 + tiltT * 0.0040;
     float h0 = cityHElevSh(aInstLonLat);
     basePos = upVec * (1.0 + h0 * reliefAmpV + 0.00026);
   }
@@ -3136,8 +3144,8 @@ void main() {
       float stripe = step(0.46, fract(hT * 3.0));
       wallBase = mix(vec3(0.96, 0.94, 0.90), vec3(0.84, 0.20, 0.16), stripe);
     }
-    vec3 shadowTint = vec3(0.54, 0.61, 0.76);
-    vec3 sunTint = vec3(1.18, 1.12, 1.00);
+    vec3 shadowTint = vec3(0.46, 0.54, 0.72);
+    vec3 sunTint = vec3(1.26, 1.18, 1.02);
     float detailZoom = smoothstep(3.5, 7.5, uZoomRatio);
     if (detailZoom > 0.02 && !isLighthouse && vRoofMode < 2.5) {
       float sideCoord = abs(nrm.x) > abs(nrm.y) ? vLocalCoords.y : vLocalCoords.x;
@@ -3157,8 +3165,8 @@ void main() {
     // Height-lerp mortar/moss base skirt & grounded contact AO where lower facade meets foundation (zero floating seam!)
     float wallBaseT = 1.0 - smoothstep(0.0, 0.16, hT);
     vec3 mortarMoss = mix(vec3(0.42, 0.38, 0.29), vec3(0.26, 0.33, 0.21), vTerrainMeta.y * 0.52);
-    col = mix(col, mortarMoss * mix(shadowTint, sunTint, litNdl), wallBaseT * 0.42);
-    col *= mix(0.74, 1.0, smoothstep(0.0, 0.15, hT));
+    col = mix(col, mortarMoss * mix(shadowTint, sunTint, litNdl), wallBaseT * 0.44);
+    col *= mix(0.62, 1.0, smoothstep(0.0, 0.18, hT));
     // Crisp stone base & soft eave shadow beneath roof overhang
     float underEave = smoothstep(0.80, 1.0, hT) * step(vRoofMode, 2.4);
     col *= mix(1.0, 0.72, underEave);
@@ -3630,7 +3638,7 @@ vec3 displacePt(vec3 aPos) {
   float elev = max(0.0, h - uEuropeSeaNorm);
   float coastGate = smoothstep(0.02, 0.14, elev);
   float tiltT = smoothstep(0.04, 0.48, uTiltRad);
-  float reliefAmp = 0.0055 + tiltT * 0.0060;
+  float reliefAmp = 0.0036 + tiltT * 0.0040;
   float hElev = pow(min(elev, 0.88), 0.86) * coastGate;
   return aPos * (1.0 + hElev * reliefAmp + 0.00028);
 }
@@ -6547,6 +6555,7 @@ export class WebGLGlobe {
   private shadowDepthTex: WebGLTexture | null = null;
   private hasShadowMap = false;
   private shadowDirty = true;
+  private lastShadowBuildMs = 0;
   private lastShLon = NaN;
   private lastShLat = NaN;
   private lastShZoom = NaN;
@@ -6969,7 +6978,7 @@ export class WebGLGlobe {
     }
 
     // Soft 2-pass Chaikin-smoothed Europe Coastlines (ZERO raw angular coastline corners!)
-    const smoothedCoast = smoothBorderSegmentChains(egm.coastBorders, 2);
+    const smoothedCoast = smoothBorderSegmentChains(egm.coastBorders, 1);
     const coastQuads = buildCapsuleQuadArray(smoothedCoast);
     this.coastBorderQuadVertCount = coastQuads.length / CAPSULE_FLOATS_PER_VERT;
     this.coastBorderQuadVao = this.createCapsuleVao(
@@ -7262,7 +7271,7 @@ export class WebGLGlobe {
       }
     }
 
-    const smoothedInternal = smoothBorderSegmentChains(internalCoords, 3);
+    const smoothedInternal = smoothBorderSegmentChains(internalCoords, 1);
     const internalQuads = buildCapsuleQuadArray(smoothedInternal);
     this.stateInternalQuadVertCount = internalQuads.length / CAPSULE_FLOATS_PER_VERT;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.stateInternalQuadVbo);
@@ -7294,7 +7303,7 @@ export class WebGLGlobe {
     }
     const smoothedCountrySegs: SmoothedCountrySeg[] = [];
     for (const bucket of pairBuckets.values()) {
-      const sm = smoothBorderSegmentChains(bucket.coords, 3);
+      const sm = smoothBorderSegmentChains(bucket.coords, 1);
       for (let k = 0; k < sm.length; k += 6) {
         smoothedCountrySegs.push({
           x0: sm[k], y0: sm[k + 1], z0: sm[k + 2],
@@ -8327,7 +8336,7 @@ export class WebGLGlobe {
     gl.clear(gl.DEPTH_BUFFER_BIT);
 
     // Pass 3a: 100% True 3D Miniature Cities + 3D Sculpted Alpine Crags + Windmills, Watchtowers, Boulders & Abbeys!
-    if (p.zoomRatio >= 1.9) {
+    if (p.zoomRatio >= 2.35) {
       const solidCities = p.zoomRatio >= 4.0 && p.mapStyle <= 1;
       gl.depthMask(solidCities);
       gl.useProgram(this.cityProg.program);
@@ -8354,9 +8363,9 @@ export class WebGLGlobe {
       }
     }
 
-    // Pass 3b: Frustum-Culled Split Crossed-Card Botanical Foliage (12x8 spatial chunks + separate 6-vert shadow / 42-vert canopy VAOs!)
+    // Pass 3b: Frustum-Culled Split Crossed-Card Botanical Foliage (skipped below 3.0x Political overview where trees are sub-pixel -> 60 FPS overview!)
     this.lastForestVisibleInstances = 0;
-    if (this.forestChunks.length > 0 && p.zoomRatio >= (p.mapStyle === 0 ? 2.4 : 2.0)) {
+    if (this.forestChunks.length > 0 && p.zoomRatio >= (p.mapStyle === 0 ? 3.0 : 2.3)) {
       const tilt = p.tiltRad ?? 0;
       const viewPad = tilt > 0.02 ? 1.55 : 1.15;
       const halfSpanX = ((p.width * 0.5) / Math.max(1, p.scale)) * viewPad;
@@ -8743,6 +8752,12 @@ export class WebGLGlobe {
       this.shadowSkippedCount++;
       return 0;
     }
+    const nowSh = performance.now();
+    if (!this.shadowDirty && this.hasShadowMap && nowSh - this.lastShadowBuildMs < 32) {
+      this.shadowSkippedCount++;
+      return 0;
+    }
+    this.lastShadowBuildMs = nowSh;
 
     const gl = this.gl;
     // NW sun direction in world space matching our unified (-0.62, +0.56, +0.55) lighting basis
