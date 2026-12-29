@@ -2,6 +2,7 @@ import type { SimCommand } from './commands.ts';
 import type { EuropeGraphData } from './map.ts';
 import type {
   BookmarkId,
+  CountryProfileView,
   DiplomacyView,
   GoodDetailView,
   JournalView,
@@ -35,6 +36,7 @@ export type WorkerInboundMessage =
   | { type: 'set_map_mode'; mode: MapMode }
   | { type: 'setLens'; lensKind: LensKind; buildingId?: number; goodId?: number }
   | { type: 'inspect_state'; stateId: number }
+  | { type: 'request_country_profile'; countryId: number }
   | { type: 'request_market'; countryId: number }
   | { type: 'request_politics'; countryId: number }
   | { type: 'request_leaders'; countryId: number }
@@ -85,6 +87,7 @@ export type WorkerOutboundMessage =
       railEdges?: Float32Array;
     }
   | { type: 'state_inspector'; data: StateInspectorData }
+  | { type: 'country_profile'; data: CountryProfileView }
   | { type: 'market_view'; data: MarketView }
   | { type: 'politics_view'; data: PoliticsView }
   | { type: 'leaders_view'; countryId: number; cabinet: LeaderView[]; pool: LeaderView[] }

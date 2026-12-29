@@ -577,9 +577,17 @@ export class GlobeCamera {
     this.dirty = true;
   }
 
-  /** Releases user orbit with silky rotational inertial damping. */
-  endOrbit(): void {
+  /** Releases user orbit and smoothly glides back to the default North-up diorama angle. */
+  endOrbit(springBack = true): void {
     this.isOrbiting = false;
+    if (springBack) {
+      this.velYaw = 0;
+      this.velPitch = 0;
+      if (Math.abs(this.yawRad) > YAW_RESET_SETTLE_RAD || Math.abs(this.userPitchOffset) > TILT_SETTLE_RAD) {
+        this.resetOrbitActive = true;
+        this.dirty = true;
+      }
+    }
   }
 
   /** Resets compass yaw and user pitch offset back to natural North-up view. */

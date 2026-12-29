@@ -214,10 +214,10 @@ describe('GlobeCamera cinematics & invariants', () => {
       const cam = new GlobeCamera(1280, 720);
       cam.setPose(6.8, 46.5, cam.getGlobeScale() * 6.5); // Alps
 
-      // Apply right-drag yaw (~115°) and extra pitch tilt
+      // Apply right-drag yaw (~115°) and extra pitch tilt (hold angle via endOrbit(false) to test rotated zoom math)
       cam.beginOrbit();
       cam.orbitBy(385, -45, 0.016);
-      cam.endOrbit();
+      cam.endOrbit(false);
       stepFrames(cam, 120); // settle orbit inertia
 
       expect(Math.abs(cam.getYawRad())).toBeGreaterThan(1.0);
@@ -271,41 +271,31 @@ describe('GlobeCamera cinematics & invariants', () => {
       expect(computeAutoTiltRad(135.0)).toBeCloseTo(AUTO_TILT_MAX_RAD, 6);
     });
 
-    it('respects explicit user right-drag tilt overrides without fighting the user', () => {
+    it('allows free right-drag tilt during active orbit and smoothly returns to default angle on release', () => {
       const cam = new GlobeCamera(1280, 720);
       cam.setPose(2.35, 48.85, cam.getGlobeScale() * 20);
       const autoTiltBefore = cam.getTiltRad();
       expect(autoTiltBefore).toBeGreaterThan(0.45);
 
-      // User tilts camera flatter (upward mouse drag => dy > 0 => dPitch < 0)
+      // While holding right-drag, user tilts camera flatter (dy > 0 => dPitch < 0)
       cam.beginOrbit();
       cam.orbitBy(0, 80, 0.016);
-      cam.endOrbit();
-      stepFrames(cam, 120);
-
       const userFlattenedTilt = cam.getTiltRad();
       expect(userFlattenedTilt).toBeLessThan(autoTiltBefore - 0.15);
-      const savedOffset = cam.getUserPitchOffset();
-      expect(savedOffset).toBeLessThan(-0.15);
+      expect(cam.getUserPitchOffset()).toBeLessThan(-0.15);
 
-      // Stepping idle frames must NEVER snap or fight back toward autoTilt
-      stepFrames(cam, 120);
-      expect(cam.getUserPitchOffset()).toBeCloseTo(savedOffset, 6);
-      expect(cam.getTiltRad()).toBeCloseTo(userFlattenedTilt, 5);
-
-      // Zooming slightly keeps the user's manual pitch offset intact
-      cam.zoomAt(640, 360, -100);
-      stepFrames(cam, 120);
-      expect(cam.getUserPitchOffset()).toBeCloseTo(savedOffset, 6);
-      expect(cam.getTiltRad()).toBeLessThan(computeAutoTiltRad(cam.getZoomRatio()) - 0.1);
-
-      // Clamps cleanly to MAX_TILT_RAD on extreme downward tilt drag
-      cam.beginOrbit();
+      // Clamps cleanly to MAX_TILT_RAD on extreme downward tilt drag while holding orbit
       cam.orbitBy(0, -500, 0.016);
-      cam.endOrbit();
-      stepFrames(cam, 60);
       expect(cam.getTiltRad()).toBeLessThanOrEqual(MAX_TILT_RAD);
       expect(cam.getTiltRad()).toBeGreaterThanOrEqual(0);
+
+      // On release, camera smoothly springs back to default North-up diorama angle
+      cam.endOrbit();
+      expect(cam.isAnimating()).toBe(true);
+      stepFrames(cam, 180);
+      expect(cam.getUserPitchOffset()).toBe(0);
+      expect(cam.getTiltRad()).toBeCloseTo(autoTiltBefore, 3);
+      expect(cam.isAnimating()).toBe(false);
     });
   });
 
@@ -330,20 +320,18 @@ describe('GlobeCamera cinematics & invariants', () => {
       cam.endOrbit();
     });
 
-    it('resetOrientation glides along the shortest arc back to North-up (yaw = 0, offset = 0)', () => {
+    it('endOrbit and resetOrientation glide along the shortest arc back to North-up (yaw = 0, offset = 0)', () => {
       const cam = new GlobeCamera(1280, 720);
       cam.setPose(12, 49, cam.getGlobeScale() * 14);
 
-      // Orbit to +160° (~2.79 rad) and add pitch offset
+      // Orbit to +160° (~2.79 rad) and add pitch offset while holding right-drag
       cam.beginOrbit();
       cam.orbitBy(536, -40, 0.016);
-      cam.endOrbit();
-      stepFrames(cam, 120);
-
       const yawBefore = cam.getYawRad();
       expect(Math.abs(yawBefore)).toBeGreaterThan(1.5);
 
-      cam.resetOrientation(false);
+      // Releasing right-drag automatically springs back along the shortest arc
+      cam.endOrbit();
       let prevAbsYaw = Math.abs(cam.getYawRad());
       for (let i = 0; i < 180; i++) {
         cam.step(1 / 60);

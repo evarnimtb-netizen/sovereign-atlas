@@ -560,6 +560,46 @@ export interface LedgerCountryRow {
   stateCount: number;
 }
 
+export interface CountryProfileIgRow {
+  igId: number;
+  clout: number;
+  inGovernment: boolean;
+  approval: number;
+}
+
+export interface CountryProfileView {
+  countryId: number;
+  key?: string;
+  name?: string;
+  color?: string;
+  treasury: number;
+  debt: number;
+  weeklyIncome: number;
+  weeklyExpense: number;
+  gdp: number;
+  gdpPerCapita: number;
+  population: number;
+  avgSol: number;
+  literacy: number;
+  prestige: number;
+  rank: number;
+  militaryPower: number;
+  armyTroops: number;
+  regiments: number;
+  stateCount: number;
+  legitimacy: number;
+  laws: number[];
+  techLevel: number;
+  rulerName: string;
+  rulerAge: number;
+  rulerIdeologyId: number;
+  igs: CountryProfileIgRow[];
+  allies: number[];
+  rivals: number[];
+  atWarWith: number[];
+  opinionOfPlayer: number;
+}
+
 export interface LedgerView {
   year: number;
   countries: LedgerCountryRow[];

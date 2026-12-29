@@ -1,0 +1,838 @@
+/* ============================================================================
+   WAVE F — AAA GRAND STRATEGY GAME CHROME OVERHAUL (`src/styles/game-chrome.css`)
+   Loaded LAST in `src/main.tsx`. Owned exclusively by `ui-hud`.
+   Transforms flat web-card chrome into Victoria 3 / EU5 / CK3 / Anno 1800
+   forged-brass, carved-walnut, tooled-leather & embossed-vellum game hardware
+   while strictly preserving WCAG >= 4.5:1 text & >= 3.0:1 icon contrast across
+   all 5 Era Skins × Day / Dusk / Night.
+   ============================================================================ */
+
+/* ----------------------------------------------------------------------------
+   1. KILL ALL WEB-PAGE TELLS GLOBALLY
+   ---------------------------------------------------------------------------- */
+
+/* Zero HTML <abbr> / dotted / web underlines anywhere in the game */
+.atlas-shell .nt-trigger,
+.atlas-shell .nt-trigger *,
+.atlas-shell .nt-term,
+.atlas-shell .nt-term-chip,
+.atlas-shell .entity-link,
+.atlas-shell .entity-link:hover,
+.atlas-shell .atlas-inline-link,
+.atlas-shell .atlas-inline-link:hover,
+.atlas-shell .atlas-ref-text,
+.atlas-shell .atlas-row-clickable:hover .atlas-ref-text,
+.atlas-shell .ig-leader-link,
+.atlas-shell .ig-leader-link:hover,
+.atlas-shell abbr {
+  text-decoration: none !important;
+  text-decoration-line: none !important;
+}
+
+.atlas-shell .nt-trigger,
+.atlas-shell .nt-term,
+.atlas-shell .entity-link,
+.atlas-shell .atlas-inline-link,
+.atlas-shell .atlas-ref-text,
+.atlas-shell .ig-leader-link,
+.atlas-shell abbr {
+  border-bottom: none !important;
+}
+
+.atlas-shell .entity-link:hover,
+.atlas-shell .atlas-inline-link:hover,
+.atlas-shell .ig-leader-link:hover,
+.atlas-shell .atlas-row-clickable:hover .atlas-ref-text {
+  color: var(--brass-dark);
+  text-shadow: 0 0 8px rgba(196, 152, 68, 0.32);
+}
+
+.atlas-shell[data-atmo='night'] .entity-link:hover,
+.atlas-shell[data-atmo='night'] .atlas-inline-link:hover,
+.atlas-shell[data-atmo='night'] .ig-leader-link:hover,
+.atlas-shell[data-atmo='night'] .atlas-row-clickable:hover .atlas-ref-text {
+  color: #f6dc90;
+  text-shadow: 0 0 10px rgba(240, 200, 110, 0.34);
+}
+
+.atlas-shell .nt-term {
+  color: inherit;
+  font-weight: 700;
+  cursor: help;
+  transition: color 120ms ease, text-shadow 120ms ease;
+}
+
+.atlas-shell .nt-term:hover {
+  color: var(--brass-dark);
+  text-shadow: 0 0 8px rgba(196, 152, 68, 0.35);
+}
+
+.atlas-shell[data-atmo='night'] .nt-term:hover {
+  color: #f6dc90;
+  text-shadow: 0 0 10px rgba(240, 200, 110, 0.35);
+}
+
+.atlas-shell .nt-term-chip {
+  padding: 2px 7px;
+  border-radius: 3px;
+  border: 1px solid rgba(157, 119, 56, 0.52);
+  background: linear-gradient(180deg, rgba(226, 194, 122, 0.24), rgba(169, 132, 68, 0.14));
+  box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.45);
+}
+
+.atlas-shell[data-atmo='night'] .nt-term-chip {
+  border-color: rgba(220, 188, 118, 0.46);
+  background: linear-gradient(180deg, rgba(42, 58, 86, 0.78), rgba(24, 35, 54, 0.88));
+  color: #f3e6c4;
+  box-shadow: inset 0 1px 0 rgba(240, 212, 146, 0.16);
+}
+
+/* Fix dark-brown-on-dark-header contrast bug on ALL dark drawer/modal headers */
+.atlas-shell .drawer-header,
+.atlas-shell .folio-header,
+.atlas-shell .outliner-header,
+.atlas-shell .modal-header,
+.atlas-shell .event-modal-header {
+  position: relative;
+  border-bottom: 2px solid #c9a252;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 242, 202, 0.28),
+    inset 0 -1px 0 rgba(14, 8, 4, 0.72),
+    0 3px 10px rgba(8, 5, 2, 0.36);
+}
+
+.atlas-shell .drawer-header .drawer-title,
+.atlas-shell .folio-header .folio-title,
+.atlas-shell .outliner-header .outliner-title,
+.atlas-shell .modal-header .modal-title {
+  color: #fcf4de !important;
+  text-shadow: 0 1px 3px rgba(8, 5, 2, 0.88);
+  letter-spacing: 0.03em;
+}
+
+.atlas-shell .drawer-header .drawer-subtitle {
+  color: #f2d78e !important;
+  text-shadow: 0 1px 2px rgba(8, 5, 2, 0.85);
+  opacity: 1 !important;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.atlas-shell .drawer-close,
+.atlas-shell .folio-close-icon-btn {
+  background: linear-gradient(180deg, rgba(64, 46, 28, 0.92), rgba(34, 23, 14, 0.96));
+  border: 1px solid rgba(232, 198, 122, 0.65);
+  color: #faf0d4;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 208, 0.28), 0 1px 3px rgba(0, 0, 0, 0.5);
+  border-radius: 3px;
+  transition: background 120ms ease, border-color 120ms ease, transform 90ms ease;
+}
+
+.atlas-shell .drawer-close:hover,
+.atlas-shell .folio-close-icon-btn:hover {
+  background: linear-gradient(180deg, #982f26, #6c1c16);
+  border-color: #f6d990;
+  color: #fff8ea;
+}
+
+.atlas-shell .drawer-close:active,
+.atlas-shell .folio-close-icon-btn:active {
+  transform: translateY(1px);
+}
+
+/* ----------------------------------------------------------------------------
+   2. PHYSICAL CARVED-WOOD & GILDED-BRASS ARCHITECTURAL PANEL FRAMES
+   ---------------------------------------------------------------------------- */
+
+.atlas-shell .drawer-panel,
+.atlas-shell .outliner,
+.atlas-shell .modal-card,
+.atlas-shell .goods-modal-card,
+.atlas-shell .entity-modal-card,
+.atlas-shell .event-modal-card,
+.atlas-shell .lens-palette,
+.atlas-shell .alert-popover,
+.atlas-shell .nt-portal {
+  border: 2px solid #3c2714;
+  border-radius: 4px;
+  background-image:
+    radial-gradient(circle at 6px 6px, rgba(236, 200, 124, 0.6) 0 1.4px, transparent 1.8px),
+    radial-gradient(circle at calc(100% - 6px) 6px, rgba(236, 200, 124, 0.6) 0 1.4px, transparent 1.8px),
+    radial-gradient(circle at 6px calc(100% - 6px), rgba(184, 140, 66, 0.5) 0 1.4px, transparent 1.8px),
+    radial-gradient(circle at calc(100% - 6px) calc(100% - 6px), rgba(184, 140, 66, 0.5) 0 1.4px, transparent 1.8px),
+    radial-gradient(ellipse at 50% 0%, rgba(255, 250, 232, 0.5), transparent 58%),
+    var(--paper-grain),
+    linear-gradient(180deg, #f3e9d3 0%, #e6d6b5 52%, #decba5 100%);
+  box-shadow:
+    0 18px 42px rgba(8, 5, 2, 0.64),
+    0 0 0 1px rgba(212, 174, 98, 0.56),
+    inset 0 0 0 1px rgba(255, 248, 224, 0.45),
+    inset 0 0 0 3px rgba(138, 102, 44, 0.14);
+}
+
+.atlas-shell[data-atmo='night'] .drawer-panel,
+.atlas-shell[data-atmo='night'] .outliner,
+.atlas-shell[data-atmo='night'] .modal-card,
+.atlas-shell[data-atmo='night'] .goods-modal-card,
+.atlas-shell[data-atmo='night'] .entity-modal-card,
+.atlas-shell[data-atmo='night'] .event-modal-card,
+.atlas-shell[data-atmo='night'] .lens-palette,
+.atlas-shell[data-atmo='night'] .alert-popover,
+.atlas-shell[data-atmo='night'] .nt-portal {
+  border-color: #7d6130;
+  background-image:
+    radial-gradient(circle at 6px 6px, rgba(242, 210, 138, 0.65) 0 1.4px, transparent 1.8px),
+    radial-gradient(circle at calc(100% - 6px) 6px, rgba(242, 210, 138, 0.65) 0 1.4px, transparent 1.8px),
+    radial-gradient(circle at 6px calc(100% - 6px), rgba(202, 166, 96, 0.5) 0 1.4px, transparent 1.8px),
+    radial-gradient(circle at calc(100% - 6px) calc(100% - 6px), rgba(202, 166, 96, 0.5) 0 1.4px, transparent 1.8px),
+    radial-gradient(ellipse at 50% 0%, rgba(56, 80, 122, 0.34), transparent 60%),
+    linear-gradient(180deg, #172133 0%, #101827 55%, #0c121e 100%) !important;
+  box-shadow:
+    0 20px 48px rgba(2, 5, 12, 0.84),
+    0 0 0 1px rgba(226, 192, 118, 0.44),
+    inset 0 0 0 1px rgba(235, 206, 140, 0.2),
+    inset 0 0 0 3px rgba(8, 12, 22, 0.52);
+}
+
+/* Full-Screen Folio Desk Surface */
+.atlas-shell .fullscreen-folio {
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(255, 248, 224, 0.46), transparent 52%),
+    radial-gradient(ellipse at 50% 100%, rgba(92, 64, 34, 0.14), transparent 62%),
+    var(--paper-grain),
+    linear-gradient(180deg, #f0e5ce 0%, #e4d4b4 54%, #dac6a0 100%);
+  box-shadow: inset 0 2px 12px rgba(26, 16, 8, 0.22);
+}
+
+.atlas-shell[data-atmo='night'] .fullscreen-folio {
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(52, 76, 118, 0.3), transparent 54%),
+    radial-gradient(ellipse at 50% 100%, rgba(4, 8, 18, 0.55), transparent 65%),
+    linear-gradient(180deg, #141d2e 0%, #0e1523 55%, #0a101b 100%) !important;
+  box-shadow: inset 0 2px 16px rgba(2, 5, 12, 0.65);
+}
+
+/* Subtle illuminated folio column frames */
+.atlas-shell .folio-col,
+.atlas-shell .folio-col-static {
+  background: linear-gradient(180deg, rgba(84, 58, 30, 0.055), rgba(84, 58, 30, 0.02));
+  border: 1px solid rgba(138, 102, 48, 0.34);
+  border-radius: 4px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 234, 0.42),
+    inset 0 0 14px rgba(58, 38, 18, 0.07);
+}
+
+.atlas-shell[data-atmo='night'] .folio-col,
+.atlas-shell[data-atmo='night'] .folio-col-static {
+  background: linear-gradient(180deg, rgba(24, 34, 54, 0.52), rgba(14, 21, 35, 0.36));
+  border-color: rgba(206, 174, 106, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(235, 206, 144, 0.1),
+    inset 0 0 18px rgba(3, 6, 14, 0.45);
+}
+
+/* TopBar, LeftRail Pods, Map Dock Carved Walnut & Brass Moulding */
+.atlas-shell .topbar {
+  border-bottom: 2px solid #c9a252;
+  box-shadow:
+    0 5px 18px rgba(8, 5, 2, 0.64),
+    inset 0 1px 0 rgba(255, 240, 198, 0.26),
+    inset 0 -2px 0 rgba(18, 11, 5, 0.72);
+}
+
+.atlas-shell .rail-pod,
+.atlas-shell .map-dock-bar {
+  border: 2px solid #b68d43;
+  box-shadow:
+    0 8px 22px rgba(8, 5, 2, 0.62),
+    0 0 0 1px rgba(24, 15, 8, 0.82),
+    inset 0 1px 0 rgba(255, 242, 204, 0.28),
+    inset 0 -1px 0 rgba(14, 8, 4, 0.65);
+}
+
+.atlas-shell .topbar-stat-deck {
+  background: linear-gradient(180deg, rgba(26, 17, 10, 0.72), rgba(14, 9, 5, 0.84));
+  border: 1px solid rgba(214, 178, 104, 0.48);
+  box-shadow:
+    inset 0 1px 3px rgba(0, 0, 0, 0.56),
+    0 1px 0 rgba(255, 240, 198, 0.14);
+  border-radius: 4px;
+}
+
+.atlas-shell[data-atmo='night'] .topbar-stat-deck {
+  background: linear-gradient(180deg, rgba(16, 25, 42, 0.82), rgba(10, 16, 28, 0.92));
+  border-color: rgba(218, 186, 116, 0.48);
+}
+
+/* ----------------------------------------------------------------------------
+   3. EMBOSSED VELLUM & TOOLED-LEATHER GAME PLAQUES (CARDS & KPI WELLS)
+   ---------------------------------------------------------------------------- */
+
+.atlas-shell .card,
+.atlas-shell .building-card,
+.atlas-shell .ig-tile,
+.atlas-shell .party-group-box,
+.atlas-shell .pol-coalition-card,
+.atlas-shell .diplo-roster-card,
+.atlas-shell .eu-diplo-header-card,
+.atlas-shell .envoy-corps-card,
+.atlas-shell .journal-cta-banner,
+.atlas-shell .event-plaque-btn,
+.atlas-shell .lobby-sidebar {
+  border: 1px solid #9d7b42;
+  border-bottom: 2px solid #6e5126;
+  border-radius: 4px;
+  background-image: linear-gradient(180deg, #faf3e2 0%, #f1e4c9 58%, #e9d8b6 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 242, 0.88),
+    inset 0 -1px 0 rgba(126, 92, 42, 0.16),
+    0 2px 6px rgba(34, 22, 10, 0.14);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+/* Tech cards keep their unlocked/researching/locked fills while gaining beveled plaque depth */
+.atlas-shell .tech-node-card {
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 240, 0.45),
+    0 3px 8px rgba(18, 12, 6, 0.24);
+}
+
+.atlas-shell[data-atmo='night'] .tech-node-card {
+  box-shadow:
+    inset 0 1px 0 rgba(242, 214, 150, 0.18),
+    0 4px 12px rgba(2, 5, 12, 0.52);
+}
+
+.atlas-shell .card.card-brass,
+.atlas-shell .party-group-box {
+  border-color: #b48c44;
+  border-bottom-color: #7c5b24;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 232, 0.9),
+    inset 0 0 0 1px rgba(184, 140, 66, 0.18),
+    0 3px 10px rgba(34, 22, 10, 0.18);
+}
+
+.atlas-shell[data-atmo='night'] .card,
+.atlas-shell[data-atmo='night'] .building-card,
+.atlas-shell[data-atmo='night'] .ig-tile,
+.atlas-shell[data-atmo='night'] .party-group-box,
+.atlas-shell[data-atmo='night'] .pol-coalition-card,
+.atlas-shell[data-atmo='night'] .diplo-roster-card,
+.atlas-shell[data-atmo='night'] .eu-diplo-header-card,
+.atlas-shell[data-atmo='night'] .envoy-corps-card,
+.atlas-shell[data-atmo='night'] .journal-cta-banner,
+.atlas-shell[data-atmo='night'] .event-plaque-btn {
+  border: 1px solid rgba(206, 174, 106, 0.34);
+  border-bottom: 2px solid rgba(12, 18, 30, 0.92);
+  background-image: linear-gradient(180deg, #1d283d 0%, #161f31 60%, #121928 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(240, 212, 146, 0.16),
+    inset 0 -1px 0 rgba(4, 8, 16, 0.65),
+    0 4px 12px rgba(3, 6, 14, 0.44);
+}
+
+.atlas-shell[data-atmo='night'] .card.card-brass,
+.atlas-shell[data-atmo='night'] .party-group-box {
+  border-color: rgba(226, 192, 118, 0.48);
+  box-shadow:
+    inset 0 1px 0 rgba(244, 216, 150, 0.22),
+    inset 0 0 0 1px rgba(214, 178, 104, 0.16),
+    0 5px 16px rgba(2, 5, 12, 0.54);
+}
+
+/* Engraved Section Header Cornices inside Cards */
+.atlas-shell .card-title,
+.atlas-shell .econ-card-heading {
+  padding-bottom: 5px;
+  margin-bottom: 7px;
+  border-bottom: 1px solid rgba(145, 108, 48, 0.38);
+  box-shadow: 0 1px 0 rgba(255, 250, 232, 0.62);
+}
+
+.atlas-shell[data-atmo='night'] .card-title,
+.atlas-shell[data-atmo='night'] .econ-card-heading {
+  border-bottom-color: rgba(218, 186, 116, 0.3);
+  box-shadow: 0 1px 0 rgba(4, 8, 16, 0.65);
+}
+
+/* Recessed Instrument Wells for KPI Boxes */
+.atlas-shell .state-kpi-box,
+.atlas-shell .stat-box,
+.atlas-shell .eu-power-cell,
+.atlas-shell .mkt-kpi-card,
+.atlas-shell .econ-kpi-card {
+  border: 1px solid rgba(145, 108, 48, 0.46);
+  border-top: 2px solid #b58c42;
+  border-radius: 4px;
+  background-image: linear-gradient(180deg, #f3e8cf 0%, #fbf5e6 100%);
+  box-shadow:
+    inset 0 2px 5px rgba(52, 35, 16, 0.12),
+    0 1px 0 rgba(255, 252, 240, 0.72);
+}
+
+.atlas-shell[data-atmo='night'] .state-kpi-box,
+.atlas-shell[data-atmo='night'] .stat-box,
+.atlas-shell[data-atmo='night'] .eu-power-cell,
+.atlas-shell[data-atmo='night'] .mkt-kpi-card,
+.atlas-shell[data-atmo='night'] .econ-kpi-card {
+  border: 1px solid rgba(206, 174, 106, 0.34);
+  border-top: 2px solid #c9a252;
+  background-image: linear-gradient(180deg, #121a2a 0%, #192438 100%);
+  box-shadow:
+    inset 0 2px 6px rgba(3, 6, 14, 0.56),
+    0 1px 0 rgba(235, 206, 144, 0.1);
+}
+
+/* Sculpted Brass Sockets for Painted Medallions */
+.atlas-shell .pol-ig-crest-frame,
+.atlas-shell .econ-icon-tile,
+.atlas-shell .econ-icon-tile-lg,
+.atlas-shell .econ-icon-badge,
+.atlas-shell .entity-hero-badge,
+.atlas-shell .folio-icon-badge,
+.atlas-shell .outliner-icon-frame,
+.atlas-shell .lens-bld-icon-frame {
+  border: 1px solid rgba(184, 140, 66, 0.62);
+  box-shadow:
+    inset 0 1px 3px rgba(10, 6, 3, 0.45),
+    0 1px 0 rgba(255, 248, 224, 0.45);
+}
+
+.atlas-shell[data-atmo='night'] .pol-ig-crest-frame,
+.atlas-shell[data-atmo='night'] .econ-icon-tile,
+.atlas-shell[data-atmo='night'] .econ-icon-tile-lg,
+.atlas-shell[data-atmo='night'] .econ-icon-badge,
+.atlas-shell[data-atmo='night'] .entity-hero-badge,
+.atlas-shell[data-atmo='night'] .folio-icon-badge,
+.atlas-shell[data-atmo='night'] .outliner-icon-frame,
+.atlas-shell[data-atmo='night'] .lens-bld-icon-frame {
+  border-color: rgba(226, 192, 118, 0.52);
+  box-shadow:
+    inset 0 1px 4px rgba(2, 5, 12, 0.72),
+    0 1px 0 rgba(240, 212, 146, 0.14);
+}
+
+/* ----------------------------------------------------------------------------
+   4. FORGED BEVELED GAME HARDWARE (BUTTONS, TABS, SWITCHES & PILLS)
+   ---------------------------------------------------------------------------- */
+
+.atlas-shell .btn,
+.atlas-shell .atlas-btn,
+.atlas-shell .subtab-btn,
+.atlas-shell .econ-tab-btn,
+.atlas-shell .diplo-subtab-btn,
+.atlas-shell .pol-col-switch-btn,
+.atlas-shell .pol-law-domain-btn,
+.atlas-shell .pol-court-btn,
+.atlas-shell .budget-tax-tier-btn,
+.atlas-shell .budget-excise-btn,
+.atlas-shell .pm-pill,
+.atlas-shell .lens-bld-btn,
+.atlas-shell .eu-acc-head,
+.atlas-shell .eu-action-row {
+  border-radius: 3px;
+  border-bottom-width: 2px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 234, 0.56),
+    0 1px 2px rgba(28, 18, 8, 0.22);
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    transform 80ms ease;
+}
+
+.atlas-shell[data-atmo='night'] .btn,
+.atlas-shell[data-atmo='night'] .atlas-btn,
+.atlas-shell[data-atmo='night'] .subtab-btn,
+.atlas-shell[data-atmo='night'] .econ-tab-btn,
+.atlas-shell[data-atmo='night'] .diplo-subtab-btn,
+.atlas-shell[data-atmo='night'] .pol-col-switch-btn,
+.atlas-shell[data-atmo='night'] .pol-law-domain-btn,
+.atlas-shell[data-atmo='night'] .pol-court-btn,
+.atlas-shell[data-atmo='night'] .budget-tax-tier-btn,
+.atlas-shell[data-atmo='night'] .budget-excise-btn,
+.atlas-shell[data-atmo='night'] .pm-pill,
+.atlas-shell[data-atmo='night'] .lens-bld-btn,
+.atlas-shell[data-atmo='night'] .eu-acc-head,
+.atlas-shell[data-atmo='night'] .eu-action-row {
+  box-shadow:
+    inset 0 1px 0 rgba(242, 214, 150, 0.16),
+    0 2px 4px rgba(2, 5, 12, 0.45);
+}
+
+/* Physical detent press on all interactive game buttons */
+.atlas-shell .btn:active:not(:disabled),
+.atlas-shell .atlas-btn:active:not(:disabled),
+.atlas-shell .subtab-btn:active:not(:disabled),
+.atlas-shell .econ-tab-btn:active:not(:disabled),
+.atlas-shell .pol-col-switch-btn:active:not(:disabled),
+.atlas-shell .pol-stance-btn:active:not(:disabled),
+.atlas-shell .pol-court-btn:active:not(:disabled),
+.atlas-shell .folio-tab-btn:active:not(:disabled),
+.atlas-shell .tariff-trigger-btn:active:not(:disabled),
+.atlas-shell .pm-pill:active:not(:disabled),
+.atlas-shell .lens-bld-btn:active:not(:disabled),
+.atlas-shell .dock-btn:active:not(:disabled),
+.atlas-shell .lens-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: inset 0 2px 4px rgba(10, 6, 3, 0.42);
+}
+
+/* Tactile metallic sheen on semantic buttons (preserves semantic bg & WCAG text contrast!) */
+.atlas-shell .tariff-trigger-btn,
+.atlas-shell .pol-stance-btn {
+  border-bottom-width: 2px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 234, 0.24),
+    0 1px 3px rgba(10, 6, 3, 0.28);
+}
+
+/* Forged Antique-Gold Primary CTAs (high-contrast dark obsidian ink on burnished gold) */
+.atlas-shell .btn-primary,
+.atlas-shell .pol-court-btn-primary {
+  background-image: linear-gradient(180deg, #e0bc6c 0%, #c19440 54%, #9e7328 100%);
+  border: 1px solid #694914;
+  border-bottom: 2px solid #452e0a;
+  color: #1c1207;
+  font-weight: 700;
+  text-shadow: 0 1px 0 rgba(255, 244, 210, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 222, 0.68),
+    0 2px 5px rgba(18, 11, 4, 0.34);
+}
+
+.atlas-shell .btn-primary:hover:not(:disabled),
+.atlas-shell .pol-court-btn-primary:hover:not(:disabled) {
+  background-image: linear-gradient(180deg, #ebd089 0%, #cfa34c 54%, #ad7f2e 100%);
+  border-color: #7d5718;
+  color: #140c04;
+}
+
+/* Active Folio Tabs & Segmented Mode Switches — Royal Burnished Brass / Emerald Plates */
+.atlas-shell .folio-tab-btn {
+  border: 1px solid rgba(206, 170, 98, 0.38);
+  border-bottom: 2px solid rgba(16, 10, 5, 0.68);
+  background: linear-gradient(180deg, rgba(58, 42, 26, 0.72), rgba(34, 24, 15, 0.86));
+  box-shadow: inset 0 1px 0 rgba(255, 242, 204, 0.16);
+}
+
+.atlas-shell .folio-tab-btn:hover {
+  border-color: rgba(242, 210, 134, 0.74);
+  background: linear-gradient(180deg, rgba(82, 58, 34, 0.86), rgba(46, 32, 19, 0.94));
+}
+
+.atlas-shell .folio-tab-btn.active {
+  background: linear-gradient(180deg, #e2be6e 0%, #bf923d 58%, #9b7024 100%);
+  border-color: #f6df9d;
+  border-bottom-color: #5a3c0e;
+  color: #1b1106 !important;
+  text-shadow: 0 1px 0 rgba(255, 246, 214, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 228, 0.75),
+    0 2px 8px rgba(10, 6, 2, 0.46);
+}
+
+.atlas-shell .folio-tab-btn.active .folio-tab-key {
+  color: #2e1d0a;
+  opacity: 0.9;
+}
+
+.atlas-shell .subtab-btn.active,
+.atlas-shell .econ-tab-btn.active,
+.atlas-shell .diplo-subtab-btn.active,
+.atlas-shell .pol-col-switch-btn.active,
+.atlas-shell .pol-law-domain-btn.active {
+  background-image: linear-gradient(180deg, #356b49 0%, #244f34 62%, #1a3b26 100%);
+  border-color: #183a24;
+  border-bottom-color: #0e2617;
+  color: #f6fbf7 !important;
+  text-shadow: 0 1px 2px rgba(8, 20, 12, 0.65);
+  box-shadow:
+    inset 0 1px 0 rgba(196, 242, 210, 0.34),
+    0 2px 6px rgba(12, 24, 16, 0.32);
+}
+
+.atlas-shell[data-atmo='night'] .subtab-btn.active,
+.atlas-shell[data-atmo='night'] .econ-tab-btn.active,
+.atlas-shell[data-atmo='night'] .diplo-subtab-btn.active,
+.atlas-shell[data-atmo='night'] .pol-col-switch-btn.active,
+.atlas-shell[data-atmo='night'] .pol-law-domain-btn.active {
+  background-image: linear-gradient(180deg, #275e42 0%, #1a4430 62%, #123122 100%);
+  border-color: #74cc96;
+  border-bottom-color: #102a1d;
+  color: #f3fcf6 !important;
+}
+
+/* ----------------------------------------------------------------------------
+   5. NATIVE PARADOX-STYLE <select>, <input>, RANGE SLIDERS & SCROLLBARS
+   ---------------------------------------------------------------------------- */
+
+.atlas-shell select,
+.atlas-shell .state-decree-select,
+.atlas-shell .envoy-slot-select,
+.atlas-shell .war-select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 5px 28px 5px 9px;
+  border-radius: 3px;
+  border: 1px solid #8c6b35;
+  border-bottom: 2px solid #59411c;
+  background-color: #f7eed9;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.5 6L8 10.5L12.5 6' stroke='%235a3d14' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, #fbf4e4 0%, #ecddb9 100%);
+  background-repeat: no-repeat, no-repeat !important;
+  background-position: right 9px center, 0 0 !important;
+  background-size: 12px 12px, 100% 100% !important;
+  color: #24180d;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 240, 0.8),
+    0 1px 2px rgba(28, 18, 8, 0.18);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.atlas-shell select:hover:not(:disabled),
+.atlas-shell .state-decree-select:hover:not(:disabled),
+.atlas-shell .envoy-slot-select:hover:not(:disabled) {
+  border-color: #b88c42;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 240, 0.9),
+    0 0 0 2px rgba(184, 140, 66, 0.22);
+}
+
+.atlas-shell select:focus-visible,
+.atlas-shell input:focus-visible {
+  outline: none;
+  border-color: #c9a252;
+  box-shadow: 0 0 0 2px rgba(201, 162, 82, 0.44);
+}
+
+.atlas-shell[data-atmo='night'] select,
+.atlas-shell[data-atmo='night'] .state-decree-select,
+.atlas-shell[data-atmo='night'] .envoy-slot-select,
+.atlas-shell[data-atmo='night'] .war-select {
+  border-color: rgba(218, 186, 116, 0.48);
+  border-bottom-color: #090e18;
+  background-color: #182235;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.5 6L8 10.5L12.5 6' stroke='%23f2d68d' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, #212f48 0%, #151e30 100%);
+  background-repeat: no-repeat, no-repeat !important;
+  background-position: right 9px center, 0 0 !important;
+  background-size: 12px 12px, 100% 100% !important;
+  color: #f5ecd8;
+  box-shadow:
+    inset 0 1px 0 rgba(242, 214, 150, 0.16),
+    0 2px 4px rgba(2, 5, 12, 0.48);
+}
+
+.atlas-shell select option {
+  background: #f5ebd5;
+  color: #24180d;
+}
+
+.atlas-shell[data-atmo='night'] select option {
+  background: #141d2e;
+  color: #f5ecd8;
+}
+
+/* Recessed Text / Search Inputs */
+.atlas-shell input[type='text'],
+.atlas-shell input[type='search'] {
+  border-radius: 3px;
+  border: 1px solid #8c6b35;
+  background: linear-gradient(180deg, #efe4ca, #faf3e2);
+  color: #24180d;
+  box-shadow: inset 0 2px 4px rgba(42, 28, 14, 0.16);
+}
+
+.atlas-shell[data-atmo='night'] input[type='text'],
+.atlas-shell[data-atmo='night'] input[type='search'] {
+  border-color: rgba(214, 182, 114, 0.44);
+  background: linear-gradient(180deg, #0d1422, #151f33);
+  color: #f5ecd8;
+  box-shadow: inset 0 2px 5px rgba(2, 5, 12, 0.65);
+}
+
+/* Sculpted Brass & Grooved-Walnut Range Sliders */
+.atlas-shell input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 7px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #4b351e, #6e4f2d);
+  border: 1px solid rgba(169, 132, 68, 0.55);
+  box-shadow: inset 0 1px 3px rgba(12, 8, 4, 0.65);
+  cursor: pointer;
+}
+
+.atlas-shell[data-atmo='night'] input[type='range'] {
+  background: linear-gradient(180deg, #0c1322, #1c2a44);
+  border-color: rgba(214, 182, 114, 0.48);
+}
+
+.atlas-shell input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fbe7a8 0%, #c99c46 56%, #7d5818 100%);
+  border: 1.5px solid #3c260a;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 252, 236, 0.78),
+    0 2px 4px rgba(10, 6, 2, 0.62);
+  transition: transform 110ms ease, filter 110ms ease;
+}
+
+.atlas-shell input[type='range']::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+  filter: brightness(1.08);
+}
+
+.atlas-shell input[type='range']::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fbe7a8 0%, #c99c46 56%, #7d5818 100%);
+  border: 1.5px solid #3c260a;
+  box-shadow: 0 2px 4px rgba(10, 6, 2, 0.62);
+}
+
+/* Custom Carved-Walnut & Brass Scrollbars (Zero OS Gray Bars) */
+.atlas-shell ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.atlas-shell ::-webkit-scrollbar-track {
+  background: rgba(42, 28, 16, 0.14);
+  border-left: 1px solid rgba(145, 108, 48, 0.2);
+}
+
+.atlas-shell ::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #b88c42, #856125);
+  border: 1px solid #4d3512;
+  border-radius: 3px;
+}
+
+.atlas-shell ::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #d4a858, #9e752f);
+}
+
+.atlas-shell[data-atmo='night'] ::-webkit-scrollbar-track {
+  background: rgba(6, 10, 18, 0.45);
+  border-left-color: rgba(214, 182, 114, 0.16);
+}
+
+.atlas-shell[data-atmo='night'] ::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #8c6d34, #59431d);
+  border-color: rgba(226, 192, 118, 0.42);
+}
+
+/* ----------------------------------------------------------------------------
+   6. ENGRAVED LEDGER TABLES, THRESHOLD METERS & ERA SKIN HARMONY
+   ---------------------------------------------------------------------------- */
+
+.atlas-shell table th {
+  background: linear-gradient(180deg, rgba(169, 132, 68, 0.22), rgba(126, 94, 42, 0.12));
+  border-bottom: 1.5px solid rgba(138, 102, 44, 0.56);
+  letter-spacing: 0.04em;
+}
+
+.atlas-shell[data-atmo='night'] table th {
+  background: linear-gradient(180deg, rgba(32, 46, 72, 0.92), rgba(20, 30, 48, 0.96));
+  border-bottom-color: rgba(218, 186, 116, 0.42);
+}
+
+.atlas-shell .threshold-bar,
+.atlas-shell .nt-credit-bar {
+  border: 1px solid rgba(138, 102, 44, 0.54);
+  box-shadow: inset 0 1px 3px rgba(14, 9, 4, 0.42);
+}
+
+.atlas-shell[data-atmo='night'] .threshold-bar,
+.atlas-shell[data-atmo='night'] .nt-credit-bar {
+  border-color: rgba(218, 186, 116, 0.36);
+  box-shadow: inset 0 1px 4px rgba(2, 5, 12, 0.72);
+}
+
+/* Era Skin Trim Accents (Victorian Emerald, Venetian Crimson, Vanguard Steel, Modern Bakelite) */
+.atlas-shell[data-skin='merchant-republic'] .drawer-header,
+.atlas-shell[data-skin='merchant-republic'] .folio-header,
+.atlas-shell[data-skin='merchant-republic'] .topbar {
+  border-bottom-color: #e6ba58;
+}
+
+.atlas-shell[data-skin='victorian-monarchy'] .drawer-header,
+.atlas-shell[data-skin='victorian-monarchy'] .folio-header,
+.atlas-shell[data-skin='victorian-monarchy'] .topbar {
+  border-bottom-color: #dfb456;
+}
+
+.atlas-shell[data-skin='vanguard-steel'] .drawer-panel,
+.atlas-shell[data-skin='vanguard-steel'] .outliner,
+.atlas-shell[data-skin='vanguard-steel'] .modal-card,
+.atlas-shell[data-skin='vanguard-steel'] .card {
+  border-radius: 2px;
+}
+
+.atlas-shell[data-skin='vanguard-steel'] .drawer-header,
+.atlas-shell[data-skin='vanguard-steel'] .folio-header,
+.atlas-shell[data-skin='vanguard-steel'] .topbar {
+  border-bottom-color: #c83e32;
+}
+
+.atlas-shell[data-skin='modern-bakelite'] .drawer-header,
+.atlas-shell[data-skin='modern-bakelite'] .folio-header,
+.atlas-shell[data-skin='modern-bakelite'] .topbar {
+  border-bottom-color: #d6dde6;
+}
+
+/* Compact, Slightly Translucent Outliner — stays independent while letting the 3D map breathe */
+.atlas-shell .outliner {
+  width: 224px;
+  max-height: calc(100vh - var(--topbar-h) - 110px);
+  height: auto;
+  background: rgba(241, 232, 214, 0.80) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: background 160ms ease, opacity 160ms ease;
+}
+
+.atlas-shell .outliner:hover {
+  background: rgba(245, 238, 223, 0.94) !important;
+}
+
+.atlas-shell[data-atmo='night'] .outliner {
+  background: rgba(18, 27, 42, 0.78) !important;
+}
+
+.atlas-shell[data-atmo='night'] .outliner:hover {
+  background: rgba(18, 27, 42, 0.94) !important;
+}
+
+.atlas-shell .outliner .outliner-header {
+  padding: 5px 8px;
+}
+
+.atlas-shell .outliner .outliner-body {
+  padding: 6px 7px;
+  gap: 6px;
+}
+
+.atlas-shell .outliner .outliner-section {
+  padding: 5px 6px;
+}
+
+.atlas-shell .outliner .outliner-row {
+  padding: 3px 5px;
+  font-size: 12px;
+}

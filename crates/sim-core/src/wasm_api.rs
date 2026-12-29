@@ -7,8 +7,8 @@ use std::fmt::Write;
 use std::sync::Mutex;
 
 use crate::catalog::{
-    personal_ideology_law_chips, BUILDING_COUNT, GOODS, GOOD_COUNT, IG_COUNT, LAW_CATEGORY_COUNT,
-    PERSONAL_IDEOLOGY_COUNT, PROFESSION_COUNT, TECH_COUNT, TECH_TREE,
+    personal_ideology_law_chips, BLD_BARRACKS, BUILDING_COUNT, GOODS, GOOD_COUNT, IG_COUNT,
+    LAW_CATEGORY_COUNT, PERSONAL_IDEOLOGY_COUNT, PROFESSION_COUNT, TECH_COUNT, TECH_TREE,
 };
 use crate::engine;
 use crate::leaders;
@@ -750,6 +750,183 @@ pub extern "C" fn sim_get_snapshot_json(country_id: u32) -> u32 {
             "{{\"id\":{},\"week\":{},\"severity\":\"{}\",\"code\":{},\"countryId\":{},\"stateId\":{}}}",
             n.id, n.week, sev, n.code, n.country_id, n.state_id
         );
+    }
+    out.push_str("]}");
+    store_json(out)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_country_profile_json(country_id: u32) -> u32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let nc = s.n_countries;
+    if nc == 0 {
+        return 0;
+    }
+    let c = (country_id as usize).min(nc - 1);
+    let cu = c as u16;
+    let cid = c as i32;
+
+    // Count owned states, standing soldiers/officers (prof 6), and garrison barracks troops.
+    let mut state_count = 0u32;
+    let mut barracks_troops = 0.0f32;
+    let mut soldier_pops = 0.0f32;
+    for sid in 0..s.n_states {
+        if s.state_owner[sid] != cid {
+            continue;
+        }
+        state_count += 1;
+        let bi = SimState::bld_idx(sid, BLD_BARRACKS);
+        let lvl = s.bld_level[bi].max(0.0);
+        if lvl > 0.01 {
+            let occ = s.bld_occupancy[bi].clamp(0.25, 1.0);
+            barracks_troops += lvl * occ * 1000.0;
+        }
+        soldier_pops += s.pop_count[SimState::pop_idx(sid, 6)].max(0.0);
+    }
+
+    let mp_scale = s.country_mil_manpower[c].clamp(0.4, 2.0);
+    let mil_power = f(s.country_military_power[c]);
+    let raw_troops = (barracks_troops + soldier_pops * 0.35) * mp_scale;
+    let floor_troops = mil_power * 220.0;
+    let army_troops = raw_troops.max(floor_troops).max(500.0).round() as u32;
+    let regiments = ((army_troops + 999) / 1000).max(1);
+
+    // 1-indexed Great Power rank by composite prestige + GDP
+    let my_score = f(s.country_prestige[c]) + f(s.country_gdp[c]) * 0.004;
+    let mut rank = 1u32;
+    for other in 0..nc {
+        if other == c {
+            continue;
+        }
+        let sc = f(s.country_prestige[other]) + f(s.country_gdp[other]) * 0.004;
+        if sc > my_score || ((sc - my_score).abs() < 1e-4 && other < c) {
+            rank += 1;
+        }
+    }
+
+    let gdp = f(s.country_gdp[c]);
+    let pop = f(s.country_pop[c]).max(1.0);
+    let gdp_pc = (gdp / pop) * crate::economy::GDP_PER_CAP_ANNUAL_SCALE;
+
+    // Resolve ruler from cabinet slot 0
+    let ruler_lid = s.country_cabinet[c][0];
+    let (ruler_name, ruler_seed, ruler_age, ruler_ideology) =
+        if let Some(l) = s.leaders.iter().find(|x| x.id as i32 == ruler_lid && x.alive) {
+            (
+                leaders::leader_name_from_seed(l.name_seed),
+                l.name_seed,
+                l.age,
+                l.personal_ideology.min((PERSONAL_IDEOLOGY_COUNT - 1) as u8),
+            )
+        } else {
+            let fseed = ((c as u32 + 1) * 521) ^ 0x2B91;
+            (
+                leaders::leader_name_from_seed(fseed),
+                fseed,
+                46,
+                leaders::roll_personal_ideology_for_ig(0, fseed),
+            )
+        };
+
+    // Sort all 8 IGs by clout descending
+    let mut ig_rows: [(usize, f32, bool, f32); IG_COUNT] = [(0, 0.0, false, 0.0); IG_COUNT];
+    for ig in 0..IG_COUNT {
+        let idx = SimState::ig_idx(c, ig);
+        ig_rows[ig] = (
+            ig,
+            f(s.ig_clout[idx]),
+            s.ig_in_gov[idx] != 0,
+            f(s.ig_approval[idx]),
+        );
+    }
+    ig_rows.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+
+    let opinion_of_player = if c == s.player_country_id as usize {
+        100.0
+    } else {
+        f(warfare::get_relation(s, c, s.player_country_id as usize))
+    };
+
+    let mut out = String::with_capacity(2048);
+    let _ = write!(
+        out,
+        "{{\"countryId\":{},\"treasury\":{:.2},\"debt\":{:.2},\"weeklyIncome\":{:.2},\"weeklyExpense\":{:.2},\"gdp\":{:.2},\"gdpPerCapita\":{:.3},\"population\":{:.0},\"avgSol\":{:.2},\"literacy\":{:.4},\"prestige\":{:.1},\"rank\":{},\"militaryPower\":{:.2},\"armyTroops\":{},\"regiments\":{},\"stateCount\":{},\"legitimacy\":{:.4},\"techLevel\":{},\"rulerName\":",
+        c,
+        f(s.country_treasury[c]),
+        f(s.country_debt[c]),
+        f(s.country_income[c]),
+        f(s.country_expense[c]),
+        gdp,
+        f(gdp_pc),
+        f(s.country_pop[c]),
+        f(s.country_sol[c]),
+        f(s.country_literacy[c]),
+        f(s.country_prestige[c]),
+        rank,
+        mil_power,
+        army_troops,
+        regiments,
+        state_count,
+        f(s.country_legitimacy[c]),
+        s.country_tech_level[c],
+    );
+    push_json_str(&mut out, &ruler_name);
+    let _ = write!(
+        out,
+        ",\"rulerNameSeed\":{},\"rulerAge\":{},\"rulerIdeologyId\":{},\"opinionOfPlayer\":{:.1},\"laws\":[",
+        ruler_seed, ruler_age, ruler_ideology, opinion_of_player
+    );
+    for cat in 0..LAW_CATEGORY_COUNT {
+        if cat > 0 { out.push(','); }
+        let _ = write!(out, "{}", s.country_laws[SimState::law_idx(c, cat)]);
+    }
+    out.push_str("],\"igs\":[");
+    for (i, &(ig, cl, in_gov, app)) in ig_rows.iter().enumerate() {
+        if i > 0 { out.push(','); }
+        let _ = write!(
+            out,
+            "{{\"igId\":{},\"clout\":{:.4},\"inGovernment\":{},\"approval\":{:.4}}}",
+            ig,
+            cl,
+            if in_gov { "true" } else { "false" },
+            app
+        );
+    }
+    out.push_str("],\"allies\":[");
+    let mut first_a = true;
+    for other in 0..nc {
+        if other == c { continue; }
+        let ou = other as u16;
+        if trade::has_agreement(s, cu, ou, AgreementKind::Alliance)
+            || trade::has_agreement(s, cu, ou, AgreementKind::DefensivePact)
+        {
+            if !first_a { out.push(','); }
+            first_a = false;
+            let _ = write!(out, "{}", other);
+        }
+    }
+    out.push_str("],\"rivals\":[");
+    let mut first_r = true;
+    for other in 0..nc {
+        if other == c { continue; }
+        if warfare::is_rival(s, c, other) {
+            if !first_r { out.push(','); }
+            first_r = false;
+            let _ = write!(out, "{}", other);
+        }
+    }
+    out.push_str("],\"atWarWith\":[");
+    let mut first_w = true;
+    for other in 0..nc {
+        if other == c { continue; }
+        if warfare::are_countries_at_war(s, cu, other as u16) {
+            if !first_w { out.push(','); }
+            first_w = false;
+            let _ = write!(out, "{}", other);
+        }
     }
     out.push_str("]}");
     store_json(out)

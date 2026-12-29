@@ -155,12 +155,7 @@
   color: #c2e3ff;
 }
 
-/* Fix hairline Day/Dusk Victorian .drawer-subtitle contrast (4.32:1 -> >= 6.8:1) */
-.atlas-shell[data-atmo='day'] .drawer-subtitle,
-.atlas-shell[data-atmo='dusk'] .drawer-subtitle {
-  color: #463524;
-  opacity: 1;
-}
+/* (.drawer-subtitle styling delegated to game-chrome.css) */
 
 /* ---- Zero-Squint Typography Scale inside Economy, Market, StateInspector & GoodsModal ---- */
 .econ-folio-grid .card-title,
@@ -1436,4 +1431,323 @@
 .prov-banner-port {
   color: #8ee0ee;
   font-weight: 700;
+}
+
+/* ---- Wave F: Province vs Country Primary Sidebar Split & Country Overview ---- */
+.sidebar-mode-switcher {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  padding: 4px;
+  border-radius: 6px;
+  border: 1.5px solid var(--brass-dark);
+  background: linear-gradient(180deg, rgba(44, 30, 18, 0.14), rgba(44, 30, 18, 0.24));
+}
+
+.atlas-shell[data-atmo='night'] .sidebar-mode-switcher {
+  background: linear-gradient(180deg, #101827, #162236);
+  border-color: rgba(216, 178, 96, 0.45);
+}
+
+.sidebar-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.sidebar-mode-btn:hover {
+  background: rgba(182, 134, 58, 0.14);
+  border-color: rgba(182, 134, 58, 0.4);
+}
+
+.sidebar-mode-btn.active {
+  background: linear-gradient(180deg, #4b3421, #2e1f13);
+  border-color: #d6ae5a;
+  color: #f8efd9;
+  box-shadow: inset 0 1px 0 rgba(255, 236, 194, 0.26), 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.atlas-shell[data-atmo='night'] .sidebar-mode-btn {
+  color: #d7dfec;
+}
+
+.atlas-shell[data-atmo='night'] .sidebar-mode-btn.active {
+  background: linear-gradient(180deg, #2b3f60, #1b2a43);
+  border-color: #e6be6c;
+  color: #fff4d8;
+}
+
+.state-settlement-banner-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.state-settlement-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  min-width: 0;
+}
+
+.state-settlement-area {
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+/* Country Sidebar Tab */
+.country-sidebar-hero {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.country-sidebar-flag {
+  flex-shrink: 0;
+}
+
+.country-sidebar-identity {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.country-sidebar-name {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ink);
+}
+
+.country-sidebar-gov {
+  font-size: 12px;
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.country-sidebar-ruler-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.country-ideo-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: #fffaf0;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.country-sidebar-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.country-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.country-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--parchment-line);
+  background: var(--parchment-well);
+}
+
+.country-kpi-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.country-kpi-val {
+  font-size: 16.5px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.15;
+}
+
+.country-kpi-sub {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.country-ig-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.country-ig-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--parchment-line-soft);
+  background: var(--parchment-well);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--ink);
+}
+
+.country-ig-row.in-gov {
+  border-color: var(--brass-dark);
+  background: var(--sovereign-bg);
+}
+
+.country-ig-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.country-ig-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.country-laws-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.country-law-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--parchment-line-soft);
+  background: var(--parchment-well);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.country-law-chip:hover {
+  border-color: var(--brass-dark);
+}
+
+.country-law-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
+}
+
+.country-law-cat {
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.country-law-opt {
+  font-size: 11.5px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.country-diplo-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.country-diplo-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.country-diplo-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--parchment-line);
+  background: var(--parchment-well);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.country-diplo-chip:hover {
+  border-color: var(--brass-dark);
+}
+
+.country-diplo-chip.is-war {
+  border-color: var(--oxblood-border);
+  background: var(--oxblood-bg);
+  color: var(--oxblood);
+}
+
+.country-diplo-chip.is-ally {
+  border-color: var(--laurel-border);
+  background: var(--laurel-bg);
+  color: var(--laurel);
+}
+
+.country-diplo-chip.is-rival {
+  border-color: var(--ochre-border);
+  background: var(--ochre-bg);
+  color: var(--ochre);
+}
+
+.country-legit-row {
+  margin-bottom: 6px;
+}
+
+.country-legit-head {
+  font-size: 12px;
+  margin-bottom: 3px;
 }

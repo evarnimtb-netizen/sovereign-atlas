@@ -3,6 +3,7 @@ import { CommandOpcode, type DiplomaticKind, type SimCommand } from '../types/co
 import type { EuropeGraphData, LocationNode } from '../types/map.ts';
 import type {
   BookmarkId,
+  CountryProfileView,
   DiplomacyView,
   EventData,
   GoodDetailView,
@@ -141,6 +142,7 @@ export interface GameStoreState {
   hoveredLocation: LocationNode | null;
 
   stateInspector: StateInspectorData | null;
+  inspectedCountryProfile: CountryProfileView | null;
   marketView: MarketView | null;
   politicsView: PoliticsView | null;
   cabinet: LeaderView[];
@@ -260,6 +262,7 @@ let state: GameStoreState = {
   hoveredLocation: null,
 
   stateInspector: null,
+  inspectedCountryProfile: null,
   marketView: null,
   politicsView: null,
   cabinet: [],
@@ -408,6 +411,9 @@ function refreshActivePanelViews() {
   const cid = state.playerCountryId;
   if (state.selectedStateId !== null && state.activeDrawer === 'state') {
     post({ type: 'inspect_state', stateId: state.selectedStateId });
+    if (state.inspectedCountryProfile !== null) {
+      post({ type: 'request_country_profile', countryId: state.inspectedCountryProfile.countryId });
+    }
   }
   if (state.activeDrawer === 'market' || state.activeDrawer === 'trade') {
     post({ type: 'request_market', countryId: cid });
@@ -519,6 +525,13 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
     }
     case 'state_inspector': {
       setState({ stateInspector: msg.data });
+      if (msg.data.ownerId >= 0) {
+        post({ type: 'request_country_profile', countryId: msg.data.ownerId });
+      }
+      break;
+    }
+    case 'country_profile': {
+      setState({ inspectedCountryProfile: msg.data });
       break;
     }
     case 'market_view': {
@@ -921,7 +934,7 @@ export function setActiveDrawer(tab: DrawerTab, forceOpen = false) {
   const cid = state.playerCountryId;
   if (next === 'state' && state.selectedStateId !== null) {
     post({ type: 'inspect_state', stateId: state.selectedStateId });
-  } else if (next === 'market') {
+  } else if (next === 'market' || next === 'trade') {
     post({ type: 'request_market', countryId: cid });
   } else if (next === 'politics') {
     post({ type: 'request_politics', countryId: cid });
@@ -952,9 +965,10 @@ export function setSelectedState(stateId: number | null) {
       switchPlayerCountry(owner);
     }
   }
+  const openingDrawer = stateId !== null && !state.inLobby;
   setState({
     selectedStateId: stateId,
-    activeDrawer: stateId !== null && !state.inLobby ? 'state' : state.activeDrawer,
+    activeDrawer: openingDrawer ? 'state' : state.activeDrawer,
   });
   if (stateId !== null) {
     post({ type: 'inspect_state', stateId });
@@ -970,10 +984,11 @@ export function setSelectedLocation(loc: LocationNode | null, stateId: number | 
   } else if (stateId !== null) {
     playBrassClick();
   }
+  const openingDrawer = stateId !== null && !state.inLobby;
   setState({
     selectedLocation: loc,
     selectedStateId: stateId,
-    activeDrawer: stateId !== null && !state.inLobby ? 'state' : state.activeDrawer,
+    activeDrawer: openingDrawer ? 'state' : state.activeDrawer,
   });
   if (stateId !== null) {
     post({ type: 'inspect_state', stateId });
@@ -1120,6 +1135,11 @@ export function setActivistStance(movementId: number, stance: -1 | 0 | 1) {
   window.setTimeout(() => {
     post({ type: 'request_politics', countryId: cid });
   }, 25);
+}
+
+export function inspectCountry(countryId: number) {
+  if (countryId < 0) return;
+  post({ type: 'request_country_profile', countryId });
 }
 
 export function batchSetBuildingPm(buildingId: number, pm: 0 | 1 | 2) {

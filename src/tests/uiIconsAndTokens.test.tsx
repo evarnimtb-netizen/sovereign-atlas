@@ -22,6 +22,10 @@ import {
 } from '../data/politics.ts';
 import { TECH_TREE, TECH_COUNT } from '../data/techTree.ts';
 import {
+  PROVINCE_BANNER_KEYS,
+  resolveSettlementTier,
+} from '../ui/ProvinceSceneArt.tsx';
+import {
   ACTIVIST_ICON_KEYS,
   ActivistIcon,
   BuildingIcon,
@@ -249,7 +253,7 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
     expect(envoySeen.size).toBe(7);
   });
 
-  it('covers all 16 unique Law Categories (PNG + SVG), 4 Law Domains, 9 Rail Icons, and 8 Province Banners', async () => {
+  it('covers all 16 unique Law Categories (PNG + SVG), 4 Law Domains, 9 Rail Icons, and 12 Province Banners', async () => {
     const fs = await getNodeFs();
     expect(LAW_GROUPS_16.length).toBe(16);
     expect(LAW_ICON_KEYS.length).toBe(16);
@@ -296,22 +300,29 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
       ).toBe(true);
     }
 
-    const provinceBanners = [
-      'prov_farmland_plains.jpg',
-      'prov_coastal_port.jpg',
-      'prov_grand_city.jpg',
-      'prov_forest_woodland.jpg',
-      'prov_hills_highlands.jpg',
-      'prov_alpine_mountains.jpg',
-      'prov_mediterranean.jpg',
-      'prov_northern_tundra.jpg',
-    ];
-    for (const f of provinceBanners) {
+    expect(PROVINCE_BANNER_KEYS.length).toBe(12);
+    for (const key of PROVINCE_BANNER_KEYS) {
+      const f = `prov_${key}.jpg`;
       expect(
         fs.existsSync(new URL(`../../public/assets/ui/provinces/${f}`, import.meta.url)),
         `public/assets/ui/provinces/${f} must exist`,
       ).toBe(true);
     }
+
+    // Verify 5-tier European settlement hierarchy (zero "Grand City" anywhere)
+    const oldCastile = resolveSettlementTier({ population: 237_800, buildingCount: 2, isCapital: false, lon: -4.7 });
+    expect(oldCastile.label).toBe('Village');
+    const khutor = resolveSettlementTier({ population: 95_000, buildingCount: 1, isCapital: false, lon: 31.2 });
+    expect(khutor.label).toBe('Khutor');
+    const hamlet = resolveSettlementTier({ population: 95_000, buildingCount: 1, isCapital: false, lon: 2.1 });
+    expect(hamlet.label).toBe('Hamlet');
+    const marketTown = resolveSettlementTier({ population: 420_000, buildingCount: 5, isCapital: false, lon: 8.5 });
+    expect(marketTown.label).toBe('Market Town');
+    const walledCity = resolveSettlementTier({ population: 890_000, buildingCount: 9, isCapital: false, lon: 11.3 });
+    expect(walledCity.label).toBe('Walled City');
+    const capital = resolveSettlementTier({ population: 980_000, buildingCount: 12, isCapital: true, lon: 2.35 });
+    expect(capital.label).toBe('Imperial Capital');
+    expect(capital.label).not.toBe('Grand City');
 
     const domainSeen = new Set<string>();
     for (const dom of LAW_DOMAIN_KEYS) {

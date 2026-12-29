@@ -202,6 +202,11 @@ self.onmessage = async (ev: MessageEvent<WorkerInboundMessage>) => {
         post({ type: 'state_inspector', data: bridge.getStateInspector(msg.stateId) });
         break;
       }
+      case 'request_country_profile': {
+        if (!bridge) return;
+        post({ type: 'country_profile', data: bridge.getCountryProfile(msg.countryId) });
+        break;
+      }
       case 'request_market': {
         if (!bridge) return;
         post({ type: 'market_view', data: bridge.getMarket(msg.countryId) });

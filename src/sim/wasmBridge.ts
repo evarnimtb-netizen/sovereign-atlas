@@ -10,6 +10,7 @@ import { CommandOpcode, type SimCommand } from '../types/commands.ts';
 import type { EdgeKind, EuropeGraphData, RiverName, TerrainKind } from '../types/map.ts';
 import type {
   BookmarkId,
+  CountryProfileView,
   DiplomacyView,
   GoodDetailView,
   JournalView,
@@ -88,6 +89,7 @@ interface WasmExports {
   sim_load(ptr: number, len: number): number;
   sim_last_json_ptr(): number;
   sim_get_snapshot_json(countryId: number): number;
+  sim_get_country_profile_json(countryId: number): number;
   sim_get_state_inspector_json(stateId: number): number;
   sim_get_market_json(countryId: number): number;
   sim_get_politics_json(countryId: number): number;
@@ -808,6 +810,27 @@ export class SimWasmBridge {
 
   getClock(speed: SimSpeed = 1, paused = true): SimClock {
     return this.getSnapshot(speed, paused).clock;
+  }
+
+  getCountryProfile(countryId: number): CountryProfileView {
+    type RawProfile = CountryProfileView & { rulerNameSeed?: number };
+    const raw = JSON.parse(
+      this.readJson(this.exports.sim_get_country_profile_json(countryId)),
+    ) as RawProfile;
+    const countries = getBookmarkCountries(this.bookmark);
+    const meta = countries[raw.countryId] ?? countries[0];
+    const overlayName =
+      raw.rulerNameSeed !== undefined
+        ? this.scenarioLeaderNames.get(raw.rulerNameSeed >>> 0)
+        : undefined;
+    const { rulerNameSeed: _seed, ...clean } = raw;
+    return {
+      ...clean,
+      key: meta.key,
+      name: meta.name,
+      color: meta.color,
+      rulerName: overlayName ?? raw.rulerName,
+    };
   }
 
   getStateInspector(stateId: number): StateInspectorData {
