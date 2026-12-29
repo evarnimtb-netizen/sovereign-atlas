@@ -789,8 +789,35 @@ export function buildWorldParcelAndSdfTextures(params: WorldParcelSdfParams): Wo
       const slopeFade = clamp01((maxFarmSlope - slopeMag[idx]) / Math.max(0.03, maxFarmSlope * 0.40));
       const forestFade = clamp01((0.86 - bioGrid[idx]) / 0.28);
 
-      const macroAttract = Math.max(settleAttract, roadAttract, valleyAttract) * elevFade * slopeFade * forestFade;
-      if (macroAttract <= 0.06) continue;
+      // Real-life European regional agricultural intensity:
+      // Breadbaskets (Paris Basin, England, Flanders/Holland, Po Valley, Poland, Ukraine chernozem, Danube, Iberia valleys)
+      // carry richer field patchwork, while boreal taiga (Finland/N. Sweden/N. Russia), Iceland, Scottish Highlands, and
+      // Pripyat Marshes stay authentically wild forest/tundra/moorland.
+      const lon = bounds.minLon + ((x + 0.5) / width) * lonSpan;
+      let regionArable = 1.0;
+      if (lat > 60.2 && lon > 10.0) {
+        regionArable *= 0.22; // Boreal Finland / Northern Sweden / Karelia taiga
+      } else if (lat > 58.0 && lon > 21.0) {
+        regionArable *= 0.36; // Northern Russia / Gulf of Finland taiga
+      } else if (lon < -12.0 && lat > 62.5) {
+        regionArable *= 0.04; // Iceland volcanic tundra
+      } else if (lon >= -7.5 && lon <= -2.8 && lat >= 56.2 && lat <= 59.0) {
+        regionArable *= 0.28; // Scottish Highlands moors
+      } else if (lon >= 23.0 && lon <= 30.8 && lat >= 51.0 && lat <= 52.7) {
+        regionArable *= 0.32; // Pripyat Marshes / Polesia wetlands
+      } else if (
+        (lon >= -2.5 && lon <= 5.5 && lat >= 46.8 && lat <= 51.2) || // Paris Basin, Loire, Flanders
+        (lon >= -2.5 && lon <= 1.8 && lat >= 50.8 && lat <= 53.8) || // English Midlands & East Anglia
+        (lon >= 7.5 && lon <= 13.0 && lat >= 44.5 && lat <= 45.7) || // Po Valley
+        (lon >= 14.5 && lon <= 23.5 && lat >= 50.0 && lat <= 53.5) || // Greater Poland & Silesia
+        (lon >= 24.5 && lon <= 39.5 && lat >= 47.0 && lat <= 50.8) || // Ukrainian Chernozem / Steppe-Forest breadbasket
+        (lon >= 16.5 && lon <= 27.5 && lat >= 43.8 && lat <= 47.6)    // Pannonian / Wallachian Danube plains
+      ) {
+        regionArable *= 1.28;
+      }
+
+      const macroAttract = Math.max(settleAttract, roadAttract, valleyAttract) * elevFade * slopeFade * forestFade * regionArable;
+      if (macroAttract <= 0.08) continue;
 
       // Level 1: Find nearest & second-nearest Voronoi estate cell (with gentle domain warp for organic borders)
       const warpX = (valueNoise2(x * 0.085, y * 0.085, seed + 211) - 0.5) * 2.4;

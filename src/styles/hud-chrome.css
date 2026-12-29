@@ -170,6 +170,9 @@
   left: auto;
   transform: none;
   z-index: 45;
+  padding: 4px 12px;
+  white-space: nowrap;
+  max-width: none;
   max-width: 260px;
   white-space: nowrap;
 }

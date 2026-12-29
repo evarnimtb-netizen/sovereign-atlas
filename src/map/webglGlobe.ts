@@ -1518,10 +1518,60 @@ void main() {
         nrmBase = mix(nrmBase, nrmC, cBlend);
       }
 
-      // 2. Sample CHISELED ALPINE GRANITE CLIFF ROCK (Layer 4) STRICTLY on steep mountain cliffs & high ridges
-      if (rockWeight > 0.01) {
-        samplePbrLayer(4.0, pbrUvA * 0.85, pbrUvB * 0.92, antiTileMix, albRock, nrmRock);
-        float rBlend = heightBlendFactor(albBase.a, albRock.a, rockWeight, 0.13);
+      // 2. Sample MULTI-GEOLOGY ALPINE ROCK & SCREE (Layer 4 Granite + Layer 7 Scree/Moor + Layer 3 Ochre Karst)
+      //    Covers BOTH steep slopes (rockWeight) AND impassable mountain massifs so mountains NEVER look smooth or uniform!
+      float mtnMassifPre = smoothstep(0.26, 0.36, landElev) * max(smoothstep(0.12, 0.22, slopeMag), smoothstep(0.34, 0.42, landElev)) * (1.0 - roadClear * 0.92);
+      float rockSampleW = max(rockWeight, mtnMassifPre * 0.92);
+      float medMtnT = smoothstep(45.8, 41.2, vLonLatDeg.y) * smoothstep(-10.0, 2.0, vLonLatDeg.x + 12.0);
+      float nordicMtnT = smoothstep(54.5, 61.0, vLonLatDeg.y) + smoothstep(-8.0, -14.0, vLonLatDeg.x) * smoothstep(59.0, 63.5, vLonLatDeg.y);
+      float carpMtnT = smoothstep(14.0, 19.5, vLonLatDeg.x) * (1.0 - smoothstep(27.0, 32.0, vLonLatDeg.x))
+                     * smoothstep(43.0, 46.5, vLonLatDeg.y) * (1.0 - smoothstep(49.5, 52.0, vLonLatDeg.y));
+      nordicMtnT = clamp(nordicMtnT, 0.0, 1.0);
+
+      // Multi-scale domain-warped geological strata + ridged fracture cracks (breaks up any flat mountain face!)
+      float strataWarp = vNoise(geoKm * 2.4 + vec2(4.7, 11.2)) * 0.58 + vNoise(geoKm * 6.8 + vec2(13.1, 2.9)) * 0.42;
+      float strataBand = 0.5 + 0.5 * sin(landElev * 52.0 + strataWarp * 8.5 + (geoKm.x * 1.8 - geoKm.y * 1.2));
+      float geoPatch = vNoise(geoKm * 1.75 + vec2(8.3, 19.1));
+      float ridgeCrag = 1.0 - abs(vNoise(geoKm * 22.0 + vec2(strataWarp * 3.0, geoPatch * 3.0)) * 2.0 - 1.0);
+      float fineCrag  = 1.0 - abs(vNoise(geoKm * 56.0 + vec2(5.1, 9.4)) * 2.0 - 1.0);
+      float cragTex   = clamp(ridgeCrag * 0.62 + fineCrag * 0.38, 0.0, 1.0);
+      float lichenPatch = smoothstep(0.42, 0.76, vNoise(geoKm * 11.0 + vec2(2.4, 7.1)));
+
+      // 4 Distinct Regional European Mountain Rock Palettes (high internal dark-vs-light mineral contrast!)
+      vec3 rockAlpine   = mix(vec3(0.28, 0.31, 0.36), vec3(0.82, 0.79, 0.72), smoothstep(0.18, 0.84, strataBand * 0.52 + geoPatch * 0.48));
+      vec3 rockMedKarst = mix(vec3(0.44, 0.32, 0.23), vec3(0.84, 0.74, 0.58), smoothstep(0.16, 0.84, strataBand * 0.50 + geoPatch * 0.50));
+      vec3 rockNordic   = mix(vec3(0.19, 0.22, 0.27), vec3(0.50, 0.48, 0.43), smoothstep(0.18, 0.82, geoPatch * 0.60 + strataBand * 0.40));
+      vec3 rockCarp     = mix(vec3(0.30, 0.33, 0.28), vec3(0.66, 0.60, 0.48), smoothstep(0.18, 0.82, strataBand * 0.48 + geoPatch * 0.52));
+      vec3 geoRockTint  = mix(rockAlpine, rockMedKarst, medMtnT * 0.85);
+      geoRockTint       = mix(geoRockTint, rockNordic, nordicMtnT * 0.86);
+      geoRockTint       = mix(geoRockTint, rockCarp, carpMtnT * 0.74);
+
+      // Warm terracotta/ochre mineral veins & pale Dolomite limestone outcrops + mossy scree shelves
+      vec3 mineralVein = mix(vec3(0.62, 0.43, 0.28), vec3(0.86, 0.83, 0.75), smoothstep(0.30, 0.76, geoPatch));
+      geoRockTint = mix(geoRockTint, mineralVein, smoothstep(0.50, 0.86, strataBand) * 0.36);
+      // Dark fractured cliff fissures along sharp ridge crags
+      geoRockTint *= mix(0.70, 1.22, cragTex);
+      float screeBand = smoothstep(0.08, 0.22, slopeMag) * (1.0 - smoothstep(0.26, 0.44, slopeMag));
+      vec3 cushionLichen = mix(vec3(0.34, 0.43, 0.23), vec3(0.56, 0.47, 0.29), nordicMtnT * 0.55 + medMtnT * 0.45);
+      geoRockTint = mix(geoRockTint, cushionLichen, screeBand * lichenPatch * smoothstep(0.66, 0.22, landElev) * 0.52);
+
+      if (rockSampleW > 0.01) {
+        // Dual rotated rock PBR fetches with geological domain warp so mountain faces NEVER show uniform flat tiles!
+        vec2 rockWarp = vec2(strataWarp - 0.5, geoPatch - 0.5) * 0.36;
+        samplePbrLayer(4.0, (pbrUvA + rockWarp * 9.0) * 0.92, (pbrUvB - rockWarp * 5.0) * 1.12, antiTileMix, albRock, nrmRock);
+        // Always blend contrasting secondary geological layer (ochre karst / weathered scree-moor) across macro patches!
+        vec4 albAlt, nrmAlt;
+        float altLayer = (medMtnT > 0.35 || geoPatch > 0.58) ? 3.0 : 7.0;
+        samplePbrLayer(altLayer, pbrUvA * 1.18, pbrUvB * 0.92, antiTileMix, albAlt, nrmAlt);
+        float altMix = clamp(screeBand * 0.48 + geoPatch * 0.32 + medMtnT * 0.22, 0.08, 0.58);
+        albRock = mix(albRock, albAlt, altMix);
+        nrmRock = mix(nrmRock, nrmAlt, altMix * 0.78);
+
+        // Apply rich regional multi-geology tint + bold folded strata contrast while preserving fractured PBR detail!
+        float rockLuma = dot(albRock.rgb, vec3(0.299, 0.587, 0.114));
+        albRock.rgb = mix(albRock.rgb, geoRockTint * (0.48 + 1.05 * rockLuma), 0.78);
+        albRock.rgb *= 0.80 + 0.38 * strataBand;
+        float rBlend = heightBlendFactor(albBase.a, albRock.a, rockSampleW, 0.15);
         albBase = mix(albBase, albRock, rBlend);
         nrmBase = mix(nrmBase, nrmRock, rBlend);
       }
@@ -1548,7 +1598,7 @@ void main() {
       vec3 pbrTinted = mix(albBase.rgb, biome * (albBase.rgb * 2.08), mix(0.46, 0.86, farmPreserve));
       vec3 pbrModAlbedo = mix(biome, pbrTinted, pbrT * mix(0.76, 0.54, farmPreserve));
       // Keep steep chiseled granite cliffs and crisp glacial snow strictly PBR-faithful!
-      pbrModAlbedo = mix(pbrModAlbedo, albBase.rgb, clamp(max(rockWeight * 0.82, snowMask * 0.86) * pbrT, 0.0, 0.92));
+      pbrModAlbedo = mix(pbrModAlbedo, albBase.rgb, clamp(max(rockSampleW * 0.88, snowMask * 0.86) * pbrT, 0.0, 0.94));
       biome = pbrModAlbedo;
     } else {
       // Continental overview fast snowline (zero PBR texture fetches, modulated by 4-season cycle!)
@@ -1660,21 +1710,43 @@ void main() {
                         + vNoise(swP * 22.0 + vec2(5.7, 14.1)) * 0.22
                         + vNoise(swP * 58.0 + vec2(9.2, 6.8)) * 0.16;
       float lowlandFrost = winterW * clamp(latWinter + eastChill + landElev * 1.15 - coastWarmth, 0.0, 1.0);
-      winterSnowCover = smoothstep(0.12, 0.86, lowlandFrost + (winterNoise - 0.5) * 0.44) * (1.0 - roadClear * 0.55);
-      litBiome = mix(litBiome, snowLit * vec3(0.95, 0.98, 1.02), winterSnowCover * 0.80);
+      // Steep rocky cliff facets & ridged crags shed winter snow so varied mountain rock stays dramatic even in January!
+      float cliffSnowShed = clamp(1.0 - smoothstep(0.14, 0.34, slopeMag) * 0.78 - smoothstep(0.45, 0.82, rockFbm) * 0.25, 0.12, 1.0);
+      winterSnowCover = smoothstep(0.12, 0.86, lowlandFrost + (winterNoise - 0.5) * 0.44) * (1.0 - roadClear * 0.55) * cliffSnowShed;
+      litBiome = mix(litBiome, snowLit * vec3(0.95, 0.98, 1.02), winterSnowCover * 0.76);
     }
 
-    // Unmistakable sculpted alpine slate-granite massif material + sharp snow crests inside impassable ranges
-    // (visually separates impassable peaks from green/ochre passable foothills in BOTH Political/Data AND Terrain modes!)
+    // Unmistakable sculpted MULTI-GEOLOGY alpine massif material + wind-scoured snow crevices inside impassable ranges
+    // Preserves the rich PBR fractured rock, folded strata, lichen scree & mineral veins computed above instead of washing out to flat grey!
     float impCore = smoothstep(0.24, 0.62, impassableMtn);
     if (impCore > 0.005) {
       float bLuma = dot(litBiome, vec3(0.299, 0.587, 0.114));
-      vec3 slateRock = mix(vec3(0.22, 0.26, 0.32), vec3(0.76, 0.75, 0.72), smoothstep(0.10, 0.82, litFactor));
-      float cragEdge = smoothstep(0.40, 0.78, rockFbm) * (0.55 + 0.45 * smoothstep(0.12, 0.36, slopeMag));
-      vec3 graniteMassif = mix(slateRock * (0.76 + 0.46 * bLuma), slateRock * 1.18, cragEdge * 0.55);
-      float sharpSnow = smoothstep(0.24, 0.56, snowMask + smoothstep(0.44, 0.70, landElev) * 0.30 * (1.0 - smoothstep(0.24, 0.46, slopeMag)));
-      graniteMassif = mix(graniteMassif, snowLit, clamp(max(snowMask * 0.92, sharpSnow * 0.80), 0.0, 0.95));
-      float massifBlend = isTerrain ? (impCore * 0.68) : (impCore * 0.88);
+      float impMed = smoothstep(45.8, 41.2, vLonLatDeg.y);
+      float impNord = clamp(smoothstep(54.5, 61.0, vLonLatDeg.y) + smoothstep(-8.0, -14.0, vLonLatDeg.x) * smoothstep(59.0, 63.5, vLonLatDeg.y), 0.0, 1.0);
+      float impCarp = smoothstep(14.0, 19.5, vLonLatDeg.x) * (1.0 - smoothstep(27.0, 32.0, vLonLatDeg.x))
+                    * smoothstep(43.0, 46.5, vLonLatDeg.y) * (1.0 - smoothstep(49.5, 52.0, vLonLatDeg.y));
+      float impStrata = 0.5 + 0.5 * sin(landElev * 48.0 + rockFbm * 8.6 + geoKm.x * 1.9);
+      float impGeo = vNoise(geoKm * 1.8 + vec2(6.2, 13.7));
+      float impRidge = 1.0 - abs(vNoise(geoKm * 24.0 + vec2(rockFbm * 3.0, impGeo * 3.0)) * 2.0 - 1.0);
+      vec3 shBase = mix(vec3(0.22, 0.25, 0.31), vec3(0.35, 0.25, 0.19), impMed * 0.82);
+      shBase = mix(shBase, vec3(0.16, 0.19, 0.24), impNord * 0.78);
+      shBase = mix(shBase, vec3(0.24, 0.26, 0.22), impCarp * 0.68);
+      vec3 hiBase = mix(vec3(0.84, 0.80, 0.72), vec3(0.86, 0.73, 0.56), impMed * 0.84);
+      hiBase = mix(hiBase, vec3(0.56, 0.54, 0.50), impNord * 0.74);
+      hiBase = mix(hiBase, vec3(0.70, 0.64, 0.53), impCarp * 0.68);
+      vec3 regionalRock = mix(shBase, hiBase, smoothstep(0.08, 0.84, litFactor));
+      // Bold folded geological strata + ochre/dolomite mineral veins + dark fractured crag crevices!
+      vec3 veinTint = mix(vec3(0.68, 0.49, 0.33), vec3(0.90, 0.86, 0.78), impGeo);
+      regionalRock *= (0.76 + 0.44 * impStrata) * (0.76 + 0.42 * impRidge);
+      regionalRock = mix(regionalRock, veinTint * (0.34 + 0.76 * litFactor), smoothstep(0.48, 0.84, impStrata) * 0.34);
+      float cragEdge = smoothstep(0.36, 0.76, rockFbm) * (0.55 + 0.45 * smoothstep(0.12, 0.36, slopeMag));
+      vec3 graniteMassif = mix(regionalRock * (0.64 + 0.68 * bLuma), regionalRock * 1.18, cragEdge * 0.48);
+      // Wind-scoured snow catches pockets & ridges while dark rock ribs poke sharply through snow (no flat white blobs!)
+      float rockPoke = smoothstep(0.54, 0.86, impRidge) * smoothstep(0.14, 0.34, slopeMag);
+      float sharpSnow = smoothstep(0.28, 0.60, snowMask + smoothstep(0.48, 0.74, landElev) * 0.28 * (1.0 - smoothstep(0.22, 0.44, slopeMag))) * (1.0 - rockPoke * 0.68);
+      graniteMassif = mix(graniteMassif, snowLit, clamp(max(snowMask * (0.86 - rockPoke * 0.42), sharpSnow * 0.78), 0.0, 0.92));
+      // In Terrain mode keep 62% of the rich close-up PBR rock intact; in Political/Data keep peaks clearly natural rock!
+      float massifBlend = isTerrain ? (impCore * 0.38) : (impCore * 0.72);
       litBiome = mix(litBiome, graniteMassif, massifBlend);
     }
 
@@ -2844,6 +2916,13 @@ void main() {
     float rockAo = mix(0.72, 1.06, nrmTri.a);
 
     vec3 rockAlb = mix(albTri.rgb * 1.12, albTri.rgb * (vWallRgb * 2.05), 0.42);
+    // Regional European geological palette + folded strata bands on 3D alpine crags (Alps Dolomite, Med Karst, Nordic Basalt, Carpathian Schist)
+    float cragMed = smoothstep(44.8, 40.5, vWorldLonLat.y);
+    float cragNord = clamp(smoothstep(55.0, 61.5, vWorldLonLat.y) + smoothstep(-8.0, -14.0, vWorldLonLat.x) * smoothstep(59.0, 63.5, vWorldLonLat.y), 0.0, 1.0);
+    float cragStrata = 0.5 + 0.5 * sin(vLocalCoords.z * 11.5 + (vWorldLonLat.x * 2.3 + vWorldLonLat.y * 1.9) + albTri.a * 4.2);
+    vec3 cragGeo = mix(vec3(0.98, 0.97, 0.94), vec3(1.12, 0.96, 0.78), cragMed * 0.78);
+    cragGeo = mix(cragGeo, vec3(0.72, 0.76, 0.84), cragNord * 0.75);
+    rockAlb *= cragGeo * (0.86 + 0.26 * cragStrata);
     // Unified Terrain-to-Mesh Ground Blending: lower 46% of every 3D mountain crag & boulder merges organically
     // into the local grassy/woodland/foothill terrain beneath it (ZERO hard floating polygon seam!)
     float baseBlend = smoothstep(0.42, -0.22, vLocalCoords.z);
@@ -3094,46 +3173,47 @@ void main() {
   vec3 north = cross(up, east);
 
   vec3 lp = aTreeLocal;
-  float rScale = 0.00142 * aTreeMeta.x;
-  float hScale = 0.00222 * aTreeMeta.x;
+  // Refined miniature scale (~38% smaller than legacy oversized canopies) so towns, roads, rivers & forest clusters read with true diorama proportion!
+  float rScale = 0.00088 * aTreeMeta.x;
+  float hScale = 0.00138 * aTreeMeta.x;
 
   if (species < 0.5) {
     // 0: Alpine Spruce / Boreal Pine
-    rScale *= 0.94;
+    rScale *= 0.92;
     hScale *= 1.24;
   } else if (species < 1.5) {
     // 1: Ancient Temperate Oak
-    rScale *= 1.18;
+    rScale *= 1.16;
     hScale *= 0.98;
   } else if (species < 2.5) {
     // 2: Silver Birch & Northern Beech
-    rScale *= 1.04;
-    hScale *= 1.10;
+    rScale *= 1.02;
+    hScale *= 1.08;
   } else if (species < 3.5) {
     // 3: Mediterranean Cypress & Olive
-    rScale *= 0.98;
+    rScale *= 0.92;
     hScale *= 1.16;
   } else if (species < 4.5) {
     // 4: Snow-Dusted Sub-Alpine Fir
-    rScale *= 0.96;
-    hScale *= 1.26;
+    rScale *= 0.94;
+    hScale *= 1.24;
   } else if (species < 5.5) {
     // 5: Temperate Meadow Tall Grass
-    rScale *= 0.68;
-    hScale *= 0.34;
+    rScale *= 0.78;
+    hScale *= 0.44;
   } else if (species < 6.5) {
     // 6: Golden Steppe Feather-Grass
-    rScale *= 0.74;
-    hScale *= 0.40;
+    rScale *= 0.84;
+    hScale *= 0.48;
   } else {
     // 7: Marsh Reeds & Highland Heather
-    rScale *= 0.70;
-    hScale *= 0.44;
+    rScale *= 0.80;
+    hScale *= 0.52;
   }
 
   float grow = smoothstep(minZoom, minZoom + (isGrass ? 2.4 : 1.6), uZoomRatio);
-  rScale *= mix(0.62, 1.04, grow);
-  hScale *= mix(0.48, 1.06, grow);
+  rScale *= mix(0.68, 1.02, grow);
+  hScale *= mix(0.54, 1.04, grow);
 
   // Coherent regional wind gusts with quadratic height falloff (roots stay 100% locked to terrain!)
   float windPhase = uAnimTime * (isGrass ? 2.1 : 1.15) + aTreeLonLat.x * 1.9 + aTreeLonLat.y * 1.4 + vSeed * 6.28318;
@@ -3220,9 +3300,9 @@ void main() {
 
   // Soft radial woodland ground shadow skirt (strong painterly ground anchor!)
   if (vIsShadow > 0.5) {
-    float r2 = dot(vLocalPos.xy, vLocalPos.xy) / (1.18 * 1.18);
+    float r2 = dot(vLocalPos.xy, vLocalPos.xy) / (1.14 * 1.14);
     if (r2 >= 1.0) discard;
-    float softAO = smoothstep(1.0, 0.12, r2) * 0.52 * mix(1.0, 0.65, mapTintAmt);
+    float softAO = smoothstep(1.0, 0.14, r2) * 0.44 * mix(1.0, 0.65, mapTintAmt);
     vec3 scol = vec3(0.06, 0.10, 0.11);
     scol = applyAtmosphere(scol, uDayNightPhase, 0.0);
     scol = applyAcesGrade(scol);
@@ -5482,6 +5562,7 @@ function buildForestInstances(
   roadSdf?: PolylineSdfGrid | null,
   lookupStateIdFn?: (lon: number, lat: number) => number,
   roadTierSdfs?: RoadTierSdfSet | null,
+  parcelData?: { rgba: Uint8Array; width: number; height: number } | null,
 ): { data: Float32Array; count: number } {
   const { width, height, seaLevel, minLon, maxLon, minLat, maxLat, rgba } = terrain;
   const lonSpan = maxLon - minLon;
@@ -5548,9 +5629,79 @@ function buildForestInstances(
   };
 
   const out: number[] = [];
-  const stepLat = 0.105;
-  const maxInstances = 31000;
+  // Tighter scatter step (0.078°) + organic multi-tree copse clustering pairs with ~38% smaller trees so
+  // dense forests read as lush, finely composed miniature canopies while breadbasket fields & steppes stay open!
+  const stepLat = 0.078;
+  const maxInstances = 68000;
   const landSpan = Math.max(1, 255 - seaLevel);
+
+  // Smooth regional elliptical Gaussian helper for real-life European forest & cleared-plain geography
+  const gaussRegion = (lon: number, lat: number, cx: number, cy: number, rx: number, ry: number): number => {
+    const dx = (lon - cx) / rx;
+    const dy = (lat - cy) / ry;
+    const d2 = dx * dx + dy * dy;
+    return d2 >= 9.0 ? 0.0 : Math.exp(-d2 * 0.5);
+  };
+
+  // Real-life historical European (~17th-19th c.) woodland cover multiplier:
+  // Dense taiga & mountain forests (Finland, Sweden, N. Russia, Belarus/Polesia, Carpathians, Bosnia/Dinarics,
+  // Black Forest, Bohemia, Ardennes/Vosges, Landes) vs realistically cleared breadbaskets (Paris Basin, England,
+  // Holland/Flanders, Denmark, Po Valley, Greater Poland) vs open steppes/mesetas/moors/Iceland.
+  const realForestCover = (lon: number, lat: number, landNorm: number): number => {
+    // Iceland: practically treeless volcanic tundra
+    if (lon < -12.0 && lat > 62.5) return 0.03;
+
+    let cover = 0.72;
+    // Heavily forested real-life European massifs & boreal belts
+    const borealTaiga = Math.max(
+      gaussRegion(lon, lat, 25.0, 62.8, 9.5, 4.2),   // Finland / Karelia taiga
+      gaussRegion(lon, lat, 16.5, 61.8, 5.2, 4.5),   // Swedish boreal belt
+      gaussRegion(lon, lat, 37.5, 59.5, 10.0, 4.2),  // Northern & Central Russian taiga
+      gaussRegion(lon, lat, 27.5, 53.8, 6.0, 2.8),   // Belarus / Polesia / Baltic mixed woods
+    );
+    const greatForests = Math.max(
+      gaussRegion(lon, lat, 23.5, 47.2, 4.2, 2.6),   // Carpathian Arc & Transylvania
+      gaussRegion(lon, lat, 17.8, 43.8, 3.6, 2.0),   // Dinaric Alps / Bosnia / Montenegro
+      gaussRegion(lon, lat, 24.5, 41.8, 3.2, 1.5),   // Rhodopes & Balkan Mountains
+      gaussRegion(lon, lat, 12.2, 49.4, 3.2, 1.8),   // Bavarian / Bohemian / Thuringian Forests
+      gaussRegion(lon, lat, 7.6, 48.3, 2.1, 1.4),    // Black Forest & Vosges
+      gaussRegion(lon, lat, 5.5, 50.0, 1.8, 0.9),    // Ardennes & Eifel
+      gaussRegion(lon, lat, -0.8, 44.3, 1.3, 1.1),   // Landes pine forest (SW France)
+      gaussRegion(lon, lat, -5.0, 43.1, 3.0, 0.9),   // Cantabrian / Pyrenees Atlantic woodlands
+    );
+    cover += borealTaiga * 0.68 + greatForests * 0.56;
+
+    // Montane woodland belt (400m..1700m forested foothills of Alps, Apennines, Pyrenees, Carpathians)
+    if (landNorm > 0.11 && landNorm < 0.34) {
+      const mtnBelt = Math.sin(((landNorm - 0.11) / 0.23) * Math.PI);
+      cover += mtnBelt * 0.34;
+    }
+
+    // Historically cleared European agricultural breadbaskets & polders (mostly open fields + scattered royal woods!)
+    const clearedPlains = Math.max(
+      gaussRegion(lon, lat, 1.6, 48.4, 3.8, 2.2) * 0.58,   // Paris Basin, Beauce & Loire grainlands
+      gaussRegion(lon, lat, 4.8, 52.0, 2.4, 1.3) * 0.78,   // Dutch polders & Flanders
+      gaussRegion(lon, lat, -1.2, 52.3, 3.0, 2.1) * 0.62,  // English Midlands, East Anglia & Downs
+      gaussRegion(lon, lat, 9.8, 55.8, 2.2, 1.4) * 0.66,   // Denmark & Jutland farmlands
+      gaussRegion(lon, lat, 10.6, 45.1, 2.8, 0.9) * 0.76,  // Po Valley breadbasket
+      gaussRegion(lon, lat, 17.8, 52.3, 4.2, 1.9) * 0.50,  // Greater Poland / Mazovia / Brandenburg plains
+    );
+    cover *= 1.0 - clearedPlains;
+
+    // Open steppes, dry Mediterranean plateaus & Atlantic heather moors
+    const openSteppeMoor = Math.max(
+      gaussRegion(lon, lat, 34.5, 47.2, 7.5, 2.4) * 0.88,  // Pontic-Caspian Steppe (S. Ukraine / Crimea / Don)
+      gaussRegion(lon, lat, 20.1, 46.8, 2.3, 1.3) * 0.82,  // Hungarian Puszta
+      gaussRegion(lon, lat, -3.8, 39.4, 3.8, 2.1) * 0.76,  // Castilian Meseta & La Mancha
+      gaussRegion(lon, lat, -5.0, 56.8, 2.6, 2.0) * 0.78,  // Scottish Highlands moors
+      gaussRegion(lon, lat, -7.8, 53.3, 2.2, 1.8) * 0.76,  // Irish emerald pastures & bogs
+      gaussRegion(lon, lat, 22.8, 38.6, 3.0, 2.0) * 0.58,  // Dry Greek/Aegean scrub
+      gaussRegion(lon, lat, 15.2, 39.2, 2.8, 2.2) * 0.56,  // Southern Italy / Sicily dry hills
+    );
+    cover *= 1.0 - openSteppeMoor;
+
+    return Math.max(0.06, Math.min(1.55, cover));
+  };
 
   let cellIy = 0;
   for (let baseLat = minLat + 0.12; baseLat < maxLat - 0.12; baseLat += stepLat, cellIy++) {
@@ -5686,79 +5837,165 @@ function buildForestInstances(
       //  4 = Snow-Dusted Alpine Fir, 5 = Meadow Tall Grass, 6 = Golden Steppe Grass, 7 = Marsh Reeds & Heather
       let species = -1;
       let scale = 1.0;
+      let copseExtra = 0; // Extra tightly-clustered companion trees around core/edge groves for true composition!
+
+      // Sample live irregular Farmland ParcelMap (`parcelRgba`) so cultivated fields stay open & sunlit,
+      // while hedgerow borders (`R ∈ 78..187`) get delicate scattered bocage oaks/birches/cypresses!
+      let parcelR = 0;
+      if (parcelData) {
+        const fpx = Math.min(parcelData.width - 1, Math.max(0, Math.floor(((lon - minLon) / lonSpan) * parcelData.width)));
+        const fpy = Math.min(parcelData.height - 1, Math.max(0, Math.floor(((maxLat - lat) / latSpan) * parcelData.height)));
+        parcelR = parcelData.rgba[(fpy * parcelData.width + fpx) * 4];
+      }
+      const inFieldInterior = parcelR >= 188;
+      const onFieldHedgerow = parcelR >= 78 && parcelR < 188;
 
       if (onRoadsideVerge && landNorm <= 0.22) {
         // Low roadside verge meadow/wildflower grass tufts strictly outside shoulders (zero tall trees!)
-        if (forestHash01(cellIx, cellIy, 3) <= 0.16) {
+        if (forestHash01(cellIx, cellIy, 3) <= 0.14) {
           species = inPontic || inPuszta || inIberiaDry ? 6.0 : inMoorWetland ? 7.0 : 5.0;
-          scale = 0.36 + forestHash01(cellIx, cellIy, 4) * 0.14;
+          scale = 0.34 + forestHash01(cellIx, cellIy, 4) * 0.14;
         }
-      } else if (clearForTree && bio >= 88 && landNorm < snowLine - 0.06) {
-        const bioNorm = Math.max(0, (bio - 88) / 167);
-        // Natural woodland grove vs sunlit meadow clearing wave (dense continuous forest canopies framing open valleys!)
-        const groveWave = 0.5 + 0.5 * Math.sin(lon * 3.1 + lat * 2.4) * Math.cos(lon * 1.9 - lat * 3.7);
-        const foothillBoost = landNorm >= 0.11 && landNorm < snowLine - 0.07 ? 0.28 : 0.0;
-        const riverEdgeBoost = rvClear >= 0.00145 && rvClear < 0.0040 ? 0.20 : 0.0;
-        const groveMult = groveWave > 0.30 ? 1.38 : 0.36;
-        const keepProb = Math.min(0.96, (0.26 + 0.68 * bioNorm + foothillBoost + riverEdgeBoost) * groveMult) * roadDensityMult;
-        if (forestHash01(cellIx, cellIy, 5) <= keepProb) {
+      } else if (inFieldInterior) {
+        // Cultivated field interiors stay clean open crops & pastures — zero trees swallowing farmland!
+        species = -1;
+      } else if (onFieldHedgerow && clearForTree && landNorm < snowLine - 0.08) {
+        // Authentic European bocage / hedgerow composition: occasional small windbreak trees along irregular field edges!
+        const hedgeProb = (inMed ? 0.12 : 0.16) * roadDensityMult;
+        if (forestHash01(cellIx, cellIy, 29) <= hedgeProb) {
+          species = inMed
+            ? 3.0
+            : (forestHash01(cellIx, cellIy, 30) < 0.60 ? 1.0 : 2.0);
+          scale = (0.56 + forestHash01(cellIx, cellIy, 31) * 0.24) * treelineScale * roadTreeScale;
+          copseExtra = forestHash01(cellIx, cellIy, 67) < 0.35 ? 1 : 0;
+        }
+      } else if (clearForTree && bio >= 64 && landNorm < snowLine - 0.06) {
+        const bioNorm = Math.max(0, (bio - 64) / 191);
+        const regionCover = realForestCover(lon, lat, landNorm);
+
+        // Domain-warped 3-octave FBM woodland clumping (sculpts organic dense forest massifs, scalloped bays,
+        // isolated copses & wide sunlit clearings — zero repetitive grid bands!)
+        const warpX = (smoothNoise2D(lon * 1.15, lat * 1.15, 41) - 0.5) * 1.45;
+        const warpY = (smoothNoise2D(lon * 1.15 + 7.3, lat * 1.15 - 5.1, 43) - 0.5) * 1.45;
+        const clumpMacro =
+          smoothNoise2D((lon + warpX) * 1.45, (lat + warpY) * 1.45, 47) * 0.58 +
+          smoothNoise2D((lon + warpX) * 3.4, (lat + warpY) * 3.4, 53) * 0.28 +
+          smoothNoise2D(lon * 8.2, lat * 8.2, 59) * 0.14;
+
+        // Higher regional forest cover lowers the clump threshold so taiga/Carpathians form sweeping continuous forests,
+        // while cleared agricultural heartlands (France/England/Poland) form distinct royal woods & clustered hillside copses!
+        const clumpThresh = Math.max(0.22, Math.min(0.72, 0.54 - (regionCover - 0.60) * 0.32));
+        const clumpMargin = clumpMacro - clumpThresh;
+        const riverGalleryBoost = rvClear >= 0.00125 && rvClear < 0.0038 ? 0.24 : 0.0;
+        const isWoodlandCore = clumpMargin > 0.08;
+        const isWoodlandEdge = clumpMargin > -0.06 && clumpMargin <= 0.08;
+
+        let keepProb = 0.0;
+        if (isWoodlandCore) {
+          keepProb = Math.min(0.96, (0.58 + 0.38 * bioNorm + Math.min(0.25, clumpMargin * 0.9)) * Math.min(1.30, 0.58 + regionCover * 0.65));
+        } else if (isWoodlandEdge) {
+          const edgeT = (clumpMargin + 0.06) / 0.14;
+          keepProb = (0.18 + 0.50 * edgeT * edgeT) * (0.48 + 0.52 * bioNorm) * Math.min(1.18, 0.48 + regionCover * 0.65);
+        } else if (riverGalleryBoost > 0.0) {
+          // Slender riverside gallery copses winding even through open plains & steppes
+          keepProb = riverGalleryBoost * (0.55 + 0.45 * bioNorm) * Math.max(0.38, regionCover);
+        } else if (clumpMargin > -0.15) {
+          // Occasional solitary pioneer grove / meadow copse breaking up open countryside
+          keepProb = 0.075 * regionCover * (0.45 + 0.55 * bioNorm);
+        }
+        keepProb *= roadDensityMult;
+
+        if (keepProb > 0.01 && forestHash01(cellIx, cellIy, 5) <= keepProb) {
           if (landNorm >= snowLine - 0.19 || (lat >= 62.5 && forestHash01(cellIx, cellIy, 6) < 0.52)) {
             species = 4.0; // Snow-Dusted Sub-Alpine Fir near snowlines & Arctic North
           } else if (inMed && landNorm < 0.28) {
             species = inRoadsideSaplingBand
               ? 3.0
-              : (forestHash01(cellIx, cellIy, 7) < 0.66 ? 3.0 : (forestHash01(cellIx, cellIy, 8) < 0.65 ? 1.0 : 0.0)); // Slender cypress/olive near roads; mixed holmoak deeper in
+              : (forestHash01(cellIx, cellIy, 7) < 0.68 ? 3.0 : (forestHash01(cellIx, cellIy, 8) < 0.65 ? 1.0 : 0.0));
           } else if (inRoadsideSaplingBand && forestHash01(cellIx, cellIy, 22) < 0.78) {
-            species = 2.0; // Lighter, slenderer Silver Birch / sapling crowns framing scenic European avenues!
+            species = 2.0; // Slenderer Silver Birch / saplings framing scenic avenues
           } else if (lat >= 56.0 || landNorm >= 0.24) {
-            species = forestHash01(cellIx, cellIy, 9) < 0.72 ? 0.0 : 2.0; // Boreal / Alpine Spruce mixed with Silver Birch
+            species = forestHash01(cellIx, cellIy, 9) < 0.74 ? 0.0 : 2.0; // Boreal / Alpine Spruce + Birch
           } else if (lon >= 14.0 && lat >= 50.0) {
-            // Eastern / Baltic mixed woodlands (Birch, Oak, Pine)
+            // Eastern / Baltic mixed woodlands (Birch, Pine, Oak)
             const r = forestHash01(cellIx, cellIy, 10);
             species = r < 0.44 ? 2.0 : r < 0.78 ? 0.0 : 1.0;
           } else {
-            // Western & Central European forests (Ancient Oak, Beech/Birch, Upland Spruce)
+            // Western & Central European forests (Oak, Beech/Birch, Upland Spruce)
             const r = forestHash01(cellIx, cellIy, 11);
-            species = r < 0.58 ? 1.0 : r < 0.84 ? 2.0 : 0.0;
+            species = r < 0.56 ? 1.0 : r < 0.84 ? 2.0 : 0.0;
           }
-          scale = (0.84 + bioNorm * 0.40 + forestHash01(cellIx, cellIy, 12) * 0.30) * treelineScale * roadTreeScale;
+          // Natural compositional height hierarchy: fuller veteran crowns in forest interiors, smaller saplings on edges!
+          const interiorT = Math.max(0.0, Math.min(1.0, (clumpMargin + 0.06) / 0.24));
+          const compScale = 0.64 + 0.46 * interiorT;
+          scale = (0.78 + bioNorm * 0.28 + forestHash01(cellIx, cellIy, 12) * 0.28) * compScale * treelineScale * roadTreeScale;
+          // Tight multi-tree copse companions: 2 extra trees in dense woodland cores, 1 extra on edges & gallery groves!
+          copseExtra = isWoodlandCore ? (regionCover > 0.72 ? 2 : 1) : (isWoodlandEdge || riverGalleryBoost > 0.0 ? 1 : 0);
         }
       } else if (landNorm <= 0.19 && !onRoadsideVerge) {
-        // Multi-Climate 3D Ground Grasses, Steppe Plumes, Marsh Reeds & Moorland Heather!
-        if ((inPontic && bio < 118) || (inPuszta && bio < 145) || (inIberiaDry && bio < 92)) {
-          if (forestHash01(cellIx, cellIy, 13) <= 0.40) {
+        // Multi-Climate 3D Ground Grasses, Steppe Plumes, Marsh Reeds & Moorland Heather in open unplowed land
+        if ((inPontic && bio < 126) || (inPuszta && bio < 150) || (inIberiaDry && bio < 98)) {
+          if (forestHash01(cellIx, cellIy, 13) <= 0.34) {
             species = 6.0; // Golden Steppe Feather-Grass
-            scale = (0.62 + forestHash01(cellIx, cellIy, 14) * 0.46) * edgeTaper;
+            scale = (0.58 + forestHash01(cellIx, cellIy, 14) * 0.42) * edgeTaper;
           }
-        } else if (inMoorWetland && bio < 106) {
-          if (forestHash01(cellIx, cellIy, 15) <= 0.38) {
+        } else if (inMoorWetland && bio < 112) {
+          if (forestHash01(cellIx, cellIy, 15) <= 0.34) {
             species = 7.0; // Marsh Reeds & Highland Heather
-            scale = (0.64 + forestHash01(cellIx, cellIy, 16) * 0.38) * edgeTaper;
+            scale = (0.60 + forestHash01(cellIx, cellIy, 16) * 0.36) * edgeTaper;
           }
-        } else if (inMed && bio < 96 && forestHash01(cellIx, cellIy, 17) <= 0.20) {
-          species = clearForTree && forestHash01(cellIx, cellIy, 18) < 0.48 ? 3.0 : 6.0; // Sparse Mediterranean olive/cypress (clear of roads) & dry grass
-          scale = (0.64 + forestHash01(cellIx, cellIy, 19) * 0.34) * edgeTaper * (species < 4.5 ? roadTreeScale : 1.0);
-        } else if (bio >= 42 && bio < 102 && lat < 60.0) {
-          // Organic clustered Temperate Meadow Tall Grass tufts across fertile open European pastures
-          const patch = Math.sin(lon * 2.7 + lat * 1.9) * Math.cos(lon * 1.4 - lat * 3.1);
-          if (patch > -0.10 && forestHash01(cellIx, cellIy, 20) <= 0.22) {
+        } else if (inMed && bio < 98 && forestHash01(cellIx, cellIy, 17) <= 0.15) {
+          species = clearForTree && forestHash01(cellIx, cellIy, 18) < 0.42 ? 3.0 : 6.0;
+          scale = (0.58 + forestHash01(cellIx, cellIy, 19) * 0.30) * edgeTaper * (species < 4.5 ? roadTreeScale : 1.0);
+        } else if (bio >= 42 && bio < 108 && lat < 60.0) {
+          const patch = smoothNoise2D(lon * 2.1, lat * 2.1, 61);
+          if (patch > 0.46 && forestHash01(cellIx, cellIy, 20) <= 0.18) {
             species = 5.0; // Temperate Meadow Tall Grass
-            scale = (0.64 + forestHash01(cellIx, cellIy, 21) * 0.36) * edgeTaper;
+            scale = (0.58 + forestHash01(cellIx, cellIy, 21) * 0.32) * edgeTaper;
           }
         }
       }
 
       if (species < 0) continue;
 
-      const latR = lat * DEG2RAD;
-      const lonR = lon * DEG2RAD;
-      const cLat = Math.cos(latR);
-      const x = cLat * Math.cos(lonR);
-      const y = cLat * Math.sin(lonR);
-      const z = Math.sin(latR);
       const stateId = lookupStateIdFn ? lookupStateIdFn(lon, lat) : -1;
+      const pushTree = (tLon: number, tLat: number, tScale: number, tSpecies: number): void => {
+        const latR = tLat * DEG2RAD;
+        const lonR = tLon * DEG2RAD;
+        const cLat = Math.cos(latR);
+        out.push(cLat * Math.cos(lonR), cLat * Math.sin(lonR), Math.sin(latR), tLon, tLat, tScale, tSpecies, stateId);
+      };
+      pushTree(lon, lat, scale, species);
 
-      out.push(x, y, z, lon, lat, scale, species, stateId);
+      // Spawn tightly-clustered smaller companion trees around parent to form lush organic miniature copses!
+      for (let k = 0; k < copseExtra && out.length < maxInstances * 8; k++) {
+        const ang = forestHash01(cellIx, cellIy, 71 + k * 7) * Math.PI * 2.0;
+        const radDeg = 0.017 + forestHash01(cellIx, cellIy, 73 + k * 7) * 0.021;
+        const cLon = lon + (Math.cos(ang) * radDeg) / cosLat;
+        const cLat = lat + Math.sin(ang) * radDeg;
+        if (cLon <= minLon || cLon >= maxLon || cLat <= minLat || cLat >= maxLat) continue;
+        if (inLake(cLon, cLat)) continue;
+        const cpx = Math.min(width - 1, Math.max(0, Math.floor(((cLon - minLon) / lonSpan) * width)));
+        const cpy = Math.min(height - 1, Math.max(0, Math.floor(((maxLat - cLat) / latSpan) * height)));
+        const cElev = rgba[(cpy * width + cpx) * 4];
+        if (cElev < seaLevel + 2) continue;
+        if ((cElev - seaLevel) / landSpan >= snowLine - 0.07) continue;
+        if (occupancy && occupancy.clearanceFromUrbanRad(cLon, cLat) < 0.00145) continue;
+        if (riverSdf && riverSdf.signedDistanceRad(cLon, cLat) < 0.00110) continue;
+        if (roadSdf && roadSdf.signedDistanceRad(cLon, cLat) < 0.00145) continue;
+        if (parcelData) {
+          const cfpx = Math.min(parcelData.width - 1, Math.max(0, Math.floor(((cLon - minLon) / lonSpan) * parcelData.width)));
+          const cfpy = Math.min(parcelData.height - 1, Math.max(0, Math.floor(((maxLat - cLat) / latSpan) * parcelData.height)));
+          if (parcelData.rgba[(cfpy * parcelData.width + cfpx) * 4] >= 188) continue;
+        }
+        const subScale = scale * (k === 0 ? (0.68 + forestHash01(cellIx, cellIy, 79) * 0.22) : (0.54 + forestHash01(cellIx, cellIy, 83) * 0.22));
+        // Subtle natural species mix inside mixed groves (Oak/Birch/Spruce)
+        let subSpec = species;
+        if (species < 3.0 && forestHash01(cellIx, cellIy, 89 + k) < 0.28) {
+          subSpec = species === 1.0 ? 2.0 : (species === 2.0 ? 1.0 : 2.0);
+        }
+        pushTree(cLon, cLat, subScale, subSpec);
+      }
     }
   }
 
@@ -5999,6 +6236,7 @@ export class WebGLGlobe {
   private readonly parcelMapTex: WebGLTexture;
   private hasParcelSdf = false;
   private parcelSdfBuiltSig = '';
+  private lastParcelData: { rgba: Uint8Array; width: number; height: number } | null = null;
   private readonly paletteData = new Uint8Array(PALETTE_WIDTH * 4);
 
   // Real-Time 2048x2048 Texel-Snapped Directional Shadow Map FBO (Pass 0!)
@@ -7298,6 +7536,7 @@ export class WebGLGlobe {
       gl.activeTexture(gl.TEXTURE13);
       gl.bindTexture(gl.TEXTURE_2D, this.parcelMapTex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, builtParcel.width, builtParcel.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, builtParcel.parcelRgba);
+      this.lastParcelData = { rgba: builtParcel.parcelRgba, width: builtParcel.width, height: builtParcel.height };
       this.hasParcelSdf = true;
     }
 
@@ -7415,6 +7654,7 @@ export class WebGLGlobe {
         roadSdf,
         this.lookupStateIdFn,
         roadTierSdfs,
+        this.lastParcelData,
       );
       this.forestInstanceCount = forestBuilt.count;
       gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
