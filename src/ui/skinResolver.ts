@@ -77,13 +77,17 @@ export function resolveAtlasSkin(
   const labor = laws[6] ?? 0;
 
   if (
-    econ === 4 &&
-    (tradeUnionInGov || gov === 4 || (labor === 4 && tradeUnionClout >= 0.16))
+    gov === 8 ||
+    (econ === 4 &&
+      (tradeUnionInGov || gov === 4 || (labor === 4 && tradeUnionClout >= 0.16)))
   ) {
     return 'vanguard-steel';
   }
+  if (gov === 7) {
+    return 'modern-bakelite';
+  }
   if (
-    (gov === 3 && year < 1895) ||
+    ((gov === 3 || gov === 6) && year < 1895) ||
     (gov === 4 && (econ === 1 || econ === 3) && year < 1895)
   ) {
     return 'merchant-republic';

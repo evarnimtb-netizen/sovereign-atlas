@@ -837,9 +837,11 @@
   justify-content: center;
   width: 34px;
   height: 34px;
-  border-radius: 5px;
-  background: rgba(74, 53, 36, 0.1);
-  border: 1px solid rgba(145, 112, 62, 0.4);
+  padding: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #18110b;
+  border: 1px solid rgba(145, 112, 62, 0.48);
   flex-shrink: 0;
 }
 
@@ -1039,9 +1041,11 @@
   justify-content: center;
   width: 34px;
   height: 34px;
-  border-radius: 5px;
-  background: rgba(74, 53, 36, 0.1);
-  border: 1px solid rgba(145, 112, 62, 0.44);
+  padding: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #18110b;
+  border: 1px solid rgba(145, 112, 62, 0.5);
   flex-shrink: 0;
 }
 

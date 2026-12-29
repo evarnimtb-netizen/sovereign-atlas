@@ -302,7 +302,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
     return countries.filter((c) => {
       if (filter === 'great' && !GREAT_POWER_KEYS.has(c.key)) return false;
       if (filter === 'city' && !CITY_STATE_KEYS.has(c.key)) return false;
-      if (filter === 'republic' && c.laws[0] !== 3 && c.laws[0] !== 4) return false;
+      if (filter === 'republic' && c.laws[0] !== 3 && c.laws[0] !== 4 && c.laws[0] !== 6) return false;
       if (!q) return true;
       return (
         c.name.toLowerCase().includes(q) ||

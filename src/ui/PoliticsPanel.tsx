@@ -40,7 +40,6 @@ import {
   LawDomainIcon,
   PersonalIdeologyIcon,
   ProfessionIcon,
-  StanceSealIcon,
   UiIcon,
   type UiIconName,
 } from './icons/index.tsx';
@@ -708,7 +707,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                 toggleIgStance(ig.igId, igStance, 1);
               }}
             >
-              <StanceSealIcon kind="bolster" size={16} />
+              <UiIcon name="arrow-up" size={16} />
               <span>Bolster {fmtWeeklyCost(bolsterPreview)}</span>
             </button>
           </NestedTooltip>
@@ -735,7 +734,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                 toggleIgStance(ig.igId, igStance, -1);
               }}
             >
-              <StanceSealIcon kind="suppress" size={16} />
+              <UiIcon name="arrow-down" size={16} />
               <span>Suppress {fmtWeeklyCost(suppressPreview)}</span>
             </button>
           </NestedTooltip>
@@ -845,7 +844,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                   className={`pol-stance-btn pol-stance-btn-bolster ${(selectedIg.stance ?? 0) === 1 ? 'active' : ''}`}
                   onClick={() => toggleIgStance(selectedIg.igId, selectedIg.stance, 1)}
                 >
-                  <StanceSealIcon kind="bolster" size={18} />
+                  <UiIcon name="arrow-up" size={17} />
                   <span>
                     {(selectedIg.stance ?? 0) === 1 ? 'Bolstering' : 'Bolster'}{' '}
                     {fmtWeeklyCost(selectedIg.bolsterCostPreview ?? 12)}
@@ -856,7 +855,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                   className={`pol-stance-btn pol-stance-btn-suppress ${(selectedIg.stance ?? 0) === -1 ? 'active' : ''}`}
                   onClick={() => toggleIgStance(selectedIg.igId, selectedIg.stance, -1)}
                 >
-                  <StanceSealIcon kind="suppress" size={18} />
+                  <UiIcon name="arrow-down" size={17} />
                   <span>
                     {(selectedIg.stance ?? 0) === -1 ? 'Suppressing' : 'Suppress'}{' '}
                     {fmtWeeklyCost(selectedIg.suppressCostPreview ?? 14)}
@@ -1739,7 +1738,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                             aria-pressed={partyStance === 1}
                             onClick={() => togglePartyStance(party, 1)}
                           >
-                            <StanceSealIcon kind="bolster" size={18} />
+                            <UiIcon name="arrow-up" size={16} />
                             <span>Bolster Party ({fmtWeeklyCost(bolsterCost)})</span>
                           </button>
                         </NestedTooltip>
@@ -1764,7 +1763,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                             aria-pressed={partyStance === -1}
                             onClick={() => togglePartyStance(party, -1)}
                           >
-                            <StanceSealIcon kind="suppress" size={18} />
+                            <UiIcon name="arrow-down" size={16} />
                             <span>Suppress Party ({fmtWeeklyCost(suppressCost)})</span>
                           </button>
                         </NestedTooltip>
@@ -1949,7 +1948,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                           aria-pressed={m.stance === 1}
                           onClick={() => toggleActivistStance(m, 1)}
                         >
-                          <StanceSealIcon kind="bolster" size={18} />
+                          <UiIcon name="arrow-up" size={16} />
                           <span>Bolster {fmtWeeklyCost(bolsterCost)}</span>
                         </button>
                       </NestedTooltip>
@@ -1974,7 +1973,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                           aria-pressed={m.stance === -1}
                           onClick={() => toggleActivistStance(m, -1)}
                         >
-                          <StanceSealIcon kind="suppress" size={18} />
+                          <UiIcon name="arrow-down" size={16} />
                           <span>Suppress {fmtWeeklyCost(suppressCost)}</span>
                         </button>
                       </NestedTooltip>

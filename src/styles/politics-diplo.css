@@ -462,16 +462,31 @@
 }
 
 .ig-tile .pol-stance-btn {
-  gap: 3px;
-  padding: 3px 4px;
-  font-size: 11px;
+  gap: 4px;
+  padding: 4px 6px;
+  font-size: 11.5px;
   white-space: normal;
   text-align: center;
 }
 
-.ig-tile .pol-stance-btn img {
-  width: 14px;
-  height: 14px;
+.pol-stance-btn-bolster .atlas-icon {
+  color: var(--laurel);
+}
+
+.pol-stance-btn-suppress .atlas-icon {
+  color: var(--oxblood);
+}
+
+.pol-stance-btn.active .atlas-icon {
+  color: currentColor;
+}
+
+.atlas-shell[data-atmo='night'] .pol-stance-btn-bolster:not(.active) .atlas-icon {
+  color: #7ee3a3;
+}
+
+.atlas-shell[data-atmo='night'] .pol-stance-btn-suppress:not(.active) .atlas-icon {
+  color: #f48c84;
 }
 
 .pol-stance-btn:hover {
@@ -769,17 +784,23 @@
   fill: #dad0bc;
 }
 
-/* Framed Heraldic IG Emblem Container (38px medallions on IG tiles) */
+/* Framed Heraldic IG Emblem Container (matches 96x96 rounded-square painted medallions cleanly) */
 .pol-ig-crest-frame {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 2px;
-  border-radius: 50%;
+  padding: 0;
+  border-radius: 8px;
   border: 1.5px solid var(--brass);
-  background: var(--parchment-well);
+  background: #18110b;
+  overflow: hidden;
   flex-shrink: 0;
-  box-shadow: 0 2px 4px rgba(20, 12, 6, 0.3);
+  box-shadow: 0 2px 5px rgba(20, 12, 6, 0.34);
+}
+
+.pol-ig-crest-frame img {
+  display: block;
+  border-radius: 6px;
 }
 
 .atlas-shell[data-atmo='night'] .pol-ig-crest-frame {

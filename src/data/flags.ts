@@ -649,10 +649,30 @@ export function getDynamicRealmTitle(
         fullTitle: `Republic of ${base}`,
         governmentLabel: 'Parliamentary Republic',
       };
+    case 5:
+      return {
+        fullTitle: base === 'Poland-Lithuania' ? 'Polish-Lithuanian Commonwealth' : `Commonwealth of ${base}`,
+        governmentLabel: 'Noble Commonwealth (Sejm)',
+      };
+    case 6:
+      return {
+        fullTitle: `Most Serene Republic of ${base}`,
+        governmentLabel: 'Serene Doge & Council of Ten',
+      };
+    case 7:
+      return {
+        fullTitle: `Directorate of ${base}`,
+        governmentLabel: 'Technocratic Directorate',
+      };
+    case 8:
+      return {
+        fullTitle: `Council Commune of ${base}`,
+        governmentLabel: 'Syndicalist Council Commune',
+      };
     default:
       return {
-        fullTitle: `People's Council of ${base}`,
-        governmentLabel: 'Council Republic',
+        fullTitle: `Realm of ${base}`,
+        governmentLabel: 'Sovereign Realm',
       };
   }
 }
@@ -676,13 +696,37 @@ export function getRegimeFlagSpec(
     return base;
   }
 
-  const isCouncil = (governanceLaw === 4 && econLaw === 4) || governanceLaw >= 5;
+  const isCouncil = (governanceLaw === 4 && econLaw === 4) || governanceLaw === 8;
   if (isCouncil) {
     return {
       pattern: 'solid',
       colors: ['#9e1c1c', '#e6ba46', base.identityStripe],
       emblem: 'gear_star',
       emblemColor: '#f2cc60',
+      hem: base.hem,
+      identityStripe: base.identityStripe,
+    };
+  }
+
+  // Esoteric historical governance laws (5 = Noble Sejm, 6 = Serene Doge & Council of Ten, 7 = Technocratic Directorate)
+  if (governanceLaw === 5) {
+    // Aristocratic Commonwealth (e.g. Polish-Lithuanian Sejm): retain noble royal standard
+    return entry.default1667;
+  }
+  if (governanceLaw === 6) {
+    // Serene Mercantile Oligarchy (e.g. Venetian Doge & Council of Ten): retain historic serene banner
+    return {
+      ...entry.default1667,
+      hem: entry.default1667.hem === 'pointed' ? 'swallowtail' : entry.default1667.hem,
+    };
+  }
+  if (governanceLaw === 7) {
+    // Technocratic Directorate: industrial slate-indigo geometric standard with brass compass/wreath
+    return {
+      pattern: 'fess',
+      colors: ['#1e3550', '#d8b468', '#1e3550'],
+      emblem: 'republic_wreath',
+      emblemColor: '#1e3550',
       hem: base.hem,
       identityStripe: base.identityStripe,
     };
