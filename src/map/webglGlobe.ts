@@ -1829,15 +1829,18 @@ void main() {
       float polLuma = dot(polCol, vec3(0.299, 0.587, 0.114));
       vec3 vividPol = clamp(mix(vec3(polLuma), polCol, polBoost), 0.0, 1.0);
       vec3 glazed = vividPol * mix(vec3(1.0), imhofLight * 1.06, isPolitical ? 0.64 : 0.68);
-      // Impassable mountain peaks NEVER get painted with political realm colors — pure natural rock & snow wasteland!
-      float effReliefShare = mix(reliefShare, 1.0, impassableMtn);
+      // In Political view from far up, cover mountains smoothly with realm colors (zero raw rock/snow visuals at macro zoom!)
+      // Close up (>= 2.8..5.4x) smoothly reveals sculpted impassable mountain peaks.
+      float farPolMtnCover = isPolitical ? (1.0 - smoothstep(2.8, 5.4, uZoomRatio)) : 0.0;
+      float mtnReveal = 1.0 - farPolMtnCover;
+      float effReliefShare = mix(reliefShare, 1.0, impassableMtn * mtnReveal);
       col = mix(glazed, litBiome, effReliefShare);
 
-      // Keep crisp sunlit glacier snow caps & gentle winter frost glaze unmistakably legible across Stage 1–3!
-      float snowPeekAmt = isLens ? 0.16 : (isPolitical ? mix(0.58, 0.74, drawnT) : 0.24);
+      // Keep crisp sunlit glacier snow caps & winter frost glaze only as player zooms in (hidden at far Political overview!)
+      float snowPeekAmt = isLens ? 0.16 : (isPolitical ? mix(0.0, 0.74, smoothstep(2.8, 5.4, uZoomRatio)) : 0.24);
       col = mix(col, snowLit, snowMask * snowPeekAmt);
       if (winterSnowCover > 0.01) {
-        float frostGlaze = isLens ? 0.12 : (isPolitical ? 0.28 : 0.16);
+        float frostGlaze = isLens ? 0.12 : (isPolitical ? 0.28 * mtnReveal : 0.16);
         col = mix(col, snowLit * vec3(0.94, 0.97, 1.02), winterSnowCover * frostGlaze);
       }
 
@@ -1855,7 +1858,7 @@ void main() {
       int lowMeta = vStateMeta - (vStateMeta >= 128 ? 128 : 0);
       int isOccupied = (lowMeta >= 64) ? 1 : 0;
       int govPat = lowMeta - isOccupied * 64; // 1=AbsMon, 2=ConstMon, 3/4=Republic, 5/9=Council/Synd, 6=Sejm, 7=Doge, 8=Technocrat
-      float patFade = isPolitical ? (1.0 - smoothstep(5.8, 10.2, uZoomRatio)) * (1.0 - impassableMtn) : 0.0;
+      float patFade = isPolitical ? (1.0 - smoothstep(5.8, 10.2, uZoomRatio)) * (1.0 - impassableMtn * mtnReveal) : 0.0;
       if (patFade > 0.01 && govPat > 0) {
         // Broad continuous world-anchored coordinates (~3.5x wider spacing -> unbroken sweeping atlas lines!)
         vec2 pUv = geoKm * 0.58;
@@ -1918,9 +1921,9 @@ void main() {
       }
     }
 
-    // Cartographic Mountain-Wasteland Diagonal Hachures + Crisp Engraved Perimeter Contour (interrupted cleanly at all 11 carved passes!)
-    // Compute derivatives in uniform control flow (zero 2x2 quad-boundary artifacts along mountain edges!)
-    float hatchMask = smoothstep(0.28, 0.56, impassableMtn) * (1.0 - smoothstep(0.60, 0.90, snowMask) * 0.55);
+    // Cartographic Mountain-Wasteland Diagonal Hachures + Crisp Engraved Perimeter Contour (hidden at far Political overview!)
+    float mtnVisualFade = isPolitical ? smoothstep(2.8, 5.4, uZoomRatio) : 1.0;
+    float hatchMask = smoothstep(0.28, 0.56, impassableMtn) * (1.0 - smoothstep(0.60, 0.90, snowMask) * 0.55) * mtnVisualFade;
     float diag = geoKm.x * 0.76 + geoKm.y * 0.65;
     float crossD = geoKm.x * 0.65 - geoKm.y * 0.76;
     float h1 = diag * 11.5;
@@ -1957,11 +1960,11 @@ void main() {
                         * smoothstep(0.18, 0.25, landElev)
                         * passOpening;
     float innerRim = smoothstep(0.32, 0.44, impassableMtn) * (1.0 - smoothstep(0.44, 0.58, impassableMtn)) * passOpening;
-    if (innerRim > 0.01) {
-      col = mix(col, vec3(0.84, 0.85, 0.86), innerRim * (isTerrain ? 0.22 : 0.34));
+    if (innerRim > 0.01 && mtnVisualFade > 0.01) {
+      col = mix(col, vec3(0.84, 0.85, 0.86), innerRim * mtnVisualFade * (isTerrain ? 0.22 : 0.34));
     }
-    if (perimeterRing > 0.01) {
-      float borderAlpha = isTerrain ? 0.58 : (isLens ? 0.82 : 0.78);
+    if (perimeterRing > 0.01 && mtnVisualFade > 0.01) {
+      float borderAlpha = (isTerrain ? 0.58 : (isLens ? 0.82 : 0.78)) * mtnVisualFade;
       col = mix(col, vec3(0.10, 0.12, 0.16), perimeterRing * borderAlpha);
     }
   }
