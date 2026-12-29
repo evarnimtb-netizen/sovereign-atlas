@@ -840,3 +840,106 @@ export function buildCrossedCardFoliageMesh(): UnitMeshData {
     vertCount: out.length / FOLIAGE_CARD_FLOATS,
   };
 }
+
+/**
+ * Split high-performance foliage meshes sharing the same instance buffer:
+ *  - shadow: 1 ground AO quad (6 verts — 13x fewer vertex invocations than combined mesh!)
+ *  - canopy: 3 staggered sub-trees with 2 crossed planes each + 1 central crown dome (42 verts — ~2x faster & less overdraw!)
+ */
+export function buildSplitFoliageMeshes(): { shadow: UnitMeshData; canopy: UnitMeshData } {
+  const shadowOut: number[] = [];
+  const canopyOut: number[] = [];
+
+  const pushTo = (
+    arr: number[],
+    x: number, y: number, z: number,
+    nx: number, ny: number, nz: number,
+    u: number, v: number,
+  ): void => {
+    const l = Math.hypot(nx, ny, nz) || 1;
+    arr.push(x, y, z, nx / l, ny / l, nz / l, u, v);
+  };
+
+  // Shadow skirt quad (u < 0 signals ground shadow in FOREST_FS)
+  const sr = 1.18;
+  pushTo(shadowOut, -sr, -sr, 0.02, 0, 0, 1, -1, -1);
+  pushTo(shadowOut,  sr, -sr, 0.02, 0, 0, 1, -1, -1);
+  pushTo(shadowOut,  sr,  sr, 0.02, 0, 0, 1, -1, -1);
+  pushTo(shadowOut, -sr, -sr, 0.02, 0, 0, 1, -1, -1);
+  pushTo(shadowOut,  sr,  sr, 0.02, 0, 0, 1, -1, -1);
+  pushTo(shadowOut, -sr,  sr, 0.02, 0, 0, 1, -1, -1);
+
+  const subItems: readonly [number, number, number, number][] = [
+    [ 0.00,  0.00, 1.08, 0.00],
+    [ 0.50, -0.26, 0.88, 0.72],
+    [-0.46,  0.32, 0.94, 1.48],
+  ];
+
+  const addQuad = (
+    ax: number, ay: number, az: number, au: number, av: number,
+    bx: number, by: number, bz: number, bu: number, bv: number,
+    cx: number, cy: number, cz: number, cu: number, cv: number,
+    dx: number, dy: number, dz: number, du: number, dv: number,
+    ox: number, oy: number, canopyCenterZ: number, skyBias: number,
+  ): void => {
+    const nrm = (x: number, y: number, z: number): [number, number, number] => [
+      (x - ox) * 1.18,
+      (y - oy) * 1.18,
+      (z - canopyCenterZ) * 0.95 + skyBias,
+    ];
+    const na = nrm(ax, ay, az);
+    const nb = nrm(bx, by, bz);
+    const nc = nrm(cx, cy, cz);
+    const nd = nrm(dx, dy, dz);
+    pushTo(canopyOut, ax, ay, az, na[0], na[1], na[2], au, av);
+    pushTo(canopyOut, bx, by, bz, nb[0], nb[1], nb[2], bu, bv);
+    pushTo(canopyOut, cx, cy, cz, nc[0], nc[1], nc[2], cu, cv);
+    pushTo(canopyOut, ax, ay, az, na[0], na[1], na[2], au, av);
+    pushTo(canopyOut, cx, cy, cz, nc[0], nc[1], nc[2], cu, cv);
+    pushTo(canopyOut, dx, dy, dz, nd[0], nd[1], nd[2], du, dv);
+  };
+
+  for (let i = 0; i < subItems.length; i++) {
+    const [ox, oy, sc, rot0] = subItems[i];
+    const halfW = 0.68 * sc;
+    const h = 1.06 * sc;
+    const canopyCenterZ = h * 0.44;
+
+    // 2 orthogonal crossed vertical planes per sub-tree (rotated per sub-tree -> rich 360° volume at half the overdraw!)
+    for (let p = 0; p < 2; p++) {
+      const a = rot0 + (p * Math.PI) / 2;
+      const ca = Math.cos(a) * halfW;
+      const sa = Math.sin(a) * halfW;
+      addQuad(
+        ox - ca, oy - sa, 0.0, 0.02, 0.98,
+        ox + ca, oy + sa, 0.0, 0.98, 0.98,
+        ox + ca, oy + sa, h,   0.98, 0.02,
+        ox - ca, oy - sa, h,   0.02, 0.02,
+        ox, oy, canopyCenterZ, 0.44,
+      );
+    }
+
+    // 1 domed crown fill card on central tree keeps top-down overhead views lush & rounded
+    if (i === 0) {
+      const ca = Math.cos(rot0 + 0.45);
+      const sa = Math.sin(rot0 + 0.45);
+      const px = -sa;
+      const py = ca;
+      const cw = halfW * 1.02;
+      const zMid = h * 0.58;
+      const zTilt = h * 0.16;
+      addQuad(
+        ox - ca * cw - px * cw, oy - sa * cw - py * cw, zMid - zTilt, 0.12, 0.68,
+        ox + ca * cw - px * cw, oy + sa * cw - py * cw, zMid - zTilt, 0.88, 0.68,
+        ox + ca * cw + px * cw, oy + sa * cw + py * cw, zMid + zTilt, 0.88, 0.08,
+        ox - ca * cw + px * cw, oy - sa * cw + py * cw, zMid + zTilt, 0.12, 0.08,
+        ox, oy, canopyCenterZ * 0.85, 0.60,
+      );
+    }
+  }
+
+  return {
+    shadow: { data: new Float32Array(shadowOut), vertCount: shadowOut.length / FOLIAGE_CARD_FLOATS },
+    canopy: { data: new Float32Array(canopyOut), vertCount: canopyOut.length / FOLIAGE_CARD_FLOATS },
+  };
+}

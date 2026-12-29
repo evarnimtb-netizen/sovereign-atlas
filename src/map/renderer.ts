@@ -409,6 +409,8 @@ export class GlobeRenderer {
 
   // Render loop & FPS tracking
   private rafId: number | null = null;
+  private inFrame = false;
+  private pendingFollowup = false;
   private lastFrameTime = 0;
   private lastIdleDrawMs = 0;
   private fpsFrames = 0;
@@ -1287,7 +1289,7 @@ export class GlobeRenderer {
       : this.overlayCanvas.getBoundingClientRect();
     const w = Math.max(120, Math.round(rect.width || window.innerWidth));
     const h = Math.max(120, Math.round(rect.height || window.innerHeight));
-    const nextDpr = Math.min(1.5, window.devicePixelRatio || 1);
+    const nextDpr = Math.min(1.25, window.devicePixelRatio || 1);
 
     if (w !== this.cssWidth || h !== this.cssHeight || nextDpr !== this.dpr || resetToEurope) {
       this.cssWidth = w;
@@ -1311,7 +1313,7 @@ export class GlobeRenderer {
     const rw = rect.width;
     const rh = rect.height;
     if (rw > 0 && rh > 0) {
-      const nextDpr = Math.min(1.5, window.devicePixelRatio || 1);
+      const nextDpr = Math.min(1.25, window.devicePixelRatio || 1);
       if (
         Math.round(rw) !== this.cssWidth ||
         Math.round(rh) !== this.cssHeight ||
@@ -1582,7 +1584,12 @@ export class GlobeRenderer {
   // ---- Smart RAF loop ----
 
   private requestRender(): void {
-    if (this.destroyed || this.rafId !== null) return;
+    if (this.destroyed) return;
+    if (this.inFrame) {
+      this.pendingFollowup = true;
+      return;
+    }
+    if (this.rafId !== null) return;
     this.lastFrameTime = performance.now();
     this.rafId = requestAnimationFrame(this.frame);
   }
@@ -1623,6 +1630,10 @@ export class GlobeRenderer {
   private readonly frame = (now: number): void => {
     this.rafId = null;
     if (this.destroyed) return;
+    this.inFrame = true;
+    this.pendingFollowup = false;
+    let shouldContinue = false;
+    try {
 
     const dtMs = Math.min(50, Math.max(0, now - this.lastFrameTime));
     const dtSec = dtMs / 1000;
@@ -1741,7 +1752,17 @@ export class GlobeRenderer {
       }
     }
 
-    if (this.camera.isAnimating() || atmoMoving || seasonMoving || hasArcs || hasLivingAnim) {
+      shouldContinue =
+        this.camera.isAnimating() || atmoMoving || seasonMoving || hasArcs || hasLivingAnim;
+    } finally {
+      this.inFrame = false;
+    }
+    if (
+      !this.destroyed &&
+      this.rafId === null &&
+      (this.pendingFollowup || this.sceneDirty || shouldContinue)
+    ) {
+      this.pendingFollowup = false;
       this.rafId = requestAnimationFrame(this.frame);
     }
   };
