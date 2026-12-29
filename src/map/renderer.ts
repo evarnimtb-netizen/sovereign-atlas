@@ -272,6 +272,8 @@ export class GlobeRenderer {
   private readonly ctx: CanvasRenderingContext2D;
   private glCanvas: HTMLCanvasElement | null = null;
   private glGlobe: WebGLGlobe | null = null;
+  private folkloreImgs: Partial<Record<'serpent' | 'galleon' | 'compass' | 'whale', HTMLImageElement>> = {};
+  private folkloreLoaded = false;
   private readonly camera: GlobeCamera;
   private readonly dioramaProjection: GeoProjection;
   private readonly projectLonLatFn: (lon: number, lat: number) => [number, number] | null;
@@ -1937,6 +1939,49 @@ export class GlobeRenderer {
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.clip();
+    }
+
+    // 2.0 Far-Zoom Antique Cartographic Ocean Folklore Illustrations (copperplate engravings fading out smoothly as zoom > 2.2x!)
+    if (zoomRatio < 4.2 && !this.lensActive) {
+      if (!this.folkloreLoaded && typeof Image !== 'undefined') {
+        this.folkloreLoaded = true;
+        const base = import.meta.env.BASE_URL;
+        (['serpent', 'galleon', 'compass', 'whale'] as const).forEach((k) => {
+          const img = new Image();
+          img.onload = () => {
+            this.folkloreImgs[k] = img;
+            this.sceneDirty = true;
+            this.requestRender();
+          };
+          img.src = `${base}assets/map/folklore-${k}.png`;
+        });
+      }
+      const paperAlpha = Math.max(0, Math.min(1, 1 - (zoomRatio - 2.1) / 1.9));
+      const nightDamp = 1 - Math.max(0, Math.min(0.65, (this.currentAtmoPhase - 0.35) * 1.1));
+      const alpha = paperAlpha * 0.56 * nightDamp;
+      if (alpha > 0.02) {
+        const spots: ReadonlyArray<{ key: 'serpent' | 'galleon' | 'compass' | 'whale'; lon: number; lat: number; sizePx: number }> = [
+          { key: 'compass', lon: -15.0, lat: 45.0, sizePx: 118 },
+          { key: 'compass', lon: 17.5, lat: 35.0, sizePx: 66 },
+          { key: 'galleon', lon: -19.5, lat: 38.6, sizePx: 108 },
+          { key: 'serpent', lon: -4.8, lat: 62.2, sizePx: 98 },
+          { key: 'whale', lon: -24.5, lat: 52.8, sizePx: 96 },
+        ];
+        const scaleZoom = Math.max(0.65, Math.min(1.55, zoomRatio / 1.55));
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        for (const sp of spots) {
+          const img = this.folkloreImgs[sp.key];
+          if (!img || !img.complete || img.naturalWidth === 0) continue;
+          const pt = this.projectLonLatFn(sp.lon, sp.lat);
+          if (!pt) continue;
+          const dw = sp.sizePx * scaleZoom;
+          const dh = dw * (img.naturalHeight / img.naturalWidth);
+          if (pt[0] + dw < 0 || pt[0] - dw > w || pt[1] + dh < 0 || pt[1] - dh > h) continue;
+          ctx.drawImage(img, pt[0] - dw * 0.5, pt[1] - dh * 0.5, dw, dh);
+        }
+        ctx.restore();
+      }
     }
 
     const fastSpin = this.camera.isFastSpinning();

@@ -555,9 +555,9 @@ void main() {
   float paperT = 1.0 - smoothstep(2.4, 4.6, uZoomRatio);
 
   // Luminous Victoria 3 Beer-Lambert coastal turquoise-cerulean absorption ramp
-  vec3 v3BayAqua = vec3(0.24, 0.61, 0.70);
-  vec3 v3MidSea  = vec3(0.11, 0.36, 0.50);
-  ocean = mix(ocean, mix(v3MidSea, v3BayAqua, smoothstep(0.58, 0.985, cleanShelf)), closeT * 0.44);
+  vec3 v3BayAqua = vec3(0.28, 0.68, 0.78);
+  vec3 v3MidSea  = vec3(0.14, 0.44, 0.58);
+  ocean = mix(ocean, mix(v3MidSea, v3BayAqua, smoothstep(0.56, 0.985, cleanShelf)), closeT * 0.54);
 
   float w1 = 0.5;
   float w2 = 0.5;
@@ -579,20 +579,22 @@ void main() {
     float specBroad = pow(ndh, 36.0) * (1.0 - sunFall * 0.55);
     float specSpark = pow(ndh, 190.0) * smoothstep(0.46, 0.82, w0) * (1.0 - sunFall * 0.65);
     float dayMask = 1.0 - 0.55 * uDayNightPhase;
-    ocean = mix(ocean, skyRefl, fresnel * closeT * 0.26);
-    ocean += vec3(0.95, 0.94, 0.88) * specBroad * closeT * 0.18 * dayMask;
-    ocean += vec3(1.00, 0.99, 0.96) * specSpark * closeT * 0.58 * dayMask;
-    float waveGlint = smoothstep(0.60, 0.88, w2) * smoothstep(0.55, 0.96, cleanShelf);
-    ocean += vec3(0.76, 0.90, 0.95) * waveGlint * closeT * 0.14 * dayMask;
+    ocean = mix(ocean, skyRefl, fresnel * closeT * 0.28);
+    ocean += vec3(0.95, 0.94, 0.88) * specBroad * closeT * 0.22 * dayMask;
+    ocean += vec3(1.00, 0.99, 0.96) * specSpark * closeT * 0.86 * dayMask;
+    float waveGlint = smoothstep(0.58, 0.86, w2) * smoothstep(0.52, 0.96, cleanShelf);
+    ocean += vec3(0.82, 0.94, 0.98) * waveGlint * closeT * 0.20 * dayMask;
   }
 
   if (gotBathy && closeT > 0.01 && cleanShelf > 0.50) {
+    // 8-compass inland-lake check (>= 6.5/8 land at 0.68°) so narrow open bays like Taranto stay bright crystal turquoise!
     float inlandLakeMask = 0.0;
     if (uHasEuropeTerrain > 0.5 && uZoomRatio > 3.0 &&
-        lonDeg >= uEuropeBounds.x + 0.5 && lonDeg <= uEuropeBounds.y - 0.5 &&
-        latDeg >= uEuropeBounds.z + 0.5 && latDeg <= uEuropeBounds.w - 0.5) {
-      vec2 du = vec2(0.42 / (uEuropeBounds.y - uEuropeBounds.x), 0.0);
-      vec2 dv = vec2(0.0, 0.42 / (uEuropeBounds.w - uEuropeBounds.z));
+        lonDeg >= uEuropeBounds.x + 0.8 && lonDeg <= uEuropeBounds.y - 0.8 &&
+        latDeg >= uEuropeBounds.z + 0.8 && latDeg <= uEuropeBounds.w - 0.8) {
+      vec2 du = vec2(0.68 / (uEuropeBounds.y - uEuropeBounds.x), 0.0);
+      vec2 dv = vec2(0.0, 0.68 / (uEuropeBounds.w - uEuropeBounds.z));
+      vec2 dDiag = vec2(du.x * 0.707, dv.y * 0.707);
       vec2 euvC = vec2(
         (lonDeg - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
         (uEuropeBounds.w - latDeg) / (uEuropeBounds.w - uEuropeBounds.z)
@@ -600,8 +602,12 @@ void main() {
       float landNbrs = step(uEuropeSeaNorm, texture(uEuropeTerrainTex, euvC + du).r)
                      + step(uEuropeSeaNorm, texture(uEuropeTerrainTex, euvC - du).r)
                      + step(uEuropeSeaNorm, texture(uEuropeTerrainTex, euvC + dv).r)
-                     + step(uEuropeSeaNorm, texture(uEuropeTerrainTex, euvC - dv).r);
-      inlandLakeMask = smoothstep(2.4, 3.1, landNbrs);
+                     + step(uEuropeSeaNorm, texture(uEuropeTerrainTex, euvC - dv).r)
+                     + step(uEuropeSeaNorm, texture(uEuropeTerrainTex, euvC + dDiag).r)
+                     + step(uEuropeSeaNorm, texture(uEuropeTerrainTex, euvC - dDiag).r)
+                     + step(uEuropeSeaNorm, texture(uEuropeTerrainTex, euvC + vec2(dDiag.x, -dDiag.y)).r)
+                     + step(uEuropeSeaNorm, texture(uEuropeTerrainTex, euvC + vec2(-dDiag.x, dDiag.y)).r);
+      inlandLakeMask = smoothstep(6.2, 7.2, landNbrs);
     }
 
     if (inlandLakeMask > 0.01) {
@@ -626,8 +632,8 @@ void main() {
       float lapWave = 0.5 + 0.5 * sin(cleanShelf * 52.0 - uAnimTime * 1.55 + w1 * 3.8);
       float lace = smoothstep(0.34, 0.80, w0);
       float shoreEdge = smoothstep(0.942, 0.998, cleanShelf) * (0.60 + 0.40 * lapWave);
-      float foamAmt = clamp(max(shoreZone * lace * (0.32 + 0.26 * lapWave), shoreEdge * 0.62), 0.0, 0.74) * closeT * oceanOnly;
-      ocean = mix(ocean, vec3(0.90, 0.95, 0.97), foamAmt * 0.52);
+      float foamAmt = clamp(max(shoreZone * lace * (0.38 + 0.30 * lapWave), shoreEdge * 0.72), 0.0, 0.82) * closeT * oceanOnly;
+      ocean = mix(ocean, vec3(0.92, 0.96, 0.98), foamAmt * 0.66);
     }
   }
 
@@ -651,17 +657,16 @@ void main() {
     float gratLine = max(1.0 - smoothstep(0.004, 0.012, lonG), 1.0 - smoothstep(0.004, 0.012, latG));
     paperSea = mix(paperSea, inkCol, gratLine * 0.14);
 
-    // Engraved 16-ray nautical compass rhumb lines radiating from Atlantic (-12°, 44°) and Mediterranean (16°, 36°)
-    vec2 r1 = vec2((lonDeg + 12.0) * cos(44.0 * 0.017453), latDeg - 44.0);
-    vec2 r2 = vec2((lonDeg - 16.0) * cos(36.0 * 0.017453), latDeg - 36.0);
+    // Subtle engraved 16-ray nautical rhumb lines radiating cleanly across open ocean (hollow dark circles removed!)
+    vec2 r1 = vec2((lonDeg + 15.0) * cos(45.0 * 0.017453), latDeg - 45.0);
+    vec2 r2 = vec2((lonDeg - 17.5) * cos(35.0 * 0.017453), latDeg - 35.0);
     float dR1 = length(r1);
     float dR2 = length(r2);
     float ang1 = abs(fract((atan(r1.y, r1.x) / 6.2831853) * 16.0) - 0.5);
     float ang2 = abs(fract((atan(r2.y, r2.x) / 6.2831853) * 16.0) - 0.5);
-    float rhumb1 = (1.0 - smoothstep(0.006, 0.022, ang1 * max(1.0, dR1 * 0.14))) * smoothstep(1.2, 3.0, dR1) * (1.0 - smoothstep(22.0, 38.0, dR1));
-    float rhumb2 = (1.0 - smoothstep(0.006, 0.022, ang2 * max(1.0, dR2 * 0.14))) * smoothstep(1.0, 2.5, dR2) * (1.0 - smoothstep(16.0, 28.0, dR2));
-    float compassRing = (1.0 - smoothstep(0.08, 0.22, abs(dR1 - 2.6))) + (1.0 - smoothstep(0.08, 0.22, abs(dR2 - 2.0)));
-    paperSea = mix(paperSea, inkCol, clamp(max(max(rhumb1, rhumb2) * 0.15, compassRing * 0.26), 0.0, 0.30));
+    float rhumb1 = (1.0 - smoothstep(0.006, 0.020, ang1 * max(1.0, dR1 * 0.14))) * smoothstep(2.4, 4.5, dR1) * (1.0 - smoothstep(24.0, 40.0, dR1));
+    float rhumb2 = (1.0 - smoothstep(0.006, 0.020, ang2 * max(1.0, dR2 * 0.14))) * smoothstep(1.8, 3.6, dR2) * (1.0 - smoothstep(14.0, 26.0, dR2));
+    paperSea = mix(paperSea, inkCol, clamp(max(rhumb1, rhumb2) * 0.12, 0.0, 0.14));
 
     ocean = mix(ocean, paperSea, paperT * 0.78);
   }
@@ -1344,50 +1349,49 @@ void main() {
           float soilDrift = (vNoise(geoKm * 12.0 + vec2(4.7, 9.3)) - 0.5) * 0.14;
           float cropT = clamp(parcel.a + soilDrift, 0.0, 1.0);
 
-          // Sunlit organic European patchwork (emerald pasture -> spring barley -> golden wheat -> plowed ochre)
+          // Grounded Victoria 3 European patchwork (muted sage-olive pasture, golden wheat, pale straw, warm tilled ochre)
           vec3 parcelCol;
           if (cropT < 0.28) {
-            parcelCol = mix(vec3(0.39, 0.68, 0.26), vec3(0.54, 0.78, 0.31), cropT / 0.28);
+            parcelCol = mix(vec3(0.41, 0.50, 0.31), vec3(0.50, 0.56, 0.34), cropT / 0.28);
           } else if (cropT < 0.56) {
-            parcelCol = mix(vec3(0.62, 0.80, 0.33), vec3(0.78, 0.86, 0.39), (cropT - 0.28) / 0.28);
+            parcelCol = mix(vec3(0.60, 0.58, 0.38), vec3(0.71, 0.65, 0.42), (cropT - 0.28) / 0.28);
           } else if (cropT < 0.82) {
-            parcelCol = mix(vec3(0.92, 0.82, 0.38), vec3(0.99, 0.88, 0.43), (cropT - 0.56) / 0.26);
+            parcelCol = mix(vec3(0.78, 0.69, 0.44), vec3(0.84, 0.74, 0.48), (cropT - 0.56) / 0.26);
           } else {
-            parcelCol = mix(vec3(0.72, 0.57, 0.34), vec3(0.56, 0.43, 0.26), (cropT - 0.82) / 0.18);
+            parcelCol = mix(vec3(0.58, 0.47, 0.33), vec3(0.46, 0.37, 0.26), (cropT - 0.82) / 0.18);
           }
-          // Subtle extra sunlit lift in open lowland clearings around cities (Paris, Loire, Po valley)
           float openClearing = (1.0 - smoothstep(0.06, 0.42, worldSdf.b)) * (1.0 - smoothstep(0.12, 0.26, landElev));
-          parcelCol *= 1.0 + openClearing * 0.12;
+          parcelCol *= 1.0 + openClearing * 0.10;
 
-          // Subtle organic hand-plowed furrows aligned strictly along wrap-safe fDir (gentle contrast, never plaid!)
-          float fWarp = (vNoise(geoKm * 18.0 + vec2(3.1, 7.4)) - 0.5) * 2.2;
-          float fPhase = dot(geoKm * 240.0, fDir) + fWarp;
+          // Subtle micro-plowed furrows (gentle 0.035 contrast -> zero blurry green corduroy stripes!)
+          float fWarp = (vNoise(geoKm * 22.0 + vec2(3.1, 7.4)) - 0.5) * 1.8;
+          float fPhase = dot(geoKm * 360.0, fDir) + fWarp;
           float furrow = sin(fPhase);
           float furrowSlope = cos(fPhase);
-          float furrowFade = smoothstep(4.0, 8.5, uZoomRatio);
-          parcelCol *= 0.93 + 0.07 * furrow * furrowFade;
-          furrowNormalDelta = fDir * (furrowSlope * 0.22 * pMask * furrowFade);
+          float furrowFade = smoothstep(5.5, 11.0, uZoomRatio);
+          parcelCol *= 0.965 + 0.035 * furrow * furrowFade;
+          furrowNormalDelta = fDir * (furrowSlope * 0.16 * pMask * furrowFade);
 
-          // Natural irregular polygon hedgerows decoded directly from parcel.r perimeter band!
-          float hedgeBreak = smoothstep(0.20, 0.74, vNoise(geoKm * 26.0 + vec2(3.3, 8.9)));
-          float macroHedge = smoothstep(0.10, 0.34, parcel.r) * (1.0 - smoothstep(0.58, 0.80, parcel.r));
-          float hedgeMask = macroHedge * (0.55 + 0.45 * hedgeBreak);
-          parcelCol = mix(parcelCol, vec3(0.17, 0.31, 0.14), hedgeMask * 0.64);
+          // Crisp stitched hedgerows & stone field walls from parcel.r perimeter band!
+          float hedgeBreak = smoothstep(0.22, 0.72, vNoise(geoKm * 28.0 + vec2(3.3, 8.9)));
+          float macroHedge = smoothstep(0.10, 0.28, parcel.r) * (1.0 - smoothstep(0.48, 0.72, parcel.r));
+          float hedgeMask = macroHedge * (0.58 + 0.42 * hedgeBreak);
+          parcelCol = mix(parcelCol, vec3(0.22, 0.28, 0.18), hedgeMask * 0.72);
           farmBlendWeight = pMask;
-          biome = mix(biome, parcelCol, pMask * 0.84);
+          biome = mix(biome, parcelCol, pMask * 0.88);
         }
 
-        // 3-Zone Organic Sandy-Ochre Road Verges & Warm Dirt/Cobble City Skirts from 4-Channel SDF (R=river, G=road, B=settlement)
+        // 3-Zone Organic Sandy-Ochre Road Verges & Sunlit Pale-Limestone Cobble City Plazas (Victoria 3 diorama grounding!)
         float vergeNoise = (vNoise(geoKm * 36.0 + vec2(4.2, 9.1)) - 0.5) * 0.018;
         float roadVerge = (1.0 - smoothstep(0.016, 0.068, worldSdf.g + vergeNoise)) * agriT * (1.0 - smoothstep(0.18, 0.32, landElev));
         if (roadVerge > 0.01) {
-          vec3 sandyVerge = vec3(0.74, 0.66, 0.46) * (0.92 + 0.14 * vNoise(geoKm * 64.0));
-          biome = mix(biome, sandyVerge, roadVerge * 0.46);
+          vec3 sandyVerge = vec3(0.72, 0.67, 0.55) * (0.92 + 0.14 * vNoise(geoKm * 64.0));
+          biome = mix(biome, sandyVerge, roadVerge * 0.52);
         }
-        float citySkirt = (1.0 - smoothstep(0.018, 0.064, worldSdf.b + vergeNoise * 1.15)) * agriT;
+        float citySkirt = (1.0 - smoothstep(0.016, 0.072, worldSdf.b + vergeNoise * 1.15)) * agriT;
         if (citySkirt > 0.01) {
-          vec3 dirtCobble = mix(vec3(0.68, 0.60, 0.44), vec3(0.77, 0.70, 0.53), vNoise(geoKm * 92.0));
-          biome = mix(biome, dirtCobble, citySkirt * 0.58);
+          vec3 dirtCobble = mix(vec3(0.68, 0.65, 0.58), vec3(0.84, 0.81, 0.73), vNoise(geoKm * 110.0));
+          biome = mix(biome, dirtCobble, citySkirt * 0.76);
         }
       }
 
@@ -1815,11 +1819,11 @@ void main() {
       if (isLens) {
         reliefShare = 0.22;
       } else if (isPolitical) {
-        // Unmistakable rich cartographic political realm wash (20% -> 36% relief up to 10x, tapering smoothly at street zoom!)
-        float polToRegional = smoothstep(2.6, 10.0, uZoomRatio);
-        float regionalToStreet = smoothstep(11.0, 28.0, uZoomRatio);
-        reliefShare = mix(0.20, 0.36, polToRegional);
-        reliefShare = mix(reliefShare, 0.80, regionalToStreet);
+        // Rich cartographic realm wash up to ~6x zoom; rapidly clears to true natural Victoria 3 diorama terrain up close!
+        float polToRegional = smoothstep(2.6, 6.2, uZoomRatio);
+        float regionalToStreet = smoothstep(5.8, 12.8, uZoomRatio);
+        reliefShare = mix(0.20, 0.44, polToRegional);
+        reliefShare = mix(reliefShare, 0.88, regionalToStreet);
       } else {
         // Data choropleths keep crisp, high-contrast thematic fills across every zoom level
         reliefShare = mix(0.20, 0.26, drawnT);
