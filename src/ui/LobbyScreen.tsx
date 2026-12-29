@@ -406,15 +406,24 @@ export const LobbyScreen = memo(function LobbyScreen() {
   return (
     <div
       role="dialog"
-      aria-label="Sovereign Atlas Campaign Setup"
+      aria-label="Meridian 1667 Campaign Setup"
       className="lobby-backdrop"
     >
       <div className="modal-card lobby-modal-shell">
         {/* Full-Width Top Campaign Masthead */}
         <header className="modal-header lobby-masthead">
-          <div className="lobby-brand-col">
-            <div className="lobby-brand-title">Sovereign Atlas</div>
-            <div className="num lobby-brand-years">1667 — 1936</div>
+          <div className="lobby-brand-col" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <img
+              src={`${import.meta.env.BASE_URL}assets/ui/meridian-emblem.png`}
+              alt=""
+              width={48}
+              height={48}
+              style={{ width: 48, height: 48, flexShrink: 0, filter: 'drop-shadow(0 4px 10px rgba(0,0,0,0.5))' }}
+            />
+            <div>
+              <div className="lobby-brand-title">Meridian 1667</div>
+              <div className="num lobby-brand-years">1667 — 1936</div>
+            </div>
           </div>
 
           {/* Side-by-Side Era Bookmark Cards */}

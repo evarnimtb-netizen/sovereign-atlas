@@ -444,7 +444,14 @@ const LoadingOverlay = memo(function LoadingOverlay() {
 
   return (
     <div className="atlas-loading">
-      <div className="atlas-loading-title">Sovereign Atlas</div>
+      <img
+        src={`${import.meta.env.BASE_URL}assets/ui/meridian-emblem.png`}
+        alt=""
+        width={64}
+        height={64}
+        style={{ width: 64, height: 64, marginBottom: 10, filter: 'drop-shadow(0 6px 14px rgba(0,0,0,0.55))' }}
+      />
+      <div className="atlas-loading-title">Meridian 1667</div>
       {error ? (
         <div className="neg atlas-loading-error">
           {error}

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Meridian",
+  "productName": "Meridian 1667",
   "version": "0.1.0",
-  "identifier": "io.github.evarnimtb.meridian",
+  "identifier": "io.github.evarnimtb.meridian1667",
   "build": {
     "beforeDevCommand": "npm run dev -- --port 5173 --strictPort",
     "devUrl": "http://localhost:5173",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Meridian (1667–1936)",
+        "title": "Meridian 1667",
         "width": 1440,
         "height": 900,
         "minWidth": 1024,

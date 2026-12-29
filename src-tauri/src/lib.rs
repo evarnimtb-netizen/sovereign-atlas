@@ -2,5 +2,5 @@
 pub fn run() {
     tauri::Builder::default()
         .run(tauri::generate_context!())
-        .expect("error while running Meridian desktop launcher");
+        .expect("error while running Meridian 1667 desktop launcher");
 }

@@ -1,4 +1,4 @@
-name: Deploy Sovereign Atlas to GitHub Pages
+name: Deploy Meridian 1667 to GitHub Pages
 
 on:
   push:
