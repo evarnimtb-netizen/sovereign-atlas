@@ -166,6 +166,14 @@ const HISTORICAL_TRUNK_ROUTES: readonly HistoricalTrunkSpec[] = [
     ],
   },
   {
+    name: 'Great St Bernard Pass',
+    waypoints: [
+      [6.14, 46.20, 'Geneva'],
+      [6.63, 46.52, 'Lausanne'],
+      [7.69, 45.07, 'Turin'],
+    ],
+  },
+  {
     name: 'Mont Cenis Pass',
     waypoints: [
       [4.83, 45.76, 'Lyon'],
@@ -234,6 +242,22 @@ const HISTORICAL_TRUNK_ROUTES: readonly HistoricalTrunkSpec[] = [
       [19.94, 50.06, 'Krakow'],
       [21.26, 48.72, 'Kosice'],
       [19.04, 47.50, 'Buda'],
+    ],
+  },
+  {
+    name: 'Predeal Transylvanian Pass',
+    waypoints: [
+      [23.60, 46.77, 'Cluj'],
+      [24.15, 45.80, 'Sibiu'],
+      [26.10, 44.43, 'Bucharest'],
+    ],
+  },
+  {
+    name: 'Shipka Balkan Pass',
+    waypoints: [
+      [26.10, 44.43, 'Bucharest'],
+      [24.75, 42.14, 'Plovdiv'],
+      [26.56, 41.67, 'Adrianople'],
     ],
   },
 
@@ -353,6 +377,13 @@ const HISTORICAL_TRUNK_ROUTES: readonly HistoricalTrunkSpec[] = [
       [13.00, 55.60, 'Malmo'],
       [14.16, 57.78, 'Jonkoping'],
       [18.07, 59.33, 'Stockholm'],
+    ],
+  },
+  {
+    name: 'Gudbrandsdalen-Dovrefjell Pass',
+    waypoints: [
+      [10.75, 59.91, 'Oslo'],
+      [10.39, 63.43, 'Trondheim'],
     ],
   },
 ];

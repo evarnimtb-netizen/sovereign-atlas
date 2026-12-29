@@ -40,6 +40,9 @@ interface WasmExports {
   sim_apply_command(opcode: number, arg1: number, arg2: number, val: number): number;
   sim_set_envoy_task?: (countryId: number, slot: number, taskMode: number) => number;
   sim_set_government_coalition?: (countryId: number, coalitionMask: number) => number;
+  sim_set_ig_stance?: (countryId: number, igId: number, stance: number) => number;
+  sim_set_party_stance?: (countryId: number, partyId: number, stance: number) => number;
+  sim_set_activist_stance?: (countryId: number, movementId: number, stance: number) => number;
   sim_register_state_monument?: (
     stateId: number,
     prestigePct: number,
@@ -333,10 +336,22 @@ export function encodeScenarioInitBuffer(
   for (const c of countries) {
     const capId = stateIdByName.get(c.capitalHubName) ?? 0;
     const mask = 'startingTechMask' in c ? (c as CountrySeed1836).startingTechMask : 0;
+    const startLaws = [...c.laws];
+    if (bookmark === '1667') {
+      if (c.key === 'venice') {
+        startLaws[0] = 6; // Serene Doge & Council of Ten
+        startLaws[1] = 5; // Venetian Sortition (Ballot by Lot, allowsParties=false)
+      } else if (c.key === 'poland') {
+        startLaws[0] = 5; // Noble Sejm & Liberum Veto
+      } else if (c.key === 'france') {
+        startLaws[2] = 5; // Colbertist Royal Manufactories
+        startLaws[5] = 4; // Venality of Offices (Paulette)
+      }
+    }
     view.setUint16(off, capId, true); off += 2;
     view.setUint8(off++, c.techLevel);
     for (let cat = 0; cat < 7; cat++) {
-      view.setUint8(off++, c.laws[cat]);
+      view.setUint8(off++, startLaws[cat]);
     }
     view.setUint8(off++, culturePackCodeForCountry(c.key));
     view.setUint8(off++, 0);
@@ -511,6 +526,36 @@ export class SimWasmBridge {
         countryId,
         coalitionMask & 0xff,
         0,
+      ) === 1
+    );
+  }
+
+  setIgStance(countryId: number, igId: number, stance: -1 | 0 | 1): boolean {
+    if (this.exports.sim_set_ig_stance) {
+      return this.exports.sim_set_ig_stance(countryId, igId, stance) === 1;
+    }
+    return this.exports.sim_apply_command(CommandOpcode.SetIgStance, countryId, igId, stance) === 1;
+  }
+
+  setPartyStance(countryId: number, partyId: number, stance: -1 | 0 | 1): boolean {
+    if (this.exports.sim_set_party_stance) {
+      return this.exports.sim_set_party_stance(countryId, partyId, stance) === 1;
+    }
+    return (
+      this.exports.sim_apply_command(CommandOpcode.SetPartyStance, countryId, partyId, stance) === 1
+    );
+  }
+
+  setActivistStance(countryId: number, movementId: number, stance: -1 | 0 | 1): boolean {
+    if (this.exports.sim_set_activist_stance) {
+      return this.exports.sim_set_activist_stance(countryId, movementId, stance) === 1;
+    }
+    return (
+      this.exports.sim_apply_command(
+        CommandOpcode.SetActivistStance,
+        countryId,
+        movementId,
+        stance,
       ) === 1
     );
   }
@@ -710,6 +755,21 @@ export class SimWasmBridge {
       case CommandOpcode.SetGovernmentCoalition:
         arg1 = cmd.countryId;
         arg2 = cmd.coalitionMask & 0xff;
+        break;
+      case CommandOpcode.SetIgStance:
+        arg1 = cmd.countryId;
+        arg2 = cmd.igId;
+        val = cmd.stance;
+        break;
+      case CommandOpcode.SetPartyStance:
+        arg1 = cmd.countryId;
+        arg2 = cmd.partyId;
+        val = cmd.stance;
+        break;
+      case CommandOpcode.SetActivistStance:
+        arg1 = cmd.countryId;
+        arg2 = cmd.movementId;
+        val = cmd.stance;
         break;
     }
     this.exports.sim_apply_command(cmd.op, arg1, arg2, val);

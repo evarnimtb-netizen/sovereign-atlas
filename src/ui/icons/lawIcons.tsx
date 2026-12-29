@@ -30,6 +30,8 @@ export interface LawCategoryIconProps extends BaseIconProps {
   /** Exact `icon` key from `LAW_GROUPS_16[i].icon`, OR pass `categoryId` (0..15). */
   icon?: string;
   categoryId?: number;
+  /** Default `'png'` renders the 96x96 studio brass medallion PNG; `'svg'` renders the inline 24x24 vector glyph. */
+  variant?: 'png' | 'svg';
 }
 
 export interface LawDomainIconProps extends BaseIconProps {
@@ -161,14 +163,17 @@ function renderLawKey(key: string): ReactNode {
   }
 }
 
-export const LawCategoryIcon = memo(function LawCategoryIcon({
+const BASE_URL = import.meta.env.BASE_URL;
+const VALID_LAW_ICON_SET: ReadonlySet<string> = new Set(LAW_ICON_KEYS);
+
+export const LawCategoryIconSvg = memo(function LawCategoryIconSvg({
   icon,
   categoryId,
-  size = 16,
+  size = 24,
   className,
   title,
   tone,
-}: LawCategoryIconProps) {
+}: Omit<LawCategoryIconProps, 'variant'>) {
   const resolvedKey =
     icon ??
     (categoryId !== undefined ? LAW_GROUPS_16[categoryId]?.icon : undefined) ??
@@ -177,6 +182,47 @@ export const LawCategoryIcon = memo(function LawCategoryIcon({
     <SvgFrame size={size} className={className} title={title} tone={tone}>
       {renderLawKey(resolvedKey)}
     </SvgFrame>
+  );
+});
+
+export const LawCategoryIcon = memo(function LawCategoryIcon({
+  icon,
+  categoryId,
+  size = 24,
+  className,
+  title,
+  tone,
+  variant = 'png',
+}: LawCategoryIconProps) {
+  const resolvedKey =
+    icon ??
+    (categoryId !== undefined ? LAW_GROUPS_16[categoryId]?.icon : undefined) ??
+    'scroll';
+  if (variant === 'svg' || !VALID_LAW_ICON_SET.has(resolvedKey)) {
+    return (
+      <LawCategoryIconSvg
+        icon={resolvedKey}
+        size={size}
+        className={className}
+        title={title}
+        tone={tone}
+      />
+    );
+  }
+  const cls = ['atlas-icon', 'atlas-law-icon', 'atlas-good-img', className ?? '']
+    .filter(Boolean)
+    .join(' ');
+  return (
+    <img
+      className={cls}
+      src={`${BASE_URL}assets/ui/laws/law_${resolvedKey}.png`}
+      width={size}
+      height={size}
+      alt=""
+      title={title}
+      draggable={false}
+      decoding="async"
+    />
   );
 });
 

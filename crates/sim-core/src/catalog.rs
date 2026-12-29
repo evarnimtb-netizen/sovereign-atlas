@@ -724,15 +724,15 @@ pub const PERSONAL_IDEOLOGY_COUNT: usize = 12;
 #[inline]
 pub fn personal_ideology_law_stance(pidg: usize, category: usize, law_val: u8) -> f32 {
     match pidg {
-        // 0: Technocrat — backs Technocracy/Meritocracy, Public Schools, Industrial Research;
+        // 0: Technocrat — backs Technocratic Directorate, Meritocracy/Cameralism, Public Schools;
         //    strongly OPPOSES Universal Suffrage / Democracy & Autocracy!
         0 => match category {
-            0 => match law_val { 0 => -0.9, 2 | 3 => 0.85, 4 => -0.4, _ => 0.0 },
-            1 => match law_val { 3 | 4 => -1.0, 2 => 0.65, 0 => -0.5, _ => 0.15 },
-            2 => match law_val { 2 => 0.85, 3 => 0.35, 0 => -0.7, _ => 0.0 },
-            5 => match law_val { 3 => 1.0, 0 => -1.0, _ => 0.0 },
+            0 => match law_val { 7 => 1.0, 2 | 3 => 0.85, 0 | 5 => -0.9, 4 => -0.4, _ => 0.0 },
+            1 => match law_val { 3 | 4 => -1.0, 2 | 6 => 0.65, 5 => 0.4, 0 => -0.5, _ => 0.15 },
+            2 => match law_val { 2 | 5 => 0.85, 3 => 0.35, 0 => -0.7, _ => 0.0 },
+            5 => match law_val { 3 | 5 => 1.0, 0 | 4 => -1.0, _ => 0.0 },
             12 => match law_val { 3 => 1.0, 2 => 0.6, 0 => -0.9, _ => 0.0 },
-            15 => match law_val { 2 => 0.8, 0 => -0.6, _ => 0.0 },
+            15 => match law_val { 2 | 4 => 0.8, 0 => -0.6, _ => 0.0 },
             _ => 0.0,
         },
         // 1: Reformer — backs Voting, Free Press, Labor Rights; opposes Serfdom & Censorship
@@ -760,26 +760,29 @@ pub fn personal_ideology_law_stance(pidg: usize, category: usize, law_val: u8) -
             11 => match law_val { 3 => 0.9, 0 => -1.0, _ => 0.0 },
             _ => 0.0,
         },
-        // 4: Market Liberal — backs Free Trade, Laissez-Faire, Free Labor; opposes Mercantilism & Command
+        // 4: Market Liberal — backs Free Trade, Laissez-Faire, Physiocratic Land Tax, Giro Banks
         4 => match category {
-            2 => match law_val { 3 => 1.0, 1 => -0.7, 4 => -1.0, 0 => -0.6, _ => 0.0 },
+            2 => match law_val { 3 => 1.0, 6 => 0.4, 1 | 5 => -0.7, 4 => -1.0, 0 => -0.6, _ => 0.0 },
             3 => match law_val { 3 => 1.0, 2 => 0.4, 0 | 1 => -0.95, _ => 0.0 },
+            4 => match law_val { 6 => 0.85, 5 => -0.6, _ => 0.0 },
             11 => match law_val { 3 => 0.85, 0 => -0.9, _ => 0.0 },
-            15 => match law_val { 2 | 3 => 0.6, 0 => -0.5, _ => 0.0 },
+            15 => match law_val { 2 | 3 | 4 => 0.65, 5 => -0.55, 0 => -0.5, _ => 0.0 },
             _ => 0.0,
         },
-        // 5: Protectionist — backs Tariffs/Mercantilism & Interventionism; opposes Free Trade
+        // 5: Protectionist — backs Tariffs/Mercantilism/Colbertism & Interventionism; opposes Free Trade
         5 => match category {
-            2 => match law_val { 1 | 2 => 0.9, 3 => -0.65, _ => 0.0 },
+            2 => match law_val { 1 | 2 | 5 => 0.9, 3 => -0.65, _ => 0.0 },
             3 => match law_val { 1 => 1.0, 0 => 0.6, 3 => -1.0, _ => 0.0 },
-            15 => match law_val { 2 => 0.65, _ => 0.0 },
+            15 => match law_val { 2 | 4 => 0.65, _ => 0.0 },
             _ => 0.0,
         },
-        // 6: Traditionalist — backs State Church, Hereditary Bureaucracy, Agrarianism; opposes Secularism/Socialism
+        // 6: Traditionalist — backs State Church, Hereditary/Venal Bureaucracy, Noble Sejm, Mir Communes
         6 => match category {
-            2 => match law_val { 0 => 0.9, 4 => -1.0, _ => 0.0 },
-            5 => match law_val { 0 => 1.0, 3 => -0.85, _ => 0.0 },
-            7 => match law_val { 0 => 0.9, 3 => -0.8, _ => 0.0 },
+            0 => match law_val { 5 | 6 => 0.75, 7 | 8 => -0.95, _ => 0.0 },
+            2 => match law_val { 0 | 6 => 0.85, 4 => -1.0, _ => 0.0 },
+            4 => match law_val { 6 => -0.85, _ => 0.0 },
+            5 => match law_val { 0 | 4 => 0.95, 3 | 5 => -0.85, _ => 0.0 },
+            7 => match law_val { 0 | 4 => 0.85, 3 => -0.8, _ => 0.0 },
             8 => match law_val { 0 => 1.0, 3 => -1.0, _ => 0.0 },
             11 => match law_val { 0 => 0.7, 3 => -0.6, _ => 0.0 },
             _ => 0.0,
@@ -798,11 +801,12 @@ pub fn personal_ideology_law_stance(pidg: usize, category: usize, law_val: u8) -
             3 => match law_val { 3 => 0.8, 0 => -0.6, _ => 0.0 },
             _ => 0.0,
         },
-        // 9: Socialist — backs Cooperative Economy, Welfare, Labor Laws; opposes Laissez-Faire & Monarchy
+        // 9: Socialist — backs Syndicalist Council Commune, Cooperative Economy, Welfare, Labor Laws
         9 => match category {
-            0 => match law_val { 4 => 0.8, 0 => -1.0, _ => 0.0 },
-            2 => match law_val { 4 => 1.0, 3 => -1.0, 0 => -0.7, _ => 0.0 },
-            4 => match law_val { 4 => 0.95, 0 => -0.95, _ => 0.0 },
+            0 => match law_val { 8 => 1.0, 4 => 0.8, 0 | 5 => -1.0, _ => 0.0 },
+            1 => match law_val { 4 | 6 => 0.75, 0 => -1.0, _ => 0.0 },
+            2 => match law_val { 4 => 1.0, 6 => 0.7, 3 => -1.0, 0 => -0.7, _ => 0.0 },
+            4 => match law_val { 4 => 0.95, 0 | 5 => -0.95, _ => 0.0 },
             6 => match law_val { 4 => 1.0, 3 => 0.6, 0 | 1 => -1.0, _ => 0.0 },
             14 => match law_val { 3 => 1.0, 0 => -0.95, _ => 0.0 },
             _ => 0.0,
@@ -884,28 +888,36 @@ const fn law(
     }
 }
 
-pub const LAW_GOVERNANCE: [LawEffects; 5] = [
-    law(0.08,  30.0,  0.05,  0.00, 0.00, 0.15, -0.02, 0.00, -0.05),
-    law(0.05,  10.0, -0.08,  0.00, 0.00, 0.00, -0.03, 0.00, -0.10),
-    law(0.10,   0.0,  0.06,  0.00, 0.03, 0.00,  0.03, 0.00,  0.04),
-    law(0.08,   5.0,  0.08, -0.04, 0.08, 0.00,  0.05, 0.00,  0.08),
-    law(0.06, -15.0,  0.10,  0.00, 0.04, 0.00,  0.08, 0.02,  0.14),
+pub const LAW_GOVERNANCE: [LawEffects; 9] = [
+    law(0.08,  30.0,  0.05,  0.00, 0.00, 0.15, -0.02, 0.00, -0.05), // 0 Absolutist Monarchy
+    law(0.05,  10.0, -0.08,  0.00, 0.00, 0.00, -0.03, 0.00, -0.10), // 1 Estate Monarchy
+    law(0.10,   0.0,  0.06,  0.00, 0.03, 0.00,  0.03, 0.00,  0.04), // 2 Constitutional Monarchy
+    law(0.08,   5.0,  0.08, -0.04, 0.08, 0.00,  0.05, 0.00,  0.08), // 3 Merchant Oligarchy
+    law(0.06, -15.0,  0.10,  0.00, 0.04, 0.00,  0.08, 0.02,  0.14), // 4 Parliamentary Republic
+    law(0.06, -10.0, -0.06,  0.00, 0.00, 0.00, -0.01, 0.00, -0.08), // 5 Noble Sejm & Liberum Veto
+    law(0.11,  15.0,  0.08, -0.04, 0.07, 0.05,  0.04, 0.00,  0.03), // 6 Serene Doge & Council of Ten
+    law(0.07,  10.0,  0.14,  0.00, 0.05, 0.20,  0.11, 0.01,  0.08), // 7 Technocratic Directorate
+    law(0.09, -15.0,  0.08,  0.00, 0.04, 0.35,  0.07, 0.04,  0.14), // 8 Syndicalist Council Commune
 ];
 
-pub const LAW_VOTING: [LawEffects; 5] = [
-    law(0.04,  25.0, 0.00, 0.0, 0.00, 0.0, 0.00, 0.00, -0.06),
-    law(0.05,  10.0, 0.02, 0.0, 0.02, 0.0, 0.01, 0.00,  0.00),
-    law(0.06,   0.0, 0.05, 0.0, 0.06, 0.0, 0.04, 0.00,  0.05),
-    law(0.08, -10.0, 0.06, 0.0, 0.02, 0.0, 0.06, 0.02,  0.08),
-    law(0.12, -15.0, 0.08, 0.0, 0.01, 0.0, 0.09, 0.03,  0.12),
+pub const LAW_VOTING: [LawEffects; 7] = [
+    law(0.04,  25.0, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, -0.06), // 0 No Voting (allowsParties=false)
+    law(0.05,  10.0, 0.02, 0.00, 0.02, 0.00, 0.01, 0.00,  0.00), // 1 Landed Franchise
+    law(0.06,   0.0, 0.05, 0.00, 0.06, 0.00, 0.04, 0.00,  0.05), // 2 Wealth Suffrage
+    law(0.08, -10.0, 0.06, 0.00, 0.02, 0.00, 0.06, 0.02,  0.08), // 3 Universal Male
+    law(0.12, -15.0, 0.08, 0.00, 0.01, 0.00, 0.09, 0.03,  0.12), // 4 Universal Suffrage
+    law(0.09,   8.0, 0.04, 0.00, 0.04, 0.00, 0.02, 0.00,  0.02), // 5 Venetian Sortition (allowsParties=false)
+    law(0.07,   5.0, 0.06, 0.02, 0.05, 0.05, 0.03, 0.01,  0.03), // 6 Corporatist Guild Chambers (allowsParties=true)
 ];
 
-pub const LAW_ECONOMIC: [LawEffects; 5] = [
-    law(0.02,   5.0, -0.10,  0.05, 0.08, 0.15, -0.02, 0.00, -0.15),
-    law(0.03,  10.0,  0.02,  0.10, 0.18, 0.25,  0.00, 0.00,  0.00),
-    law(0.04,   0.0,  0.06,  0.05, 0.25, 0.35,  0.02, 0.01,  0.06),
-    law(0.02, -10.0,  0.08, -0.05, 0.38, 0.05,  0.03, 0.00,  0.14),
-    law(0.02,  20.0,  0.12,  0.08, 0.12, 0.75,  0.02, 0.04,  0.04),
+pub const LAW_ECONOMIC: [LawEffects; 7] = [
+    law(0.02,   5.0, -0.10,  0.05, 0.08, 0.15, -0.02, 0.00, -0.15), // 0 Traditionalism
+    law(0.03,  10.0,  0.02,  0.10, 0.18, 0.25,  0.00, 0.00,  0.00), // 1 Mercantilism
+    law(0.04,   0.0,  0.06,  0.05, 0.25, 0.35,  0.02, 0.01,  0.06), // 2 Interventionism
+    law(0.02, -10.0,  0.08, -0.05, 0.38, 0.05,  0.03, 0.00,  0.14), // 3 Laissez-Faire
+    law(0.02,  20.0,  0.12,  0.08, 0.12, 0.75,  0.02, 0.04,  0.04), // 4 State-Directed
+    law(0.04,  12.0,  0.08,  0.12, 0.16, 0.45,  0.02, 0.01,  0.02), // 5 Colbertist Royal Manufactories
+    law(0.06,  -4.0,  0.03,  0.02, 0.22, 0.15,  0.04, 0.02,  0.06), // 6 Distributist Guild Commons
 ];
 
 pub const LAW_TRADE: [LawEffects; 4] = [
@@ -915,19 +927,23 @@ pub const LAW_TRADE: [LawEffects; 4] = [
     law(0.02,  -5.0, 0.02, 0.00,  0.06, 0.0,  0.03, 0.0,  0.06),
 ];
 
-pub const LAW_TAXATION: [LawEffects; 5] = [
-    law(0.00,   5.0, -0.05, 0.0,  0.05, 0.0, -0.01, 0.00, -0.02),
-    law(0.01,   0.0,  0.00, 0.0,  0.02, 0.0,  0.00, 0.00, -0.03),
-    law(0.02,   0.0,  0.06, 0.0,  0.02, 0.0,  0.01, 0.00,  0.02),
-    law(0.04,  -5.0,  0.14, 0.0,  0.00, 0.0,  0.02, 0.00,  0.04),
-    law(0.06, -10.0,  0.22, 0.0, -0.06, 0.0,  0.04, 0.02,  0.08),
+pub const LAW_TAXATION: [LawEffects; 7] = [
+    law( 0.00,   5.0, -0.05,  0.00,  0.05, 0.0, -0.01, 0.00, -0.02), // 0 Consumption & Poll
+    law( 0.01,   0.0,  0.00,  0.00,  0.02, 0.0,  0.00, 0.00, -0.03), // 1 Land & Tribute
+    law( 0.02,   0.0,  0.06,  0.00,  0.02, 0.0,  0.01, 0.00,  0.02), // 2 Per-Capita
+    law( 0.04,  -5.0,  0.14,  0.00,  0.00, 0.0,  0.02, 0.00,  0.04), // 3 Proportional
+    law( 0.06, -10.0,  0.22,  0.00, -0.06, 0.0,  0.04, 0.02,  0.08), // 4 Progressive
+    law(-0.04,   6.0,  0.16,  0.00,  0.07, 0.0, -0.02, 0.00, -0.04), // 5 Tax Farming (Ferme Generale)
+    law( 0.03,  -4.0,  0.08, -0.04,  0.11, 0.0,  0.04, 0.00,  0.10), // 6 Physiocratic Single Land Tax
 ];
 
-pub const LAW_BUREAUCRACY: [LawEffects; 4] = [
-    law(0.02,  5.0, -0.14, 0.0, 0.00, 0.0, -0.03, 0.00, -0.10),
-    law(0.00,  0.0, -0.06, 0.0, 0.04, 0.0, -0.01, 0.00, -0.02),
-    law(0.05, -8.0,  0.04, 0.0, 0.03, 0.0,  0.04, 0.01,  0.06),
-    law(0.06,  5.0,  0.16, 0.0, 0.02, 0.0,  0.06, 0.01,  0.10),
+pub const LAW_BUREAUCRACY: [LawEffects; 6] = [
+    law(0.02,  5.0, -0.14, 0.00, 0.00, 0.00, -0.03, 0.00, -0.10), // 0 Hereditary
+    law(0.00,  0.0, -0.06, 0.00, 0.04, 0.00, -0.01, 0.00, -0.02), // 1 Patronage
+    law(0.05, -8.0,  0.04, 0.00, 0.03, 0.00,  0.04, 0.01,  0.06), // 2 Appointed
+    law(0.06,  5.0,  0.16, 0.00, 0.02, 0.00,  0.06, 0.01,  0.10), // 3 Meritocratic
+    law(0.02,  4.0, -0.05, 0.00, 0.05, 0.00,  0.00, 0.00, -0.05), // 4 Venality of Offices (Paulette)
+    law(0.05,  8.0,  0.18, 0.02, 0.03, 0.08,  0.05, 0.01,  0.06), // 5 Cameralist Collegiate Boards
 ];
 
 pub const LAW_LABOR: [LawEffects; 5] = [
@@ -938,13 +954,14 @@ pub const LAW_LABOR: [LawEffects; 5] = [
     law( 0.08, -10.0,  0.04, 0.0, -0.05, 0.0,  0.08, 0.09,  0.10),
 ];
 
-// ---- NEW v9.0 LAW CATEGORIES (7..15, 4 options each) ----
+// ---- NEW v9.0 LAW CATEGORIES (7..15) ----
 
-pub const LAW_LAND: [LawEffects; 4] = [
-    law( 0.02,  5.0, -0.02, 0.0,  0.00, 0.0, -0.01, 0.00, -0.06),
-    law( 0.01,  0.0,  0.02, 0.0,  0.03, 0.0,  0.00, 0.00,  0.02),
-    law( 0.02,  0.0,  0.02, 0.0,  0.01, 0.0,  0.01, 0.00,  0.04),
-    law( 0.04, -5.0,  0.03, 0.0,  0.02, 0.0,  0.02, 0.00,  0.08),
+pub const LAW_LAND: [LawEffects; 5] = [
+    law( 0.02,  5.0, -0.02, 0.0,  0.00, 0.0, -0.01, 0.00, -0.06), // 0 Hereditary Estates
+    law( 0.01,  0.0,  0.02, 0.0,  0.03, 0.0,  0.00, 0.00,  0.02), // 1 Commercialized Agriculture
+    law( 0.02,  0.0,  0.02, 0.0,  0.01, 0.0,  0.01, 0.00,  0.04), // 2 Tenant Protections
+    law( 0.04, -5.0,  0.03, 0.0,  0.02, 0.0,  0.02, 0.00,  0.08), // 3 Homesteading
+    law( 0.03,  4.0,  0.00, 0.0, -0.01, 0.0, -0.01, 0.01, -0.18), // 4 Mir / Obshchina Peasant Communes
 ];
 
 pub const LAW_CHURCH: [LawEffects; 4] = [
@@ -996,36 +1013,38 @@ pub const LAW_RELIEF: [LawEffects; 4] = [
     law( 0.04, -2.0,  0.01, 0.0, -0.01, 0.0,  0.02, 0.04,  0.05),
 ];
 
-pub const LAW_BANKING: [LawEffects; 4] = [
-    law( 0.00,  2.0, -0.01, 0.0,  0.00, 0.0,  0.00, 0.00, -0.02),
-    law( 0.01,  0.0,  0.02, 0.0,  0.03, 0.0,  0.00, 0.00,  0.02),
-    law( 0.01, -2.0,  0.03, 0.0,  0.06, 0.0,  0.01, 0.00,  0.04),
-    law( 0.02,  0.0,  0.04, 0.0,  0.05, 0.0,  0.01, 0.00,  0.05),
+pub const LAW_BANKING: [LawEffects; 6] = [
+    law( 0.00,  2.0, -0.01,  0.00,  0.00, 0.00,  0.00, 0.00, -0.02), // 0 Bullion Hard Money
+    law( 0.01,  0.0,  0.02,  0.00,  0.03, 0.00,  0.00, 0.00,  0.02), // 1 Chartered National Bank
+    law( 0.01, -2.0,  0.03,  0.00,  0.06, 0.00,  0.01, 0.00,  0.04), // 2 Joint-Stock Free Banking
+    law( 0.02,  0.0,  0.04,  0.00,  0.05, 0.00,  0.01, 0.00,  0.05), // 3 Central Reserve Credit
+    law( 0.03,  2.0,  0.04, -0.03,  0.05, 0.00,  0.01, 0.01,  0.04), // 4 Public Giro Bank & Monti di Pieta
+    law(-0.02, -4.0,  0.02,  0.00,  0.08, 0.10,  0.01, 0.00,  0.04), // 5 Land-Backed Assignats
 ];
 
 pub const LAW_OPTION_COUNTS: [usize; LAW_CATEGORY_COUNT] = [
-    5, 5, 5, 4, 5, 4, 5,
-    4, 4, 4, 4, 4, 4, 4, 4, 4,
+    9, 7, 7, 4, 7, 6, 5,
+    5, 4, 4, 4, 4, 4, 4, 4, 6,
 ];
 
 pub fn get_law_effects(category: usize, option: u8) -> LawEffects {
     match category {
-        0 => LAW_GOVERNANCE[(option as usize).min(4)],
-        1 => LAW_VOTING[(option as usize).min(4)],
-        2 => LAW_ECONOMIC[(option as usize).min(4)],
-        3 => LAW_TRADE[(option as usize).min(3)],
-        4 => LAW_TAXATION[(option as usize).min(4)],
-        5 => LAW_BUREAUCRACY[(option as usize).min(3)],
-        6 => LAW_LABOR[(option as usize).min(4)],
-        7 => LAW_LAND[(option as usize).min(3)],
-        8 => LAW_CHURCH[(option as usize).min(3)],
-        9 => LAW_ARMY[(option as usize).min(3)],
-        10 => LAW_SPEECH[(option as usize).min(3)],
-        11 => LAW_SERFDOM[(option as usize).min(3)],
-        12 => LAW_EDUCATION[(option as usize).min(3)],
-        13 => LAW_COLONIAL[(option as usize).min(3)],
-        14 => LAW_RELIEF[(option as usize).min(3)],
-        15 => LAW_BANKING[(option as usize).min(3)],
+        0 => LAW_GOVERNANCE[(option as usize).min(LAW_GOVERNANCE.len() - 1)],
+        1 => LAW_VOTING[(option as usize).min(LAW_VOTING.len() - 1)],
+        2 => LAW_ECONOMIC[(option as usize).min(LAW_ECONOMIC.len() - 1)],
+        3 => LAW_TRADE[(option as usize).min(LAW_TRADE.len() - 1)],
+        4 => LAW_TAXATION[(option as usize).min(LAW_TAXATION.len() - 1)],
+        5 => LAW_BUREAUCRACY[(option as usize).min(LAW_BUREAUCRACY.len() - 1)],
+        6 => LAW_LABOR[(option as usize).min(LAW_LABOR.len() - 1)],
+        7 => LAW_LAND[(option as usize).min(LAW_LAND.len() - 1)],
+        8 => LAW_CHURCH[(option as usize).min(LAW_CHURCH.len() - 1)],
+        9 => LAW_ARMY[(option as usize).min(LAW_ARMY.len() - 1)],
+        10 => LAW_SPEECH[(option as usize).min(LAW_SPEECH.len() - 1)],
+        11 => LAW_SERFDOM[(option as usize).min(LAW_SERFDOM.len() - 1)],
+        12 => LAW_EDUCATION[(option as usize).min(LAW_EDUCATION.len() - 1)],
+        13 => LAW_COLONIAL[(option as usize).min(LAW_COLONIAL.len() - 1)],
+        14 => LAW_RELIEF[(option as usize).min(LAW_RELIEF.len() - 1)],
+        15 => LAW_BANKING[(option as usize).min(LAW_BANKING.len() - 1)],
         _ => LAW_GOVERNANCE[0],
     }
 }

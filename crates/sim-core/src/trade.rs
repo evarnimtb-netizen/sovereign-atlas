@@ -14,6 +14,8 @@ use crate::state::{AgreementKind, SimState, TradeRoute};
 
 const MIN_ROUTE_VOLUME: f32 = 0.0;
 const BASE_CONVOY_CAP: f32 = 40.0;
+pub const MIN_TARIFF_RATE: f32 = -0.30;
+pub const MAX_TARIFF_RATE: f32 = 0.75;
 
 struct TradeScratch {
     n_countries: usize,
@@ -163,19 +165,20 @@ pub fn close_trade_route(state: &mut SimState, route_id: u32) -> bool {
     }
 }
 
-/// Sets per-good tariff stance (`0.0` acts as a Free Port Zone drawing higher trade volume).
+/// Sets per-good tariff / subsidy stance (`-0.30..0.0` = State Good Subsidy, `0.0` = Free Trade, `0.0..0.75` = Tariff).
 pub fn set_good_tariff(state: &mut SimState, country_id: usize, good_id: usize, tariff: f32) {
     if country_id < state.n_countries && good_id < GOOD_COUNT {
-        state.mkt_tariff[SimState::mkt_idx(country_id, good_id)] = tariff.clamp(0.0, 0.75);
+        state.mkt_tariff[SimState::mkt_idx(country_id, good_id)] =
+            tariff.clamp(MIN_TARIFF_RATE, MAX_TARIFF_RATE);
     }
 }
 
-/// Bulk-sets tariff stance across a category (`0..=4`) or all goods (`category == 255`).
+/// Bulk-sets tariff / subsidy stance (`-0.30..=0.75`) across a category (`0..=4`) or all goods (`category == 255`).
 pub fn set_bulk_tariff(state: &mut SimState, country_id: usize, category: u8, tariff: f32) {
     if country_id >= state.n_countries {
         return;
     }
-    let clamped = tariff.clamp(0.0, 0.75);
+    let clamped = tariff.clamp(MIN_TARIFF_RATE, MAX_TARIFF_RATE);
     for g in 0..GOOD_COUNT {
         if category == 255 || GOODS[g].category == category {
             state.mkt_tariff[SimState::mkt_idx(country_id, g)] = clamped;
@@ -185,17 +188,28 @@ pub fn set_bulk_tariff(state: &mut SimState, country_id: usize, category: u8, ta
 
 #[inline]
 fn effective_country_tariff(state: &SimState, country_id: usize, good_id: usize) -> f32 {
+    let good_tariff = state.mkt_tariff[SimState::mkt_idx(country_id, good_id)]
+        .clamp(MIN_TARIFF_RATE, MAX_TARIFF_RATE);
+    if good_tariff < 0.0 {
+        // Active Good Subsidy: lowers border friction & pulls imports / boosts exports while solvent.
+        let credit_lim = state.country_credit_limit[country_id];
+        let headroom =
+            state.country_treasury[country_id] + credit_lim - state.country_debt[country_id];
+        if credit_lim <= 0.0 || headroom > 10.0 {
+            return good_tariff.clamp(MIN_TARIFF_RATE, 0.0);
+        }
+        return 0.0;
+    }
     let trade_law = state.country_laws[country_id * LAW_CATEGORY_COUNT + 3];
     let law_rate = get_law_effects(3, trade_law).tariff_rate;
-    let good_tariff = state.mkt_tariff[SimState::mkt_idx(country_id, good_id)].clamp(0.0, 0.75);
-    let slider = state.country_tariff_level[country_id].clamp(0.0, 0.75);
+    let slider = state.country_tariff_level[country_id].clamp(0.0, MAX_TARIFF_RATE);
     let base = 0.5 * good_tariff + 0.5 * slider;
     let eff = if trade_law == 3 {
         base * 0.20
     } else {
         base + law_rate * 0.5
     };
-    eff.clamp(0.0, 0.75)
+    eff.clamp(0.0, MAX_TARIFF_RATE)
 }
 
 /// Returns `(unit_margin, unit_transport_cost, unit_tariff)` for a route pair.
@@ -237,11 +251,11 @@ pub fn trade_route_margin(
     let p_src = clamp_price(state.mkt_price[SimState::mkt_idx(from_country, good_id)], good_id);
     let p_dst = clamp_price(state.mkt_price[SimState::mkt_idx(to_country, good_id)], good_id);
 
+    let t_imp = effective_country_tariff(state, to_country, good_id);
+    let t_exp = effective_country_tariff(state, from_country, good_id);
     let tariff_rate = if in_cu || has_pact {
-        0.0
+        0.65 * t_imp.min(0.0) + 0.35 * t_exp.min(0.0)
     } else {
-        let t_imp = effective_country_tariff(state, to_country, good_id);
-        let t_exp = effective_country_tariff(state, from_country, good_id);
         0.65 * t_imp + 0.35 * t_exp
     };
     let unit_tariff = p_dst * tariff_rate;
@@ -392,11 +406,12 @@ pub fn tick_trade_week(state: &mut SimState) {
 
             let p_src = clamp_price(state.mkt_price[SimState::mkt_idx(fc, g)], g);
             let p_dst = clamp_price(state.mkt_price[SimState::mkt_idx(tc, g)], g);
+            let t_imp = effective_country_tariff(state, tc, g);
+            let t_exp = effective_country_tariff(state, fc, g);
             let tariff_rate = if sc.waived_pair[pair_idx] != 0 {
-                0.0
+                0.65 * t_imp.min(0.0) + 0.35 * t_exp.min(0.0)
             } else {
-                0.65 * effective_country_tariff(state, tc, g)
-                    + 0.35 * effective_country_tariff(state, fc, g)
+                0.65 * t_imp + 0.35 * t_exp
             };
             let unit_tariff = p_dst * tariff_rate;
             let margin = p_dst - p_src - ship_cost - unit_tariff;
@@ -404,10 +419,12 @@ pub fn tick_trade_week(state: &mut SimState) {
             let max_convoy = sc.convoy_cap[fc].min(sc.convoy_cap[tc]);
             let trade_law_from = state.country_laws[fc * LAW_CATEGORY_COUNT + 3];
             let trade_law_to = state.country_laws[tc * LAW_CATEGORY_COUNT + 3];
-            let eff_tariff = effective_country_tariff(state, tc, g)
-                .max(effective_country_tariff(state, fc, g));
+            let eff_tariff = t_imp.max(t_exp);
+            let min_tariff = t_imp.min(t_exp);
             let policy_mult = if trade_law_from == 0 || trade_law_to == 0 {
                 0.35
+            } else if min_tariff < -0.01 {
+                (1.45 + (-min_tariff) * 0.85).clamp(1.45, 1.72)
             } else if trade_law_to == 3 || trade_law_from == 3 || eff_tariff <= 0.03 {
                 1.45
             } else {

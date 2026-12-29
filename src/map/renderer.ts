@@ -44,6 +44,15 @@ import {
 } from './pickBuffer.ts';
 import { WebGLGlobe, type WebGLRenderParams } from './webglGlobe.ts';
 import { resolveVerifiedRealCityCoord } from './realCityCoords.ts';
+import { getStoreSnapshot } from '../store/gameStore.ts';
+
+const DAYS_BEFORE_MONTH = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334] as const;
+
+function computeSeasonPhaseFromDate(month: number, day: number): number {
+  const m = Math.max(1, Math.min(12, Math.floor(month || 1)));
+  const d = Math.max(1, Math.min(31, Math.floor(day || 1)));
+  return ((DAYS_BEFORE_MONTH[m - 1] + (d - 1)) % 365) / 365;
+}
 
 interface PrecomputedArc {
   fromId: number;
@@ -337,7 +346,11 @@ export class GlobeRenderer {
     perspFocalPx: 2000,
     animTimeSec: 0,
     dayNightPhase: 0,
+    seasonPhase: 0,
   };
+  private currentSeasonPhase = 0;
+  private targetSeasonPhase = 0;
+  private manualSeasonPhase: number | null = null;
   private startTimeMs = performance.now();
 
   // Static Europe-cropped 2048×2048 Location picker
@@ -906,6 +919,18 @@ export class GlobeRenderer {
 
   getAtmosphereMode(): AtmosphereMode {
     return this.atmosphereMode;
+  }
+
+  /** Optionally pins a specific 0..1 seasonal phase (or pass null to resume live simulation calendar sync). */
+  setSeasonPhase(phase: number | null): void {
+    this.manualSeasonPhase =
+      phase !== null && Number.isFinite(phase) ? ((phase % 1) + 1) % 1 : null;
+    if (this.manualSeasonPhase !== null) {
+      this.targetSeasonPhase = this.manualSeasonPhase;
+      this.currentSeasonPhase = this.manualSeasonPhase;
+    }
+    this.sceneDirty = true;
+    this.requestRender();
   }
 
   setPlayerCountry(countryId: number | null): void {
@@ -1597,6 +1622,27 @@ export class GlobeRenderer {
         atmoMoving = true;
       }
     }
+
+    // Continuous GPU 4-Season Cycle sync from simulation calendar (shortest circular wrap across Dec->Jan, zero VBO churn!)
+    let seasonMoving = false;
+    if (this.manualSeasonPhase !== null) {
+      this.targetSeasonPhase = this.manualSeasonPhase;
+    } else {
+      const clk = getStoreSnapshot().clock;
+      this.targetSeasonPhase = computeSeasonPhaseFromDate(clk.month, clk.day);
+    }
+    let sDiff = this.targetSeasonPhase - this.currentSeasonPhase;
+    if (sDiff > 0.5) sDiff -= 1.0;
+    if (sDiff < -0.5) sDiff += 1.0;
+    if (Math.abs(sDiff) > 0.0005) {
+      if (Math.abs(sDiff) > 0.28) {
+        this.currentSeasonPhase = this.targetSeasonPhase;
+      } else {
+        const sStep = Math.min(1, dtSec * 6.0);
+        this.currentSeasonPhase = (((this.currentSeasonPhase + sDiff * sStep) % 1) + 1) % 1;
+        if (Math.abs(sDiff) > 0.002) seasonMoving = true;
+      }
+    }
     const zoomRatio = this.camera.getZoomRatio();
     const zoomStage: 1 | 2 | 3 = zoomRatio < 2.3 ? 1 : zoomRatio < 5.8 ? 2 : 3;
     const hasArcs = this.getVisibleArcs().length > 0;
@@ -1610,7 +1656,7 @@ export class GlobeRenderer {
       this.arcPhase += dtSec * 34;
     }
 
-    const camBusy = cameraMoved || this.camera.isAnimating() || atmoMoving;
+    const camBusy = cameraMoved || this.camera.isAnimating() || atmoMoving || seasonMoving;
     const needsImmediate =
       this.sceneDirty || camBusy || this.camera.isDirty() || hasArcs;
     // Idle Stage-3 ambient micro-animations (windmills, wagons, boats, flags, trains) throttle to ~20 FPS
@@ -1658,11 +1704,14 @@ export class GlobeRenderer {
           pt.forestInstances = st.forestInstances;
           pt.cityInstances = st.cityInstances;
         }
-        (window as unknown as { __SA_PERF__?: typeof pt }).__SA_PERF__ = pt;
+        (window as unknown as { __SA_PERF__?: typeof pt & { seasonPhase?: number } }).__SA_PERF__ = Object.assign(
+          pt,
+          { seasonPhase: Number(this.currentSeasonPhase.toFixed(3)) },
+        );
       }
     }
 
-    if (this.camera.isAnimating() || atmoMoving || hasArcs || hasLivingAnim) {
+    if (this.camera.isAnimating() || atmoMoving || seasonMoving || hasArcs || hasLivingAnim) {
       this.rafId = requestAnimationFrame(this.frame);
     }
   };
@@ -1782,6 +1831,7 @@ export class GlobeRenderer {
       rp.perspFocalPx = perspFocalPx;
       rp.animTimeSec = timeSec;
       rp.dayNightPhase = this.currentAtmoPhase;
+      rp.seasonPhase = this.currentSeasonPhase;
       this.glGlobe.render(rp);
     }
 
@@ -2067,13 +2117,12 @@ export class GlobeRenderer {
       devThreshold = sorted[Math.floor(sorted.length * 0.65)] ?? 2.6;
     }
 
-    // 1. At zoomRatio < 5.5 show ONLY Capitals & Sovereign City-States (keep country selection crystal clear!).
-    //    Reveal regional major hubs smoothly only at deep Stage 3 close diorama (zoomRatio >= 5.5).
-    if ((zoomRatio >= 2.3 && zoomRatio < 18.0) || this.lensActive) {
-      const capAlpha = this.lensActive ? 0.94 : Math.min(0.96, (zoomRatio - 2.3) / 1.0);
-      const cityStateAlpha = this.lensActive ? 0.90 : Math.min(0.92, (zoomRatio - 3.2) / 1.4);
-      const regionalCityAlpha = this.lensActive ? 0.90 : Math.min(0.90, (zoomRatio - 5.5) / 1.5);
-      const cityOffsetY = zoomRatio >= 4.8 ? -16 : -2;
+    // 1. Hide ALL region/province/capital names at far & mid zoom (only curved Realm/Country names show!).
+    //    Reveal clean BOXLESS cartographic text overlaid directly on the map ONLY when zoomed up close (zoomRatio >= 5.5,
+    //    with NO upper zoom cap so street/city close-ups always keep readable boxless region labels!) or Build Lens hover.
+    if (zoomRatio >= 5.5 || this.lensActive) {
+      const closeFade = this.lensActive ? 0.94 : Math.min(0.95, (zoomRatio - 5.5) / 1.3);
+      const cityOffsetY = -18;
 
       for (let i = 0; i < this.stateNodes.length; i++) {
         const s = this.stateNodes[i];
@@ -2096,33 +2145,23 @@ export class GlobeRenderer {
           s.harborQuality >= 0.80 ||
           (this.lastStateDevelopment !== null && dev >= devThreshold && dev > 0.5);
 
-        if (this.lensActive && !isHov && !isElig) continue;
-        if (!this.lensActive && !isCap && !isSel) {
-          if (zoomRatio < 5.5) {
-            if (!isCS || zoomRatio < 3.2) continue;
-          } else {
-            if (!isCS && !isRegionalHub && !isHov) continue;
-          }
+        if (this.lensActive) {
+          if (!isHov || !isElig) continue;
+        } else if (zoomRatio < 7.5) {
+          if (!isCap && !isSel && !isCS && !isRegionalHub && !isHov) continue;
         }
 
         const pt = this.projectLonLatFn(s.lon, s.lat);
         if (!pt) continue;
 
         const kind: LabelCandidate['kind'] =
-          isSel || (isHov && zoomRatio >= 5.5) ? 'selected' : isCap ? 'capital' : 'majorCity';
-        const alpha =
-          isSel || (isHov && zoomRatio >= 5.5)
-            ? 1
-            : isCap
-              ? capAlpha
-              : isCS
-                ? Math.max(0, cityStateAlpha)
-                : Math.max(0, regionalCityAlpha);
+          isSel || isHov ? 'selected' : isCap ? 'capital' : 'majorCity';
+        const alpha = isSel || isHov ? 0.98 : Math.max(0, closeFade);
         if (alpha <= 0.05) continue;
 
         const priority =
           (isSel ? 600 : 0) +
-          (isHov && zoomRatio >= 5.5 ? 540 : 0) +
+          (isHov ? 540 : 0) +
           (isCap ? 260 : 0) +
           (isElig ? 120 : 0) +
           (isCS ? 95 : 0) +
@@ -2139,14 +2178,14 @@ export class GlobeRenderer {
           alpha,
           isCityState: isCS,
           color: isSel
-            ? '#f5d27a'
+            ? '#f7dca0'
             : isHov
               ? isElig
-                ? '#88d7a5'
-                : '#fff9ec'
+                ? '#95e2b0'
+                : '#fffbf0'
               : isCap
-                ? '#f9edd0'
-                : '#ece2cb',
+                ? '#fbf0d4'
+                : '#efe6d0',
         });
       }
     }
@@ -2172,7 +2211,7 @@ export class GlobeRenderer {
         candidates.push({
           text: loc.name,
           x: pt[0],
-          y: pt[1] - (zoomRatio >= 4.8 ? 22 : 4),
+          y: pt[1] - 24,
           priority: lid === this.selectedLocId ? 620 : 560,
           kind: 'subLoc',
           alpha: 0.92,
@@ -2193,17 +2232,18 @@ export class GlobeRenderer {
       if (c.x < 24 || c.x > this.cssWidth - 24 || c.y < 64 || c.y > this.cssHeight - 64) continue;
 
       if (c.kind === 'capital') {
-        ctx.font = '700 12px "Crimson Pro", "Georgia", serif';
+        ctx.font = '700 12.5px "Crimson Pro", "Georgia", serif';
       } else if (c.kind === 'selected') {
-        ctx.font = '600 12px "Commissioner", system-ui, sans-serif';
+        ctx.font = '600 12px "Crimson Pro", "Georgia", serif';
       } else if (c.kind === 'subLoc') {
         ctx.font = 'italic 600 11px "Crimson Pro", "Georgia", serif';
       } else {
-        ctx.font = '600 10.5px "Crimson Pro", "Georgia", serif';
+        ctx.font = '600 11px "Crimson Pro", "Georgia", serif';
       }
 
-      // Generous ~140x70 screen breathing clearance for non-selected major hubs so 3D forests, lakes, rivers & cities shine!
-      const rawW = ctx.measureText(c.text).width;
+      const displayText = c.kind === 'capital' ? c.text.toUpperCase() : c.text;
+      // Generous screen breathing clearance so 3D forests, lakes, rivers & cities stay unobstructed!
+      const rawW = ctx.measureText(displayText).width;
       const boxW = c.kind === 'capital' ? Math.max(rawW + 40, 110) : Math.max(rawW + 52, 136);
       const boxH = c.kind === 'capital' ? 46 : 64;
       const x1 = c.x - boxW * 0.5;
@@ -2226,41 +2266,29 @@ export class GlobeRenderer {
 
       ctx.globalAlpha = c.alpha;
 
-      // Clear typographic & visual hierarchy: Capitals get gilded framed banner pill; Major Cities get small brass dot
-      if (c.kind === 'capital') {
-        const pillW = rawW + 14;
-        const pillH = 16;
-        ctx.fillStyle = 'rgba(28, 20, 14, 0.72)';
-        ctx.fillRect(c.x - pillW * 0.5, c.y - pillH * 0.5, pillW, pillH);
-        ctx.strokeStyle = 'rgba(218, 179, 96, 0.85)';
-        ctx.lineWidth = 1.0;
-        ctx.strokeRect(c.x - pillW * 0.5, c.y - pillH * 0.5, pillW, pillH);
-      } else if (c.kind === 'majorCity') {
-        // Small antique brass dot beside major urban hub
-        ctx.beginPath();
-        ctx.arc(c.x - rawW * 0.5 - 6, c.y, 2.3, 0, Math.PI * 2);
-        ctx.fillStyle = c.isCityState ? '#88d7a5' : '#dfb660';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(20, 14, 9, 0.9)';
-        ctx.lineWidth = 0.9;
-        ctx.stroke();
-      }
+      // Pure BOXLESS cartographic text overlaid directly on the map (ZERO rectangular plaques, ZERO fills/borders!)
+      ctx.save();
+      ctx.shadowColor = 'rgba(12, 9, 6, 0.78)';
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 1;
 
-      ctx.strokeStyle = c.kind === 'subLoc' ? 'rgba(20, 16, 12, 0.72)' : 'rgba(20, 14, 9, 0.92)';
-      ctx.lineWidth = c.kind === 'capital' ? 2.4 : c.kind === 'subLoc' ? 2.2 : 2.8;
-      ctx.strokeText(c.text, c.x, c.y);
+      ctx.strokeStyle = c.kind === 'subLoc' ? 'rgba(18, 14, 10, 0.74)' : 'rgba(16, 12, 8, 0.88)';
+      ctx.lineWidth = c.kind === 'capital' ? 3.0 : c.kind === 'subLoc' ? 2.4 : 2.8;
+      ctx.strokeText(displayText, c.x, c.y);
 
-      ctx.fillStyle = c.color ?? 'rgba(244, 236, 218, 0.94)';
-      ctx.fillText(c.text, c.x, c.y);
+      ctx.fillStyle = c.color ?? 'rgba(246, 238, 220, 0.96)';
+      ctx.fillText(displayText, c.x, c.y);
 
       if (c.subText) {
         ctx.font = '600 10px "Source Code Pro", monospace';
-        ctx.strokeStyle = 'rgba(20, 14, 9, 0.92)';
+        ctx.strokeStyle = 'rgba(16, 12, 8, 0.90)';
         ctx.lineWidth = 2.6;
         ctx.strokeText(c.subText, c.x, c.y + 14);
         ctx.fillStyle = '#f2c96b';
         ctx.fillText(c.subText, c.x, c.y + 14);
       }
+      ctx.restore();
     }
 
     ctx.globalAlpha = 1;

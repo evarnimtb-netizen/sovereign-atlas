@@ -4,9 +4,12 @@ import {
   IG_COUNT,
   INTEREST_GROUPS,
   PERSONAL_IDEOLOGY_COUNT,
+  PROFESSIONS,
   PROFESSION_COUNT,
 } from '../../data/politics.ts';
 import { SvgFrame, type BaseIconProps } from './types.tsx';
+
+const BASE_URL = import.meta.env.BASE_URL;
 
 export const IG_ICON_IDS: readonly number[] = Array.from({ length: IG_COUNT }, (_, i) => i);
 export const PROFESSION_ICON_IDS: readonly number[] = Array.from({ length: PROFESSION_COUNT }, (_, i) => i);
@@ -16,14 +19,39 @@ export const PERSONAL_IDEOLOGY_ICON_IDS: readonly number[] = Array.from(
 );
 export const ENVOY_TASK_ICON_IDS: readonly number[] = Array.from({ length: ENVOY_TASK_COUNT }, (_, i) => i);
 
+export const ACTIVIST_ICON_KEYS = [
+  'reform',
+  'trade',
+  'peasant',
+  'labor',
+  'tradition',
+  'guild',
+] as const;
+export type ActivistIconKey = (typeof ACTIVIST_ICON_KEYS)[number];
+
+export const STANCE_SEAL_KEYS = ['bolster', 'suppress'] as const;
+export type StanceSealKey = (typeof STANCE_SEAL_KEYS)[number];
+
 export interface IgEmblemProps extends BaseIconProps {
   igId: number;
-  /** If true, renders as bare SVG without the colored medallion badge. */
+  /** If true (with `variant="svg"`), renders as bare SVG without the colored medallion badge. */
   bare?: boolean;
+  /** Default `'png'` renders the 96x96 studio brass medallion PNG; `'svg'` renders the inline 24x24 vector glyph. */
+  variant?: 'png' | 'svg';
 }
 
 export interface ProfessionIconProps extends BaseIconProps {
   professionId: number;
+  /** Default `'png'` renders the 96x96 oil portrait medallion PNG; `'svg'` renders the inline 24x24 vector glyph. */
+  variant?: 'png' | 'svg';
+}
+
+export interface ActivistIconProps extends BaseIconProps {
+  movementId: number;
+}
+
+export interface StanceSealIconProps extends BaseIconProps {
+  kind: StanceSealKey;
 }
 
 export interface PersonalIdeologyIconProps extends BaseIconProps {
@@ -96,13 +124,13 @@ function renderIgGlyph(igId: number): ReactNode {
   }
 }
 
-export const IgEmblem = memo(function IgEmblem({
+export const IgEmblemSvg = memo(function IgEmblemSvg({
   igId,
   size = 24,
   bare = false,
   className,
   title,
-}: IgEmblemProps) {
+}: Omit<IgEmblemProps, 'variant'>) {
   const def = INTEREST_GROUPS[igId];
   const bg = def?.color ?? '#755622';
   if (bare) {
@@ -137,6 +165,44 @@ export const IgEmblem = memo(function IgEmblem({
         {renderIgGlyph(igId)}
       </svg>
     </span>
+  );
+});
+
+export const IgEmblem = memo(function IgEmblem({
+  igId,
+  size = 24,
+  bare = false,
+  className,
+  title,
+  variant = 'png',
+}: IgEmblemProps) {
+  const def = INTEREST_GROUPS[igId];
+  const key = def?.key;
+  if (variant === 'svg' || !key) {
+    return (
+      <IgEmblemSvg
+        igId={igId}
+        size={size}
+        bare={bare}
+        className={className}
+        title={title}
+      />
+    );
+  }
+  const cls = ['atlas-icon', 'atlas-ig-icon', 'atlas-good-img', className ?? '']
+    .filter(Boolean)
+    .join(' ');
+  return (
+    <img
+      className={cls}
+      src={`${BASE_URL}assets/ui/igs/ig_${key}.png`}
+      width={size}
+      height={size}
+      alt=""
+      title={title ?? def.name}
+      draggable={false}
+      decoding="async"
+    />
   );
 });
 
@@ -232,17 +298,55 @@ function renderProfessionPaths(professionId: number): ReactNode {
   }
 }
 
-export const ProfessionIcon = memo(function ProfessionIcon({
+export const ProfessionIconSvg = memo(function ProfessionIconSvg({
   professionId,
-  size = 16,
+  size = 24,
   className,
   title,
   tone,
-}: ProfessionIconProps) {
+}: Omit<ProfessionIconProps, 'variant'>) {
   return (
     <SvgFrame size={size} className={className} title={title} tone={tone}>
       {renderProfessionPaths(professionId)}
     </SvgFrame>
+  );
+});
+
+export const ProfessionIcon = memo(function ProfessionIcon({
+  professionId,
+  size = 24,
+  className,
+  title,
+  tone,
+  variant = 'png',
+}: ProfessionIconProps) {
+  const def = PROFESSIONS[professionId];
+  const key = def?.key;
+  if (variant === 'svg' || !key) {
+    return (
+      <ProfessionIconSvg
+        professionId={professionId}
+        size={size}
+        className={className}
+        title={title}
+        tone={tone}
+      />
+    );
+  }
+  const cls = ['atlas-icon', 'atlas-pop-icon', 'atlas-good-img', className ?? '']
+    .filter(Boolean)
+    .join(' ');
+  return (
+    <img
+      className={cls}
+      src={`${BASE_URL}assets/ui/pops/pop_${key}.png`}
+      width={size}
+      height={size}
+      alt=""
+      title={title ?? def.name}
+      draggable={false}
+      decoding="async"
+    />
   );
 });
 
@@ -419,5 +523,53 @@ export const EnvoyTaskIcon = memo(function EnvoyTaskIcon({
     <SvgFrame size={size} className={className} title={title} tone={tone}>
       {renderEnvoyTaskPaths(taskMode)}
     </SvgFrame>
+  );
+});
+
+export const ActivistIcon = memo(function ActivistIcon({
+  movementId,
+  size = 34,
+  className,
+  title,
+}: ActivistIconProps) {
+  const idx = Math.abs(Math.trunc(movementId)) % ACTIVIST_ICON_KEYS.length;
+  const key = ACTIVIST_ICON_KEYS[idx] ?? 'reform';
+  const cls = ['atlas-icon', 'atlas-activist-icon', 'atlas-good-img', className ?? '']
+    .filter(Boolean)
+    .join(' ');
+  return (
+    <img
+      className={cls}
+      src={`${BASE_URL}assets/ui/activists/act_${key}.png`}
+      width={size}
+      height={size}
+      alt=""
+      title={title}
+      draggable={false}
+      decoding="async"
+    />
+  );
+});
+
+export const StanceSealIcon = memo(function StanceSealIcon({
+  kind,
+  size = 20,
+  className,
+  title,
+}: StanceSealIconProps) {
+  const cls = ['atlas-icon', 'atlas-stance-seal', 'atlas-good-img', className ?? '']
+    .filter(Boolean)
+    .join(' ');
+  return (
+    <img
+      className={cls}
+      src={`${BASE_URL}assets/ui/activists/act_${kind}.png`}
+      width={size}
+      height={size}
+      alt=""
+      title={title}
+      draggable={false}
+      decoding="async"
+    />
   );
 });

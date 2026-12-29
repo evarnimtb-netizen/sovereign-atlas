@@ -11,10 +11,10 @@ import { BuildingIcon, UiIcon } from './icons/index.tsx';
 import { FlowStrip } from './primitives/index.ts';
 
 const PILLARS: readonly { id: BuildingPillar; label: string; sampleBuildingId: number }[] = [
-  { id: 'extraction', label: 'Extr.', sampleBuildingId: 0 },
-  { id: 'industry', label: 'Ind.', sampleBuildingId: 9 },
-  { id: 'logistics', label: 'Logist.', sampleBuildingId: 15 },
-  { id: 'commerce', label: 'Comm.', sampleBuildingId: 19 },
+  { id: 'extraction', label: 'Raw', sampleBuildingId: 0 },
+  { id: 'industry', label: 'Industry', sampleBuildingId: 9 },
+  { id: 'logistics', label: 'Transit', sampleBuildingId: 15 },
+  { id: 'commerce', label: 'Trade', sampleBuildingId: 19 },
   { id: 'civic', label: 'Civic', sampleBuildingId: 23 },
 ];
 
@@ -39,7 +39,9 @@ export const MacroBuilder = memo(function MacroBuilder() {
       <div className="card card-brass">
         <div className="card-title">
           <span className="econ-card-heading">
-            <UiIcon name="build" size={14} tone="brass" />
+            <span className="econ-icon-badge econ-badge-brass">
+              <UiIcon name="build" size={22} />
+            </span>
             <span>Batch PM / Macro Manager</span>
           </span>
           <span className="badge badge-brass">Era {techLevel}</span>
@@ -56,7 +58,7 @@ export const MacroBuilder = memo(function MacroBuilder() {
               onClick={() => setLens('build', b.id)}
               title={`Open Build Lens for ${b.name}`}
             >
-              <BuildingIcon buildingId={b.id} size={13} />
+              <BuildingIcon buildingId={b.id} size={24} />
               <span>Lens: {b.name}</span>
             </button>
           ))}
@@ -72,7 +74,7 @@ export const MacroBuilder = memo(function MacroBuilder() {
               className={`subtab-btn macro-pillar-btn ${pillar === p.id ? 'active' : ''}`}
               onClick={() => setPillar(p.id)}
             >
-              <BuildingIcon buildingId={p.sampleBuildingId} size={12} />
+              <BuildingIcon buildingId={p.sampleBuildingId} size={20} />
               <span>{p.label}</span>
             </button>
           ))}
@@ -86,7 +88,9 @@ export const MacroBuilder = memo(function MacroBuilder() {
             <div key={b.id} className="building-card">
               <div className="row-between">
                 <div className="macro-bld-head">
-                  <BuildingIcon buildingId={b.id} size={17} tone="brass" />
+                  <span className="econ-icon-tile">
+                    <BuildingIcon buildingId={b.id} size={34} />
+                  </span>
                   <button
                     type="button"
                     className="atlas-inline-link macro-bld-link"
@@ -101,7 +105,7 @@ export const MacroBuilder = memo(function MacroBuilder() {
                   onClick={() => setLens('build', b.id)}
                   title="Highlight best provinces on the globe"
                 >
-                  <UiIcon name="locate" size={11} />
+                  <UiIcon name="locate" size={15} />
                   <span>Build Lens</span>
                 </button>
               </div>
@@ -109,7 +113,7 @@ export const MacroBuilder = memo(function MacroBuilder() {
                 <FlowStrip
                   inputs={pm0.inputs}
                   outputs={pm0.outputs}
-                  iconSize={13}
+                  iconSize={28}
                   onClickGood={openGoodDetail}
                   className="macro-bld-flow"
                 />
@@ -131,7 +135,7 @@ export const MacroBuilder = memo(function MacroBuilder() {
                       onClick={() => batchSetBuildingPm(b.id, pm.index)}
                     >
                       <span>All → E{pm.era} {pm.name.split(' ')[0]}</span>
-                      {locked && <UiIcon name="lock" size={9} />}
+                      {locked && <UiIcon name="lock" size={12} />}
                     </button>
                   );
                 })}

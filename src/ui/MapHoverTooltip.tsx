@@ -5,7 +5,7 @@ import { GOODS } from '../data/goods.ts';
 import { assignMonumentsToStates } from '../data/monuments.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
 import { isFullScreenDrawer, useStoreSlice } from '../store/gameStore.ts';
-import { GoodIcon, MonumentIcon } from './icons/index.tsx';
+import { GoodIcon, MapModeIcon, MonumentIcon } from './icons/index.tsx';
 
 function capFirst(s: string): string {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
@@ -348,9 +348,11 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
   const hoveredMonuments = monumentsByState?.get(hoveredStateId) ?? null;
   const primaryMonument = hoveredMonuments && hoveredMonuments.length > 0 ? hoveredMonuments[0] : null;
   const extraMonumentCount = hoveredMonuments ? hoveredMonuments.length - 1 : 0;
+  const terrainKind = hoveredLoc?.terrain ?? st.terrain;
+  const isAlpineBarrier = terrainKind === 'mountains';
 
   if (isMinimalMode) {
-    const terrainTxt = capFirst(hoveredLoc?.terrain ?? st.terrain);
+    const terrainTxt = capFirst(terrainKind);
     const metaTxt =
       globeMode === 'political'
         ? `${terrainTxt} · ${rgoName}`
@@ -371,27 +373,37 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
         aria-live="off"
       >
         <div className="map-hover-minimal-line1">
-          {ownerFlagSpec && <MiniHoverFlag spec={ownerFlagSpec} width={14} height={9} />}
+          {ownerFlagSpec && <MiniHoverFlag spec={ownerFlagSpec} width={16} height={11} />}
           <span>{primaryTitle}</span>
           {owner && <span className="map-hover-minimal-realm">· {owner.shortName}</span>}
         </div>
         <div className="map-hover-minimal-line2">
           {globeMode === 'political' ? (
             <span className="map-hover-rgo-inline">
+              {isAlpineBarrier && <MapModeIcon mode="terrain" size={22} />}
               <span>{terrainTxt} ·</span>
-              <GoodIcon goodId={rgoGoodId} size={11} />
+              <GoodIcon goodId={rgoGoodId} size={28} />
               <span>{rgoName}</span>
             </span>
           ) : (
-            metaTxt
+            <span className="map-hover-rgo-inline">
+              {isAlpineBarrier && <MapModeIcon mode="terrain" size={22} />}
+              <span>{metaTxt}</span>
+            </span>
           )}
         </div>
+        {isAlpineBarrier && (
+          <div className="map-hover-mountain-barrier">
+            <MapModeIcon mode="terrain" size={22} />
+            <span>Impassable peaks block roads — use mountain passes</span>
+          </div>
+        )}
         {primaryMonument && (
           <div className="map-hover-minimal-monument">
             <MonumentIcon
               monumentId={primaryMonument.id}
               archetype={primaryMonument.archetype}
-              size={12}
+              size={28}
             />
             <span>
               {primaryMonument.name}
@@ -416,7 +428,7 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
         {owner && (
           <span className="map-hover-owner map-hover-detailed-owner">
             {ownerFlagSpec ? (
-              <MiniHoverFlag spec={ownerFlagSpec} width={15} height={10} />
+              <MiniHoverFlag spec={ownerFlagSpec} width={16} height={11} />
             ) : (
               <span className="map-hover-dot" style={{ background: owner.color }} />
             )}
@@ -425,15 +437,26 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
         )}
       </div>
       <div className="map-hover-line2 map-hover-detailed-line2">
-        <span className="map-hover-detailed-label">{line2Label}</span>
+        <span className="map-hover-detailed-label map-hover-rgo-inline">
+          {globeMode === 'resources' || globeMode === 'political' ? (
+            <GoodIcon goodId={rgoGoodId} size={28} />
+          ) : null}
+          <span>{line2Label}</span>
+        </span>
         <span className={`num ${line2Tone}`}>{line2Val}</span>
       </div>
+      {isAlpineBarrier && (
+        <div className="map-hover-mountain-barrier">
+          <MapModeIcon mode="terrain" size={22} />
+          <span>Impassable peaks block roads — use mountain passes</span>
+        </div>
+      )}
       {primaryMonument && (
         <div className="map-hover-minimal-monument map-hover-detailed-monument">
           <MonumentIcon
             monumentId={primaryMonument.id}
             archetype={primaryMonument.archetype}
-            size={12}
+            size={28}
           />
           <span>
             {primaryMonument.name}

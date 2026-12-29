@@ -50,17 +50,17 @@ export const EconomyPanel = memo(function EconomyPanel() {
   const milSupExp = spendOther * (wMilSup / wSum);
   const infraExp = spendOther * (wInfra / wSum);
 
-  const incomeLines: Array<{ label: string; value: number; icon: UiIconName }> = [
-    { label: 'Direct & Excise Taxes', value: taxes, icon: 'tax' },
-    { label: 'Customs Tariffs', value: tariffs, icon: 'trade' },
-    ...(other > 0.5 ? [{ label: 'Minting & Dividends', value: other, icon: 'gdp' as UiIconName }] : []),
+  const incomeLines: Array<{ label: string; value: number; icon: UiIconName; badgeCls: string }> = [
+    { label: 'Direct & Excise Taxes', value: taxes, icon: 'tax', badgeCls: 'econ-badge-pos' },
+    { label: 'Customs Tariffs', value: tariffs, icon: 'trade', badgeCls: 'econ-badge-pos' },
+    ...(other > 0.5 ? [{ label: 'Minting & Dividends', value: other, icon: 'gdp' as UiIconName, badgeCls: 'econ-badge-brass' }] : []),
   ];
-  const expenseLines: Array<{ label: string; value: number; icon: UiIconName }> = [
-    { label: 'Administration & Civic', value: adminExp, icon: 'decree' },
-    { label: 'Soldier Pay & Levies', value: milPayExp, icon: 'war' },
-    { label: 'Army Supply & Munitions', value: milSupExp, icon: 'supply' },
-    { label: 'Infrastructure Upkeep', value: infraExp, icon: 'access' },
-    { label: 'Debt Interest', value: interestWk, icon: 'debt' },
+  const expenseLines: Array<{ label: string; value: number; icon: UiIconName; badgeCls: string }> = [
+    { label: 'Administration & Civic', value: adminExp, icon: 'decree', badgeCls: 'econ-badge-brass' },
+    { label: 'Soldier Pay & Levies', value: milPayExp, icon: 'war', badgeCls: 'econ-badge-neg' },
+    { label: 'Army Supply & Munitions', value: milSupExp, icon: 'supply', badgeCls: 'econ-badge-warn' },
+    { label: 'Infrastructure Upkeep', value: infraExp, icon: 'access', badgeCls: 'econ-badge-info' },
+    { label: 'Debt Interest', value: interestWk, icon: 'debt', badgeCls: 'econ-badge-neg' },
   ];
   const maxLine = Math.max(1, ...incomeLines.map((l) => l.value), ...expenseLines.map((l) => l.value));
 
@@ -95,7 +95,7 @@ export const EconomyPanel = memo(function EconomyPanel() {
             className={`subtab-btn econ-tab-btn ${tab === 'fiscal' ? 'active' : ''}`}
             onClick={() => setTab('fiscal')}
           >
-            <UiIcon name="treasury" size={13} />
+            <UiIcon name="treasury" size={19} />
             <span>Fiscal Policy</span>
           </button>
           <button
@@ -103,7 +103,7 @@ export const EconomyPanel = memo(function EconomyPanel() {
             className={`subtab-btn econ-tab-btn ${tab === 'batch' ? 'active' : ''}`}
             onClick={() => setTab('batch')}
           >
-            <UiIcon name="build" size={13} />
+            <UiIcon name="build" size={19} />
             <span>Batch Production</span>
           </button>
         </div>
@@ -114,7 +114,9 @@ export const EconomyPanel = memo(function EconomyPanel() {
         <div className="card card-brass">
           <div className="card-title">
             <span className="econ-card-heading">
-              <UiIcon name="treasury" size={14} tone="brass" />
+              <span className="econ-icon-badge econ-badge-brass">
+                <UiIcon name="treasury" size={22} />
+              </span>
               <span>Treasury &amp; Weekly Ledger</span>
             </span>
             <span className={`num ${country.weeklyBalance >= 0 ? 'pos' : 'neg'}`}>
@@ -126,14 +128,18 @@ export const EconomyPanel = memo(function EconomyPanel() {
           <div className="stat-grid-3 econ-stat-grid">
             <div className="stat-box">
               <div className="stat-box-label econ-kpi-head">
-                <UiIcon name="treasury" size={11} tone="brass" />
+                <span className="econ-icon-badge-sm econ-badge-brass">
+                  <UiIcon name="treasury" size={19} />
+                </span>
                 <span>Bullion Reserve</span>
               </div>
               <div className="stat-box-val">£{fmtMoney(country.treasury)}</div>
             </div>
             <div className="stat-box">
               <div className="stat-box-label econ-kpi-head">
-                <UiIcon name="tax" size={11} tone="pos" />
+                <span className="econ-icon-badge-sm econ-badge-pos">
+                  <UiIcon name="tax" size={19} />
+                </span>
                 <span>Tax Efficiency</span>
               </div>
               <div className={`stat-box-val ${(tb?.taxWastePct ?? 0) > 0.05 ? 'warn-txt' : 'pos'}`}>
@@ -142,7 +148,9 @@ export const EconomyPanel = memo(function EconomyPanel() {
             </div>
             <div className="stat-box">
               <div className="stat-box-label econ-kpi-head">
-                <UiIcon name="gdp" size={11} tone="warn" />
+                <span className="econ-icon-badge-sm econ-badge-warn">
+                  <UiIcon name="gdp" size={19} />
+                </span>
                 <span>Inflation</span>
               </div>
               <div className="stat-box-val">{fmtPct(country.inflation, 1)}</div>
@@ -151,13 +159,15 @@ export const EconomyPanel = memo(function EconomyPanel() {
 
           <div className="fiscal-lines">
             <div className="section-label u-row u-gap-1">
-              <UiIcon name="arrow-up" size={11} tone="pos" />
+              <UiIcon name="arrow-up" size={15} tone="pos" />
               <span>Income (+£{fmtMoney(country.weeklyIncome)}/wk)</span>
             </div>
             {incomeLines.map((l) => (
               <div key={l.label} className="fiscal-line">
                 <span className="econ-line-label">
-                  <UiIcon name={l.icon} size={13} tone="pos" />
+                  <span className={`econ-icon-badge-sm ${l.badgeCls}`}>
+                    <UiIcon name={l.icon} size={19} />
+                  </span>
                   <span className="u-trunc">{l.label}</span>
                 </span>
                 <span className="fiscal-line-bar">
@@ -167,13 +177,15 @@ export const EconomyPanel = memo(function EconomyPanel() {
               </div>
             ))}
             <div className="section-label econ-section-mt u-row u-gap-1">
-              <UiIcon name="arrow-down" size={11} tone="neg" />
+              <UiIcon name="arrow-down" size={15} tone="neg" />
               <span>Expenses (−£{fmtMoney(country.weeklyExpense)}/wk)</span>
             </div>
             {expenseLines.map((l) => (
               <div key={l.label} className="fiscal-line">
                 <span className="econ-line-label">
-                  <UiIcon name={l.icon} size={13} tone="muted" />
+                  <span className={`econ-icon-badge-sm ${l.badgeCls}`}>
+                    <UiIcon name={l.icon} size={19} />
+                  </span>
                   <span className="u-trunc">{l.label}</span>
                 </span>
                 <span className="fiscal-line-bar">
@@ -188,7 +200,9 @@ export const EconomyPanel = memo(function EconomyPanel() {
         <div className="card">
           <div className="card-title">
             <span className="econ-card-heading">
-              <UiIcon name="debt" size={14} tone="warn" />
+              <span className="econ-icon-badge econ-badge-warn">
+                <UiIcon name="debt" size={22} />
+              </span>
               <span>Debt &amp; Bankruptcy</span>
             </span>
             <span className="num muted econ-meta-num">
@@ -250,7 +264,7 @@ export const EconomyPanel = memo(function EconomyPanel() {
                   disabled={country.debt <= 0}
                   onClick={() => setConfirmBankrupt(true)}
                 >
-                  <UiIcon name="warn" size={12} />
+                  <UiIcon name="warn" size={16} />
                   <span>Declare Bankruptcy</span>
                 </AtlasButton>
               )}
@@ -263,7 +277,9 @@ export const EconomyPanel = memo(function EconomyPanel() {
           <div className="card">
             <div className="card-title">
               <span className="econ-card-heading">
-                <UiIcon name="gdp" size={14} tone="brass" />
+                <span className="econ-icon-badge econ-badge-brass">
+                  <UiIcon name="gdp" size={22} />
+                </span>
                 <span>Top Tax-Base Provinces</span>
               </span>
               <span className="muted num econ-meta-xs">
@@ -288,7 +304,7 @@ export const EconomyPanel = memo(function EconomyPanel() {
                   >
                     <td>
                       <span className="econ-td-name">
-                        <UiIcon name="locate" size={11} tone="muted" />
+                        <UiIcon name="locate" size={15} tone="muted" />
                         <span>{p.name}</span>
                       </span>
                     </td>

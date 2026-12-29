@@ -82,6 +82,8 @@ export interface LeaderBeliefInfo {
   opposesLaws: string[];
 }
 
+export type PoliticalStance = -1 | 0 | 1;
+
 export interface PartyPoliticsView {
   partyId: number;
   name: string;
@@ -89,7 +91,27 @@ export interface PartyPoliticsView {
   inGov: boolean;
   sizePct: number;
   dominantIgId: number;
+  memberIgMask?: number;
+  stance?: PoliticalStance;
+  weeklyStanceCost?: number;
   leader: LeaderBeliefInfo;
+}
+
+export interface ActivistMovementView {
+  id: number;
+  name: string;
+  leaderName: string;
+  leaderAge: number;
+  personalIdeologyId: number;
+  targetLawCategory: number;
+  targetLawOption: number;
+  support: number;
+  radicalism: number;
+  backingIgMask: number;
+  stance: PoliticalStance;
+  weeklyCost: number;
+  bolsterCostPreview?: number;
+  suppressCostPreview?: number;
 }
 
 export interface RecommendedGovernmentView {
@@ -288,6 +310,10 @@ export interface IgView {
   marginalized: boolean;
   ideologyId: number;
   leaderId: number;
+  stance?: PoliticalStance;
+  weeklyStanceCost?: number;
+  bolsterCostPreview?: number;
+  suppressCostPreview?: number;
   leader?: LeaderBeliefInfo;
 }
 
@@ -314,11 +340,17 @@ export interface LeaderView {
 export interface PoliticsView {
   countryId: number;
   legitimacy: number;
+  allowsParties?: boolean;
   legitimacyBreakdown?: LegitimacyFactor[];
   laws: number[];
   igs: IgView[];
   recommendedGovernments?: RecommendedGovernmentView[];
   parties?: PartyPoliticsView[];
+  activists?: ActivistMovementView[];
+  earlyCouncilCost?: number;
+  sponsorPressCost?: number;
+  enforceDisciplineCost?: number;
+  totalPoliticalStanceCost?: number;
   activeEnactment: {
     category: number;
     targetLaw: number;

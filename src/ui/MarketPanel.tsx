@@ -19,12 +19,12 @@ import { PriceHeatBar } from './primitives/index.ts';
 import { NestedTooltip } from './NestedTooltip.tsx';
 import { Sparkline } from './Sparkline.tsx';
 
-function MiniPartnerFlag({ spec }: { spec: FlagSpec }) {
+function MiniPartnerFlag({ spec, width = 22, height = 14 }: { spec: FlagSpec; width?: number; height?: number }) {
   const [c0, c1, c2] = spec.colors;
   return (
     <svg
-      width={20}
-      height={13}
+      width={width}
+      height={height}
       viewBox="0 0 30 20"
       className="market-mini-flag"
       aria-hidden="true"
@@ -93,32 +93,37 @@ function MiniPartnerFlag({ spec }: { spec: FlagSpec }) {
   );
 }
 
-const TARIFF_STANCES: readonly {
-  id: 'protect' | 'neutral' | 'export';
+interface TariffStanceDef {
+  id: 'sub_high' | 'sub_low' | 'export' | 'neutral' | 'protect';
   lvl: number;
   icon: UiIconName;
   short: string;
   title: string;
   impact: string;
   cls: string;
-}[] = [
+  isSubsidy: boolean;
+}
+
+const TARIFF_STANCES: readonly TariffStanceDef[] = [
   {
-    id: 'protect',
-    lvl: 0.25,
-    icon: 'control',
-    short: 'Tariff 25%',
-    title: 'Protective Tariff (25%)',
-    impact: 'High customs duty · Shields domestic workshops · Raises import prices',
-    cls: 'tariff-protect',
+    id: 'sub_high',
+    lvl: -0.25,
+    icon: 'treasury',
+    short: 'Subsidize -25%',
+    title: 'Heavy Subsidy (-25%)',
+    impact: 'State subsidy · Lowers price, boosts output & draws imports · Costs Treasury',
+    cls: 'tariff-subsidy-high',
+    isSubsidy: true,
   },
   {
-    id: 'neutral',
-    lvl: 0.1,
-    icon: 'legitimacy',
-    short: 'Tariff 10%',
-    title: 'Balanced Tariff (10%)',
-    impact: 'Moderate customs revenue · Steady trade volume',
-    cls: 'tariff-neutral',
+    id: 'sub_low',
+    lvl: -0.1,
+    icon: 'wage',
+    short: 'Subsidize -10%',
+    title: 'Light Subsidy (-10%)',
+    impact: 'State subsidy · Mildly lowers price & eases shortages · Modest Treasury cost',
+    cls: 'tariff-subsidy-low',
+    isSubsidy: true,
   },
   {
     id: 'export',
@@ -128,8 +133,50 @@ const TARIFF_STANCES: readonly {
     title: 'Free Trade (0%)',
     impact: 'Zero border duty · Lowest consumer prices · Max export & import flow',
     cls: 'tariff-free',
+    isSubsidy: false,
+  },
+  {
+    id: 'neutral',
+    lvl: 0.1,
+    icon: 'legitimacy',
+    short: 'Tariff 10%',
+    title: 'Balanced Tariff (10%)',
+    impact: 'Moderate customs revenue · Steady trade volume',
+    cls: 'tariff-neutral',
+    isSubsidy: false,
+  },
+  {
+    id: 'protect',
+    lvl: 0.25,
+    icon: 'control',
+    short: 'Tariff 25%',
+    title: 'Protective Tariff (25%)',
+    impact: 'High customs duty · Shields domestic workshops · Raises import prices',
+    cls: 'tariff-protect',
+    isSubsidy: false,
   },
 ];
+
+const BULK_STANCES: readonly TariffStanceDef[] = [
+  TARIFF_STANCES[0], // Subsidize -25%
+  TARIFF_STANCES[2], // Free 0%
+  TARIFF_STANCES[3], // Tariff 10%
+  TARIFF_STANCES[4], // Tariff 25%
+];
+
+function resolveTariffStance(tariffLvl: number): TariffStanceDef {
+  if (tariffLvl <= -0.18) return TARIFF_STANCES[0];
+  if (tariffLvl < -0.02) return TARIFF_STANCES[1];
+  if (tariffLvl <= 0.02) return TARIFF_STANCES[2];
+  if (tariffLvl < 0.18) return TARIFF_STANCES[3];
+  return TARIFF_STANCES[4];
+}
+
+function estimateSubsidyWeeklyCost(basePrice: number, balance: number, lvl: number): number {
+  if (lvl >= 0) return 0;
+  const estVol = Math.max(18, Math.abs(balance) * 1.4 + 24);
+  return Math.max(1, Math.round(estVol * basePrice * Math.abs(lvl) * 0.028));
+}
 
 const GOOD_CATEGORIES: readonly { id: number; label: string; icon: UiIconName }[] = [
   { id: 255, label: 'All', icon: 'globe' },
@@ -184,7 +231,7 @@ export const TradePanel = memo(function TradePanel() {
   const [routeScope, setRouteScope] = useState<'mine' | 'world'>('mine');
   const [lockedRoutes, setLockedRoutes] = useState<Record<number, boolean>>({});
 
-  // Single Tariff Settings Popover state
+  // Single Tariff & Subsidy Settings Popover state
   const [tariffOpenGoodId, setTariffOpenGoodId] = useState<number | null>(null);
   const tariffPopoverRef = useRef<HTMLDivElement | null>(null);
 
@@ -320,7 +367,7 @@ export const TradePanel = memo(function TradePanel() {
 
   return (
     <div className="folio-grid-2 market-folio-grid">
-      {/* COL 1: Icon-First National Market with Single Clear Tariff Popover Button */}
+      {/* COL 1: Icon-First National Market with 5-Stance Subsidy & Tariff Popover */}
       <div className="folio-col">
         <div className="stat-grid">
           <NestedTooltip
@@ -342,7 +389,9 @@ export const TradePanel = memo(function TradePanel() {
           >
             <div className="stat-box market-kpi-box">
               <div className="row-center market-kpi-row">
-                <UiIcon name="access" size={16} tone="info" />
+                <span className="econ-icon-badge-lg econ-badge-info">
+                  <UiIcon name="access" size={26} />
+                </span>
                 <div>
                   <div className="stat-box-label nt-term">Market Access</div>
                   <div className="stat-box-val">{fmtPct(market.avgMarketAccess)}</div>
@@ -363,7 +412,9 @@ export const TradePanel = memo(function TradePanel() {
           >
             <div className="stat-box market-kpi-box">
               <div className="row-center market-kpi-row">
-                <UiIcon name="trade" size={16} tone="brass" />
+                <span className="econ-icon-badge-lg econ-badge-brass">
+                  <UiIcon name="trade" size={26} />
+                </span>
                 <div>
                   <div className="stat-box-label nt-term">Freight Cost</div>
                   <div className="stat-box-val">£{market.avgShipCost.toFixed(2)}/u</div>
@@ -377,14 +428,16 @@ export const TradePanel = memo(function TradePanel() {
         <div className="card market-card-overflow">
           <div className="card-title market-card-head">
             <span className="econ-card-heading">
-              <UiIcon name="legitimacy" size={15} tone="brass" />
+              <span className="econ-icon-badge econ-badge-brass">
+                <UiIcon name="legitimacy" size={22} />
+              </span>
               <span>National Market</span>
             </span>
             <div className="row-center market-bulk-row">
               <span className="muted market-bulk-label">
                 Bulk ({activeCategory === 255 ? 'All' : GOOD_CATEGORIES.find((c) => c.id === activeCategory)?.label}):
               </span>
-              {TARIFF_STANCES.map((st) => (
+              {BULK_STANCES.map((st) => (
                 <button
                   key={st.id}
                   type="button"
@@ -401,10 +454,10 @@ export const TradePanel = memo(function TradePanel() {
                       activeCategory === 255
                         ? 'all active goods'
                         : (GOOD_CATEGORIES.find((c) => c.id === activeCategory)?.label ?? 'category');
-                    pushToast(`Bulk tariff set: ${st.short} (${catLabel})`);
+                    pushToast(`Bulk policy set: ${st.short} (${catLabel})`);
                   }}
                 >
-                  <UiIcon name={st.icon} size={11} />
+                  <UiIcon name={st.icon} size={16} />
                   <span>{st.short}</span>
                 </button>
               ))}
@@ -419,7 +472,7 @@ export const TradePanel = memo(function TradePanel() {
                 className={`subtab-btn market-cat-btn ${activeCategory === cat.id ? 'active' : ''}`}
                 onClick={() => setActiveCategory(cat.id)}
               >
-                <UiIcon name={cat.icon} size={12} />
+                <UiIcon name={cat.icon} size={18} />
                 <span>{cat.label}</span>
               </button>
             ))}
@@ -432,7 +485,7 @@ export const TradePanel = memo(function TradePanel() {
                 <th className="market-col-bal">Bal</th>
                 <th className="market-col-price">Price</th>
                 <th className="market-col-trend">Trend</th>
-                <th className="market-col-tariff">Tariff Policy</th>
+                <th className="market-col-tariff">Tariff / Subsidy</th>
               </tr>
             </thead>
             <tbody>
@@ -451,13 +504,7 @@ export const TradePanel = memo(function TradePanel() {
                       : delta < -0.15
                         ? 'badge-sage'
                         : 'badge-ochre';
-                  const tariffLvl = row.tariff;
-                  const currentStance =
-                    tariffLvl >= 0.18
-                      ? TARIFF_STANCES[0]
-                      : tariffLvl <= 0.02
-                        ? TARIFF_STANCES[2]
-                        : TARIFF_STANCES[1];
+                  const currentStance = resolveTariffStance(row.tariff);
                   const isPopoverOpen = tariffOpenGoodId === row.goodId;
 
                   return (
@@ -469,7 +516,7 @@ export const TradePanel = memo(function TradePanel() {
                           onClick={() => openGoodDetail(row.goodId)}
                           title={`Inspect ${def?.name ?? 'Good'}`}
                         >
-                          <GoodIcon goodId={row.goodId} size={18} />
+                          <GoodIcon goodId={row.goodId} size={34} />
                           <span className="nt-term market-good-name">
                             {def?.name ?? `G${row.goodId}`}
                           </span>
@@ -487,7 +534,7 @@ export const TradePanel = memo(function TradePanel() {
                             category: 'economy',
                             description:
                               delta > 0.15
-                                ? 'Shortage raises living costs and factory input bills — expand production or import.'
+                                ? 'Shortage raises living costs and factory input bills — expand production, import, or subsidize.'
                                 : delta < -0.15
                                   ? 'Surplus makes inputs cheap and creates profitable export routes.'
                                   : 'Balanced supply and demand near baseline price.',
@@ -498,7 +545,11 @@ export const TradePanel = memo(function TradePanel() {
                                 value: `${row.balance >= 0 ? '+' : ''}${fmtCompact(row.balance)}`,
                                 tone: row.balance >= 0 ? 'pos' : 'neg',
                               },
-                              { label: 'Active Tariff', value: fmtPct(row.tariff), tone: 'neutral' },
+                              {
+                                label: row.tariff < -0.02 ? 'Active Subsidy' : 'Active Tariff',
+                                value: currentStance.short,
+                                tone: row.tariff < -0.02 ? 'pos' : 'neutral',
+                              },
                             ],
                           }}
                         >
@@ -518,7 +569,7 @@ export const TradePanel = memo(function TradePanel() {
                               data={hist}
                               baseline={row.basePrice}
                               width={52}
-                              height={16}
+                              height={18}
                             />
                           ) : (
                             <PriceHeatBar deltaRatio={delta} />
@@ -535,19 +586,19 @@ export const TradePanel = memo(function TradePanel() {
                             }
                             aria-expanded={isPopoverOpen}
                             aria-haspopup="dialog"
-                            title={`Configure ${def?.name ?? 'commodity'} tariff stance`}
+                            title={`Configure ${def?.name ?? 'commodity'} tariff or subsidy policy`}
                           >
-                            <UiIcon name={currentStance.icon} size={12} />
+                            <UiIcon name={currentStance.icon} size={17} />
                             <span>{currentStance.short}</span>
-                            <UiIcon name="chevron-down" size={11} className="tariff-caret" />
+                            <UiIcon name="chevron-down" size={14} className="tariff-caret" />
                           </button>
 
                           {isPopoverOpen && (
-                            <div className="tariff-popover" role="dialog" aria-label={`${def?.name ?? 'Good'} Tariff Settings`}>
+                            <div className="tariff-popover" role="dialog" aria-label={`${def?.name ?? 'Good'} Tariff and Subsidy Policy`}>
                               <div className="tariff-popover-head">
                                 <span className="row-center market-popover-head-title">
-                                  <GoodIcon goodId={row.goodId} size={15} />
-                                  <strong>{def?.name ?? 'Commodity'} Tariffs</strong>
+                                  <GoodIcon goodId={row.goodId} size={28} />
+                                  <strong>{def?.name ?? 'Commodity'} Policy</strong>
                                 </span>
                                 <button
                                   type="button"
@@ -555,12 +606,13 @@ export const TradePanel = memo(function TradePanel() {
                                   onClick={() => setTariffOpenGoodId(null)}
                                   aria-label="Close tariff settings"
                                 >
-                                  <UiIcon name="close" size={11} />
+                                  <UiIcon name="close" size={13} />
                                 </button>
                               </div>
                               <div className="col-gap-sm">
                                 {TARIFF_STANCES.map((st) => {
                                   const active = currentStance.id === st.id;
+                                  const subCost = estimateSubsidyWeeklyCost(row.basePrice, row.balance, st.lvl);
                                   return (
                                     <button
                                       key={st.id}
@@ -578,10 +630,17 @@ export const TradePanel = memo(function TradePanel() {
                                     >
                                       <div className="row-between market-option-head">
                                         <span className="row-center market-option-label">
-                                          <UiIcon name={st.icon} size={12} />
+                                          <UiIcon name={st.icon} size={16} />
                                           <span>{st.title}</span>
                                         </span>
-                                        {active && <span className="badge badge-brass market-badge-xs">Active</span>}
+                                        <span className="row-center u-gap-1">
+                                          {st.isSubsidy && (
+                                            <span className="num warn-txt market-option-cost">
+                                              ~−£{subCost}/w
+                                            </span>
+                                          )}
+                                          {active && <span className="badge badge-brass market-badge-xs">Active</span>}
+                                        </span>
                                       </div>
                                       <div className="tariff-option-impact">{st.impact}</div>
                                     </button>
@@ -613,7 +672,9 @@ export const TradePanel = memo(function TradePanel() {
             <div className="card card-brass">
               <div className="card-title">
                 <span className="econ-card-heading">
-                  <UiIcon name="supply" size={15} tone="brass" />
+                  <span className="econ-icon-badge econ-badge-brass">
+                    <UiIcon name="supply" size={22} />
+                  </span>
                   <span>Trade Routes</span>
                 </span>
                 <div className="row-center u-gap-1">
@@ -688,7 +749,7 @@ export const TradePanel = memo(function TradePanel() {
                     />
                   </label>
                   <button type="button" className="btn btn-primary u-row u-gap-1" onClick={handleOpenRoute}>
-                    <UiIcon name="trade" size={12} />
+                    <UiIcon name="trade" size={16} />
                     <span>Open</span>
                   </button>
                 </div>
@@ -725,27 +786,27 @@ export const TradePanel = memo(function TradePanel() {
                                 onClick={() => openEntityRef({ kind: 'country', countryId: r.fromCountryId })}
                                 title={`Exporter: ${from}`}
                               >
-                                {fromFlag && <MiniPartnerFlag spec={fromFlag} />}
+                                {fromFlag && <MiniPartnerFlag spec={fromFlag} width={28} height={19} />}
                                 <span>{from}</span>
                               </button>
-                              <UiIcon name="chevron-right" size={11} tone="muted" />
+                              <UiIcon name="chevron-right" size={16} tone="muted" />
                               <button
                                 type="button"
                                 className="entity-link market-route-good-link u-row u-gap-1"
                                 onClick={() => openGoodDetail(r.goodId)}
                                 title={`Inspect ${good}`}
                               >
-                                <GoodIcon goodId={r.goodId} size={15} />
+                                <GoodIcon goodId={r.goodId} size={28} />
                                 <span>{good}</span>
                               </button>
-                              <UiIcon name="chevron-right" size={11} tone="muted" />
+                              <UiIcon name="chevron-right" size={16} tone="muted" />
                               <button
                                 type="button"
                                 className="entity-link market-route-nation"
                                 onClick={() => openEntityRef({ kind: 'country', countryId: r.toCountryId })}
                                 title={`Importer: ${to}`}
                               >
-                                {toFlag && <MiniPartnerFlag spec={toFlag} />}
+                                {toFlag && <MiniPartnerFlag spec={toFlag} width={28} height={19} />}
                                 <span>{to}</span>
                               </button>
                             </span>
@@ -767,7 +828,7 @@ export const TradePanel = memo(function TradePanel() {
                                   } as unknown as Parameters<typeof sendCommand>[0]);
                                 }}
                               >
-                                <UiIcon name={lockedRoutes[r.routeId] ? 'lock' : 'unlock'} size={10} />
+                                <UiIcon name={lockedRoutes[r.routeId] ? 'lock' : 'unlock'} size={13} />
                                 <span>{lockedRoutes[r.routeId] ? 'Locked' : 'Lock'}</span>
                               </button>
                               <button
@@ -782,7 +843,7 @@ export const TradePanel = memo(function TradePanel() {
                                   })
                                 }
                               >
-                                <UiIcon name="close" size={10} />
+                                <UiIcon name="close" size={13} />
                               </button>
                             </div>
                           ) : (
@@ -794,7 +855,11 @@ export const TradePanel = memo(function TradePanel() {
                           <span className={r.profit >= 0 ? 'pos' : 'neg'}>
                             Profit {r.profit >= 0 ? '+' : ''}£{fmtMoney(r.profit)}/wk
                           </span>
-                          <span>Duty £{fmtMoney(r.tariffPaid)}</span>
+                          <span>
+                            {r.tariffPaid < -0.05
+                              ? `Subsidy £${fmtMoney(Math.abs(r.tariffPaid))}`
+                              : `Duty £${fmtMoney(r.tariffPaid)}`}
+                          </span>
                           {r.embargoed && <span className="badge badge-terracotta">Embargoed</span>}
                         </div>
                       </div>
@@ -810,7 +875,9 @@ export const TradePanel = memo(function TradePanel() {
         <div className="card">
           <div className="card-title">
             <span className="econ-card-heading">
-              <UiIcon name="decree" size={15} tone="brass" />
+              <span className="econ-icon-badge econ-badge-brass">
+                <UiIcon name="decree" size={22} />
+              </span>
               <span>Commercial Treaties</span>
             </span>
             <button
@@ -835,7 +902,7 @@ export const TradePanel = memo(function TradePanel() {
                   <div key={c.id} className="treaty-active-card">
                     <div className="row-between market-treaty-row">
                       <div className="row-center market-treaty-row u-min-w-0">
-                        <MiniPartnerFlag spec={flagSpec} />
+                        <MiniPartnerFlag spec={flagSpec} width={28} height={19} />
                         <button
                           type="button"
                           className="entity-link market-treaty-name"
@@ -853,9 +920,9 @@ export const TradePanel = memo(function TradePanel() {
                           title="Click to cancel Trade Pact (0% bilateral tariffs)"
                           onClick={() => toggleAgreement(c.id, DiplomaticKind.TradePact)}
                         >
-                          <UiIcon name="trade-pact" size={10} />
+                          <UiIcon name="trade-pact" size={13} />
                           <span>Trade Pact</span>
-                          <UiIcon name="close" size={9} />
+                          <UiIcon name="close" size={11} />
                         </button>
                       )}
                       {hasCU && (
@@ -865,9 +932,9 @@ export const TradePanel = memo(function TradePanel() {
                           title="Click to leave Customs Union (shared market)"
                           onClick={() => toggleAgreement(c.id, DiplomaticKind.CustomsUnion)}
                         >
-                          <UiIcon name="customs-union" size={10} />
+                          <UiIcon name="customs-union" size={13} />
                           <span>Customs Union</span>
-                          <UiIcon name="close" size={9} />
+                          <UiIcon name="close" size={11} />
                         </button>
                       )}
                       {hasEmb && (
@@ -877,9 +944,9 @@ export const TradePanel = memo(function TradePanel() {
                           title="Click to lift Trade Embargo"
                           onClick={() => toggleAgreement(c.id, DiplomaticKind.Embargo)}
                         >
-                          <UiIcon name="embargo" size={10} />
+                          <UiIcon name="embargo" size={13} />
                           <span>Embargo</span>
-                          <UiIcon name="close" size={9} />
+                          <UiIcon name="close" size={11} />
                         </button>
                       )}
                     </div>
@@ -932,7 +999,7 @@ export const TradePanel = memo(function TradePanel() {
                   return (
                     <div key={c.id} className="treaty-partner-tile">
                       <div className="row-center market-treaty-row u-min-w-0">
-                        <MiniPartnerFlag spec={flagSpec} />
+                        <MiniPartnerFlag spec={flagSpec} width={22} height={15} />
                         <span className="market-treaty-name">{c.shortName}</span>
                       </div>
                       <div className="row-center market-treaty-actions">

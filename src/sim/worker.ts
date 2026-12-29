@@ -155,6 +155,24 @@ self.onmessage = async (ev: MessageEvent<WorkerInboundMessage>) => {
         pushTick(true);
         break;
       }
+      case 'set_ig_stance': {
+        if (!bridge) return;
+        bridge.setIgStance(msg.countryId, msg.igId, msg.stance);
+        pushTick(true);
+        break;
+      }
+      case 'set_party_stance': {
+        if (!bridge) return;
+        bridge.setPartyStance(msg.countryId, msg.partyId, msg.stance);
+        pushTick(true);
+        break;
+      }
+      case 'set_activist_stance': {
+        if (!bridge) return;
+        bridge.setActivistStance(msg.countryId, msg.movementId, msg.stance);
+        pushTick(true);
+        break;
+      }
       case 'set_map_mode': {
         currentMode = msg.mode;
         if (!bridge) return;

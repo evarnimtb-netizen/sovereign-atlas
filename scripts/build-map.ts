@@ -441,37 +441,53 @@ const ALPINE_VALLEYS: Array<Array<[number, number]>> = [
   [[12.77, 46.83], [13.85, 46.61], [14.31, 46.62], [15.65, 46.56]],
 ];
 
-// Explicit Historic Mountain Pass Corridors carved directly into ETM1 (2–3 texels wide,
-// lowering pass floor to valley saddle height ~0.24..0.34 above sea level while peaks stay impassable!)
+// 16 Explicit Historic European Mountain Pass Valleys carved directly into ETM1 with
+// wide flat-bottomed U-valley floors (unmistakable green/highland clickable corridors
+// between towering flanking impassable granite peaks — never flattening the peaks themselves!).
 interface HistoricPassDef {
   id: string;
-  widthDeg: number;
-  floorElev: number; // raw elev above seaLevel (48..62 -> byte ~112..126 -> norm ~0.25..0.32)
+  /** Flat valley floor half-width in degrees (t = 1.0 across entire floor -> 3–4 clickable ETM1 texels!). */
+  flatHalfDeg: number;
+  /** Smooth valley-wall rise half-width outside the flat floor. */
+  slopeWidthDeg: number;
+  /** Target raw valley floor elevation above seaLevel (~22..36 -> byte ~92..108 -> norm ~0.15..0.23). */
+  floorElev: number;
   coords: Array<[number, number]>;
 }
 
 const HISTORIC_PASSES: HistoricPassDef[] = [
-  // 1. Brenner Pass (Innsbruck <-> Bolzano / Verona)
-  { id: 'Brenner', widthDeg: 0.16, floorElev: 50, coords: [[11.40, 47.26], [11.50, 47.00], [11.52, 46.76], [11.35, 46.50]] },
-  // 2. Gotthard Pass (Lucerne / Altdorf <-> Bellinzona / Milan)
-  { id: 'Gotthard', widthDeg: 0.15, floorElev: 54, coords: [[8.64, 46.88], [8.58, 46.65], [8.56, 46.55], [8.80, 46.36], [9.02, 46.19]] },
-  // 3. Simplon Pass (Brig / Valais <-> Domodossola / Milan)
-  { id: 'Simplon', widthDeg: 0.15, floorElev: 54, coords: [[7.98, 46.32], [8.03, 46.25], [8.29, 46.11], [8.55, 45.92]] },
-  // 4. Mont Cenis Pass (Chambéry / Maurienne <-> Susa / Turin)
-  { id: 'MontCenis', widthDeg: 0.16, floorElev: 52, coords: [[6.45, 45.27], [6.75, 45.25], [6.90, 45.25], [7.05, 45.14], [7.45, 45.08]] },
-  // 5. Semmering Pass (Vienna / Wiener Neustadt <-> Graz / Venice)
-  { id: 'Semmering', widthDeg: 0.17, floorElev: 46, coords: [[16.10, 47.72], [15.83, 47.64], [15.65, 47.55], [15.35, 47.38]] },
-  // 6. Roncesvalles & Somport Passes (Bayonne / Pau <-> Pamplona / Zaragoza)
-  { id: 'Roncesvalles', widthDeg: 0.16, floorElev: 48, coords: [[-1.25, 43.16], [-1.32, 43.01], [-1.48, 42.88], [-1.65, 42.82]] },
-  { id: 'Somport', widthDeg: 0.14, floorElev: 52, coords: [[-0.55, 42.96], [-0.53, 42.80], [-0.55, 42.57]] },
-  // 7. Le Perthus Pass (Perpignan <-> Girona / Barcelona)
-  { id: 'LePerthus', widthDeg: 0.16, floorElev: 44, coords: [[2.89, 42.70], [2.86, 42.46], [2.95, 42.26], [2.82, 41.98]] },
-  // 8. Iron Gates (Danube Gorge: Banat <-> Wallachia / Serbia)
-  { id: 'IronGates', widthDeg: 0.18, floorElev: 38, coords: [[21.65, 44.68], [22.15, 44.60], [22.52, 44.67], [22.66, 44.63]] },
-  // 9. Dukla Pass (Galicia <-> Upper Hungary / Košice)
-  { id: 'Dukla', widthDeg: 0.16, floorElev: 46, coords: [[21.68, 49.55], [21.70, 49.42], [21.56, 49.30], [21.24, 49.00]] },
-  // 10. Shipka Pass (Northern Bulgaria <-> Plovdiv / Rumelia)
-  { id: 'Shipka', widthDeg: 0.15, floorElev: 48, coords: [[25.32, 42.87], [25.32, 42.74], [25.39, 42.62], [25.40, 42.45]] },
+  // 1. Brenner Pass (Innsbruck <-> Sterzing <-> Bolzano <-> Trento)
+  { id: 'Brenner', flatHalfDeg: 0.12, slopeWidthDeg: 0.17, floorElev: 28, coords: [[11.40, 47.34], [11.46, 47.12], [11.50, 47.00], [11.50, 46.78], [11.35, 46.50], [11.12, 46.07]] },
+  // 2. Reschen Pass / Via Claudia Augusta (Upper Inn / Landeck <-> Reschensee <-> Vinschgau <-> Bolzano)
+  { id: 'Reschen', flatHalfDeg: 0.11, slopeWidthDeg: 0.16, floorElev: 32, coords: [[10.56, 47.14], [10.52, 46.96], [10.51, 46.83], [10.56, 46.63], [10.88, 46.63], [11.16, 46.67], [11.35, 46.50]] },
+  // 3. Gotthard Pass (Lucerne / Altdorf <-> Andermatt <-> Airolo <-> Bellinzona <-> Como)
+  { id: 'Gotthard', flatHalfDeg: 0.11, slopeWidthDeg: 0.16, floorElev: 32, coords: [[8.62, 46.98], [8.64, 46.85], [8.58, 46.65], [8.56, 46.55], [8.76, 46.40], [9.02, 46.19], [9.04, 45.88]] },
+  // 4. Simplon Pass (Brig / Valais <-> Simplon <-> Domodossola <-> Maggiore)
+  { id: 'Simplon', flatHalfDeg: 0.10, slopeWidthDeg: 0.15, floorElev: 33, coords: [[7.86, 46.31], [8.00, 46.32], [8.03, 46.25], [8.29, 46.11], [8.48, 45.92], [8.62, 45.65]] },
+  // 5. Great St. Bernard Pass (Martigny / Lake Geneva <-> Great St. Bernard <-> Aosta <-> Ivrea)
+  { id: 'GreatStBernard', flatHalfDeg: 0.10, slopeWidthDeg: 0.15, floorElev: 34, coords: [[7.07, 46.18], [7.09, 46.08], [7.17, 45.87], [7.26, 45.78], [7.32, 45.74], [7.70, 45.66], [7.88, 45.47]] },
+  // 6. Mont Cenis Pass (Chambéry / Maurienne <-> Modane <-> Susa <-> Turin)
+  { id: 'MontCenis', flatHalfDeg: 0.12, slopeWidthDeg: 0.17, floorElev: 30, coords: [[5.95, 45.54], [6.45, 45.27], [6.75, 45.22], [6.90, 45.25], [7.05, 45.14], [7.45, 45.08], [7.68, 45.07]] },
+  // 7. Semmering Pass (Vienna / Wiener Neustadt <-> Semmering <-> Bruck <-> Graz)
+  { id: 'Semmering', flatHalfDeg: 0.12, slopeWidthDeg: 0.18, floorElev: 26, coords: [[16.24, 47.82], [16.02, 47.70], [15.83, 47.64], [15.65, 47.54], [15.27, 47.41], [15.44, 47.07]] },
+  // 8. Roncesvalles Pass (Bayonne <-> Saint-Jean-Pied-de-Port <-> Roncesvalles <-> Pamplona)
+  { id: 'Roncesvalles', flatHalfDeg: 0.11, slopeWidthDeg: 0.16, floorElev: 28, coords: [[-1.36, 43.36], [-1.24, 43.16], [-1.32, 43.01], [-1.48, 42.88], [-1.65, 42.82]] },
+  // 9. Somport Pass (Pau / Oloron <-> Somport <-> Jaca <-> Huesca)
+  { id: 'Somport', flatHalfDeg: 0.10, slopeWidthDeg: 0.15, floorElev: 32, coords: [[-0.55, 43.18], [-0.55, 42.96], [-0.53, 42.80], [-0.55, 42.57], [-0.45, 42.26]] },
+  // 10. Le Perthus Pass (Perpignan <-> Le Perthus <-> Figueres <-> Girona)
+  { id: 'LePerthus', flatHalfDeg: 0.12, slopeWidthDeg: 0.17, floorElev: 24, coords: [[2.92, 42.85], [2.89, 42.70], [2.86, 42.46], [2.95, 42.26], [2.82, 41.98]] },
+  // 11. Iron Gates (Danube Gorge: Banat <-> Orșova <-> Turnu Severin <-> Wallachia/Serbia)
+  { id: 'IronGates', flatHalfDeg: 0.13, slopeWidthDeg: 0.18, floorElev: 20, coords: [[21.45, 44.72], [21.95, 44.62], [22.38, 44.70], [22.66, 44.63], [22.92, 44.48]] },
+  // 12. Predeal Pass (Brașov / Southern Transylvania <-> Prahova Valley <-> Ploiești / Bucharest)
+  { id: 'Predeal', flatHalfDeg: 0.12, slopeWidthDeg: 0.17, floorElev: 28, coords: [[25.60, 45.66], [25.58, 45.50], [25.55, 45.35], [25.72, 45.16], [26.02, 44.94]] },
+  // 13. Dukla Pass (Rzeszów / Krosno <-> Dukla <-> Prešov <-> Košice)
+  { id: 'Dukla', flatHalfDeg: 0.12, slopeWidthDeg: 0.17, floorElev: 28, coords: [[21.75, 49.70], [21.68, 49.55], [21.70, 49.42], [21.56, 49.30], [21.24, 49.00], [21.26, 48.72]] },
+  // 14. Shipka Pass (Tarnovo / Gabrovo <-> Shipka <-> Kazanlak <-> Plovdiv)
+  { id: 'Shipka', flatHalfDeg: 0.11, slopeWidthDeg: 0.16, floorElev: 28, coords: [[25.45, 43.02], [25.32, 42.87], [25.32, 42.74], [25.39, 42.62], [25.40, 42.42], [25.10, 42.24]] },
+  // 15. Dovrefjell / Gudbrandsdalen Corridor (Oslo / Lillehammer <-> Dombås <-> Oppdal <-> Trondheim)
+  { id: 'Dovrefjell', flatHalfDeg: 0.15, slopeWidthDeg: 0.22, floorElev: 28, coords: [[10.75, 60.20], [10.47, 61.12], [9.85, 61.60], [9.13, 62.08], [9.68, 62.59], [10.12, 63.02], [10.39, 63.43]] },
+  // 16. Darial / Caucasus Pass (Vladikavkaz <-> Darial Gorge <-> Tbilisi corridor)
+  { id: 'Darial', flatHalfDeg: 0.13, slopeWidthDeg: 0.19, floorElev: 30, coords: [[44.68, 43.10], [44.63, 42.74], [44.48, 42.50], [44.72, 42.10]] },
 ];
 
 type MountainStyle = 'alpine' | 'wooded' | 'cordillera' | 'fjord_plateau' | 'basalt';
@@ -1449,7 +1465,7 @@ function buildEuropeTerrainPack(landMp: MultiPolygon): {
       if (lon < minLon) minLon = lon; if (lon > maxLon) maxLon = lon;
       if (lat < minLat) minLat = lat; if (lat > maxLat) maxLat = lat;
     }
-    const pad = p.widthDeg * 3.0;
+    const pad = p.flatHalfDeg + p.slopeWidthDeg * 2.8;
     return {
       ...p,
       minLon: minLon - pad, maxLon: maxLon + pad,
@@ -1644,18 +1660,20 @@ function buildEuropeTerrainPack(landMp: MultiPolygon): {
       }
       elev *= carve;
 
-      // Carve explicit Historic Mountain Pass Valleys directly into ETM1 (2–3 texels wide!)
-      // Lowers saddle floor cleanly to pass height ~44..54 above seaLevel (~0.24..0.32 norm)
-      // while leaving flanking peaks high & impassable for authentic roads & future railroads!
+      // Carve 16 Explicit Wide U-Shaped Historic Mountain Pass Valleys directly into ETM1!
+      // Flat valley floor (t = 1.0 across flatHalfDeg -> 3–4 clickable green/highland texels)
+      // transitioning smoothly up steep valley walls into untouched flanking impassable peaks!
       for (const pass of passMeta) {
         if (lon < pass.minLon || lon > pass.maxLon || lat < pass.minLat || lat > pass.maxLat) continue;
         const d = pointToPolylineDist(lon, lat, pass.coords, pass.cosMid);
-        const w = pass.widthDeg;
-        if (d < w * 2.4) {
-          const t = Math.exp(-(d * d) / (w * w));
-          const passTarget = Math.min(elev, pass.floorElev + (r2 - 0.5) * 6.0);
-          elev = elev * (1.0 - t * 0.92) + passTarget * (t * 0.92);
-          valleyLush = Math.max(valleyLush, t * 0.65);
+        const maxReach = pass.flatHalfDeg + pass.slopeWidthDeg * 2.5;
+        if (d < maxReach) {
+          const u = Math.max(0.0, (d - pass.flatHalfDeg) / pass.slopeWidthDeg);
+          const t = Math.exp(-(u * u));
+          const valleyRipple = (r2 - 0.5) * 4.5 + (u > 0 ? Math.min(1.0, u) * 5.0 : 0.0);
+          const passTarget = Math.min(elev, pass.floorElev + valleyRipple);
+          elev = elev * (1.0 - t * 0.96) + passTarget * (t * 0.96);
+          valleyLush = Math.max(valleyLush, t * 0.92);
         }
       }
 
@@ -1987,7 +2005,22 @@ function buildWorldTerrainPack(cleanWorldMp: MultiPolygon): { size: number; anat
       }
 
       elev += ridgeGlobal * (5.5 + mWeight * 34.0) * coastFade;
-      const finalElev = Math.max(RELIEF_SEA_LEVEL, Math.min(255.0, RELIEF_SEA_LEVEL + elev));
+      // Carve Darial / Caucasus Pass cleanly through the Caucasus spine in WTM1 as well!
+      if (lon >= 43.2 && lon <= 46.0 && lat >= 41.2 && lat <= 44.0) {
+        const dDarial = pointToPolylineDist(
+          lon,
+          lat,
+          [[44.68, 43.10], [44.63, 42.74], [44.48, 42.50], [44.72, 42.10]],
+          Math.cos(42.6 * DEG2RAD),
+        );
+        if (dDarial < 0.72) {
+          const u = Math.max(0.0, (dDarial - 0.16) / 0.24);
+          const t = Math.exp(-(u * u));
+          elev = elev * (1.0 - t * 0.92) + Math.min(elev, 32.0) * (t * 0.92);
+        }
+      }
+      const compressedGlobalElev = 188.0 * Math.tanh(Math.max(0.0, elev) / 160.0);
+      const finalElev = Math.max(RELIEF_SEA_LEVEL, Math.min(252.0, RELIEF_SEA_LEVEL + compressedGlobalElev));
       elevF64[idx] = finalElev;
 
       // Global biome / forest vs arid deserts (A channel: 0..255)

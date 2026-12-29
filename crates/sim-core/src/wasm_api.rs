@@ -13,7 +13,7 @@ use crate::catalog::{
 use crate::engine;
 use crate::leaders;
 use crate::politics;
-use crate::state::{AgreementKind, SimState, MAX_CABINET_ROLES, MAX_ENVOYS};
+use crate::state::{AgreementKind, SimState, ACTIVIST_COUNT, MAX_CABINET_ROLES, MAX_ENVOYS};
 use crate::trade;
 use crate::warfare;
 
@@ -213,30 +213,6 @@ fn write_construction_queue_json(out: &mut String, s: &SimState, c: usize) {
     }
     out.push(']');
 }
-/// and Personal Ideology (`0..11`) so every Party always displays a real ideological leader.
-fn infer_party_ig_and_pidg(prog: &[f32; crate::varn::K], fallback_idx: usize) -> (usize, u8) {
-    let mut best_ax = 0usize;
-    let mut best_val = 0.0f32;
-    for ax in 0..crate::varn::K {
-        if prog[ax].abs() > best_val.abs() {
-            best_val = prog[ax];
-            best_ax = ax;
-        }
-    }
-    let pos = best_val >= 0.0;
-    match best_ax {
-        0 | 10 => if pos { (5, 11) } else { (0, 6) }, // Land/Serfdom -> Rural Agrarian Populist vs Landowner Traditionalist
-        1 | 13 => if pos { (4, 9) } else { (1, 4) },  // Labor/Relief -> Trade Unions Socialist vs Industrialist Market Liberal
-        2 => if pos { (7, 10) } else { (3, 0) },      // Church -> Devout Theocrat vs Intelligentsia Technocrat
-        3 | 12 => if pos { (6, 7) } else { (3, 8) },  // Army/Overseas -> Armed Forces Jingoist vs Pacifist
-        4 | 7 => if pos { (3, 3) } else { (0, 2) },   // Voting/Press -> Radical vs Absolutist
-        5 => if pos { (1, 5) } else { (2, 4) },       // Tariffs -> Protectionist vs Market Liberal
-        6 | 11 => if pos { (3, 0) } else { (7, 6) },  // Bureaucracy/Schools -> Technocrat vs Traditionalist
-        8 | 9 | 15 => if pos { (2, 4) } else { (1, 5) }, // Economy/Credit -> Merchant Market Liberal vs Protectionist
-        14 => if pos { (0, 2) } else { (3, 1) },      // Crown & Charter -> Absolutist vs Reformer
-        _ => (fallback_idx % IG_COUNT, (fallback_idx % PERSONAL_IDEOLOGY_COUNT) as u8),
-    }
-}
 
 fn write_event_json(out: &mut String, e: &crate::state::PendingEvent) {
     let (title, c0_l, c0_h, c1_l, c1_h) = match e.kind {
@@ -385,6 +361,54 @@ pub extern "C" fn sim_set_government_coalition(country_id: u32, coalition_mask: 
     let mut guard = SIM.lock().unwrap();
     if let Some(state) = guard.as_mut() {
         if politics::set_government_coalition(state, country_id as usize, (coalition_mask & 0xFF) as u8) {
+            state.export_version = state.export_version.wrapping_add(1);
+            1
+        } else {
+            0
+        }
+    } else {
+        0
+    }
+}
+
+/// Sets Bolster (`+1`), Neutral (`0`), or Suppress (`-1`) on an Interest Group (`0..7`).
+#[no_mangle]
+pub extern "C" fn sim_set_ig_stance(country_id: u32, ig_id: u32, stance: i32) -> i32 {
+    let mut guard = SIM.lock().unwrap();
+    if let Some(state) = guard.as_mut() {
+        if politics::set_ig_stance(state, country_id as usize, ig_id as usize, stance.clamp(-1, 1) as i8) {
+            state.export_version = state.export_version.wrapping_add(1);
+            1
+        } else {
+            0
+        }
+    } else {
+        0
+    }
+}
+
+/// Sets Bolster (`+1`), Neutral (`0`), or Suppress (`-1`) on all member IGs of a Party.
+#[no_mangle]
+pub extern "C" fn sim_set_party_stance(country_id: u32, party_id: u32, stance: i32) -> i32 {
+    let mut guard = SIM.lock().unwrap();
+    if let Some(state) = guard.as_mut() {
+        if politics::set_party_stance(state, country_id as usize, party_id as usize, stance.clamp(-1, 1) as i8) {
+            state.export_version = state.export_version.wrapping_add(1);
+            1
+        } else {
+            0
+        }
+    } else {
+        0
+    }
+}
+
+/// Sets Bolster (`+1`), Neutral (`0`), or Suppress (`-1`) on a Political Activist movement (`0..5`).
+#[no_mangle]
+pub extern "C" fn sim_set_activist_stance(country_id: u32, movement_id: u32, stance: i32) -> i32 {
+    let mut guard = SIM.lock().unwrap();
+    if let Some(state) = guard.as_mut() {
+        if politics::set_activist_stance(state, country_id as usize, movement_id as usize, stance.clamp(-1, 1) as i8) {
             state.export_version = state.export_version.wrapping_add(1);
             1
         } else {
@@ -877,11 +901,15 @@ pub extern "C" fn sim_get_politics_json(country_id: u32) -> u32 {
         return 0;
     };
     let c = (country_id as usize).min(s.n_countries.saturating_sub(1));
+    let voting_law = s.country_laws[SimState::law_idx(c, 1)];
+    let allows_p = politics::allows_parties(voting_law);
     let mut out = String::with_capacity(4096);
     let _ = write!(
         out,
-        "{{\"countryId\":{},\"legitimacy\":{:.4},",
-        c, f(s.country_legitimacy[c])
+        "{{\"countryId\":{},\"legitimacy\":{:.4},\"allowsParties\":{},",
+        c,
+        f(s.country_legitimacy[c]),
+        if allows_p { "true" } else { "false" }
     );
     write_legitimacy_breakdown_json(&mut out, s, c);
     out.push_str(",\"laws\":[");
@@ -894,16 +922,24 @@ pub extern "C" fn sim_get_politics_json(country_id: u32) -> u32 {
         if ig > 0 { out.push(','); }
         let idx = SimState::ig_idx(c, ig);
         let lid = s.ig_leader_id[idx];
+        let stance = if idx < s.ig_stance.len() { s.ig_stance[idx] } else { 0 };
+        let stance_cost = politics::ig_stance_unit_cost(s, c, stance);
+        let bolster_preview = politics::ig_stance_unit_cost(s, c, 1);
+        let suppress_preview = politics::ig_stance_unit_cost(s, c, -1);
         let _ = write!(
             out,
-            "{{\"igId\":{},\"clout\":{:.4},\"approval\":{:.4},\"inGovernment\":{},\"marginalized\":{},\"ideologyId\":{},\"leaderId\":{},\"leader\":",
+            "{{\"igId\":{},\"clout\":{:.4},\"approval\":{:.4},\"inGovernment\":{},\"marginalized\":{},\"ideologyId\":{},\"leaderId\":{},\"stance\":{},\"weeklyStanceCost\":{:.2},\"bolsterCostPreview\":{:.2},\"suppressCostPreview\":{:.2},\"leader\":",
             ig,
             f(s.ig_clout[idx]),
             f(s.ig_approval[idx]),
             if s.ig_in_gov[idx] != 0 { "true" } else { "false" },
             if s.ig_marginalized[idx] != 0 { "true" } else { "false" },
             s.ig_ideology[idx],
-            lid
+            lid,
+            stance,
+            f(stance_cost),
+            f(bolster_preview),
+            f(suppress_preview)
         );
         if let Some(l) = s.leaders.iter().find(|x| x.id as i32 == lid && x.alive) {
             let name = leaders::leader_name_from_seed(l.name_seed);
@@ -937,88 +973,171 @@ pub extern "C" fn sim_get_politics_json(country_id: u32) -> u32 {
         push_json_str(&mut out, r.summary);
         let _ = write!(out, ",\"isCurrent\":{}}}", if r.is_current { "true" } else { "false" });
     }
-    // Active Parties with named Party Leaders & Personal Ideologies
+    // Active Parties with memberIgMask, Bolster/Suppress stance, & named Party Leaders
+    let memberships = politics::compute_party_ig_memberships(s, c);
+    let party_stance_info = |mask: u8| -> (i8, f32) {
+        let mut total_cnt = 0u32;
+        let mut pos_cnt = 0u32;
+        let mut neg_cnt = 0u32;
+        let mut cost = 0.0f32;
+        for ig in 0..IG_COUNT {
+            if (mask & (1u8 << ig)) != 0 {
+                total_cnt += 1;
+                let idx = SimState::ig_idx(c, ig);
+                let st = if idx < s.ig_stance.len() { s.ig_stance[idx] } else { 0 };
+                if st > 0 { pos_cnt += 1; } else if st < 0 { neg_cnt += 1; }
+                cost += politics::ig_stance_unit_cost(s, c, st);
+            }
+        }
+        let consensus = if total_cnt > 0 && pos_cnt > neg_cnt && pos_cnt * 2 >= total_cnt {
+            1
+        } else if total_cnt > 0 && neg_cnt > pos_cnt && neg_cnt * 2 >= total_cnt {
+            -1
+        } else {
+            0
+        };
+        (consensus, cost)
+    };
     out.push_str("],\"parties\":[");
     let mut p_count = 0usize;
-    if let Some(vc) = s.varn.countries.get(c) {
-        let ws = vc.ws();
-        let total_size: f32 = vc.parties.iter().filter(|p| p.alive).map(|p| p.size).sum::<f32>().max(1.0);
-        for (pi, pa) in vc.parties.iter().enumerate() {
-            if !pa.alive {
-                continue;
+    if allows_p {
+        if let Some(vc) = s.varn.countries.get(c) {
+            let ws = vc.ws();
+            let total_size: f32 = vc.parties.iter().filter(|p| p.alive).map(|p| p.size).sum::<f32>().max(1.0);
+            for (pi, pa) in vc.parties.iter().enumerate() {
+                if !pa.alive {
+                    continue;
+                }
+                if p_count > 0 { out.push(','); }
+                let (_, dom_ig, member_mask) = memberships
+                    .get(p_count)
+                    .copied()
+                    .unwrap_or_else(|| {
+                        let (d, _) = politics::infer_party_ig_and_pidg(&pa.prog, pi);
+                        (pi, d, 1u8 << d)
+                    });
+                let (_, inferred_pidg) = politics::infer_party_ig_and_pidg(&pa.prog, pi);
+                let (p_stance, p_cost) = party_stance_info(member_mask);
+                p_count += 1;
+                let pname = pa.name.render(crate::varn::Register::SelfName, ws);
+                let _ = write!(out, "{{\"partyId\":{},\"name\":", pi);
+                push_json_str(&mut out, &pname);
+                let _ = write!(
+                    out,
+                    ",\"seats\":{},\"inGov\":{},\"sizePct\":{:.1},\"dominantIgId\":{},\"memberIgMask\":{},\"stance\":{},\"weeklyStanceCost\":{:.2},\"leader\":",
+                    pa.seats,
+                    if pa.in_gov { "true" } else { "false" },
+                    f((pa.size / total_size) * 100.0),
+                    dom_ig,
+                    member_mask,
+                    p_stance,
+                    f(p_cost)
+                );
+                let ig_lid = s.ig_leader_id[SimState::ig_idx(c, dom_ig)];
+                if let Some(l) = s.leaders.iter().find(|x| x.id as i32 == ig_lid && x.alive) {
+                    let lname = leaders::leader_name_from_seed(l.name_seed);
+                    write_leader_belief_json(&mut out, l.id, &lname, l.age, l.trait_flags, l.personal_ideology);
+                } else {
+                    let pseed = ((c as u32 + 1) * 977 + (pi as u32 + 1) * 53 + (pa.leader.unsigned_abs())) ^ 0x7C21;
+                    let lname = leaders::leader_name_from_seed(pseed);
+                    write_leader_belief_json(&mut out, 10_000 + pi as u32, &lname, 38 + ((pseed % 24) as u8), 1u32 << (pi % 6), inferred_pidg);
+                }
+                out.push('}');
             }
-            if p_count > 0 { out.push(','); }
-            p_count += 1;
-            let pname = pa.name.render(crate::varn::Register::SelfName, ws);
-            let (dom_ig, inferred_pidg) = infer_party_ig_and_pidg(&pa.prog, pi);
-            let _ = write!(out, "{{\"partyId\":{},\"name\":", pi);
-            push_json_str(&mut out, &pname);
-            let _ = write!(
-                out,
-                ",\"seats\":{},\"inGov\":{},\"sizePct\":{:.1},\"dominantIgId\":{},\"leader\":",
-                pa.seats,
-                if pa.in_gov { "true" } else { "false" },
-                f((pa.size / total_size) * 100.0),
-                dom_ig
-            );
-            // Attach matching live IG leader for first party of that IG, or deterministic party chair
-            let ig_lid = s.ig_leader_id[SimState::ig_idx(c, dom_ig)];
-            if let Some(l) = s.leaders.iter().find(|x| x.id as i32 == ig_lid && x.alive) {
-                let lname = leaders::leader_name_from_seed(l.name_seed);
-                write_leader_belief_json(&mut out, l.id, &lname, l.age, l.trait_flags, l.personal_ideology);
-            } else {
-                let pseed = ((c as u32 + 1) * 977 + (pi as u32 + 1) * 53 + (pa.leader.unsigned_abs())) ^ 0x7C21;
-                let lname = leaders::leader_name_from_seed(pseed);
-                write_leader_belief_json(&mut out, 10_000 + pi as u32, &lname, 38 + ((pseed % 24) as u8), 1u32 << (pi % 6), inferred_pidg);
+        }
+        if p_count == 0 {
+            let bloc_names = [
+                "Estate Aristocracy",
+                "Industrial Syndicate",
+                "Mercantile Guilds",
+                "Civic Reformers",
+                "Workers' Federation",
+                "Agrarian League",
+                "Officer Corps",
+                "Clerical Assembly",
+            ];
+            for (pi, &(_, ig, member_mask)) in memberships.iter().enumerate() {
+                if pi > 0 { out.push(','); }
+                let idx = SimState::ig_idx(c, ig);
+                let mut cl_sum = 0.0f32;
+                let mut in_gov = false;
+                for bit_ig in 0..IG_COUNT {
+                    if (member_mask & (1u8 << bit_ig)) != 0 {
+                        let bi = SimState::ig_idx(c, bit_ig);
+                        cl_sum += s.ig_clout[bi];
+                        if s.ig_in_gov[bi] != 0 { in_gov = true; }
+                    }
+                }
+                let seats = (cl_sum * 120.0).round() as u32;
+                let (p_stance, p_cost) = party_stance_info(member_mask);
+                let _ = write!(out, "{{\"partyId\":{},\"name\":", pi);
+                push_json_str(&mut out, bloc_names[ig % IG_COUNT]);
+                let _ = write!(
+                    out,
+                    ",\"seats\":{},\"inGov\":{},\"sizePct\":{:.1},\"dominantIgId\":{},\"memberIgMask\":{},\"stance\":{},\"weeklyStanceCost\":{:.2},\"leader\":",
+                    seats,
+                    if in_gov { "true" } else { "false" },
+                    f(cl_sum * 100.0),
+                    ig,
+                    member_mask,
+                    p_stance,
+                    f(p_cost)
+                );
+                let ig_lid = s.ig_leader_id[idx];
+                if let Some(l) = s.leaders.iter().find(|x| x.id as i32 == ig_lid && x.alive) {
+                    let lname = leaders::leader_name_from_seed(l.name_seed);
+                    write_leader_belief_json(&mut out, l.id, &lname, l.age, l.trait_flags, l.personal_ideology);
+                } else {
+                    let pseed = ((c as u32 + 1) * 613 + (ig as u32 + 1) * 29) ^ 0x3E15;
+                    let lname = leaders::leader_name_from_seed(pseed);
+                    let pidg = leaders::roll_personal_ideology_for_ig(ig as u8, pseed);
+                    write_leader_belief_json(&mut out, 0, &lname, 44, 1u32 << (ig % 6), pidg);
+                }
+                out.push('}');
             }
-            out.push('}');
         }
     }
-    if p_count == 0 {
-        // Fallback for non-hydrated nations: expose top 3 non-marginalized IG blocs as named factions with live IG leaders
-        let mut ig_order: [(usize, f32); IG_COUNT] = [(0, 0.0); IG_COUNT];
-        for ig in 0..IG_COUNT {
-            ig_order[ig] = (ig, s.ig_clout[SimState::ig_idx(c, ig)]);
-        }
-        ig_order.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-        let bloc_names = [
-            "Estate Aristocracy",
-            "Industrial Syndicate",
-            "Mercantile Guilds",
-            "Civic Reformers",
-            "Workers' Federation",
-            "Agrarian League",
-            "Officer Corps",
-            "Clerical Assembly",
-        ];
-        for (pi, &(ig, cl)) in ig_order.iter().take(3).enumerate() {
-            if pi > 0 { out.push(','); }
-            let idx = SimState::ig_idx(c, ig);
-            let seats = (cl * 120.0).round() as u32;
-            let _ = write!(out, "{{\"partyId\":{},\"name\":", pi);
-            push_json_str(&mut out, bloc_names[ig]);
-            let _ = write!(
-                out,
-                ",\"seats\":{},\"inGov\":{},\"sizePct\":{:.1},\"dominantIgId\":{},\"leader\":",
-                seats,
-                if s.ig_in_gov[idx] != 0 { "true" } else { "false" },
-                f(cl * 100.0),
-                ig
-            );
-            let ig_lid = s.ig_leader_id[idx];
-            if let Some(l) = s.leaders.iter().find(|x| x.id as i32 == ig_lid && x.alive) {
-                let lname = leaders::leader_name_from_seed(l.name_seed);
-                write_leader_belief_json(&mut out, l.id, &lname, l.age, l.trait_flags, l.personal_ideology);
-            } else {
-                let pseed = ((c as u32 + 1) * 613 + (ig as u32 + 1) * 29) ^ 0x3E15;
-                let lname = leaders::leader_name_from_seed(pseed);
-                let pidg = leaders::roll_personal_ideology_for_ig(ig as u8, pseed);
-                write_leader_belief_json(&mut out, 0, &lname, 44, 1u32 << (ig % 6), pidg);
-            }
-            out.push('}');
-        }
+    // 6 organic Political Activist movements with Bolster/Suppress stances & costs
+    out.push_str("],\"activists\":[");
+    for m in 0..ACTIVIST_COUNT {
+        if m > 0 { out.push(','); }
+        let tpl = &politics::ACTIVIST_TEMPLATES[m];
+        let aidx = SimState::activist_idx(c, m);
+        let sup = if aidx < s.activist_support.len() { f(s.activist_support[aidx]) } else { 0.14 };
+        let rad = if aidx < s.activist_radicalism.len() { f(s.activist_radicalism[aidx]) } else { 0.08 };
+        let stance = if aidx < s.activist_stance.len() { s.activist_stance[aidx] } else { 0 };
+        let wcost = politics::activist_stance_unit_cost(s, c, stance);
+        let b_prev = politics::activist_stance_unit_cost(s, c, 1);
+        let s_prev = politics::activist_stance_unit_cost(s, c, -1);
+        let tgt_opt = politics::activist_target_option(s, c, m);
+        let (lseed, lage) = politics::activist_leader_seed_age(s, c, m);
+        let lname = leaders::leader_name_from_seed(lseed);
+        let _ = write!(out, "{{\"id\":{},\"name\":", tpl.id);
+        push_json_str(&mut out, tpl.name);
+        out.push_str(",\"leaderName\":");
+        push_json_str(&mut out, &lname);
+        let _ = write!(
+            out,
+            ",\"leaderAge\":{},\"personalIdeologyId\":{},\"targetLawCategory\":{},\"targetLawOption\":{},\"support\":{:.4},\"radicalism\":{:.4},\"backingIgMask\":{},\"stance\":{},\"weeklyCost\":{:.2},\"bolsterCostPreview\":{:.2},\"suppressCostPreview\":{:.2}}}",
+            lage,
+            tpl.personal_ideology_id,
+            tpl.target_law_category,
+            tgt_opt,
+            sup,
+            rad,
+            tpl.backing_ig_mask,
+            stance,
+            f(wcost),
+            f(b_prev),
+            f(s_prev)
+        );
     }
-    out.push_str("],\"activeEnactment\":");
+    let total_stance_cost = politics::political_stance_expense(s, c);
+    let _ = write!(
+        out,
+        "],\"earlyCouncilCost\":62.5,\"sponsorPressCost\":39.0,\"enforceDisciplineCost\":80.0,\"totalPoliticalStanceCost\":{:.2},\"activeEnactment\":",
+        f(total_stance_cost)
+    );
     let en = s.country_enactments[c];
     if en.active {
         let _ = write!(

@@ -200,7 +200,7 @@ function HangingPennant({
         aria-expanded={isOpen}
         aria-label={`${alert.title}: ${alert.summary}`}
       >
-        <svg viewBox="0 0 38 48" width={36} height={46} aria-hidden="true">
+        <svg viewBox="0 0 38 48" width={44} height={56} aria-hidden="true">
           <defs>
             <clipPath id={`ap-${uid}`}>
               <path d={clipPath} />
@@ -235,8 +235,8 @@ function HangingPennant({
               strokeWidth="0.85"
               opacity="0.78"
             />
-            {/* Centered Crisp Emblem */}
-            <g transform="translate(10.5, 10.5) scale(0.85)">
+            {/* Centered Prominent Emblem */}
+            <g transform="translate(8, 8.2) scale(1.1)">
               <AlertGlyph kind={alert.icon} />
             </g>
           </g>
@@ -259,10 +259,14 @@ function HangingPennant({
 export const AlertBar = memo(function AlertBar() {
   const activeDrawer = useStoreSlice((s) => s.activeDrawer);
   if (isFullScreenDrawer(activeDrawer)) return null;
-  return <AlertBarInner hasSideDrawer={activeDrawer !== null} />;
+  return <AlertBarInner activeDrawer={activeDrawer} />;
 });
 
-const AlertBarInner = memo(function AlertBarInner({ hasSideDrawer }: { hasSideDrawer: boolean }) {
+const AlertBarInner = memo(function AlertBarInner({
+  activeDrawer,
+}: {
+  activeDrawer: string | null;
+}) {
   const country = useStoreSlice((s) => s.snapshot?.country ?? null);
   const market = useStoreSlice((s) => s.marketView);
   const politics = useStoreSlice((s) => s.politicsView);
@@ -542,7 +546,14 @@ const AlertBarInner = memo(function AlertBarInner({ hasSideDrawer }: { hasSideDr
 
   const activeAlert = visibleAlerts.find((a) => a.key === openKey) ?? null;
   const activePal = activeAlert ? SEVERITY_PALETTE[activeAlert.severity] : null;
-  const leftOffset = hasSideDrawer ? 486 : 86;
+  const leftOffset =
+    activeDrawer === 'diplomacy'
+      ? 566
+      : activeDrawer === 'war' || activeDrawer === 'journal'
+        ? 538
+        : activeDrawer !== null
+          ? 518
+          : 92;
 
   return (
     <div
@@ -569,7 +580,7 @@ const AlertBarInner = memo(function AlertBarInner({ hasSideDrawer }: { hasSideDr
         <div className="card card-brass alert-popover">
           <div className={`row-between alert-popover-head sev-${activeAlert.severity}`}>
             <div className="row-center alert-popover-head-left">
-              <svg width={15} height={15} viewBox="0 0 20 20" aria-hidden="true" className="alert-popover-glyph">
+              <svg width={22} height={22} viewBox="0 0 20 20" aria-hidden="true" className="alert-popover-glyph">
                 <AlertGlyph kind={activeAlert.icon} />
               </svg>
               <strong className="alert-popover-title">
@@ -601,12 +612,12 @@ const AlertBarInner = memo(function AlertBarInner({ hasSideDrawer }: { hasSideDr
                         className="alert-detail-lead is-clickable"
                         onClick={d.onClick}
                       >
-                        {d.goodId !== undefined && <GoodIcon goodId={d.goodId} size={14} />}
+                        {d.goodId !== undefined && <GoodIcon goodId={d.goodId} size={32} />}
                         <span className="nt-term alert-detail-lead-text">{d.label}</span>
                       </button>
                     ) : (
                       <span className="alert-detail-lead">
-                        {d.goodId !== undefined && <GoodIcon goodId={d.goodId} size={14} />}
+                        {d.goodId !== undefined && <GoodIcon goodId={d.goodId} size={32} />}
                         <span className="muted alert-detail-lead-text">{d.label}</span>
                       </span>
                     )}
@@ -635,7 +646,7 @@ const AlertBarInner = memo(function AlertBarInner({ hasSideDrawer }: { hasSideDr
                               : `Open Build Lens for ${d.quickActionLabel.replace(/^Build /, '')}`
                           }
                         >
-                          <UiIcon name={d.quickActionIsTrade ? 'trade' : 'build'} size={10} />
+                          <UiIcon name={d.quickActionIsTrade ? 'trade' : 'build'} size={15} />
                           <span>{d.quickActionLabel}</span>
                         </button>
                       )}

@@ -298,8 +298,8 @@ fn push_notification(
 /// derived strictly from physical building sector + `laws[2]` Economic System (zero country IDs).
 #[inline]
 pub fn default_sector_ownership(building_id: usize, econ_law: u8) -> [f32; 5] {
-    if econ_law >= 4 {
-        // State-Directed / Cooperative economy
+    if econ_law == 4 {
+        // State-Directed economy
         return [0.0, 0.0, 0.0, 1.0, 0.0];
     }
     match building_id {
@@ -316,6 +316,8 @@ pub fn default_sector_ownership(building_id: usize, econ_law: u8) -> [f32; 5] {
             0 => [0.82, 0.12, 0.02, 0.04, 0.0],
             1 => [0.65, 0.22, 0.08, 0.05, 0.0],
             2 => [0.48, 0.24, 0.18, 0.10, 0.0],
+            5 => [0.62, 0.18, 0.05, 0.15, 0.0], // Colbertist estates + crown monopolies
+            6 => [0.22, 0.58, 0.15, 0.05, 0.0], // Distributist cooperative commons
             _ => [0.35, 0.25, 0.40, 0.00, 0.0],
         },
         // Mines & Oil extraction
@@ -323,6 +325,8 @@ pub fn default_sector_ownership(building_id: usize, econ_law: u8) -> [f32; 5] {
             0 => [0.65, 0.20, 0.10, 0.05, 0.0],
             1 => [0.45, 0.25, 0.20, 0.10, 0.0],
             2 => [0.25, 0.20, 0.45, 0.10, 0.0],
+            5 => [0.20, 0.25, 0.15, 0.40, 0.0], // Colbertist royal mines
+            6 => [0.10, 0.60, 0.25, 0.05, 0.0], // Distributist guild shafts
             _ => [0.15, 0.20, 0.65, 0.00, 0.0],
         },
         // Ports, Markets, Warehouses, Banks & Trade Companies
@@ -330,6 +334,8 @@ pub fn default_sector_ownership(building_id: usize, econ_law: u8) -> [f32; 5] {
             0 => [0.20, 0.65, 0.10, 0.05, 0.0],
             1 => [0.10, 0.65, 0.15, 0.10, 0.0],
             2 => [0.05, 0.55, 0.30, 0.10, 0.0],
+            5 => [0.08, 0.47, 0.10, 0.35, 0.0], // Colbertist chartered royal trading houses
+            6 => [0.05, 0.72, 0.18, 0.05, 0.0], // Distributist guild halls
             _ => [0.05, 0.50, 0.45, 0.00, 0.0],
         },
         // Workshops, Factories, Steel, Power & Railways
@@ -337,6 +343,8 @@ pub fn default_sector_ownership(building_id: usize, econ_law: u8) -> [f32; 5] {
             0 => [0.20, 0.55, 0.20, 0.05, 0.0],
             1 => [0.10, 0.45, 0.35, 0.10, 0.0],
             2 => [0.05, 0.25, 0.60, 0.10, 0.0],
+            5 => [0.08, 0.32, 0.15, 0.45, 0.0], // Colbertist Royal Manufactories
+            6 => [0.05, 0.68, 0.22, 0.05, 0.0], // Distributist Guild Commons
             _ => [0.02, 0.18, 0.80, 0.00, 0.0],
         },
     }
@@ -551,6 +559,10 @@ pub fn tick_economy_week(state: &mut SimState) {
             let o_g_off = owner * GOOD_COUNT;
             let r_g_off = root * GOOD_COUNT;
             let p_base = s * PROFESSION_COUNT;
+            let can_sub_goods = state.country_credit_limit[owner] <= 0.0
+                || (state.country_treasury[owner] + state.country_credit_limit[owner]
+                    - state.country_debt[owner])
+                    > 10.0;
 
             let urban_lvl = state.bld_level[b_base + BLD_URBAN_MARKET].max(0.0);
             let eos_cap = (0.15 + 0.03 * urban_lvl + 0.05 * tech as f32).min(0.50);
@@ -686,17 +698,34 @@ pub fn tick_economy_week(state: &mut SimState) {
                                 if w <= 0.0 {
                                     continue;
                                 }
-                                let share_amt = w * scale;
+                                let sub_mult = if can_sub_goods && state.mkt_tariff[o_g_off + fgu] < 0.0 {
+                                    1.0 + (-state.mkt_tariff[o_g_off + fgu]).min(0.30) * 0.45
+                                } else {
+                                    1.0
+                                };
+                                let share_amt = w * scale * sub_mult;
                                 sc.state_supply[s_g_off + fgu] += share_amt;
                                 state.mkt_supply[o_g_off + fgu] += share_amt;
                             }
                         } else {
-                            sc.state_supply[s_g_off + g] += total_amt;
-                            state.mkt_supply[o_g_off + g] += total_amt;
+                            let sub_mult = if can_sub_goods && state.mkt_tariff[o_g_off + g] < 0.0 {
+                                1.0 + (-state.mkt_tariff[o_g_off + g]).min(0.30) * 0.45
+                            } else {
+                                1.0
+                            };
+                            let boosted = total_amt * sub_mult;
+                            sc.state_supply[s_g_off + g] += boosted;
+                            state.mkt_supply[o_g_off + g] += boosted;
                         }
                     } else {
-                        sc.state_supply[s_g_off + g] += total_amt;
-                        state.mkt_supply[o_g_off + g] += total_amt;
+                        let sub_mult = if can_sub_goods && state.mkt_tariff[o_g_off + g] < 0.0 {
+                            1.0 + (-state.mkt_tariff[o_g_off + g]).min(0.30) * 0.45
+                        } else {
+                            1.0
+                        };
+                        let boosted = total_amt * sub_mult;
+                        sc.state_supply[s_g_off + g] += boosted;
+                        state.mkt_supply[o_g_off + g] += boosted;
                     }
                 }
 
@@ -925,12 +954,21 @@ pub fn tick_economy_week(state: &mut SimState) {
             let service_base = dev_mult * access_mult * 0.55;
             let gmask = state.country_good_mask[owner];
 
-            let (reinvest_frac, coop_worker_share) = match econ_law {
+            let gov_law = state.country_laws[SimState::law_idx(owner, 0)];
+            let (reinvest_frac, base_coop_share) = match econ_law {
                 0 => (0.15f32, 0.00f32),
                 1 => (0.25, 0.00),
                 2 => (0.32, 0.00),
                 3 => (0.45, 0.00),
-                _ => (0.15, 0.10),
+                5 => (0.26, 0.00), // Colbertist Royal Manufactories
+                6 => (0.24, 0.22), // Distributist Guild Commons (artisan cooperative dividends)
+                _ => (0.15, 0.10), // State-Directed
+            };
+            // Syndicalist Council Commune (gov == 8) shares collective dividends with workers!
+            let coop_worker_share = if gov_law == 8 {
+                base_coop_share.max(0.32)
+            } else {
+                base_coop_share
             };
             let pool_mult = (1.0 + law_fx.investment_pool_rate).clamp(0.05, 1.8);
             let pop_keep = 1.0 - reinvest_frac;

@@ -261,8 +261,8 @@ const ActiveDrawerContainer = memo(function ActiveDrawerContainer() {
               className="folio-header-icon"
               src={meta.iconSrc}
               alt=""
-              width={24}
-              height={24}
+              width={32}
+              height={32}
               draggable={false}
             />
             <h2 className="folio-title">{meta.folioTab}</h2>
@@ -375,8 +375,8 @@ const LeftRail = memo(function LeftRail() {
             src={meta.iconSrc}
             alt=""
             draggable={false}
-            width={34}
-            height={34}
+            width={40}
+            height={40}
           />
         </span>
         <span>{meta.short}</span>

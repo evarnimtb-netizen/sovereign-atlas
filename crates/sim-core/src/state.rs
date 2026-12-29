@@ -10,6 +10,7 @@ pub const SAVE_MAGIC: [u8; 4] = *b"SATL";
 pub const SAVE_VERSION: u32 = 1;
 pub const MAX_CABINET_ROLES: usize = 5; // 0=ruler, 1=chancellor, 2=treasurer, 3=marshal, 4=admiral
 pub const MAX_ENVOYS: usize = 4; // 3 active by default, 4th unlocked for Great Powers / Diplomacy Era >= 2
+pub const ACTIVIST_COUNT: usize = 6; // 6 dynamic organic Political Activist movements per country
 pub const HISTORY_CAP: usize = 120;
 pub const CHRONICLE_CAP: usize = 64;
 
@@ -438,6 +439,12 @@ pub struct SimState {
     pub ig_marginalized: Vec<u8>,
     pub ig_ideology: Vec<u8>,
     pub ig_leader_id: Vec<i32>,
+    /// Player stance per IG (`-1` Suppress, `0` Neutral, `+1` Bolster), flat (n_countries * IG_COUNT).
+    pub ig_stance: Vec<i8>,
+    /// Political Activist movements per country, flat (n_countries * ACTIVIST_COUNT).
+    pub activist_stance: Vec<i8>,
+    pub activist_support: Vec<f32>,
+    pub activist_radicalism: Vec<f32>,
 
     /// Worldwide 4-tier LOD Varn political opinion & institution engine.
     pub varn: crate::varn::VarnWorld,
@@ -645,6 +652,19 @@ impl SimState {
             ig_marginalized: vec![0; igs_len],
             ig_ideology,
             ig_leader_id: vec![-1; igs_len],
+            ig_stance: vec![0; igs_len],
+            activist_stance: vec![0; n_countries * ACTIVIST_COUNT],
+            activist_support: {
+                let mut v = vec![0.14; n_countries * ACTIVIST_COUNT];
+                let defaults = [0.22f32, 0.18, 0.16, 0.12, 0.20, 0.15];
+                for c in 0..n_countries {
+                    for m in 0..ACTIVIST_COUNT {
+                        v[c * ACTIVIST_COUNT + m] = defaults[m];
+                    }
+                }
+                v
+            },
+            activist_radicalism: vec![0.08; n_countries * ACTIVIST_COUNT],
 
             varn: {
                 let mut tiers = vec![crate::varn::Tier::Standard; n_countries];
@@ -890,6 +910,11 @@ impl SimState {
     #[inline]
     pub fn ig_idx(country_id: usize, ig_id: usize) -> usize {
         country_id * IG_COUNT + ig_id
+    }
+
+    #[inline]
+    pub fn activist_idx(country_id: usize, movement_id: usize) -> usize {
+        country_id * ACTIVIST_COUNT + movement_id
     }
 
     #[inline]

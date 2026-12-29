@@ -117,7 +117,9 @@ export const JournalPanel = memo(function JournalPanel() {
       {/* Above-the-Fold Primary Action Banner */}
       <div className="card card-brass journal-cta-banner">
         <div className="journal-cta-copy">
-          <UiIcon name={nextObjective.icon} size={18} tone="brass" />
+          <span className="folio-icon-badge is-lg">
+            <UiIcon name={nextObjective.icon} size={26} />
+          </span>
           <div className="u-min-w-0">
             <div className="journal-cta-title">{nextObjective.label}</div>
             <div className="journal-cta-hint">{nextObjective.hint}</div>
@@ -132,7 +134,9 @@ export const JournalPanel = memo(function JournalPanel() {
       <div className="card">
         <div className="card-title">
           <span className="journal-card-head-label">
-            <UiIcon name="decree" size={14} tone="brass" />
+            <span className="folio-icon-badge">
+              <UiIcon name="decree" size={22} />
+            </span>
             <span>Statecraft Objectives</span>
           </span>
           <span className="badge badge-brass num">
@@ -142,12 +146,16 @@ export const JournalPanel = memo(function JournalPanel() {
         <div className="col-gap-sm">
           {statecraftSteps.map((step) => (
             <div key={step.id} className="row-between journal-step-row">
-              <div className="u-min-w-0">
-                <div className={`journal-step-label ${step.done ? 'is-done' : ''}`}>
-                  <UiIcon name={step.done ? 'check' : step.icon} size={12} />
-                  <span>{step.label}</span>
+              <div className="u-min-w-0 u-row u-gap-2">
+                <span className="folio-icon-badge">
+                  <UiIcon name={step.done ? 'check' : step.icon} size={22} />
+                </span>
+                <div className="u-min-w-0">
+                  <div className={`journal-step-label ${step.done ? 'is-done' : ''}`}>
+                    <span>{step.label}</span>
+                  </div>
+                  <div className="journal-step-hint">{step.hint}</div>
                 </div>
-                <div className="journal-step-hint">{step.hint}</div>
               </div>
               <button
                 type="button"
@@ -165,7 +173,9 @@ export const JournalPanel = memo(function JournalPanel() {
       <div className="card card-brass">
         <div className="card-title">
           <span className="journal-card-head-label">
-            <UiIcon name="warn" size={14} tone="brass" />
+            <span className="folio-icon-badge">
+              <UiIcon name="warn" size={22} />
+            </span>
             <span>Active Situations &amp; Journal ({activeEntries.length})</span>
           </span>
         </div>
@@ -186,7 +196,7 @@ export const JournalPanel = memo(function JournalPanel() {
                 <div key={entry.templateId} className="building-card">
                   <div className="row-between">
                     <strong className="journal-entry-title">
-                      <UiIcon name="decree" size={13} tone="brass" />
+                      <UiIcon name="decree" size={18} tone="brass" />
                       <span>{entry.title}</span>
                     </strong>
                     <span className="badge badge-brass num">{pct}%</span>
@@ -222,14 +232,16 @@ export const JournalPanel = memo(function JournalPanel() {
         <div className="card">
           <div className="card-title">
             <span className="journal-card-head-label">
-              <UiIcon name="star" size={14} tone="brass" />
+              <span className="folio-icon-badge">
+                <UiIcon name="star" size={22} />
+              </span>
               <span>Completed Milestones ({completedEntries.length})</span>
             </span>
           </div>
           <div className="badge-row">
             {completedEntries.map((e) => (
               <span key={e.templateId} className="badge badge-sage u-row u-gap-1" title={e.description}>
-                <UiIcon name="check" size={11} />
+                <UiIcon name="check" size={14} />
                 <span>{e.title}</span>
               </span>
             ))}
@@ -241,7 +253,9 @@ export const JournalPanel = memo(function JournalPanel() {
       <div className="card">
         <div className="card-title">
           <span className="journal-card-head-label">
-            <UiIcon name="globe" size={14} tone="brass" />
+            <span className="folio-icon-badge">
+              <UiIcon name="globe" size={22} />
+            </span>
             <span>Realm Chronicle</span>
           </span>
           <span className="num muted u-fs-sm">{journal.chronicle.length} events</span>

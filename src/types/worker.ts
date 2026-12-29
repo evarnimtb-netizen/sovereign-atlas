@@ -46,6 +46,9 @@ export type WorkerInboundMessage =
   | { type: 'requestLedger' }
   | { type: 'set_envoy_task'; countryId: number; slot: number; taskMode: number }
   | { type: 'set_government_coalition'; countryId: number; coalitionMask: number }
+  | { type: 'set_ig_stance'; countryId: number; igId: number; stance: -1 | 0 | 1 }
+  | { type: 'set_party_stance'; countryId: number; partyId: number; stance: -1 | 0 | 1 }
+  | { type: 'set_activist_stance'; countryId: number; movementId: number; stance: -1 | 0 | 1 }
   | { type: 'save' }
   | { type: 'load'; data: Uint8Array };
 

@@ -53,7 +53,7 @@ export const MetricChip = memo(function MetricChip({
 
   const iconEl =
     typeof icon === 'string' ? (
-      <UiIcon name={icon as UiIconName} size={compact ? 12 : 14} />
+      <UiIcon name={icon as UiIconName} size={compact ? 17 : 20} />
     ) : (
       icon
     );

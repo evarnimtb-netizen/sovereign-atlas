@@ -2,25 +2,41 @@ export { SvgFrame, type BaseIconProps, type IconTone } from './types.tsx';
 
 export { GoodIcon, GoodIconSvg, GOOD_ICON_IDS, type GoodIconProps } from './goodsIcons.tsx';
 
-export { BuildingIcon, BUILDING_ICON_IDS, type BuildingIconProps } from './buildingIcons.tsx';
+export {
+  BuildingIcon,
+  BuildingIconSvg,
+  BUILDING_ICON_IDS,
+  type BuildingIconProps,
+} from './buildingIcons.tsx';
 
 export {
   IgEmblem,
+  IgEmblemSvg,
   IG_ICON_IDS,
   ProfessionIcon,
+  ProfessionIconSvg,
   PROFESSION_ICON_IDS,
   PersonalIdeologyIcon,
   PERSONAL_IDEOLOGY_ICON_IDS,
   EnvoyTaskIcon,
   ENVOY_TASK_ICON_IDS,
+  ActivistIcon,
+  StanceSealIcon,
+  ACTIVIST_ICON_KEYS,
+  STANCE_SEAL_KEYS,
   type IgEmblemProps,
   type ProfessionIconProps,
   type PersonalIdeologyIconProps,
   type EnvoyTaskIconProps,
+  type ActivistIconProps,
+  type StanceSealIconProps,
+  type ActivistIconKey,
+  type StanceSealKey,
 } from './politicsIcons.tsx';
 
 export {
   LawCategoryIcon,
+  LawCategoryIconSvg,
   LawDomainIcon,
   LAW_ICON_KEYS,
   LAW_DOMAIN_KEYS,

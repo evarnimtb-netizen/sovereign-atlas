@@ -37,12 +37,12 @@ import { ProvinceSceneArt } from './ProvinceSceneArt.tsx';
 
 const EMPTY_MONUMENTS: readonly HistoricalMonument[] = [];
 
-const PILLARS: readonly { id: BuildingPillar; label: string; sampleBuildingId: number }[] = [
-  { id: 'extraction', label: 'Extraction', sampleBuildingId: 0 },
-  { id: 'industry', label: 'Industry', sampleBuildingId: 9 },
-  { id: 'logistics', label: 'Logistics', sampleBuildingId: 15 },
-  { id: 'commerce', label: 'Commerce', sampleBuildingId: 19 },
-  { id: 'civic', label: 'Civic', sampleBuildingId: 23 },
+const PILLARS: readonly { id: BuildingPillar; label: string; shortLabel: string; sampleBuildingId: number }[] = [
+  { id: 'extraction', label: 'Extraction', shortLabel: 'Raw', sampleBuildingId: 0 },
+  { id: 'industry', label: 'Industry', shortLabel: 'Industry', sampleBuildingId: 9 },
+  { id: 'logistics', label: 'Logistics', shortLabel: 'Transit', sampleBuildingId: 15 },
+  { id: 'commerce', label: 'Commerce', shortLabel: 'Trade', sampleBuildingId: 19 },
+  { id: 'civic', label: 'Civic', shortLabel: 'Civic', sampleBuildingId: 23 },
 ];
 
 const DECREES: readonly { id: string; label: string; upkeep: number; chip: string }[] = [
@@ -230,15 +230,15 @@ export const StateInspector = memo(function StateInspector() {
             {!isOwned && (
               <button
                 type="button"
-                className="btn btn-xs btn-primary"
+                className="btn btn-xs btn-primary u-row u-gap-1"
                 onClick={() => openDiplomacyWith(data.ownerId)}
               >
-                <UiIcon name="envoys" size={11} />
+                <UiIcon name="envoys" size={14} />
                 <span>Diplomacy</span>
               </button>
             )}
             <span className="badge badge-ochre u-row u-gap-1">
-              <UiIcon name="population" size={11} />
+              <UiIcon name="population" size={14} />
               <span>{fmtCompact(data.population)}</span>
             </span>
           </div>
@@ -253,10 +253,10 @@ export const StateInspector = memo(function StateInspector() {
               onClick={() => openLeaderDossier(ownerRuler)}
               title={`Open ${ownerRuler.name} Leader Dossier (Head of State)`}
             >
-              <UiIcon name="prestige" size={12} tone="brass" />
+              <UiIcon name="prestige" size={20} tone="brass" />
               <span className="state-ruler-role">Ruler:</span>
               <span className="state-ruler-name">{ownerRuler.name}</span>
-              <UiIcon name="chevron-right" size={11} tone="muted" />
+              <UiIcon name="chevron-right" size={14} tone="muted" />
             </button>
           </div>
         )}
@@ -264,7 +264,7 @@ export const StateInspector = memo(function StateInspector() {
         <div className="badge-row state-badges-row">
           {isCapitalState && (
             <span className="badge badge-brass u-row u-gap-1">
-              <UiIcon name="prestige" size={10} />
+              <UiIcon name="prestige" size={13} />
               <span>Royal Capital</span>
             </span>
           )}
@@ -276,20 +276,20 @@ export const StateInspector = memo(function StateInspector() {
           <span className="badge">{capFirstWord(data.terrain)}</span>
           {data.coastal && (
             <span className="badge badge-teal u-row u-gap-1">
-              <UiIcon name="trade" size={10} />
+              <UiIcon name="trade" size={13} />
               <span>Harbor {Math.round(data.harborQuality * 100)}%</span>
             </span>
           )}
           {data.riverId && <span className="badge badge-cobalt">River: {data.riverId}</span>}
           {data.unrest > 0.25 && (
             <span className="badge badge-terracotta u-row u-gap-1">
-              <UiIcon name="radicals" size={10} />
+              <UiIcon name="radicals" size={13} />
               <span>Unrest {fmtPct(data.unrest)}</span>
             </span>
           )}
           {data.constructionQueueLen > 0 && (
             <span className="badge badge-ochre u-row u-gap-1">
-              <UiIcon name="construction" size={10} />
+              <UiIcon name="construction" size={13} />
               <span>Queue: {data.constructionQueueLen}</span>
             </span>
           )}
@@ -310,7 +310,9 @@ export const StateInspector = memo(function StateInspector() {
           >
             <div className="stat-box state-kpi-box">
               <div className="stat-box-label nt-term state-kpi-label">
-                <UiIcon name="gdp" size={11} tone="brass" />
+                <span className="econ-icon-badge-sm econ-badge-brass">
+                  <UiIcon name="gdp" size={19} />
+                </span>
                 <span>GDP / cap</span>
               </div>
               <div className="stat-box-val">£{data.gdpPerCapita.toFixed(1)}</div>
@@ -330,7 +332,9 @@ export const StateInspector = memo(function StateInspector() {
           >
             <div className="stat-box state-kpi-box">
               <div className="stat-box-label nt-term state-kpi-label">
-                <UiIcon name="sol" size={11} tone="pos" />
+                <span className="econ-icon-badge-sm econ-badge-pos">
+                  <UiIcon name="sol" size={19} />
+                </span>
                 <span>SoL</span>
               </div>
               <div className="stat-box-val">{data.sol.toFixed(1)}</div>
@@ -350,7 +354,9 @@ export const StateInspector = memo(function StateInspector() {
           >
             <div className="stat-box state-kpi-box">
               <div className="stat-box-label nt-term state-kpi-label">
-                <UiIcon name="literacy" size={11} tone="info" />
+                <span className="econ-icon-badge-sm econ-badge-info">
+                  <UiIcon name="literacy" size={19} />
+                </span>
                 <span>Literacy</span>
               </div>
               <div className="stat-box-val">{fmtPct(data.literacy)}</div>
@@ -366,7 +372,7 @@ export const StateInspector = memo(function StateInspector() {
           className={`subtab-btn econ-tab-btn ${sectionTab === 'overview' ? 'active' : ''}`}
           onClick={() => setSectionTab('overview')}
         >
-          <UiIcon name="globe" size={12} />
+          <UiIcon name="globe" size={18} />
           <span>Overview</span>
         </button>
         <button
@@ -374,7 +380,7 @@ export const StateInspector = memo(function StateInspector() {
           className={`subtab-btn econ-tab-btn ${sectionTab === 'buildings' ? 'active' : ''}`}
           onClick={() => setSectionTab('buildings')}
         >
-          <UiIcon name="build" size={12} />
+          <UiIcon name="build" size={18} />
           <span>Buildings ({builtCount})</span>
         </button>
         <button
@@ -382,7 +388,7 @@ export const StateInspector = memo(function StateInspector() {
           className={`subtab-btn econ-tab-btn ${sectionTab === 'pops' ? 'active' : ''}`}
           onClick={() => setSectionTab('pops')}
         >
-          <UiIcon name="population" size={12} />
+          <UiIcon name="population" size={18} />
           <span>Population</span>
         </button>
       </div>
@@ -398,7 +404,7 @@ export const StateInspector = memo(function StateInspector() {
               gdpPerCapita={data.gdpPerCapita}
               lat={stateNode?.lat}
               stateName={data.name}
-              height={stateMonuments.length > 0 ? 68 : 78}
+              height={stateMonuments.length > 0 ? 112 : 118}
             />
           </div>
 
@@ -428,12 +434,13 @@ export const StateInspector = memo(function StateInspector() {
                       title={`Inspect ${mon.name} dossier`}
                     >
                       <span className="state-monument-head">
-                        <MonumentIcon
-                          monumentId={mon.id}
-                          archetype={mon.archetype}
-                          size={15}
-                          className="state-monument-icon"
-                        />
+                        <span className="state-monument-tile">
+                          <MonumentIcon
+                            monumentId={mon.id}
+                            archetype={mon.archetype}
+                            size={34}
+                          />
+                        </span>
                         <span className="state-monument-name">{mon.name}</span>
                         <span className="state-monument-era">{mon.eraBuilt}</span>
                       </span>
@@ -457,7 +464,7 @@ export const StateInspector = memo(function StateInspector() {
               <div className="row-between state-loc-head">
                 <strong className="state-loc-title">
                   <span>{selectedLoc.name}</span>
-                  {selectedLoc.isCityState && <UiIcon name="star" size={11} tone="brass" />}
+                  {selectedLoc.isCityState && <UiIcon name="star" size={14} tone="brass" />}
                 </strong>
                 <span className="num muted">
                   {Math.round(selectedLoc.areaKm2).toLocaleString('en-US')} km²
@@ -470,7 +477,7 @@ export const StateInspector = memo(function StateInspector() {
                   onClick={() => openGoodDetail(selectedLoc.rgoGoodId)}
                   title="Open commodity detail ledger"
                 >
-                  <GoodIcon goodId={selectedLoc.rgoGoodId} size={12} />
+                  <GoodIcon goodId={selectedLoc.rgoGoodId} size={28} />
                   <span>RGO: {GOODS[selectedLoc.rgoGoodId]?.name ?? `Good ${selectedLoc.rgoGoodId}`}</span>
                 </button>
                 <span className="badge state-loc-pill">
@@ -520,14 +527,14 @@ export const StateInspector = memo(function StateInspector() {
                   <div className="state-meter-cell">
                     <div className="row-between state-meter-head">
                       <span className="muted nt-term state-meter-label">
-                        <UiIcon name="control" size={11} />
+                        <UiIcon name="control" size={18} tone="brass" />
                         <span>Control</span>
                       </span>
                       <span className={`num state-meter-val ${ctrlToneCls}`}>
                         {ctrlPct}% · {proxPct}%
                       </span>
                     </div>
-                    <ThresholdBar value={ctrlPct} height={5} ariaLabel="Provincial control" />
+                    <ThresholdBar value={ctrlPct} height={6} ariaLabel="Provincial control" />
                   </div>
                 </NestedTooltip>
               );
@@ -560,7 +567,7 @@ export const StateInspector = memo(function StateInspector() {
               <div className="state-meter-cell">
                 <div className="row-between state-meter-head">
                   <span className="muted nt-term state-meter-label">
-                    <UiIcon name="access" size={11} />
+                    <UiIcon name="access" size={18} tone="info" />
                     <span>Access</span>
                   </span>
                   <span className={`num state-meter-val ${accessToneCls}`}>
@@ -577,7 +584,7 @@ export const StateInspector = memo(function StateInspector() {
                       : accessPct
                   }
                   tone={hasInfraShortage ? 'warn' : 'auto'}
-                  height={5}
+                  height={6}
                   ariaLabel="Market access"
                 />
               </div>
@@ -588,15 +595,15 @@ export const StateInspector = memo(function StateInspector() {
           {hasBottleneckCta && data.marketBottleneck && (
             <div className="row-between state-bottleneck-banner">
               <span className="warn-txt state-bottleneck-msg">
-                <UiIcon name="warn" size={12} tone="warn" />
+                <UiIcon name="warn" size={16} tone="warn" />
                 <span>{BOTTLENECK_LABELS[data.marketBottleneck.primaryIssue] ?? data.marketBottleneck.primaryIssue}</span>
               </span>
               <button
                 type="button"
-                className="btn btn-xs btn-primary"
+                className="btn btn-xs btn-primary u-row u-gap-1"
                 onClick={() => setLens('build', data.marketBottleneck!.suggestedBuildingId)}
               >
-                <UiIcon name="build" size={11} />
+                <UiIcon name="build" size={14} />
                 <span>Build {suggestedBldName}</span>
               </button>
             </div>
@@ -612,12 +619,14 @@ export const StateInspector = memo(function StateInspector() {
                 onClick={() => toggleFreePortLocal(data.stateId)}
                 title="Toggle zero-duty Free Port Zone to attract entrepôt trade"
               >
-                <UiIcon name={isFreePort ? 'star' : 'trade'} size={11} />
+                <UiIcon name={isFreePort ? 'star' : 'trade'} size={15} />
                 <span>Free Port</span>
               </button>
             )}
             <div className="state-decree-wrap">
-              <UiIcon name="decree" size={13} tone="brass" />
+              <span className="econ-icon-badge econ-badge-brass">
+                <UiIcon name="decree" size={22} />
+              </span>
               <select
                 className="atlas-select state-decree-select"
                 value={activeDecree}
@@ -643,7 +652,7 @@ export const StateInspector = memo(function StateInspector() {
                 onClick={() => setLens('build', 0)}
                 title={`Open Construction Lens in ${data.name}`}
               >
-                <UiIcon name="build" size={11} />
+                <UiIcon name="build" size={14} />
                 <span>Construct</span>
               </button>
             )}
@@ -656,7 +665,9 @@ export const StateInspector = memo(function StateInspector() {
         <div className="card state-section-card">
           <div className="card-title state-section-title">
             <span className="econ-card-heading">
-              <UiIcon name="build" size={13} tone="brass" />
+              <span className="econ-icon-badge econ-badge-brass">
+                <UiIcon name="build" size={22} />
+              </span>
               <span>Active Industries</span>
             </span>
             {isOwned && (
@@ -665,7 +676,7 @@ export const StateInspector = memo(function StateInspector() {
                 className="btn btn-xs btn-primary u-row u-gap-1"
                 onClick={() => setLens('build', 0)}
               >
-                <UiIcon name="locate" size={11} />
+                <UiIcon name="locate" size={14} />
                 <span>Build Lens</span>
               </button>
             )}
@@ -682,9 +693,9 @@ export const StateInspector = memo(function StateInspector() {
                   onClick={() => setActivePillar(p.id)}
                   title={`${p.label} (${cnt} built)`}
                 >
-                  <BuildingIcon buildingId={p.sampleBuildingId} size={11} />
+                  <BuildingIcon buildingId={p.sampleBuildingId} size={20} />
                   <span>
-                    {p.label.slice(0, 5)}
+                    {p.shortLabel}
                     {cnt > 0 ? ` (${cnt})` : ''}
                   </span>
                 </button>
@@ -725,7 +736,9 @@ export const StateInspector = memo(function StateInspector() {
                 <div key={b.id} className="building-card">
                   <div className="building-head">
                     <div className="state-bld-head-left">
-                      <BuildingIcon buildingId={b.id} size={18} className="state-bld-icon" />
+                      <span className="econ-icon-tile">
+                        <BuildingIcon buildingId={b.id} size={34} />
+                      </span>
                       <div>
                         <div className="building-name">
                           <button
@@ -776,7 +789,7 @@ export const StateInspector = memo(function StateInspector() {
                               } as unknown as Parameters<typeof sendCommand>[0]);
                             }}
                           >
-                            <UiIcon name={isLocked ? 'lock' : 'unlock'} size={10} />
+                            <UiIcon name={isLocked ? 'lock' : 'unlock'} size={13} />
                             <span>{isLocked ? 'Locked' : 'Lock'}</span>
                           </button>
                         );
@@ -825,12 +838,12 @@ export const StateInspector = memo(function StateInspector() {
                     </div>
                   </div>
 
-                  {/* Input -> Output Visual FlowStrip */}
+                  {/* Input -> Output Visual FlowStrip (24px Nano Banana medallions) */}
                   {(currentPm.inputs.length > 0 || currentPm.outputs.length > 0) && (
                     <FlowStrip
                       inputs={currentPm.inputs}
                       outputs={currentPm.outputs}
-                      iconSize={13}
+                      iconSize={28}
                       onClickGood={openGoodDetail}
                       className="state-bld-flow"
                     />
@@ -838,7 +851,7 @@ export const StateInspector = memo(function StateInspector() {
 
                   {hint && (
                     <span className="badge badge-ochre state-bld-hint">
-                      <UiIcon name="warn" size={10} tone="warn" />
+                      <UiIcon name="warn" size={14} tone="warn" />
                       <span>{hint}</span>
                     </span>
                   )}
@@ -868,7 +881,7 @@ export const StateInspector = memo(function StateInspector() {
                           }
                         >
                           <span>E{pm.era} {pm.name.split(' ')[0]}</span>
-                          {locked && <UiIcon name="lock" size={9} />}
+                          {locked && <UiIcon name="lock" size={12} />}
                         </button>
                       );
                     })}
@@ -1018,7 +1031,7 @@ export const StateInspector = memo(function StateInspector() {
                                   })
                                 }
                               >
-                                <UiIcon name="control" size={11} />
+                                <UiIcon name="control" size={14} />
                                 <span>Nationalize</span>
                               </button>
                             </NestedTooltip>
@@ -1048,7 +1061,7 @@ export const StateInspector = memo(function StateInspector() {
                                   })
                                 }
                               >
-                                <UiIcon name="treasury" size={11} />
+                                <UiIcon name="treasury" size={14} />
                                 <span>Privatize</span>
                               </button>
                             </NestedTooltip>
@@ -1078,7 +1091,7 @@ export const StateInspector = memo(function StateInspector() {
                                   })
                                 }
                               >
-                                <UiIcon name="globe" size={11} />
+                                <UiIcon name="globe" size={14} />
                                 <span>Foreign Invest</span>
                               </button>
                             </NestedTooltip>
@@ -1099,7 +1112,9 @@ export const StateInspector = memo(function StateInspector() {
         <div className="card state-section-card">
           <div className="card-title state-pop-title">
             <span className="econ-card-heading">
-              <UiIcon name="population" size={13} tone="brass" />
+              <span className="econ-icon-badge econ-badge-brass">
+                <UiIcon name="population" size={22} />
+              </span>
               <span>Population Strata</span>
             </span>
             <span className="num muted econ-meta-xs">
@@ -1134,9 +1149,11 @@ export const StateInspector = memo(function StateInspector() {
                   >
                     <td className="state-pop-cell">
                       <span className="atlas-ref-text state-pop-prof">
-                        <ProfessionIcon professionId={p.professionId} size={14} />
+                        <span className="econ-icon-tile-sm">
+                          <ProfessionIcon professionId={p.professionId} size={32} />
+                        </span>
                         <span>{def?.name ?? `Prof ${p.professionId}`}</span>
-                        <UiIcon name="chevron-right" size={10} className="atlas-ref-chev" />
+                        <UiIcon name="chevron-right" size={13} className="atlas-ref-chev" />
                       </span>
                     </td>
                     <td className="num state-pop-cell">{fmtCompact(p.population)}</td>

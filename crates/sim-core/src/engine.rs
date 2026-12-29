@@ -30,6 +30,7 @@ pub const V9_TRAILER_MAGIC: [u8; 4] = *b"V9E1";
 pub const V9P_TRAILER_MAGIC: [u8; 4] = *b"V9P1";
 pub const V9M_TRAILER_MAGIC: [u8; 4] = *b"V9M1";
 pub const V9C_TRAILER_MAGIC: [u8; 4] = *b"V9C1";
+pub const V9A_TRAILER_MAGIC: [u8; 4] = *b"V9A1";
 
 // Command opcodes strictly matching `src/types/commands.ts`
 pub const OP_BUILD: i32 = 1;
@@ -76,6 +77,9 @@ pub const OP_CALL_EARLY_ASSEMBLY: i32 = 41;
 pub const OP_ENFORCE_DISCIPLINE_PURGE: i32 = 42;
 pub const OP_SET_ENVOY_TASK: i32 = 43;
 pub const OP_SET_GOVERNMENT_COALITION: i32 = 44;
+pub const OP_SET_IG_STANCE: i32 = 45;
+pub const OP_SET_PARTY_STANCE: i32 = 46;
+pub const OP_SET_ACTIVIST_STANCE: i32 = 47;
 
 #[inline]
 fn read_u8(buf: &[u8], off: &mut usize) -> Result<u8, &'static str> {
@@ -225,15 +229,7 @@ pub fn init_from_binary(bytes: &[u8]) -> Result<SimState, &'static str> {
         let culture_code = read_u8(bytes, &mut off)?;
         let _pad = read_u8(bytes, &mut off)?;
         st.varn.set_culture(c, crate::varn::CulturePack::from_code(culture_code));
-        let init_regime = if legacy[1] >= 3 {
-            crate::varn::RegimeMode::Mass
-        } else if legacy[0] >= 2 || legacy[1] == 2 {
-            crate::varn::RegimeMode::Constitutional
-        } else if legacy[0] == 1 || legacy[1] == 1 {
-            crate::varn::RegimeMode::Oligarchic
-        } else {
-            crate::varn::RegimeMode::Court
-        };
+        let init_regime = politics::regime_from_laws(legacy[0], legacy[1]);
         st.varn.set_regime(c, init_regime);
         let treasury = read_f32(bytes, &mut off)?;
         let tax_rate = read_f32(bytes, &mut off)?.clamp(0.05, 0.55);
@@ -570,7 +566,8 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
             let cid = arg1 as usize;
             let gid = arg2 as usize;
             if cid < state.n_countries && gid < GOOD_COUNT {
-                state.mkt_tariff[SimState::mkt_idx(cid, gid)] = val.clamp(0.0, 0.75);
+                state.mkt_tariff[SimState::mkt_idx(cid, gid)] =
+                    val.clamp(trade::MIN_TARIFF_RATE, trade::MAX_TARIFF_RATE);
             }
         }
         OP_ADD_TRADE_ROUTE => {
@@ -937,7 +934,12 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
         OP_SET_BULK_TARIFF => {
             let cid = arg1 as usize;
             let cat = (arg2 & 0xFF) as u8;
-            trade::set_bulk_tariff(state, cid, cat, val.clamp(0.0, 0.75));
+            trade::set_bulk_tariff(
+                state,
+                cid,
+                cat,
+                val.clamp(trade::MIN_TARIFF_RATE, trade::MAX_TARIFF_RATE),
+            );
         }
         OP_DECLARE_BANKRUPTCY => {
             let cid = arg1 as usize;
@@ -1048,6 +1050,24 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
             let cid = arg1 as usize;
             let mask = (arg2 & 0xFF) as u8;
             politics::set_government_coalition(state, cid, mask);
+        }
+        OP_SET_IG_STANCE => {
+            let cid = arg1 as usize;
+            let ig = arg2 as usize;
+            let stance = val.round().clamp(-1.0, 1.0) as i8;
+            politics::set_ig_stance(state, cid, ig, stance);
+        }
+        OP_SET_PARTY_STANCE => {
+            let cid = arg1 as usize;
+            let pid = arg2 as usize;
+            let stance = val.round().clamp(-1.0, 1.0) as i8;
+            politics::set_party_stance(state, cid, pid, stance);
+        }
+        OP_SET_ACTIVIST_STANCE => {
+            let cid = arg1 as usize;
+            let mid = arg2 as usize;
+            let stance = val.round().clamp(-1.0, 1.0) as i8;
+            politics::set_activist_stance(state, cid, mid, stance);
         }
         _ => {}
     }
@@ -1700,6 +1720,21 @@ pub fn save_full_bytes(state: &SimState) -> Vec<u8> {
         out.push(l.personal_ideology);
     }
 
+    // Optional Wave D sub-trailer ("V9A1"): IG stances & Political Activist movements
+    out.extend_from_slice(&V9A_TRAILER_MAGIC);
+    for &s in &state.ig_stance {
+        out.push(s as u8);
+    }
+    for &s in &state.activist_stance {
+        out.push(s as u8);
+    }
+    for &v in &state.activist_support {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    for &v in &state.activist_radicalism {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+
     out
 }
 
@@ -2116,6 +2151,33 @@ pub fn load_full_bytes(state: &mut SimState, bytes: &[u8]) -> Result<(), &'stati
         }
     }
 
+    // Optional Wave D sub-trailer ("V9A1"): IG stances & Political Activist movements
+    if off + 4 <= bytes.len() && &bytes[off..off + 4] == &V9A_TRAILER_MAGIC {
+        off += 4;
+        let ig_len = state.n_countries * IG_COUNT;
+        if state.ig_stance.len() != ig_len {
+            state.ig_stance.resize(ig_len, 0);
+        }
+        for s in &mut state.ig_stance {
+            *s = (read_u8(bytes, &mut off)? as i8).clamp(-1, 1);
+        }
+        let act_len = state.n_countries * crate::state::ACTIVIST_COUNT;
+        if state.activist_stance.len() != act_len {
+            state.activist_stance.resize(act_len, 0);
+            state.activist_support.resize(act_len, 0.14);
+            state.activist_radicalism.resize(act_len, 0.08);
+        }
+        for s in &mut state.activist_stance {
+            *s = (read_u8(bytes, &mut off)? as i8).clamp(-1, 1);
+        }
+        for v in &mut state.activist_support {
+            *v = read_f32(bytes, &mut off)?.clamp(0.0, 1.0);
+        }
+        for v in &mut state.activist_radicalism {
+            *v = read_f32(bytes, &mut off)?.clamp(0.0, 1.0);
+        }
+    }
+
     logistics::rebuild_rail_edges(state);
     economy::recompute_aggregates(state);
     trade::rebuild_trade_arcs(state);
@@ -2468,6 +2530,246 @@ mod tests {
                 "WesternCentral country produced anachronistic party name: {n}"
             );
         }
+    }
+
+    #[test]
+    fn good_subsidies_boost_supply_lower_friction_cost_treasury_and_roundtrip() {
+        let mut st_base = build_synthetic_world(8, 2, 1667);
+        let mut st_sub = build_synthetic_world(8, 2, 1667);
+
+        // Warm both identically for 2 weeks so baseline prices/treasury/credit are live
+        for _ in 0..2 {
+            step_week(&mut st_base);
+            step_week(&mut st_sub);
+        }
+
+        // Apply individual -25% subsidy on Grain (good 0) for country 0 in st_sub
+        apply_command(&mut st_sub, OP_SET_TARIFF, 0, 0, -0.25);
+        assert!((st_sub.mkt_tariff[SimState::mkt_idx(0, 0)] - (-0.25)).abs() < 1e-5);
+
+        // Trade route margin improves (negative unit_tariff lowers border friction)
+        let (margin_base, _, ut_base) = trade::trade_route_margin(&st_base, 1, 0, 0);
+        let (margin_sub, _, ut_sub) = trade::trade_route_margin(&st_sub, 1, 0, 0);
+        assert!(
+            ut_sub < ut_base && margin_sub > margin_base,
+            "Subsidy must lower unit_tariff ({ut_base} -> {ut_sub}) and raise margin ({margin_base} -> {margin_sub})"
+        );
+
+        // Run 4 weeks and verify: (a) higher domestic Grain supply / lower price, (b) real weekly subsidy cost
+        for _ in 0..4 {
+            step_week(&mut st_base);
+            step_week(&mut st_sub);
+        }
+        let g0 = SimState::mkt_idx(0, 0);
+        assert!(
+            st_sub.mkt_supply[g0] > st_base.mkt_supply[g0],
+            "Subsidized Grain supply should exceed baseline: {} vs {}",
+            st_sub.mkt_supply[g0],
+            st_base.mkt_supply[g0]
+        );
+        assert!(
+            st_sub.mkt_price[g0] <= st_base.mkt_price[g0],
+            "Subsidized Grain price should not exceed baseline: {} vs {}",
+            st_sub.mkt_price[g0],
+            st_base.mkt_price[g0]
+        );
+        let sub_cost = budget::good_subsidy_expense(&st_sub, 0);
+        assert!(sub_cost > 0.05, "Expected real weekly subsidy expense > 0.05, got {sub_cost}");
+        assert!(
+            st_sub.country_expense[0] > st_base.country_expense[0],
+            "Subsidy must raise country weekly expense: {} vs {}",
+            st_sub.country_expense[0],
+            st_base.country_expense[0]
+        );
+
+        // Bulk subsidy on Staples category (cat 0) sets all category-0 goods to -0.25
+        apply_command(&mut st_sub, OP_SET_BULK_TARIFF, 0, 0, -0.25);
+        for g in 0..GOOD_COUNT {
+            if GOODS[g].category == 0 {
+                assert!((st_sub.mkt_tariff[SimState::mkt_idx(0, g)] - (-0.25)).abs() < 1e-5);
+            }
+        }
+
+        // Save/Load preserves negative subsidy rates bit-exact
+        let saved = save_full_bytes(&st_sub);
+        let mut loaded = build_synthetic_world(8, 2, 1);
+        load_full_bytes(&mut loaded, &saved).expect("good subsidy save/load");
+        assert!((loaded.mkt_tariff[SimState::mkt_idx(0, 0)] - (-0.25)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn bolster_suppress_ig_party_and_activists_with_save_roundtrip() {
+        let mut st_base = build_synthetic_world(8, 2, 1667);
+        let mut st_act = build_synthetic_world(8, 2, 1667);
+        st_base.varn.hydrate_to_full(0);
+        st_act.varn.hydrate_to_full(0);
+
+        for _ in 0..2 {
+            step_week(&mut st_base);
+            step_week(&mut st_act);
+        }
+
+        // 1. Bolster IG 3 (Intelligentsia) and Suppress IG 0 (Landowners)
+        apply_command(&mut st_act, OP_SET_IG_STANCE, 0, 3, 1.0);
+        apply_command(&mut st_act, OP_SET_IG_STANCE, 0, 0, -1.0);
+        // 2. Bolster Activist 0 (Constitutional Reform League) & Suppress Activist 4 (Altar & Throne)
+        apply_command(&mut st_act, OP_SET_ACTIVIST_STANCE, 0, 0, 1.0);
+        apply_command(&mut st_act, OP_SET_ACTIVIST_STANCE, 0, 4, -1.0);
+
+        for _ in 0..10 {
+            step_week(&mut st_base);
+            step_week(&mut st_act);
+        }
+
+        assert!(
+            st_act.ig_clout[SimState::ig_idx(0, 3)] > st_base.ig_clout[SimState::ig_idx(0, 3)],
+            "Bolstering IG 3 should raise clout: {} vs {}",
+            st_act.ig_clout[SimState::ig_idx(0, 3)],
+            st_base.ig_clout[SimState::ig_idx(0, 3)]
+        );
+        assert!(
+            st_act.ig_approval[SimState::ig_idx(0, 3)] > st_base.ig_approval[SimState::ig_idx(0, 3)],
+            "Bolstering IG 3 should raise approval"
+        );
+        assert!(
+            st_act.ig_clout[SimState::ig_idx(0, 0)] < st_base.ig_clout[SimState::ig_idx(0, 0)],
+            "Suppressing IG 0 should lower clout"
+        );
+        assert!(
+            st_act.ig_approval[SimState::ig_idx(0, 0)] < st_base.ig_approval[SimState::ig_idx(0, 0)],
+            "Suppressing IG 0 should lower approval"
+        );
+        assert!(
+            st_act.activist_support[SimState::activist_idx(0, 0)]
+                > st_base.activist_support[SimState::activist_idx(0, 0)],
+            "Bolstering Activist 0 should grow support"
+        );
+        assert!(
+            st_act.activist_support[SimState::activist_idx(0, 4)]
+                < st_base.activist_support[SimState::activist_idx(0, 4)],
+            "Suppressing Activist 4 should drain support"
+        );
+        assert!(
+            st_act.activist_radicalism[SimState::activist_idx(0, 4)]
+                > st_base.activist_radicalism[SimState::activist_idx(0, 4)],
+            "Suppressing Activist 4 should raise radicalism tension"
+        );
+        assert!(
+            politics::political_stance_expense(&st_act, 0) > 5.0
+                && st_act.country_expense[0] > st_base.country_expense[0],
+            "Active Bolster/Suppress stances must incur real weekly treasury cost"
+        );
+
+        // 3. Enactment odds boost for movement 0's demanded law
+        let tgt0 = politics::activist_target_option(&st_act, 0, 0);
+        let (_, _, odds_act) = politics::enactment_odds(&st_act, 0, 0, tgt0);
+        let (_, _, odds_base) = politics::enactment_odds(&st_base, 0, 0, tgt0);
+        assert!(
+            odds_act > odds_base,
+            "Bolstered movement should improve enactment odds for its target law: {odds_act} vs {odds_base}"
+        );
+
+        // 4. Party-level Bolster/Suppress updates all member IGs cleanly & partitions all 8 IGs
+        //    (requires an electoral voting law such as Landed Franchise = 1!)
+        st_act.country_laws[SimState::law_idx(0, 1)] = 1;
+        let memberships = politics::compute_party_ig_memberships(&st_act, 0);
+        assert!(!memberships.is_empty());
+        let mut union_mask = 0u8;
+        for &(_, _, mask) in &memberships {
+            assert_eq!(union_mask & mask, 0, "IG assigned to multiple parties");
+            union_mask |= mask;
+        }
+        assert_eq!(union_mask, 0xFF, "All 8 IGs must map cleanly into active parties");
+        let (first_pid, _, first_mask) = memberships[0];
+        apply_command(&mut st_act, OP_SET_PARTY_STANCE, 0, first_pid as i32, -1.0);
+        for ig in 0..IG_COUNT {
+            if (first_mask & (1u8 << ig)) != 0 {
+                assert_eq!(st_act.ig_stance[SimState::ig_idx(0, ig)], -1);
+            }
+        }
+
+        // 5. V9A1 Save/Load round-trip preserves IG & Activist stances, support, radicalism bit-exact
+        let saved = save_full_bytes(&st_act);
+        let mut loaded = build_synthetic_world(8, 2, 1);
+        load_full_bytes(&mut loaded, &saved).expect("V9A1 save/load");
+        assert_eq!(loaded.ig_stance, st_act.ig_stance);
+        assert_eq!(loaded.activist_stance, st_act.activist_stance);
+        assert!((loaded.activist_support[0] - st_act.activist_support[0]).abs() < 1e-6);
+        assert!((loaded.activist_radicalism[4] - st_act.activist_radicalism[4]).abs() < 1e-6);
+    }
+
+    #[test]
+    fn electoral_party_gating_and_esoteric_laws_mechanics() {
+        // 1. Electoral Party Gating: false for 0 (No Voting) and 5 (Venetian Sortition), true for 1,2,3,4,6
+        assert!(!politics::allows_parties(0));
+        assert!(politics::allows_parties(1));
+        assert!(politics::allows_parties(2));
+        assert!(politics::allows_parties(3));
+        assert!(politics::allows_parties(4));
+        assert!(!politics::allows_parties(5));
+        assert!(politics::allows_parties(6));
+
+        let mut st = build_synthetic_world(8, 2, 1667);
+        st.varn.hydrate_to_full(0);
+
+        // Under No Voting (0) & Venetian Sortition (5), party memberships are empty
+        st.country_laws[SimState::law_idx(0, 1)] = 0;
+        assert!(politics::compute_party_ig_memberships(&st, 0).is_empty());
+        st.country_laws[SimState::law_idx(0, 1)] = 5;
+        assert!(politics::compute_party_ig_memberships(&st, 0).is_empty());
+        // Under Landed (1) & Corporatist Guild Chambers (6), parties unlock cleanly
+        st.country_laws[SimState::law_idx(0, 1)] = 1;
+        assert!(!politics::compute_party_ig_memberships(&st, 0).is_empty());
+        st.country_laws[SimState::law_idx(0, 1)] = 6;
+        assert!(!politics::compute_party_ig_memberships(&st, 0).is_empty());
+
+        // 2. Esoteric Law Mechanics:
+        //    - Technocratic Directorate (cat 0 = 7) boosts innovation vs Absolutism (0)
+        //    - Noble Sejm & Liberum Veto (cat 0 = 5) lowers enactment odds & empowers Landowners
+        //    - Land-Backed Assignats (cat 15 = 5) expands credit limit vs Hard Money (0)
+        //    - Public Giro Bank (cat 15 = 4) lowers interest APR vs Hard Money (0)
+        let mut st_tech = build_synthetic_world(8, 2, 1667);
+        let mut st_base = build_synthetic_world(8, 2, 1667);
+        st_tech.country_laws[SimState::law_idx(0, 0)] = 7; // Technocratic Directorate
+        st_tech.country_laws[SimState::law_idx(0, 15)] = 5; // Land-Backed Assignats
+        st_base.country_laws[SimState::law_idx(0, 0)] = 0; // Absolutist Monarchy
+        st_base.country_laws[SimState::law_idx(0, 15)] = 0; // Bullion Hard Money
+        for _ in 0..4 {
+            step_week(&mut st_tech);
+            step_week(&mut st_base);
+        }
+        assert!(
+            st_tech.country_innovation[0] > st_base.country_innovation[0] * 1.15,
+            "Technocratic Directorate must boost innovation: {} vs {}",
+            st_tech.country_innovation[0],
+            st_base.country_innovation[0]
+        );
+        assert!(
+            st_tech.country_credit_limit[0] > st_base.country_credit_limit[0] * 1.25,
+            "Land-Backed Assignats must expand credit limit: {} vs {}",
+            st_tech.country_credit_limit[0],
+            st_base.country_credit_limit[0]
+        );
+
+        let mut st_giro = build_synthetic_world(8, 2, 1667);
+        st_giro.country_laws[SimState::law_idx(0, 15)] = 4; // Public Giro Bank
+        for _ in 0..4 {
+            step_week(&mut st_giro);
+        }
+        assert!(
+            st_giro.country_interest_rate[0] < st_base.country_interest_rate[0],
+            "Public Giro Bank must reduce interest APR: {} vs {}",
+            st_giro.country_interest_rate[0],
+            st_base.country_interest_rate[0]
+        );
+
+        let (_, _, odds_normal) = politics::enactment_odds(&st_base, 0, 3, 2);
+        st_base.country_laws[SimState::law_idx(0, 0)] = 5; // Noble Sejm & Liberum Veto
+        let (_, _, odds_sejm) = politics::enactment_odds(&st_base, 0, 3, 2);
+        assert!(
+            odds_sejm < odds_normal - 0.08,
+            "Noble Sejm Liberum Veto must add legislative friction: {odds_sejm} vs {odds_normal}"
+        );
     }
 
     fn build_synthetic_world(n_states: usize, n_countries: usize, seed: u64) -> SimState {

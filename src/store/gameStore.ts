@@ -1095,6 +1095,33 @@ export function setGovernmentCoalition(coalitionMask: number) {
   }, 25);
 }
 
+export function setIgStance(igId: number, stance: -1 | 0 | 1) {
+  playBrassClick();
+  const cid = state.playerCountryId;
+  post({ type: 'set_ig_stance', countryId: cid, igId, stance });
+  window.setTimeout(() => {
+    post({ type: 'request_politics', countryId: cid });
+  }, 25);
+}
+
+export function setPartyStance(partyId: number, stance: -1 | 0 | 1) {
+  playBrassClick();
+  const cid = state.playerCountryId;
+  post({ type: 'set_party_stance', countryId: cid, partyId, stance });
+  window.setTimeout(() => {
+    post({ type: 'request_politics', countryId: cid });
+  }, 25);
+}
+
+export function setActivistStance(movementId: number, stance: -1 | 0 | 1) {
+  playBrassClick();
+  const cid = state.playerCountryId;
+  post({ type: 'set_activist_stance', countryId: cid, movementId, stance });
+  window.setTimeout(() => {
+    post({ type: 'request_politics', countryId: cid });
+  }, 25);
+}
+
 export function batchSetBuildingPm(buildingId: number, pm: 0 | 1 | 2) {
   sendCommand({
     op: CommandOpcode.BatchSetBuildingPm,

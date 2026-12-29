@@ -69,7 +69,9 @@ export const BudgetPanel = memo(function BudgetPanel({
         <div className="card">
           <div className="card-title">
             <span className="econ-card-heading">
-              <UiIcon name="treasury" size={14} tone="brass" />
+              <span className="econ-icon-badge econ-badge-brass">
+                <UiIcon name="treasury" size={22} />
+              </span>
               <span>Treasury &amp; Weekly Ledger</span>
             </span>
             <span className={`num ${country.weeklyBalance >= 0 ? 'pos' : 'neg'}`}>
@@ -79,21 +81,27 @@ export const BudgetPanel = memo(function BudgetPanel({
           <div className="stat-grid-3">
             <div className="stat-box">
               <div className="stat-box-label econ-kpi-head">
-                <UiIcon name="arrow-up" size={11} tone="pos" />
+                <span className="econ-icon-badge-sm econ-badge-pos">
+                  <UiIcon name="arrow-up" size={15} />
+                </span>
                 <span>Income</span>
               </div>
               <div className="stat-box-val pos">+£{fmtMoney(country.weeklyIncome)}</div>
             </div>
             <div className="stat-box">
               <div className="stat-box-label econ-kpi-head">
-                <UiIcon name="arrow-down" size={11} tone="neg" />
+                <span className="econ-icon-badge-sm econ-badge-neg">
+                  <UiIcon name="arrow-down" size={15} />
+                </span>
                 <span>Expense</span>
               </div>
               <div className="stat-box-val neg">-£{fmtMoney(country.weeklyExpense)}</div>
             </div>
             <div className="stat-box">
               <div className="stat-box-label econ-kpi-head">
-                <UiIcon name="gdp" size={11} tone="warn" />
+                <span className="econ-icon-badge-sm econ-badge-warn">
+                  <UiIcon name="gdp" size={15} />
+                </span>
                 <span>Inflation</span>
               </div>
               <div className="stat-box-val">{fmtPct(country.inflation, 1)}</div>
@@ -106,7 +114,9 @@ export const BudgetPanel = memo(function BudgetPanel({
       <div className="card">
         <div className="card-title">
           <span className="econ-card-heading">
-            <UiIcon name="tax" size={14} tone="brass" />
+            <span className="econ-icon-badge econ-badge-brass">
+              <UiIcon name="tax" size={22} />
+            </span>
             <span>Taxation &amp; Wages</span>
           </span>
           <span className="num muted econ-meta-num">
@@ -138,7 +148,9 @@ export const BudgetPanel = memo(function BudgetPanel({
           <div className="budget-slider-first">
             <div className="row-between budget-slider-head">
               <span className="budget-slider-title">
-                <UiIcon name="decree" size={14} tone="brass" />
+                <span className="econ-icon-badge budget-slider-icon econ-badge-brass">
+                  <UiIcon name="decree" size={24} />
+                </span>
                 <span>Administration Wages</span>
               </span>
               <span className="num">
@@ -180,7 +192,9 @@ export const BudgetPanel = memo(function BudgetPanel({
           <div>
             <div className="row-between budget-slider-head">
               <span className="budget-slider-title">
-                <UiIcon name="war" size={14} tone="neg" />
+                <span className="econ-icon-badge budget-slider-icon econ-badge-neg">
+                  <UiIcon name="war" size={24} />
+                </span>
                 <span>Soldier &amp; Officer Pay</span>
               </span>
               <span className="num">
@@ -215,7 +229,9 @@ export const BudgetPanel = memo(function BudgetPanel({
           <div>
             <div className="row-between budget-slider-head">
               <span className="budget-slider-title">
-                <UiIcon name="supply" size={14} tone="warn" />
+                <span className="econ-icon-badge budget-slider-icon econ-badge-warn">
+                  <UiIcon name="supply" size={24} />
+                </span>
                 <span>Army Supply &amp; Munitions</span>
               </span>
               <span className="num">
@@ -250,7 +266,9 @@ export const BudgetPanel = memo(function BudgetPanel({
           <div>
             <div className="row-between budget-slider-head">
               <span className="budget-slider-title">
-                <UiIcon name="manpower" size={14} tone="info" />
+                <span className="econ-icon-badge budget-slider-icon econ-badge-info">
+                  <UiIcon name="manpower" size={24} />
+                </span>
                 <span>Levies &amp; Manpower Depth</span>
               </span>
               <span className="num">
@@ -281,7 +299,9 @@ export const BudgetPanel = memo(function BudgetPanel({
           <div>
             <div className="row-between budget-slider-head">
               <span className="budget-slider-title">
-                <UiIcon name="access" size={14} tone="pos" />
+                <span className="econ-icon-badge budget-slider-icon econ-badge-pos">
+                  <UiIcon name="access" size={24} />
+                </span>
                 <span>Infrastructure Upkeep</span>
               </span>
               <span className="num">
@@ -311,11 +331,13 @@ export const BudgetPanel = memo(function BudgetPanel({
         </div>
       </div>
 
-      {/* Consumption Tax Toggles — GoodIcon + Est. Yield (right-click opens good detail) */}
+      {/* Consumption Tax Toggles — 26px Nano Banana GoodIcon + Est. Yield */}
       <div className="card">
         <div className="card-title">
           <span className="econ-card-heading">
-            <UiIcon name="trade" size={14} tone="brass" />
+            <span className="econ-icon-badge econ-badge-brass">
+              <UiIcon name="trade" size={22} />
+            </span>
             <span>Consumption Excises</span>
           </span>
           <span className="muted budget-excise-hint">15% excise · right-click to inspect</span>
@@ -349,8 +371,8 @@ export const BudgetPanel = memo(function BudgetPanel({
                   } as unknown as Parameters<typeof sendCommand>[0]);
                 }}
               >
-                <GoodIcon goodId={gid} size={15} />
-                {active && <UiIcon name="check" size={10} />}
+                <GoodIcon goodId={gid} size={28} />
+                {active && <UiIcon name="check" size={14} />}
                 <span>{g.name}</span>
                 <span className={`num budget-excise-yield ${active ? '' : 'pos'}`}>
                   +£{estYield}/w
@@ -366,7 +388,9 @@ export const BudgetPanel = memo(function BudgetPanel({
         <div className="card">
           <div className="card-title">
             <span className="econ-card-heading">
-              <UiIcon name="debt" size={14} tone="warn" />
+              <span className="econ-icon-badge econ-badge-warn">
+                <UiIcon name="debt" size={22} />
+              </span>
               <span>Sovereign Credit</span>
             </span>
             <span className="num muted econ-meta-num">
@@ -392,7 +416,9 @@ export const BudgetPanel = memo(function BudgetPanel({
       <div className="card">
         <div className="card-title">
           <span className="econ-card-heading">
-            <UiIcon name="construction" size={14} tone="brass" />
+            <span className="econ-icon-badge econ-badge-brass">
+              <UiIcon name="construction" size={22} />
+            </span>
             <span>Construction &amp; Capital Pool</span>
           </span>
           <button
@@ -401,21 +427,25 @@ export const BudgetPanel = memo(function BudgetPanel({
             onClick={() => setLens('build', 0)}
             title="Open Build Lens on the map to expand provincial industry"
           >
-            <UiIcon name="build" size={11} />
+            <UiIcon name="build" size={15} />
             <span>Build on Map</span>
           </button>
         </div>
         <div className="stat-grid">
           <div className="stat-box">
             <div className="stat-box-label econ-kpi-head">
-              <UiIcon name="treasury" size={11} tone="brass" />
+              <span className="econ-icon-badge-sm econ-badge-brass">
+                <UiIcon name="treasury" size={19} />
+              </span>
               <span>Private Pool</span>
             </div>
             <div className="stat-box-val">£{fmtMoney(country.investmentPool)}</div>
           </div>
           <div className="stat-box">
             <div className="stat-box-label econ-kpi-head">
-              <UiIcon name="construction" size={11} tone="info" />
+              <span className="econ-icon-badge-sm econ-badge-info">
+                <UiIcon name="construction" size={19} />
+              </span>
               <span>Capacity</span>
             </div>
             <div className="stat-box-val">{fmtCompact(country.constructionPoints)} pts</div>
@@ -428,7 +458,9 @@ export const BudgetPanel = memo(function BudgetPanel({
         <div className="card card-brass">
           <div className="card-title">
             <span className="econ-card-heading">
-              <UiIcon name="literacy" size={14} tone="brass" />
+              <span className="econ-icon-badge econ-badge-brass">
+                <UiIcon name="literacy" size={22} />
+              </span>
               <span>Technology Era {currentEra.level}</span>
             </span>
             <span className="num muted econ-meta-xs">

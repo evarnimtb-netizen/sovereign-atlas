@@ -1,68 +1,286 @@
 /* ==========================================================================
-   Stage 3: Province, Economy & Market Panel Styles
+   Stage 3 & Wave C (+ Eva Scale-Up): Province, Economy & Market Panel Styles
    Owned exclusively by ui-econ — zero static inline style={{}} hacks,
-   WCAG >= 4.5:1 text / >= 7:1 critical pills across all 5 skins x Day/Dusk/Night.
+   bold unmistakable icons (20-44px), zero-squint typography (>= 11.5-20px),
+   5-stance Tariff/Subsidy system, and WCAG >= 4.5:1 / >= 7:1 across all themes.
    ========================================================================== */
+
+/* ---- Shared Framed Icon Badges & Tiles ---- */
+.econ-icon-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid var(--parchment-line);
+  background: var(--parchment-well);
+  color: var(--ink);
+  flex-shrink: 0;
+}
+
+.econ-icon-badge-sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  border: 1px solid var(--parchment-line-soft);
+  background: var(--parchment-well);
+  color: var(--ink);
+  flex-shrink: 0;
+}
+
+.econ-icon-badge-lg {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 7px;
+  border: 1.5px solid var(--parchment-line);
+  background: var(--parchment-well);
+  color: var(--ink);
+  flex-shrink: 0;
+}
+
+.econ-icon-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 7px;
+  border: 1.5px solid var(--brass-dark);
+  background: linear-gradient(180deg, var(--parchment-bright), var(--parchment-well));
+  color: var(--brass-text);
+  box-shadow: inset 0 1px 0 rgba(255, 250, 238, 0.45);
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.econ-icon-tile-lg {
+  width: 46px;
+  height: 46px;
+}
+
+.econ-icon-tile-sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  border: 1px solid var(--parchment-line);
+  background: var(--parchment-well);
+  color: var(--ink);
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.econ-badge-brass {
+  border-color: rgba(138, 96, 36, 0.55);
+  background: rgba(182, 134, 58, 0.16);
+  color: #6b4709;
+}
+
+.econ-badge-pos {
+  border-color: rgba(31, 89, 55, 0.48);
+  background: rgba(31, 89, 55, 0.12);
+  color: #164f2d;
+}
+
+.econ-badge-neg {
+  border-color: rgba(140, 36, 29, 0.48);
+  background: rgba(140, 36, 29, 0.12);
+  color: #7c1e18;
+}
+
+.econ-badge-warn {
+  border-color: rgba(148, 92, 18, 0.5);
+  background: rgba(176, 114, 24, 0.14);
+  color: #78480a;
+}
+
+.econ-badge-info {
+  border-color: rgba(31, 76, 102, 0.48);
+  background: rgba(31, 76, 102, 0.13);
+  color: #18425c;
+}
+
+.atlas-shell[data-atmo='night'] .econ-icon-badge,
+.atlas-shell[data-atmo='night'] .econ-icon-badge-sm,
+.atlas-shell[data-atmo='night'] .econ-icon-badge-lg,
+.atlas-shell[data-atmo='night'] .econ-icon-tile-sm {
+  background: #172235;
+  border-color: rgba(212, 182, 118, 0.34);
+  color: #f2e8d4;
+}
+
+.atlas-shell[data-atmo='night'] .econ-icon-tile {
+  background: linear-gradient(180deg, #213049, #152033);
+  border-color: #d6ae5a;
+  color: #f5d380;
+  box-shadow: inset 0 1px 0 rgba(255, 236, 194, 0.16);
+}
+
+.atlas-shell[data-atmo='night'] .econ-badge-brass {
+  background: rgba(188, 138, 52, 0.24);
+  border-color: #d8af5a;
+  color: #f8da8c;
+}
+
+.atlas-shell[data-atmo='night'] .econ-badge-pos {
+  background: rgba(44, 132, 78, 0.26);
+  border-color: #63c987;
+  color: #a9f4c2;
+}
+
+.atlas-shell[data-atmo='night'] .econ-badge-neg {
+  background: rgba(168, 49, 39, 0.28);
+  border-color: #e47d73;
+  color: #ffc2bc;
+}
+
+.atlas-shell[data-atmo='night'] .econ-badge-warn {
+  background: rgba(188, 122, 34, 0.28);
+  border-color: #e8b658;
+  color: #fce29f;
+}
+
+.atlas-shell[data-atmo='night'] .econ-badge-info {
+  background: rgba(42, 108, 162, 0.28);
+  border-color: #74b7eb;
+  color: #c2e3ff;
+}
+
+/* Fix hairline Day/Dusk Victorian .drawer-subtitle contrast (4.32:1 -> >= 6.8:1) */
+.atlas-shell[data-atmo='day'] .drawer-subtitle,
+.atlas-shell[data-atmo='dusk'] .drawer-subtitle {
+  color: #463524;
+  opacity: 1;
+}
+
+/* ---- Zero-Squint Typography Scale inside Economy, Market, StateInspector & GoodsModal ---- */
+.econ-folio-grid .card-title,
+.market-folio-grid .card-title,
+.state-inspector-compact .card-title,
+.goods-modal-card .card-title {
+  font-size: 15.5px;
+}
+
+.econ-folio-grid .stat-box-label,
+.market-folio-grid .stat-box-label,
+.state-inspector-compact .stat-box-label,
+.goods-modal-card .stat-box-label {
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.econ-folio-grid .stat-box-val,
+.market-folio-grid .stat-box-val,
+.state-inspector-compact .stat-box-val,
+.goods-modal-card .stat-box-val {
+  font-size: 18px;
+}
+
+.econ-folio-grid .badge,
+.market-folio-grid .badge,
+.state-inspector-compact .badge,
+.goods-modal-card .badge {
+  font-size: 11.5px;
+}
+
+.econ-folio-grid .btn,
+.market-folio-grid .btn,
+.state-inspector-compact .btn,
+.goods-modal-card .btn {
+  font-size: 12.5px;
+}
+
+.econ-folio-grid .btn-xs,
+.market-folio-grid .btn-xs,
+.state-inspector-compact .btn-xs,
+.goods-modal-card .btn-xs {
+  font-size: 12px;
+  min-height: 26px;
+}
+
+.econ-folio-grid .section-label,
+.market-folio-grid .section-label,
+.goods-modal-card .section-label {
+  font-size: 12px;
+}
+
+.econ-folio-grid .fiscal-line {
+  font-size: 13px;
+  padding: 2px 0;
+}
 
 /* ---- Shared Economy / Market Folio Grids ---- */
 .econ-folio-grid {
-  --folio-cols: 1.1fr 1fr;
+  --folio-cols: 1.12fr 1fr;
 }
 
 .market-folio-grid {
-  --folio-cols: 1.5fr 1fr;
+  --folio-cols: 1.56fr 1fr;
 }
 
 .econ-tab-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 6px;
+  font-size: 13px;
+  padding: 6px 8px;
 }
 
 .econ-card-heading {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .econ-kpi-head {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 6px;
 }
 
 .econ-stat-grid {
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .econ-section-mt {
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .econ-line-label {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 7px;
   min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .econ-meta-num {
-  font-size: 11px;
+  font-size: 12.5px;
 }
 
 .econ-meta-xs {
-  font-size: 10px;
+  font-size: 11.5px;
 }
 
 .econ-debt-head {
-  font-size: 11px;
-  margin-bottom: 4px;
+  font-size: 13px;
+  margin-bottom: 5px;
 }
 
 .econ-debt-bar {
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .econ-full-span {
@@ -71,7 +289,7 @@
 }
 
 .econ-table {
-  font-size: 10.5px;
+  font-size: 13px;
 }
 
 .econ-td-right {
@@ -81,7 +299,7 @@
 .econ-td-name {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 7px;
   font-weight: 600;
 }
 
@@ -110,7 +328,7 @@
 
 /* ---- BudgetPanel Taxation, Sliders & Consumption Excises ---- */
 .budget-tax-row {
-  gap: 4px;
+  gap: 5px;
 }
 
 .budget-tax-tier-btn {
@@ -119,91 +337,103 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  line-height: 1.12;
-  padding: 4px 2px;
+  line-height: 1.2;
+  padding: 6px 3px;
   height: auto;
 }
 
 .budget-tax-tier-label {
   font-weight: 700;
-  font-size: 9.5px;
+  font-size: 12.5px;
 }
 
+/* Crisp >= 6.5:1 contrast across all 5 skins incl. Bakelite Day */
 .budget-tax-tier-pct {
-  font-size: 8.5px;
-  opacity: 0.88;
+  font-size: 11.5px;
+  font-weight: 700;
+  opacity: 1;
+  color: inherit;
 }
 
 .budget-slider-first {
-  margin-top: 4px;
+  margin-top: 6px;
 }
 
 .budget-slider-head {
-  font-size: 10.5px;
+  font-size: 13px;
+  margin-bottom: 3px;
 }
 
 .budget-slider-title {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-weight: 600;
+  gap: 8px;
+  font-weight: 700;
   color: var(--ink);
 }
 
+.budget-slider-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+}
+
 .budget-slider-sub {
-  font-size: 9.5px;
-  margin-bottom: 2px;
-  padding-left: 19px;
+  font-size: 11.5px;
+  margin-bottom: 4px;
+  padding-left: 42px;
 }
 
 .budget-excise-hint {
-  font-size: 9.5px;
+  font-size: 11.5px;
 }
 
 .budget-excise-grid {
-  gap: 5px;
+  gap: 6px;
 }
 
 .budget-excise-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
+  gap: 7px;
+  padding: 5px 10px 5px 6px;
   height: auto;
+  font-size: 12.5px;
 }
 
 .budget-excise-yield {
-  font-size: 9px;
-  opacity: 0.92;
+  font-size: 11.5px;
+  font-weight: 700;
+  opacity: 1;
 }
 
 .budget-credit-head {
-  font-size: 10.5px;
-  margin-bottom: 4px;
+  font-size: 12.5px;
+  margin-bottom: 5px;
 }
 
 .budget-era-head {
-  font-size: 10.5px;
-  margin-bottom: 3px;
+  font-size: 12.5px;
+  margin-bottom: 4px;
 }
 
 /* ---- StateInspector ---- */
 .state-header-row {
-  margin-bottom: 4px;
+  margin-bottom: 5px;
   gap: 6px;
 }
 
 .state-owner-btn {
-  gap: 6px;
+  gap: 7px;
 }
 
 .state-owner-crest {
-  width: 13px;
-  height: 13px;
+  width: 16px;
+  height: 16px;
 }
 
 .state-owner-name {
-  font-size: 12.5px;
+  font-size: 14.5px;
 }
 
 .state-ruler-row {
@@ -211,21 +441,21 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  margin-bottom: 5px;
+  margin-bottom: 6px;
 }
 
 .state-ruler-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 7px;
   max-width: 100%;
-  padding: 2px 7px;
+  padding: 4px 10px;
   border-radius: var(--radius-xs);
   border: 1px solid var(--parchment-line);
   background: var(--parchment-well);
   color: var(--ink);
-  font-size: 10.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
   cursor: pointer;
   transition: border-color 110ms ease, background 110ms ease;
 }
@@ -236,7 +466,7 @@
 }
 
 .state-ruler-role {
-  font-size: 9px;
+  font-size: 11.5px;
   color: var(--ink-muted);
   font-weight: 600;
 }
@@ -263,72 +493,94 @@
 }
 
 .state-badges-row {
-  margin-bottom: 5px;
-  gap: 4px;
+  margin-bottom: 6px;
+  gap: 5px;
 }
 
 .state-kpi-grid {
-  gap: 5px;
+  gap: 6px;
 }
 
 .state-kpi-box {
   width: 100%;
   cursor: help;
-  padding: 4px 6px;
+  padding: 6px 6px;
 }
 
 .state-kpi-label {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 5px;
 }
 
-.state-monument-icon {
+.state-monument-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  border: 1.5px solid rgba(138, 96, 36, 0.6);
+  background: rgba(182, 134, 58, 0.16);
   color: #6b4709;
   flex-shrink: 0;
 }
 
-.atlas-shell[data-atmo='night'] .state-monument-icon {
-  color: #f2ca6b;
+.atlas-shell[data-atmo='night'] .state-monument-tile {
+  border-color: #d8af5a;
+  background: rgba(188, 138, 52, 0.24);
+  color: #f6d57d;
+}
+
+.state-monument-name {
+  font-size: 13.5px;
+}
+
+.state-monument-era {
+  font-size: 11.5px;
 }
 
 .state-loc-head {
-  margin-bottom: 2px;
+  margin-bottom: 4px;
+  font-size: 13px;
 }
 
 .state-loc-title {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   color: var(--ink);
 }
 
 .state-loc-badges {
-  gap: 4px;
+  gap: 6px;
 }
 
 .state-rgo-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 9.5px;
+  gap: 6px;
+  padding: 3px 9px 3px 4px;
+  font-size: 12px;
+  font-weight: 700;
   cursor: pointer;
 }
 
 .state-loc-pill {
-  font-size: 9.5px;
+  font-size: 11.5px;
 }
 
 .state-meter-head {
-  font-size: 10px;
-  margin-bottom: 3px;
+  font-size: 12.5px;
+  margin-bottom: 4px;
 }
 
 .state-meter-label {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 5px;
+  font-weight: 700;
 }
 
 .state-meter-val {
@@ -340,25 +592,26 @@
 .state-meter-val.is-neg { color: var(--oxblood); }
 
 .state-bottleneck-banner {
-  padding: 4px 7px;
+  padding: 6px 8px;
   margin-bottom: 6px;
-  border-radius: 2px;
+  border-radius: 3px;
   background: var(--ochre-bg);
   border: 1px solid var(--ochre-border);
-  font-size: 10.5px;
+  font-size: 12.5px;
   gap: 6px;
 }
 
 .state-bottleneck-msg {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  font-weight: 600;
 }
 
 .state-decree-wrap {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex: 1;
   min-width: 0;
 }
@@ -366,56 +619,54 @@
 .state-decree-select {
   flex: 1;
   min-width: 0;
+  font-size: 12.5px;
 }
 
 .state-section-card {
-  padding: 8px 10px;
+  padding: 10px 11px;
 }
 
 .state-section-title {
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .state-pillar-tabs {
-  margin-bottom: 6px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
 }
 
 .state-pillar-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  font-size: 9.5px;
-  padding: 3px 2px;
+  gap: 4px;
+  font-size: 11.5px;
+  padding: 5px 4px;
 }
 
 .state-pillar-btn.is-empty {
-  opacity: 0.6;
+  opacity: 0.65;
 }
 
 .state-bld-head-left {
   display: flex;
-  align-items: flex-start;
-  gap: 6px;
+  align-items: center;
+  gap: 9px;
   min-width: 0;
 }
 
-.state-bld-icon {
-  margin-top: 1px;
-  color: var(--brass-text);
-  flex-shrink: 0;
-}
-
 .state-bld-link {
+  font-size: 14px;
   font-weight: 700;
 }
 
 .state-bld-lv {
-  font-weight: 500;
+  font-size: 12.5px;
+  font-weight: 600;
 }
 
 .state-bld-meta {
-  font-size: 9.5px;
+  font-size: 12px;
 }
 
 .state-bld-actions {
@@ -423,21 +674,23 @@
 }
 
 .state-bld-flow {
-  margin: 2px 0;
+  margin: 6px 0;
 }
 
 .state-bld-hint {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   align-self: flex-start;
-  font-size: 9px;
+  font-size: 11.5px;
 }
 
 .state-pm-btn {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
+  font-size: 12px;
+  padding: 3px 7px;
 }
 
 .state-own-wrap {
@@ -446,38 +699,42 @@
 }
 
 .state-own-chips {
-  margin-top: 4px;
+  margin-top: 5px;
+  font-size: 11.5px;
 }
 
 .state-own-action-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
 .state-pop-title {
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 
 .state-pop-table {
-  font-size: 10.5px;
+  font-size: 13px;
 }
 
 .state-pop-cell {
-  padding: 3px 4px;
+  padding: 5px 4px;
+  vertical-align: middle;
 }
 
 .state-pop-prof {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
+  font-weight: 600;
 }
 
-/* ---- GoodsModal (Loop 1 1-Click Build on Map) ---- */
+/* ---- GoodsModal (Loop 1 1-Click Build on Map + 5-Stance Subsidy/Tariff Controls) ---- */
 .goods-modal-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+  font-size: 20px;
 }
 
 .goods-modal-body {
@@ -485,7 +742,7 @@
 }
 
 .goods-modal-delta {
-  font-size: 10px;
+  font-size: 12.5px;
 }
 
 .goods-modal-heat-row {
@@ -493,17 +750,18 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .goods-modal-heat {
   flex: 1;
-  max-width: 240px;
+  max-width: 260px;
 }
 
 .goods-modal-traj-head {
-  margin-bottom: 4px;
+  margin-bottom: 8px;
   gap: 6px;
+  flex-wrap: wrap;
 }
 
 .goods-modal-section-label {
@@ -511,89 +769,103 @@
 }
 
 .goods-modal-tariff-btns {
-  gap: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
 }
 
 .goods-modal-tariff-btn {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .goods-modal-card-title {
-  font-size: 13px;
+  font-size: 15px;
 }
 
 .goods-modal-empty {
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .goods-modal-strata-block {
-  margin-bottom: 6px;
+  margin-bottom: 10px;
 }
 
 .goods-modal-sub-label {
-  margin-bottom: 4px;
+  margin-bottom: 5px;
 }
 
 .goods-modal-chips {
-  gap: 4px;
+  gap: 6px;
 }
 
 .goods-modal-chip-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  padding: 4px 10px 4px 6px;
+  height: auto;
+  font-size: 12.5px;
 }
 
 .goods-producer-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .goods-producer-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 5px 7px;
+  gap: 10px;
+  padding: 8px 10px;
   border-radius: var(--radius-xs);
   border: 1px solid var(--parchment-line);
   background: var(--parchment-well);
 }
 
-.goods-producer-info {
+.goods-producer-left {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
   flex: 1;
 }
 
-.goods-producer-head {
-  display: inline-flex;
-  align-items: center;
+.goods-producer-info {
+  display: flex;
+  flex-direction: column;
   gap: 5px;
+  min-width: 0;
+  flex: 1;
 }
 
 .goods-producer-name {
-  font-size: 11.5px;
+  font-size: 14px;
   font-weight: 700;
 }
 
 .goods-build-cta {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   flex-shrink: 0;
+  font-size: 12.5px;
+  padding: 5px 10px;
+  height: auto;
 }
 
-/* ---- MarketPanel & Night Tariff Contrast (>= 7:1) ---- */
+/* ---- MarketPanel & 5-Stance Subsidy/Tariff Contrast (>= 7:1 Day & Night) ---- */
 .market-mini-flag {
   display: block;
   flex-shrink: 0;
-  border-radius: 1.5px;
+  border-radius: 2px;
 }
 
 .market-kpi-box {
@@ -602,11 +874,11 @@
 }
 
 .market-kpi-row {
-  gap: 6px;
+  gap: 10px;
 }
 
 .market-kpi-sub {
-  font-size: 9px;
+  font-size: 11.5px;
 }
 
 .market-card-overflow {
@@ -615,50 +887,62 @@
 
 .market-card-head {
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .market-bulk-row {
-  gap: 3px;
+  flex-wrap: wrap;
+  gap: 5px;
 }
 
 .market-bulk-label {
-  font-size: 9.5px;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .market-bulk-pill {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  font-size: 9px;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 4px 8px;
 }
 
 .market-cat-tabs {
-  margin-bottom: 6px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
 }
 
 .market-cat-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  font-size: 9.5px;
+  gap: 5px;
+  font-size: 12px;
+  padding: 5px 6px;
 }
 
-.market-col-good { width: 31%; }
-.market-col-bal { width: 13%; }
-.market-col-price { width: 14%; }
-.market-col-trend { width: 16%; }
-.market-col-tariff { width: 26%; text-align: right; }
+.market-col-good { width: 32%; }
+.market-col-bal { width: 11%; }
+.market-col-price { width: 13%; }
+.market-col-trend { width: 13%; }
+.market-col-tariff { width: 31%; text-align: right; }
+
+.market-table th {
+  font-size: 12px;
+}
 
 .market-td-good {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  padding-top: 5px;
+  padding-bottom: 5px;
 }
 
 .market-good-btn {
-  gap: 6px;
+  gap: 9px;
   background: none;
   border: none;
   padding: 0;
@@ -670,19 +954,22 @@
 }
 
 .market-good-name {
-  font-weight: 600;
+  font-weight: 700;
+  font-size: 13.5px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .market-td-bal {
-  font-size: 10.5px;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .market-price-pill {
-  padding: 1px 5px;
-  font-size: 9.5px;
+  padding: 3px 7px;
+  font-size: 12px;
+  font-weight: 700;
   cursor: help;
 }
 
@@ -692,7 +979,8 @@
 }
 
 .market-popover-head-title {
-  gap: 5px;
+  gap: 8px;
+  font-size: 14px;
 }
 
 .market-option-head {
@@ -700,62 +988,131 @@
 }
 
 .market-option-label {
-  gap: 5px;
+  gap: 7px;
   font-weight: 700;
-  font-size: 11px;
+  font-size: 13px;
+}
+
+.market-option-cost {
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .market-badge-xs {
-  font-size: 8.5px;
+  font-size: 11.5px;
 }
 
-/* Strengthen Day & Night Tariff Button + Popover Contrast (>= 7:1) */
+/* Bigger crisp trigger button for 5 stances (Subsidize -25%, -10%, Free 0%, Tariff 10%, 25%) */
+.tariff-trigger-btn {
+  height: 30px;
+  padding: 0 9px;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.tariff-popover {
+  width: 296px;
+}
+
+.tariff-option-impact {
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+/* Day / Dusk 5-Stance Palette (>= 7.5:1 text contrast on every stance) */
+.tariff-trigger-btn.tariff-subsidy-high,
+.pm-pill.tariff-subsidy-high,
+.goods-modal-tariff-btn.tariff-subsidy-high {
+  border-color: #1c4d80;
+  background: #d3e5f8;
+  color: #0b294d;
+}
+
+.tariff-trigger-btn.tariff-subsidy-low,
+.pm-pill.tariff-subsidy-low,
+.goods-modal-tariff-btn.tariff-subsidy-low {
+  border-color: #1c6573;
+  background: #d8eff3;
+  color: #0c3842;
+}
+
 .tariff-trigger-btn.tariff-protect,
-.pm-pill.tariff-protect {
+.pm-pill.tariff-protect,
+.goods-modal-tariff-btn.tariff-protect {
   border-color: #7c5218;
   background: #f3e4c3;
   color: #3f2606;
 }
 
 .tariff-trigger-btn.tariff-neutral,
-.pm-pill.tariff-neutral {
+.pm-pill.tariff-neutral,
+.goods-modal-tariff-btn.tariff-neutral {
   border-color: #6b5944;
   background: #ebe3d3;
   color: #2f2318;
 }
 
 .tariff-trigger-btn.tariff-free,
-.pm-pill.tariff-free {
+.pm-pill.tariff-free,
+.goods-modal-tariff-btn.tariff-free {
   border-color: #24633e;
   background: #dceddf;
   color: #123c24;
 }
 
+.goods-modal-tariff-btn.is-selected {
+  box-shadow: 0 0 0 1.5px currentColor;
+}
+
+/* Night 5-Stance Palette (>= 9.5:1 text contrast on every stance) */
 .atlas-shell[data-atmo='night'] .tariff-trigger-btn,
+.atlas-shell[data-atmo='night'] .pm-pill.tariff-subsidy-high,
+.atlas-shell[data-atmo='night'] .pm-pill.tariff-subsidy-low,
 .atlas-shell[data-atmo='night'] .pm-pill.tariff-protect,
 .atlas-shell[data-atmo='night'] .pm-pill.tariff-neutral,
-.atlas-shell[data-atmo='night'] .pm-pill.tariff-free {
+.atlas-shell[data-atmo='night'] .pm-pill.tariff-free,
+.atlas-shell[data-atmo='night'] .goods-modal-tariff-btn {
   background: #162236;
   border-color: #7d93b5;
   color: #f4ecdb;
 }
 
+.atlas-shell[data-atmo='night'] .tariff-trigger-btn.tariff-subsidy-high,
+.atlas-shell[data-atmo='night'] .pm-pill.tariff-subsidy-high,
+.atlas-shell[data-atmo='night'] .goods-modal-tariff-btn.tariff-subsidy-high {
+  background: #142c4f;
+  border-color: #6db0f2;
+  color: #d8ecff;
+}
+
+.atlas-shell[data-atmo='night'] .tariff-trigger-btn.tariff-subsidy-low,
+.atlas-shell[data-atmo='night'] .pm-pill.tariff-subsidy-low,
+.atlas-shell[data-atmo='night'] .goods-modal-tariff-btn.tariff-subsidy-low {
+  background: #11343e;
+  border-color: #5ac4d6;
+  color: #c9f6fc;
+}
+
 .atlas-shell[data-atmo='night'] .tariff-trigger-btn.tariff-protect,
-.atlas-shell[data-atmo='night'] .pm-pill.tariff-protect {
+.atlas-shell[data-atmo='night'] .pm-pill.tariff-protect,
+.atlas-shell[data-atmo='night'] .goods-modal-tariff-btn.tariff-protect {
   background: #3b2a10;
   border-color: #e4b65c;
   color: #fce4a6;
 }
 
 .atlas-shell[data-atmo='night'] .tariff-trigger-btn.tariff-neutral,
-.atlas-shell[data-atmo='night'] .pm-pill.tariff-neutral {
+.atlas-shell[data-atmo='night'] .pm-pill.tariff-neutral,
+.atlas-shell[data-atmo='night'] .goods-modal-tariff-btn.tariff-neutral {
   background: #1d2b42;
   border-color: #95add1;
   color: #eef4fc;
 }
 
 .atlas-shell[data-atmo='night'] .tariff-trigger-btn.tariff-free,
-.atlas-shell[data-atmo='night'] .pm-pill.tariff-free {
+.atlas-shell[data-atmo='night'] .pm-pill.tariff-free,
+.atlas-shell[data-atmo='night'] .goods-modal-tariff-btn.tariff-free {
   background: #143624;
   border-color: #63c987;
   color: #c2fbd4;
@@ -787,84 +1144,116 @@
   color: #c4cfe0;
 }
 
-/* ---- Trade Routes & Commercial Treaties ---- */
-.market-route-form-row {
-  gap: 5px;
+/* Subsidy option accent stripes inside popover */
+.tariff-option-card.tariff-subsidy-high,
+.tariff-option-card.tariff-subsidy-low {
+  border-left: 3px solid #1c5b96;
 }
 
-.market-select-dir { flex: 1; }
-.market-select-good { flex: 1.3; }
-.market-select-partner { flex: 1.4; }
+.tariff-option-card.tariff-free {
+  border-left: 3px solid #24633e;
+}
+
+.tariff-option-card.tariff-protect {
+  border-left: 3px solid #9e6b22;
+}
+
+.atlas-shell[data-atmo='night'] .tariff-option-card.tariff-subsidy-high,
+.atlas-shell[data-atmo='night'] .tariff-option-card.tariff-subsidy-low {
+  border-left-color: #6db0f2;
+}
+
+.atlas-shell[data-atmo='night'] .tariff-option-card.tariff-free {
+  border-left-color: #63c987;
+}
+
+.atlas-shell[data-atmo='night'] .tariff-option-card.tariff-protect {
+  border-left-color: #e4b65c;
+}
+
+/* ---- Trade Routes & Commercial Treaties ---- */
+.market-route-form-row {
+  gap: 6px;
+}
+
+.market-select-dir { flex: 1; font-size: 13px; }
+.market-select-good { flex: 1.3; font-size: 13px; }
+.market-select-partner { flex: 1.4; font-size: 13px; }
 
 .market-qty-label {
-  gap: 3px;
-  font-size: 10px;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .market-qty-input {
-  width: 52px;
+  width: 58px;
+  font-size: 13px;
 }
 
 .market-routes-list {
-  margin-top: 8px;
+  margin-top: 10px;
 }
 
 .market-routes-empty {
-  font-size: 11px;
+  font-size: 13px;
   margin-top: 8px;
-  padding: 4px 2px;
+  padding: 5px 2px;
 }
 
 .market-route-flow {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
 }
 
 .market-route-good-link {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
 }
 
 .market-route-corridor {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 10px;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12.5px;
 }
 
 .market-route-nation {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  font-size: 10px;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
 }
 
 .market-route-actions {
-  gap: 3px;
+  gap: 4px;
 }
 
 .market-route-meta {
-  font-size: 9.5px;
+  font-size: 12px;
+  margin-top: 3px;
 }
 
 .market-treaty-empty {
-  font-size: 11px;
-  padding: 4px 2px 6px;
+  font-size: 13px;
+  padding: 5px 2px 6px;
 }
 
 .market-treaty-grid-open {
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .market-treaty-row {
-  gap: 5px;
+  gap: 7px;
 }
 
 .market-treaty-name {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -872,82 +1261,179 @@
 }
 
 .market-treaty-badges {
-  gap: 3px;
-  margin-top: 4px;
+  gap: 4px;
+  margin-top: 5px;
 }
 
 .market-treaty-pill {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  font-size: 9px;
+  gap: 4px;
+  font-size: 11.5px;
   cursor: pointer;
 }
 
 .market-treaty-tabs {
-  margin-bottom: 6px;
+  margin-bottom: 7px;
 }
 
 .market-treaty-tab-btn {
-  font-size: 9.5px;
+  font-size: 12px;
 }
 
 .market-treaty-search {
-  margin-bottom: 6px;
+  margin-bottom: 7px;
+  font-size: 13px;
 }
 
 .market-treaty-actions {
-  gap: 3px;
-  margin-top: 4px;
+  gap: 4px;
+  margin-top: 5px;
 }
 
 .market-treaty-pill-btn {
   flex: 1;
-  font-size: 9px;
+  font-size: 11.5px;
 }
 
 .market-treaty-emb-btn {
-  padding: 0 5px;
-  font-size: 9px;
+  padding: 0 7px;
+  font-size: 11.5px;
 }
 
 /* ---- MacroBuilder ---- */
 .macro-intro {
-  font-size: 11px;
-  margin-bottom: 6px;
+  font-size: 13px;
+  margin-bottom: 8px;
 }
 
 .macro-rec-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  padding: 4px 10px 4px 6px;
+  height: auto;
+  font-size: 12.5px;
 }
 
 .macro-pillar-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 5px;
+  font-size: 12px;
+  padding: 5px 4px;
 }
 
 .macro-bld-head {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 9px;
   min-width: 0;
 }
 
 .macro-bld-link {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
 }
 
 .macro-bld-flow {
-  margin: 3px 0;
+  margin: 6px 0;
 }
 
 .macro-lens-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+}
+
+/* ---- Panoramic Oil-Painted Province Sidebar Banners (ProvinceSceneArt.tsx) ---- */
+.prov-banner-frame {
+  position: relative;
+  width: 100%;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1.5px solid var(--brass-dark);
+  box-shadow:
+    inset 0 0 0 1px rgba(242, 214, 152, 0.34),
+    inset 0 1px 0 rgba(255, 244, 214, 0.36),
+    0 2px 7px rgba(0, 0, 0, 0.34);
+  background: #1a222b;
+}
+
+.prov-banner-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 42%;
+  transition: filter 220ms ease;
+}
+
+.atlas-shell[data-atmo='dusk'] .prov-banner-img {
+  filter: sepia(0.16) saturate(1.12) brightness(0.92) contrast(1.04);
+}
+
+.atlas-shell[data-atmo='night'] .prov-banner-img {
+  filter: brightness(0.76) contrast(1.08) saturate(0.86) hue-rotate(-8deg);
+}
+
+.atlas-shell[data-atmo='night'] .prov-banner-frame {
+  border-color: #c8a256;
+  box-shadow:
+    inset 0 0 0 1px rgba(232, 198, 122, 0.28),
+    0 3px 10px rgba(0, 0, 0, 0.52);
+}
+
+.prov-banner-vignette {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(12, 9, 6, 0.04) 0%,
+    rgba(12, 9, 6, 0.16) 56%,
+    rgba(12, 9, 6, 0.72) 100%
+  );
+  pointer-events: none;
+}
+
+.prov-banner-chips {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.prov-banner-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(15, 11, 8, 0.84);
+  border: 1px solid rgba(224, 190, 120, 0.52);
+  color: #f8efd9;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.015em;
+  line-height: 1.2;
+}
+
+.prov-banner-chip-tier {
+  color: #f6dc9b;
+}
+
+.prov-banner-icon {
+  color: #e8c474;
+  flex-shrink: 0;
+}
+
+.prov-banner-port {
+  color: #8ee0ee;
+  font-weight: 700;
 }

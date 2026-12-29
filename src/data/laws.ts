@@ -17,6 +17,7 @@ export interface LawOptionV9 {
   readonly name: string;
   readonly summary: string;
   readonly effects: readonly LawEffectChip[];
+  readonly esoteric?: boolean;
 }
 
 export interface LawGroupV9 {
@@ -87,6 +88,30 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
         summary: 'Elected coalition rule; peak research and social mobility.',
         effects: [{ label: '+10% Tax Reach', tone: 'pos' }, { label: '+8% Literacy', tone: 'pos' }, { label: '+14% Mobility', tone: 'pos' }],
       },
+      {
+        index: 5, key: 'noble_sejm', name: 'Noble Sejm & Liberum Veto',
+        summary: 'Noble diet with single-vote veto; empowers landlords, slows laws.',
+        effects: [{ label: '+55% Landowner Clout', tone: 'neutral' }, { label: '+Noble Loyalty', tone: 'pos' }, { label: '-14% Law Pass Odds', tone: 'neg' }],
+        esoteric: true,
+      },
+      {
+        index: 6, key: 'serene_doge', name: 'Serene Doge & Council of Ten',
+        summary: 'Secretive Venetian oligarchy; high stability, suppresses unrest.',
+        effects: [{ label: '+11% Legitimacy', tone: 'pos' }, { label: '-Unrest Drift', tone: 'pos' }, { label: '+7% Private Invest', tone: 'pos' }],
+        esoteric: true,
+      },
+      {
+        index: 7, key: 'technocratic_directorate', name: 'Technocratic Directorate',
+        summary: 'Rule by engineers and academies; surges research and industry.',
+        effects: [{ label: '+22% Research Speed', tone: 'pos' }, { label: '+14% Tax Reach', tone: 'pos' }, { label: '+40% Intelligentsia Clout', tone: 'neutral' }],
+        esoteric: true,
+      },
+      {
+        index: 8, key: 'syndicalist_commune', name: 'Syndicalist Council Commune',
+        summary: 'Federated worker councils; Trade Unions lead collective economy.',
+        effects: [{ label: '+50% Trade Union Clout', tone: 'neutral' }, { label: '+14% Mobility', tone: 'pos' }, { label: '+4% Welfare Cost', tone: 'neg' }],
+        esoteric: true,
+      },
     ],
   },
   {
@@ -122,6 +147,18 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
         summary: 'Every citizen votes; highest legitimacy, lowest exclusion unrest.',
         effects: [{ label: '+12% Legitimacy', tone: 'pos' }, { label: '+9% Literacy', tone: 'pos' }, { label: '+12% Mobility', tone: 'pos' }],
       },
+      {
+        index: 5, key: 'venetian_sortition', name: 'Venetian Sortition (Ballot by Lot)',
+        summary: 'Multi-stage lottery bars parties; slashes faction clash.',
+        effects: [{ label: 'No Political Parties', tone: 'neutral' }, { label: '-50% Coalition Clash', tone: 'pos' }, { label: '+9% Legitimacy', tone: 'pos' }],
+        esoteric: true,
+      },
+      {
+        index: 6, key: 'corporatist_chambers', name: 'Corporatist Guild Chambers',
+        summary: 'Seats allocated by trade syndicates; empowers urban guilds.',
+        effects: [{ label: 'Enables Guild Parties', tone: 'pos' }, { label: '+Middle-Class Clout', tone: 'pos' }, { label: '+6% Tax Reach', tone: 'pos' }],
+        esoteric: true,
+      },
     ],
   },
   {
@@ -156,6 +193,18 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
         index: 4, key: 'state_directed', name: 'State-Directed Economy',
         summary: 'State funds 75% of construction; peak tax capture.',
         effects: [{ label: '+12% Tax Reach', tone: 'pos' }, { label: '75% State Build', tone: 'neutral' }, { label: '+4% Welfare Cost', tone: 'neg' }],
+      },
+      {
+        index: 5, key: 'colbertist_manufactories', name: 'Colbertist Royal Manufactories',
+        summary: 'Crown luxury monopolies with export bounties and tariff shield.',
+        effects: [{ label: '+12% Tariff Shield', tone: 'pos' }, { label: '45% State Build', tone: 'neutral' }, { label: '+8% Tax Reach', tone: 'pos' }],
+        esoteric: true,
+      },
+      {
+        index: 6, key: 'distributist_commons', name: 'Distributist Guild Commons',
+        summary: 'Artisan cooperatives spread ownership and lift middle-class SoL.',
+        effects: [{ label: '+6% Legitimacy', tone: 'pos' }, { label: '22% Cooperative Invest', tone: 'pos' }, { label: '+4% Literacy', tone: 'pos' }],
+        esoteric: true,
       },
     ],
   },
@@ -222,6 +271,18 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
         summary: 'Taxes rich most; peak tax yield, calms workers.',
         effects: [{ label: '+22% Tax Yield', tone: 'pos' }, { label: '+6% Legitimacy', tone: 'pos' }, { label: '-6% Private Invest', tone: 'neg' }],
       },
+      {
+        index: 5, key: 'tax_farming', name: 'Tax Farming (Ferme Générale)',
+        summary: 'Private financiers collect taxes; fast cash, angers peasants.',
+        effects: [{ label: '+16% Tax Yield', tone: 'pos' }, { label: '+25% Merchant Clout', tone: 'neutral' }, { label: '+Peasant Unrest', tone: 'neg' }],
+        esoteric: true,
+      },
+      {
+        index: 6, key: 'physiocratic_land_tax', name: 'Physiocratic Single Land Tax',
+        summary: 'Taxes only land rent; booms urban industry, angers landlords.',
+        effects: [{ label: '+11% Private Invest', tone: 'pos' }, { label: '+10% Mobility', tone: 'pos' }, { label: '-Landowner Approval', tone: 'neg' }],
+        esoteric: true,
+      },
     ],
   },
   {
@@ -251,6 +312,18 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
         index: 3, key: 'meritocratic', name: 'Meritocratic Civil Service',
         summary: 'Exam-hired officials maximize tax yield and state control.',
         effects: [{ label: '+16% Tax Reach', tone: 'pos' }, { label: '+6% Literacy', tone: 'pos' }, { label: '+10% Mobility', tone: 'pos' }],
+      },
+      {
+        index: 4, key: 'venality_of_offices', name: 'Venality of Offices (Paulette)',
+        summary: 'Sells judicial posts for steady cash and noble loyalty.',
+        effects: [{ label: '+4% Office-Sale Cash', tone: 'pos' }, { label: '+Landowner Loyalty', tone: 'pos' }, { label: '-5% Tax Reach', tone: 'neg' }],
+        esoteric: true,
+      },
+      {
+        index: 5, key: 'cameralist_boards', name: 'Cameralist Collegiate Boards',
+        summary: 'Rational state colleges maximize fiscal order and control.',
+        effects: [{ label: '+18% Tax Reach', tone: 'pos' }, { label: '+5% Literacy', tone: 'pos' }, { label: '+8% State Build', tone: 'pos' }],
+        esoteric: true,
       },
     ],
   },
@@ -316,6 +389,12 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
         index: 3, key: 'homesteading', name: 'Homestead & Land Reform',
         summary: 'Farmers own smallholdings; lifts peasant SoL and mobility.',
         effects: [{ label: '+Peasant SoL', tone: 'pos' }, { label: '+Social Mobility', tone: 'pos' }, { label: '-Landowners Clout', tone: 'neutral' }],
+      },
+      {
+        index: 4, key: 'mir_communes', name: 'Mir / Obshchina Peasant Communes',
+        summary: 'Collective village land sharing; calms countryside, slows migration.',
+        effects: [{ label: '-Rural Unrest', tone: 'pos' }, { label: '+3% Legitimacy', tone: 'pos' }, { label: '-18% Urban Migration', tone: 'neg' }],
+        esoteric: true,
       },
     ],
   },
@@ -556,6 +635,18 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
         index: 3, key: 'central_reserve', name: 'Central Reserve Credit',
         summary: 'Modern central bank; peak credit and lowest interest.',
         effects: [{ label: '+Peak Credit Limit', tone: 'pos' }, { label: '-Lowest Interest APR', tone: 'pos' }],
+      },
+      {
+        index: 4, key: 'public_giro_bank', name: 'Public Giro Bank & Monti di Pietà',
+        summary: 'Civic clearing bank slashes loan interest and aids trade.',
+        effects: [{ label: '-1.8% Loan APR', tone: 'pos' }, { label: '-3% Trade Friction', tone: 'pos' }, { label: '+5% Private Invest', tone: 'pos' }],
+        esoteric: true,
+      },
+      {
+        index: 5, key: 'land_assignats', name: 'Land-Backed Assignats',
+        summary: 'Revolutionary fiat notes expand credit with inflation risk.',
+        effects: [{ label: '+38% Credit Limit', tone: 'pos' }, { label: '+8% Private Invest', tone: 'pos' }, { label: '+Inflation & Unrest', tone: 'neg' }],
+        esoteric: true,
       },
     ],
   },

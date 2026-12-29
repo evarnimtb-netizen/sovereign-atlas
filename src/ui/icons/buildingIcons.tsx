@@ -1,11 +1,13 @@
 import { memo, type ReactNode } from 'react';
-import { BUILDING_COUNT } from '../../data/buildings.ts';
+import { BUILDINGS, BUILDING_COUNT } from '../../data/buildings.ts';
 import { SvgFrame, type BaseIconProps } from './types.tsx';
 
 export const BUILDING_ICON_IDS: readonly number[] = Array.from({ length: BUILDING_COUNT }, (_, i) => i);
 
 export interface BuildingIconProps extends BaseIconProps {
   buildingId: number;
+  /** Default `'png'` renders the 96x96 studio brass medallion PNG; `'svg'` renders the inline 24x24 vector silhouette. */
+  variant?: 'png' | 'svg';
 }
 
 /**
@@ -214,16 +216,55 @@ function renderBuildingPaths(buildingId: number): ReactNode {
   }
 }
 
-export const BuildingIcon = memo(function BuildingIcon({
+const BASE_URL = import.meta.env.BASE_URL;
+
+export const BuildingIconSvg = memo(function BuildingIconSvg({
   buildingId,
-  size = 18,
+  size = 24,
   className,
   title,
   tone,
-}: BuildingIconProps) {
+}: Omit<BuildingIconProps, 'variant'>) {
   return (
     <SvgFrame size={size} className={className} title={title} tone={tone}>
       {renderBuildingPaths(buildingId)}
     </SvgFrame>
+  );
+});
+
+export const BuildingIcon = memo(function BuildingIcon({
+  buildingId,
+  size = 24,
+  className,
+  title,
+  tone,
+  variant = 'png',
+}: BuildingIconProps) {
+  const key = BUILDINGS[buildingId]?.key;
+  if (variant === 'svg' || !key) {
+    return (
+      <BuildingIconSvg
+        buildingId={buildingId}
+        size={size}
+        className={className}
+        title={title}
+        tone={tone}
+      />
+    );
+  }
+  const cls = ['atlas-icon', 'atlas-building-icon', 'atlas-good-img', className ?? '']
+    .filter(Boolean)
+    .join(' ');
+  return (
+    <img
+      className={cls}
+      src={`${BASE_URL}assets/ui/buildings/bld_${key}.png`}
+      width={size}
+      height={size}
+      alt=""
+      title={title}
+      draggable={false}
+      decoding="async"
+    />
   );
 });

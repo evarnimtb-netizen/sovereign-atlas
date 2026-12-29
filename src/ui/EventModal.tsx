@@ -732,7 +732,7 @@ export const EventModal = memo(function EventModal() {
             title="Defer Decree"
             aria-label="Defer Decree"
           >
-            <UiIcon name="close" size={14} />
+            <UiIcon name="close" size={16} />
           </button>
         </header>
 
@@ -770,7 +770,7 @@ export const EventModal = memo(function EventModal() {
                   className={`event-plaque-btn tone-${plaque.emblem} ${isSingleChoice ? 'is-sole' : ''}`}
                 >
                   <span className="event-plaque-medallion" aria-hidden="true">
-                    <UiIcon name={PLAQUE_ICON_MAP[plaque.emblem]} size={15} />
+                    <UiIcon name={PLAQUE_ICON_MAP[plaque.emblem]} size={26} />
                   </span>
                   <div className="event-plaque-body">
                     <div className="event-plaque-title">{plaque.label}</div>
@@ -782,7 +782,7 @@ export const EventModal = memo(function EventModal() {
                           tone === 'pos' ? 'arrow-up' : tone === 'neg' ? 'arrow-down' : 'warn';
                         return (
                           <span key={idx} className={`event-effect-chip tone-${tone}`}>
-                            <UiIcon name={chipIcon} size={10} />
+                            <UiIcon name={chipIcon} size={16} />
                             <span>{ef.label}</span>
                           </span>
                         );

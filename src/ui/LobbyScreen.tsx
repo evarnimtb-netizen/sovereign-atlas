@@ -86,8 +86,8 @@ const ROLE_PRIMARY_DOMAIN: Record<
   admiral: { key: 'diplo', label: 'Maritime & Trade', color: '#256c75' },
 };
 
-const ROW_H = 50;
-const ROW_GAP = 4;
+const ROW_H = 56;
+const ROW_GAP = 5;
 const ROW_STEP = ROW_H + ROW_GAP;
 
 function MinisterOfficeEmblem({ role }: { role: string }) {
@@ -96,7 +96,7 @@ function MinisterOfficeEmblem({ role }: { role: string }) {
 
   return (
     <span className={`council-emblem-medallion ${roleCls}`} aria-hidden="true">
-      <UiIcon name={iconName} size={15} />
+      <UiIcon name={iconName} size={24} />
     </span>
   );
 }
@@ -109,7 +109,7 @@ function GildedStarPips({ score }: { score: number }) {
         <UiIcon
           key={i}
           name="star"
-          size={10}
+          size={12}
           className={i < filled ? 'council-star-on' : 'council-star-off'}
         />
       ))}
@@ -379,7 +379,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
             className="icon-btn lobby-footer-action"
             onClick={() => setPeekingGlobe(false)}
           >
-            <UiIcon name="europe" size={14} />
+            <UiIcon name="europe" size={18} />
             <span>Return to Setup</span>
           </button>
           <button
@@ -387,7 +387,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
             className="lobby-start-btn lobby-peek-start"
             onClick={startCampaign}
           >
-            <UiIcon name="play" size={13} />
+            <UiIcon name="play" size={18} />
             <span>BEGIN CAMPAIGN →</span>
           </button>
         </div>
@@ -446,7 +446,9 @@ export const LobbyScreen = memo(function LobbyScreen() {
           <section aria-label="Playable European Polities" className="card lobby-polity-col">
             <div className="lobby-col-head">
               <span className="lobby-col-title">
-                <UiIcon name="europe" size={14} className="lobby-stat-icon" />
+                <span className="folio-icon-badge is-sm">
+                  <UiIcon name="europe" size={18} />
+                </span>
                 <span>European Polities</span>
               </span>
               <span className="badge num">{filteredCountries.length} / {countries.length}</span>
@@ -454,7 +456,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
 
             <div className="lobby-search-wrap">
               <span className="lobby-search-icon" aria-hidden="true">
-                <UiIcon name="search" size={13} />
+                <UiIcon name="search" size={15} />
               </span>
               <input
                 type="text"
@@ -570,7 +572,9 @@ export const LobbyScreen = memo(function LobbyScreen() {
               >
                 <div className="stat-box lobby-stat-interactive">
                   <div className="stat-box-label lobby-stat-head">
-                    <UiIcon name="population" size={13} className="lobby-stat-icon" />
+                    <span className="folio-icon-badge">
+                      <UiIcon name="population" size={22} />
+                    </span>
                     <span>Population</span>
                   </div>
                   <div className="stat-box-val">
@@ -595,7 +599,9 @@ export const LobbyScreen = memo(function LobbyScreen() {
               >
                 <div className="stat-box lobby-stat-interactive">
                   <div className="stat-box-label lobby-stat-head">
-                    <UiIcon name="gdp" size={13} className="lobby-stat-icon" />
+                    <span className="folio-icon-badge">
+                      <UiIcon name="gdp" size={22} />
+                    </span>
                     <span>Gross Output</span>
                   </div>
                   <div className="stat-box-val">{country ? fmtCompact(country.gdp) : '—'}</div>
@@ -618,7 +624,9 @@ export const LobbyScreen = memo(function LobbyScreen() {
               >
                 <div className="stat-box lobby-stat-interactive">
                   <div className="stat-box-label lobby-stat-head">
-                    <UiIcon name="literacy" size={13} className="lobby-stat-icon" />
+                    <span className="folio-icon-badge">
+                      <UiIcon name="literacy" size={22} />
+                    </span>
                     <span>Literacy</span>
                   </div>
                   <div className="stat-box-val">
@@ -643,7 +651,9 @@ export const LobbyScreen = memo(function LobbyScreen() {
               >
                 <div className="stat-box lobby-stat-interactive">
                   <div className="stat-box-label lobby-stat-head">
-                    <UiIcon name="treasury" size={13} className="lobby-stat-icon" />
+                    <span className="folio-icon-badge">
+                      <UiIcon name="treasury" size={22} />
+                    </span>
                     <span>Treasury</span>
                   </div>
                   <div className="stat-box-val">£{fmtMoney(selected.treasury)}</div>
@@ -688,7 +698,9 @@ export const LobbyScreen = memo(function LobbyScreen() {
                     }}
                   >
                     <div className="lobby-charter-fact">
-                      <UiIcon name={icon} size={14} className="lobby-charter-fact-icon" />
+                      <span className="folio-icon-badge">
+                        <UiIcon name={icon} size={22} />
+                      </span>
                       <div className="lobby-charter-fact-body">
                         <span className="lobby-charter-fact-label">{label}</span>
                         <strong className="lobby-charter-fact-val">{opt?.name ?? '—'}</strong>
@@ -712,7 +724,9 @@ export const LobbyScreen = memo(function LobbyScreen() {
                 }}
               >
                 <div className="lobby-charter-fact">
-                  <UiIcon name="tax" size={14} className="lobby-charter-fact-icon" />
+                  <span className="folio-icon-badge">
+                    <UiIcon name="tax" size={22} />
+                  </span>
                   <div className="lobby-charter-fact-body">
                     <span className="lobby-charter-fact-label">Taxation</span>
                     <strong className="lobby-charter-fact-val num">
@@ -730,7 +744,9 @@ export const LobbyScreen = memo(function LobbyScreen() {
             <div className="card council-chamber-card lobby-council-card">
               <div className="lobby-col-head">
                 <span className="lobby-col-title">
-                  <UiIcon name="cabinet" size={14} className="lobby-stat-icon" />
+                  <span className="folio-icon-badge is-sm">
+                    <UiIcon name="cabinet" size={18} />
+                  </span>
                   <span>Royal Council Chamber</span>
                 </span>
                 <span className="badge badge-brass">5 Offices</span>
@@ -823,7 +839,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
               onClick={selectRandomNation}
               title="Pick a random European polity"
             >
-              <UiIcon name="reset" size={14} />
+              <UiIcon name="reset" size={18} />
               <span>Random Nation</span>
             </button>
             <button
@@ -832,7 +848,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
               onClick={() => setPeekingGlobe(true)}
               title="Minimize setup window to inspect and pick directly on the 3D globe"
             >
-              <UiIcon name="globe" size={14} />
+              <UiIcon name="globe" size={18} />
               <span>Pick on 3D Globe</span>
             </button>
             {hasSavedCampaign && (
@@ -842,7 +858,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
                 onClick={handleLoadSaved}
                 title="Resume your previously saved campaign from browser storage"
               >
-                <UiIcon name="play" size={14} />
+                <UiIcon name="play" size={18} />
                 <span>Load Saved Campaign</span>
               </button>
             )}
@@ -853,7 +869,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
             className="lobby-start-btn lobby-launch-btn"
             onClick={startCampaign}
           >
-            <UiIcon name="play" size={14} />
+            <UiIcon name="play" size={18} />
             <span>BEGIN CAMPAIGN →</span>
           </button>
         </footer>

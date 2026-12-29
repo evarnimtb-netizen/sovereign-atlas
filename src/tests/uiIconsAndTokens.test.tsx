@@ -22,15 +22,20 @@ import {
 } from '../data/politics.ts';
 import { TECH_TREE, TECH_COUNT } from '../data/techTree.ts';
 import {
+  ACTIVIST_ICON_KEYS,
+  ActivistIcon,
   BuildingIcon,
+  BuildingIconSvg,
   EnvoyTaskIcon,
   GoodIcon,
   GoodIconSvg,
   IgEmblem,
+  IgEmblemSvg,
   LAW_DOMAIN_KEYS,
   LAW_ICON_KEYS,
   LENS_ICON_KEYS,
   LawCategoryIcon,
+  LawCategoryIconSvg,
   LawDomainIcon,
   LensIcon,
   MAP_MODE_ICON_KEYS,
@@ -38,8 +43,11 @@ import {
   MonumentIcon,
   PersonalIdeologyIcon,
   ProfessionIcon,
+  ProfessionIconSvg,
   RAIL_TAB_KEYS,
   RailTabIcon,
+  STANCE_SEAL_KEYS,
+  StanceSealIcon,
   TECH_DISCIPLINE_KEYS,
   TechDisciplineIcon,
   TechIcon,
@@ -120,33 +128,109 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
     expect(seenSvg.size).toBe(GOOD_COUNT);
   });
 
-  it('covers 100% of Buildings (27) with unique architectural silhouettes', () => {
+  it('covers 100% of Buildings (27) with medallion PNGs on disk + unique SVG fallbacks', async () => {
     expect(BUILDINGS.length).toBe(BUILDING_COUNT);
-    const seen = new Set<string>();
+    const fs = await getNodeFs();
+    const seenPng = new Set<string>();
+    const seenSvg = new Set<string>();
     for (const b of BUILDINGS) {
-      const html = renderToStaticMarkup(<BuildingIcon buildingId={b.id} size={18} />);
-      assertValidSvg(html, `Building ${b.id} (${b.name})`);
-      seen.add(html);
+      const pngUrl = new URL(`../../public/assets/ui/buildings/bld_${b.key}.png`, import.meta.url);
+      expect(
+        fs.existsSync(pngUrl),
+        `public/assets/ui/buildings/bld_${b.key}.png must exist on disk`,
+      ).toBe(true);
+
+      const pngHtml = renderToStaticMarkup(<BuildingIcon buildingId={b.id} size={24} />);
+      expect(pngHtml, `Building ${b.id} (${b.name}) default must render <img>`).toContain('<img');
+      expect(pngHtml, `Building ${b.id} (${b.name}) must point to bld_${b.key}.png`).toContain(
+        `assets/ui/buildings/bld_${b.key}.png`,
+      );
+      seenPng.add(pngHtml);
+
+      const svgHtml = renderToStaticMarkup(
+        <BuildingIcon buildingId={b.id} size={24} variant="svg" />,
+      );
+      assertValidSvg(svgHtml, `Building ${b.id} (${b.name}) SVG fallback`);
+      seenSvg.add(svgHtml);
+
+      const directSvg = renderToStaticMarkup(<BuildingIconSvg buildingId={b.id} size={24} />);
+      assertValidSvg(directSvg, `BuildingIconSvg ${b.id} (${b.name})`);
     }
-    expect(seen.size).toBe(BUILDING_COUNT);
+    expect(seenPng.size).toBe(BUILDING_COUNT);
+    expect(seenSvg.size).toBe(BUILDING_COUNT);
   });
 
-  it('covers 100% of Professions (12), IGs (8), Personal Ideologies (12), and Envoy Tasks (7)', () => {
-    const profSeen = new Set<string>();
-    for (const p of PROFESSIONS) {
-      const html = renderToStaticMarkup(<ProfessionIcon professionId={p.id} size={16} />);
-      assertValidSvg(html, `Profession ${p.id} (${p.name})`);
-      profSeen.add(html);
-    }
-    expect(profSeen.size).toBe(12);
+  it('covers 100% of Professions (12), IGs (8+crown), Activists/Seals (8), Personal Ideologies (12), and Envoy Tasks (7)', async () => {
+    const fs = await getNodeFs();
 
-    const igSeen = new Set<string>();
-    for (const ig of INTEREST_GROUPS) {
-      const html = renderToStaticMarkup(<IgEmblem igId={ig.id} bare size={18} />);
-      assertValidSvg(html, `IG ${ig.id} (${ig.name})`);
-      igSeen.add(html);
+    const profPngSeen = new Set<string>();
+    const profSvgSeen = new Set<string>();
+    for (const p of PROFESSIONS) {
+      const pngUrl = new URL(`../../public/assets/ui/pops/pop_${p.key}.png`, import.meta.url);
+      expect(fs.existsSync(pngUrl), `public/assets/ui/pops/pop_${p.key}.png must exist`).toBe(true);
+
+      const pngHtml = renderToStaticMarkup(<ProfessionIcon professionId={p.id} size={24} />);
+      expect(pngHtml, `Profession ${p.id} default must render <img>`).toContain('<img');
+      expect(pngHtml).toContain(`assets/ui/pops/pop_${p.key}.png`);
+      profPngSeen.add(pngHtml);
+
+      const svgHtml = renderToStaticMarkup(
+        <ProfessionIcon professionId={p.id} size={16} variant="svg" />,
+      );
+      assertValidSvg(svgHtml, `Profession ${p.id} (${p.name}) SVG fallback`);
+      profSvgSeen.add(svgHtml);
+      assertValidSvg(
+        renderToStaticMarkup(<ProfessionIconSvg professionId={p.id} size={16} />),
+        `ProfessionIconSvg ${p.id}`,
+      );
     }
-    expect(igSeen.size).toBe(8);
+    expect(profPngSeen.size).toBe(12);
+    expect(profSvgSeen.size).toBe(12);
+
+    const igPngSeen = new Set<string>();
+    const igSvgSeen = new Set<string>();
+    for (const ig of INTEREST_GROUPS) {
+      const pngUrl = new URL(`../../public/assets/ui/igs/ig_${ig.key}.png`, import.meta.url);
+      expect(fs.existsSync(pngUrl), `public/assets/ui/igs/ig_${ig.key}.png must exist`).toBe(true);
+
+      const pngHtml = renderToStaticMarkup(<IgEmblem igId={ig.id} size={28} />);
+      expect(pngHtml, `IG ${ig.id} default must render <img>`).toContain('<img');
+      expect(pngHtml).toContain(`assets/ui/igs/ig_${ig.key}.png`);
+      igPngSeen.add(pngHtml);
+
+      const svgHtml = renderToStaticMarkup(<IgEmblem igId={ig.id} bare size={18} variant="svg" />);
+      assertValidSvg(svgHtml, `IG ${ig.id} (${ig.name}) SVG fallback`);
+      igSvgSeen.add(svgHtml);
+      assertValidSvg(
+        renderToStaticMarkup(<IgEmblemSvg igId={ig.id} bare size={18} />),
+        `IgEmblemSvg ${ig.id}`,
+      );
+    }
+    expect(igPngSeen.size).toBe(8);
+    expect(igSvgSeen.size).toBe(8);
+    expect(
+      fs.existsSync(new URL('../../public/assets/ui/igs/ig_crown.png', import.meta.url)),
+      'public/assets/ui/igs/ig_crown.png must exist',
+    ).toBe(true);
+
+    const actSeen = new Set<string>();
+    ACTIVIST_ICON_KEYS.forEach((key, idx) => {
+      const pngUrl = new URL(`../../public/assets/ui/activists/act_${key}.png`, import.meta.url);
+      expect(fs.existsSync(pngUrl), `public/assets/ui/activists/act_${key}.png must exist`).toBe(true);
+      const html = renderToStaticMarkup(<ActivistIcon movementId={idx} size={34} />);
+      expect(html).toContain('<img');
+      expect(html).toContain(`assets/ui/activists/act_${key}.png`);
+      actSeen.add(html);
+    });
+    expect(actSeen.size).toBe(6);
+
+    for (const kind of STANCE_SEAL_KEYS) {
+      const pngUrl = new URL(`../../public/assets/ui/activists/act_${kind}.png`, import.meta.url);
+      expect(fs.existsSync(pngUrl), `public/assets/ui/activists/act_${kind}.png must exist`).toBe(true);
+      const html = renderToStaticMarkup(<StanceSealIcon kind={kind} size={20} />);
+      expect(html).toContain('<img');
+      expect(html).toContain(`assets/ui/activists/act_${kind}.png`);
+    }
 
     const ideoSeen = new Set<string>();
     for (const ideo of PERSONAL_IDEOLOGIES) {
@@ -165,16 +249,69 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
     expect(envoySeen.size).toBe(7);
   });
 
-  it('covers all 16 unique Law Categories and 4 Law Domains with zero recycling', () => {
+  it('covers all 16 unique Law Categories (PNG + SVG), 4 Law Domains, 9 Rail Icons, and 8 Province Banners', async () => {
+    const fs = await getNodeFs();
     expect(LAW_GROUPS_16.length).toBe(16);
     expect(LAW_ICON_KEYS.length).toBe(16);
-    const seen = new Set<string>();
+
+    const pngSeen = new Set<string>();
+    const svgSeen = new Set<string>();
     for (const grp of LAW_GROUPS_16) {
-      const html = renderToStaticMarkup(<LawCategoryIcon icon={grp.icon} size={16} />);
-      assertValidSvg(html, `LawCategory ${grp.id} (${grp.icon})`);
-      seen.add(html);
+      const pngUrl = new URL(`../../public/assets/ui/laws/law_${grp.icon}.png`, import.meta.url);
+      expect(fs.existsSync(pngUrl), `public/assets/ui/laws/law_${grp.icon}.png must exist`).toBe(true);
+
+      const pngHtml = renderToStaticMarkup(<LawCategoryIcon icon={grp.icon} size={24} />);
+      expect(pngHtml, `LawCategory ${grp.id} default must render <img>`).toContain('<img');
+      expect(pngHtml).toContain(`assets/ui/laws/law_${grp.icon}.png`);
+      pngSeen.add(pngHtml);
+
+      const svgHtml = renderToStaticMarkup(
+        <LawCategoryIcon icon={grp.icon} size={16} variant="svg" />,
+      );
+      assertValidSvg(svgHtml, `LawCategory ${grp.id} (${grp.icon}) SVG fallback`);
+      svgSeen.add(svgHtml);
+      assertValidSvg(
+        renderToStaticMarkup(<LawCategoryIconSvg icon={grp.icon} size={16} />),
+        `LawCategoryIconSvg ${grp.id}`,
+      );
     }
-    expect(seen.size).toBe(16);
+    expect(pngSeen.size).toBe(16);
+    expect(svgSeen.size).toBe(16);
+
+    const railFiles = [
+      'icon-state.png',
+      'icon-war.png',
+      'icon-journal.png',
+      'icon-diplo.png',
+      'icon-econ.png',
+      'icon-trade.png',
+      'icon-pol.png',
+      'icon-tech.png',
+      'icon-ledger.png',
+    ];
+    for (const f of railFiles) {
+      expect(
+        fs.existsSync(new URL(`../../public/assets/ui/icons/${f}`, import.meta.url)),
+        `public/assets/ui/icons/${f} must exist`,
+      ).toBe(true);
+    }
+
+    const provinceBanners = [
+      'prov_farmland_plains.jpg',
+      'prov_coastal_port.jpg',
+      'prov_grand_city.jpg',
+      'prov_forest_woodland.jpg',
+      'prov_hills_highlands.jpg',
+      'prov_alpine_mountains.jpg',
+      'prov_mediterranean.jpg',
+      'prov_northern_tundra.jpg',
+    ];
+    for (const f of provinceBanners) {
+      expect(
+        fs.existsSync(new URL(`../../public/assets/ui/provinces/${f}`, import.meta.url)),
+        `public/assets/ui/provinces/${f} must exist`,
+      ).toBe(true);
+    }
 
     const domainSeen = new Set<string>();
     for (const dom of LAW_DOMAIN_KEYS) {

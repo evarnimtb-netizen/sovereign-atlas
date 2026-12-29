@@ -165,12 +165,14 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
                           onClick={() => setLens('build', b.id)}
                           title={`${b.name} (${b.constructionCost} pts) — highlight best provinces`}
                         >
-                          <BuildingIcon buildingId={b.id} size={13} />
-                          <span>{SHORT_NAMES[b.id] ?? b.name}</span>
+                          <span className="lens-bld-icon-frame">
+                            <BuildingIcon buildingId={b.id} size={32} />
+                          </span>
+                          <span className="lens-bld-label">{SHORT_NAMES[b.id] ?? b.name}</span>
                           {outGoodId !== undefined && (
                             <GoodIcon
                               goodId={outGoodId}
-                              size={12}
+                              size={26}
                               className="lens-bld-out-icon"
                             />
                           )}
@@ -217,7 +219,7 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
                 title={`${m.label} [${m.hotkey}] — ${m.description}`}
               >
                 <span className="lens-more-item-lead">
-                  <MapModeIcon mode={id} size={14} />
+                  <MapModeIcon mode={id} size={22} />
                   <span>{m.label}</span>
                 </span>
                 <span className="lens-more-hotkey">{m.hotkey}</span>
@@ -241,7 +243,7 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
             }
             title={l.id === 'build' ? 'Build Lens — place buildings on globe' : 'Trade Lens — view trade flows'}
           >
-            <LensIcon lens={l.id} size={13} />
+            <LensIcon lens={l.id} size={20} />
             <span>{l.label}</span>
           </button>
         ))}
@@ -262,7 +264,7 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
               title={`${m.label} [${m.hotkey}] — ${m.description}`}
               aria-label={m.label}
             >
-              <MapModeIcon mode={id} size={14} />
+              <MapModeIcon mode={id} size={22} />
             </button>
           );
         })}
@@ -276,7 +278,7 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
           aria-expanded={moreOpen}
           aria-label="More Map Modes"
         >
-          <UiIcon name="filter" size={14} />
+          <UiIcon name="filter" size={20} />
         </button>
 
         <div className="dock-sep" />

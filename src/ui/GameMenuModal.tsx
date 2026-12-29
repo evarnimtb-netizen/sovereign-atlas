@@ -151,14 +151,14 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
             className="lobby-start-btn game-menu-resume-btn u-row u-gap-2"
             onClick={onClose}
           >
-            <UiIcon name="play" size={14} />
+            <UiIcon name="play" size={20} />
             <span>Resume Campaign</span>
           </button>
 
           {/* Save / Load / Import Campaign Ledger */}
           <section className="game-menu-section">
             <div className="game-menu-section-title u-row u-gap-1">
-              <UiIcon name="decree" size={12} />
+              <UiIcon name="decree" size={18} />
               <span>Campaign Ledger</span>
             </div>
             <div className="game-menu-btn-row">
@@ -209,7 +209,7 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
           {/* Quick Settings: Sound, Debug Telemetry, Era Craft Skin */}
           <section className="game-menu-section">
             <div className="game-menu-section-title u-row u-gap-1">
-              <UiIcon name="menu" size={12} />
+              <UiIcon name="menu" size={18} />
               <span>Quick Settings</span>
             </div>
             <div className="game-menu-settings-grid">
@@ -283,7 +283,7 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
                   className={`btn btn-xs u-row u-gap-1 ${atmosphereMode === opt.id ? 'btn-active' : ''}`}
                   onClick={() => setAtmosphereMode(opt.id as AtmosphereMode)}
                 >
-                  <UiIcon name={opt.icon} size={11} />
+                  <UiIcon name={opt.icon} size={16} />
                   <span>{opt.label}</span>
                 </button>
               ))}
@@ -294,7 +294,7 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
           <section className="game-menu-section">
             <div className="row-between">
               <div className="game-menu-section-title game-menu-section-title-inline u-row u-gap-1">
-                <UiIcon name="europe" size={12} />
+                <UiIcon name="europe" size={18} />
                 <span>Switch Realm (Tag Switch)</span>
               </div>
               <span className="badge num">{filteredRealms.length} / {countries.length}</span>

@@ -6,8 +6,8 @@ use std::cell::RefCell;
 
 use crate::catalog::{
     aggregate_law_effects, good_mask_for_tech, BLD_ADMIN_CENTER, BLD_BANK_EXCHANGE, BLD_BARRACKS,
-    BLD_PRESS_HOSPITAL, BLD_UNIVERSITY, BUILDINGS, GOOD_COUNT, LAW_CATEGORY_COUNT, TECH_COUNT,
-    TECH_ERA_COSTS, TECH_ERA_COUNT, TECH_TREE,
+    BLD_PRESS_HOSPITAL, BLD_UNIVERSITY, BUILDINGS, GOODS, GOOD_COUNT, LAW_CATEGORY_COUNT,
+    TECH_COUNT, TECH_ERA_COSTS, TECH_ERA_COUNT, TECH_TREE,
 };
 use crate::economy::FISCAL_SCALE;
 use crate::leaders;
@@ -218,21 +218,61 @@ pub fn tax_breakdown(state: &SimState, country_id: usize) -> (f32, f32, f32, f32
         1 => pop_fiscal * 0.9 + gdp_fiscal * 0.72,
         2 => pop_fiscal * 0.7 + gdp_fiscal * 0.85,
         3 => gdp_fiscal * 1.02,
+        5 => pop_fiscal * 0.55 + gdp_fiscal * 1.08, // Tax Farming (Ferme Generale)
+        6 => pop_fiscal * 1.15 + gdp_fiscal * 0.65, // Physiocratic Single Land Tax
         _ => gdp_fiscal * 1.14,
     };
     let base_tax = base_tax_pool * tax_rate;
-    let effective_tax = base_tax * tax_eff;
+    let venality_rev = if laws[5] == 4 { gdp_fiscal * 0.04 } else { 0.0 }; // Venality of Offices (Paulette)
+    let effective_tax = base_tax * tax_eff + venality_rev;
 
     let mut import_val = 0.0f32;
     for g in 0..GOOD_COUNT {
         let mi = SimState::mkt_idx(country_id, g);
-        import_val += state.mkt_imported[mi].max(0.0) * state.mkt_price[mi];
+        if state.mkt_tariff[mi] >= 0.0 {
+            import_val += state.mkt_imported[mi].max(0.0) * state.mkt_price[mi];
+        }
     }
     let tariff_income =
         import_val * state.country_tariff_level[country_id].clamp(0.0, 0.60) * FISCAL_SCALE * 0.25;
     let interest_cost =
         state.country_debt[country_id].max(0.0) * (state.country_interest_rate[country_id] / 52.0);
     (base_tax, tax_waste, tax_eff, effective_tax, tariff_income, interest_cost)
+}
+
+/// Computes weekly treasury expense for active Good Subsidies (`mkt_tariff[c, g] < 0.0`).
+/// Scales sensibly to domestic supply + traded volume × subsidy rate × base price,
+/// and halts cleanly when fiscal credit headroom is exhausted.
+pub fn good_subsidy_expense(state: &SimState, country_id: usize) -> f32 {
+    if country_id >= state.n_countries {
+        return 0.0;
+    }
+    let credit_lim = state.country_credit_limit[country_id];
+    let headroom = state.country_treasury[country_id] + credit_lim - state.country_debt[country_id];
+    if credit_lim > 0.0 && headroom <= 10.0 {
+        return 0.0;
+    }
+    let mut total = 0.0f32;
+    let base_off = country_id * GOOD_COUNT;
+    for g in 0..GOOD_COUNT {
+        let rate = state.mkt_tariff[base_off + g];
+        if rate < -1e-4 {
+            let sub = (-rate).clamp(0.0, 0.30);
+            let mi = base_off + g;
+            let dom_supply = state.mkt_supply[mi].max(0.0);
+            let traded_vol = state.mkt_imported[mi].max(0.0) + state.mkt_exported[mi].max(0.0);
+            let base_val = (dom_supply * 0.35 + traded_vol * 0.85) * GOODS[g].base_price;
+            total += base_val * sub * FISCAL_SCALE * 0.28;
+        }
+    }
+    if !total.is_finite() || total <= 0.0 {
+        return 0.0;
+    }
+    if credit_lim > 0.0 && headroom < total * 2.0 {
+        total.min((headroom * 0.45).max(0.0))
+    } else {
+        total
+    }
 }
 
 /// Nested-tooltip breakdown:
@@ -253,11 +293,14 @@ pub fn credit_breakdown(state: &SimState, country_id: usize) -> (f32, f32, f32, 
     } else {
         1.0
     };
+    let bank_law = state.country_laws[SimState::law_idx(country_id, 15)];
+    let assignat_mult = if bank_law == 5 { 1.38 } else { 1.0 };
     let credit_limit = (gdp_fiscal * 28.0)
         * (1.0 + 0.025 * agg.bank_liq)
         * (0.75 + 0.25 * econ_skill)
         * (1.0 - 0.35 * agg.avg_unrest)
-        * bank_pen;
+        * bank_pen
+        * assignat_mult;
     let credit_limit = if credit_limit.is_finite() {
         credit_limit.max(500.0)
     } else {
@@ -265,11 +308,13 @@ pub fn credit_breakdown(state: &SimState, country_id: usize) -> (f32, f32, f32, 
     };
     let debt_ratio = (state.country_debt[country_id].max(0.0) / credit_limit).clamp(0.0, 2.5);
     let base_rate = 0.03f32;
-    let bank_reduction = 0.018 * (agg.bank_liq / 30.0).min(1.0);
+    let giro_disc = if bank_law == 4 { 0.018 } else { 0.0 };
+    let bank_reduction = 0.018 * (agg.bank_liq / 30.0).min(1.0) + giro_disc;
     let minister_reduction = 0.008 * (econ_skill - 1.0).clamp(-0.3, 0.5);
     let prev_net = state.country_income[country_id] - state.country_expense[country_id];
     let deficit_premium = if prev_net < 0.0 { 0.015 } else { 0.0 };
-    let turmoil_premium = 0.04 * agg.avg_unrest + deficit_premium;
+    let assignat_prem = if bank_law == 5 { 0.025 } else { 0.0 };
+    let turmoil_premium = 0.04 * agg.avg_unrest + deficit_premium + assignat_prem;
     let eff_apr = (base_rate + 0.08 * debt_ratio + turmoil_premium - bank_reduction - minister_reduction)
         .clamp(0.015, 0.24);
     (debt_ratio, base_rate, bank_reduction, minister_reduction, turmoil_premium, eff_apr)
@@ -372,7 +417,8 @@ pub fn fiscal_detail(state: &SimState, country_id: usize) -> FiscalDetail {
     let inst_expense = (edu_lvl * 0.8 + health_lvl * 0.7 + police_lvl * 0.6 + welfare_lvl * 1.1)
         * (pop_sum / 100_000.0).max(0.5)
         * (0.6 + 0.4 * admin_scale)
-        * 0.16;
+        * 0.16
+        + crate::politics::political_stance_expense(state, country_id);
     let admin_expense = civic_log_upkeep * FISCAL_SCALE * 1.65 * admin_scale;
     let military_expense = barracks_lvl
         * (10.0 + tech as f32 * 2.5)
@@ -381,7 +427,8 @@ pub fn fiscal_detail(state: &SimState, country_id: usize) -> FiscalDetail {
         * mil_scale
         * mil_factor_cost;
     let gdp_fiscal = state.country_gdp[country_id].max(100.0) * FISCAL_SCALE;
-    let welfare_expense = gdp_fiscal * law_fx.welfare_cost * 0.45;
+    let welfare_expense =
+        gdp_fiscal * law_fx.welfare_cost * 0.45 + good_subsidy_expense(state, country_id);
 
     let last_bw = state.country_bankrupt_week[country_id];
     let cd = if last_bw > 0 {
@@ -565,15 +612,20 @@ pub fn tick_budget_week(state: &mut SimState) {
                 1 => pop_fiscal * 0.9 + gdp_fiscal * 0.72,
                 2 => pop_fiscal * 0.7 + gdp_fiscal * 0.85,
                 3 => gdp_fiscal * 1.02,
+                5 => pop_fiscal * 0.55 + gdp_fiscal * 1.08, // Tax Farming
+                6 => pop_fiscal * 1.15 + gdp_fiscal * 0.65, // Physiocratic Single Land Tax
                 _ => gdp_fiscal * 1.14,
             };
-            let tax_income = base_tax_pool * tax_rate * tax_eff;
+            let venality_rev = if laws[5] == 4 { gdp_fiscal * 0.04 } else { 0.0 };
+            let tax_income = base_tax_pool * tax_rate * tax_eff + venality_rev;
             let consumption_income = state.country_consumption_income[c].max(0.0);
 
             let mut import_val = 0.0f32;
             for g in 0..GOOD_COUNT {
                 let mi = SimState::mkt_idx(c, g);
-                import_val += state.mkt_imported[mi].max(0.0) * state.mkt_price[mi];
+                if state.mkt_tariff[mi] >= 0.0 {
+                    import_val += state.mkt_imported[mi].max(0.0) * state.mkt_price[mi];
+                }
             }
             let tariff_income =
                 import_val * state.country_tariff_level[c].clamp(0.0, 0.60) * FISCAL_SCALE * 0.25;
@@ -587,7 +639,8 @@ pub fn tick_budget_week(state: &mut SimState) {
             let inst_cost = (edu_lvl * 0.8 + health_lvl * 0.7 + police_lvl * 0.6 + welfare_lvl * 1.1)
                 * (pop_sum / 100_000.0).max(0.5)
                 * (0.6 + 0.4 * state.country_admin_scale[c].clamp(0.4, 1.8))
-                * 0.16;
+                * 0.16
+                + crate::politics::political_stance_expense(state, c);
 
             let admin_expense = sc.civic_log_upkeep[c]
                 * FISCAL_SCALE
@@ -603,7 +656,8 @@ pub fn tick_budget_week(state: &mut SimState) {
                 * 5.5
                 * state.country_military_scale[c].clamp(0.4, 1.8)
                 * mil_factor_cost;
-            let welfare_expense = gdp_fiscal * law_fx.welfare_cost * 0.45;
+            let welfare_expense =
+                gdp_fiscal * law_fx.welfare_cost * 0.45 + good_subsidy_expense(state, c);
 
             let bank_pen = if state.country_bankrupt_week[c] > 0
                 && state.total_weeks.saturating_sub(state.country_bankrupt_week[c])
@@ -613,11 +667,13 @@ pub fn tick_budget_week(state: &mut SimState) {
             } else {
                 1.0
             };
+            let assignat_mult = if laws[15] == 5 { 1.38 } else { 1.0 };
             let credit_limit = (gdp_fiscal * 28.0)
                 * (1.0 + 0.025 * bank_liq)
                 * (0.75 + 0.25 * econ_skill)
                 * (1.0 - 0.35 * avg_unrest)
-                * bank_pen;
+                * bank_pen
+                * assignat_mult;
             let credit_limit = if credit_limit.is_finite() {
                 credit_limit.max(500.0)
             } else {
@@ -628,10 +684,13 @@ pub fn tick_budget_week(state: &mut SimState) {
             let prev_net = state.country_income[c] - state.country_expense[c];
             let debt_ratio = (state.country_debt[c].max(0.0) / credit_limit).clamp(0.0, 2.5);
             let deficit_penalty = if prev_net < 0.0 { 0.015 } else { 0.0 };
-            let bank_discount = 0.018 * (bank_liq / 30.0).min(1.0);
+            let giro_disc = if laws[15] == 4 { 0.018 } else { 0.0 };
+            let assignat_prem = if laws[15] == 5 { 0.025 } else { 0.0 };
+            let bank_discount = 0.018 * (bank_liq / 30.0).min(1.0) + giro_disc;
             let skill_adj = 0.008 * (econ_skill - 1.0).clamp(-0.3, 0.5);
 
             let interest_rate = (0.03 + 0.08 * debt_ratio + 0.04 * avg_unrest + deficit_penalty
+                + assignat_prem
                 - bank_discount
                 - skill_adj)
                 .clamp(0.015, 0.24);
@@ -671,8 +730,9 @@ pub fn tick_budget_week(state: &mut SimState) {
             } else {
                 0.0
             };
-            let inf_target =
-                (0.008 + 0.045 * debt_ratio + 0.025 * deficit_ratio.max(0.0)).clamp(-0.01, 0.25);
+            let assignat_inf = if laws[15] == 5 { 0.035 } else { 0.0 };
+            let inf_target = (0.008 + 0.045 * debt_ratio + 0.025 * deficit_ratio.max(0.0) + assignat_inf)
+                .clamp(-0.01, 0.25);
             state.country_inflation[c] =
                 (0.95 * state.country_inflation[c] + 0.05 * inf_target).clamp(-0.02, 0.25);
 
@@ -683,10 +743,12 @@ pub fn tick_budget_week(state: &mut SimState) {
             } else {
                 1.0
             };
+            let tech_dir_mult = if laws[0] == 7 { 1.22 } else { 1.0 }; // Technocratic Directorate
             let innov =
                 (0.35 + 0.90 * univ_intensity + 0.20 * edu_lvl + 0.02 * health_press)
                     * (0.35 + 1.35 * lit)
-                    * mon_res;
+                    * mon_res
+                    * tech_dir_mult;
             state.country_innovation[c] = if innov.is_finite() {
                 innov.max(0.1)
             } else {

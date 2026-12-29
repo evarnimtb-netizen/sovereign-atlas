@@ -115,7 +115,7 @@ function CategoryEmblem({ category }: { category?: TooltipCategory }) {
   const spec = TOOLTIP_CAT_ICON[category] ?? TOOLTIP_CAT_ICON.society;
   return (
     <span className={`nt-cat-icon ${spec.cls}`}>
-      <UiIcon name={spec.icon} size={14} />
+      <UiIcon name={spec.icon} size={22} />
     </span>
   );
 }
@@ -356,7 +356,7 @@ function FloatingCard({
                     title="Close pinned tooltip (Esc)"
                     aria-label="Close pinned tooltip"
                   >
-                    <UiIcon name="close" size={10} />
+                    <UiIcon name="close" size={12} />
                   </button>
                 )}
               </>

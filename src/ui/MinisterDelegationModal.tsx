@@ -96,7 +96,7 @@ export const MinisterDelegationModal = memo(function MinisterDelegationModal({
                   aria-pressed={on}
                 >
                   <span className="minister-row-icon">
-                    <UiIcon name={d.icon} size={15} />
+                    <UiIcon name={d.icon} size={28} />
                   </span>
                   <span className="minister-row-body">
                     <span className="minister-row-label">{d.label}</span>
@@ -110,7 +110,7 @@ export const MinisterDelegationModal = memo(function MinisterDelegationModal({
 
           <div className="game-menu-section">
             <div className="game-menu-section-title u-row u-gap-1">
-              <UiIcon name="warn" size={12} />
+              <UiIcon name="warn" size={18} />
               <span>Safety Guardrails</span>
             </div>
             <div className="game-menu-btn-row">

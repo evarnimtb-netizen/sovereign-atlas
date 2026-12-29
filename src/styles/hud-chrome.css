@@ -1,21 +1,32 @@
 /* ============================================================================
-   Stage 2: Core HUD Chrome & Map Loop (owned exclusively by ui-hud)
-   Zero-bloat chrome classes, Night/Day/Dusk WCAG AA+ contrast, overflow fixes.
+   Stage 2 + Wave C (Eva Feedback #449): Core HUD Chrome & Map Loop
+   Owned exclusively by ui-hud. Bigger, immediately understandable icons &
+   legible typography across TopBar, LeftRail, Outliner, AlertBar, LensBar,
+   MapHoverTooltip, and TimeTelegraph — zero overlaps at 1280x800 & 1440x900.
    ============================================================================ */
 
-/* --- App Shell Helpers --- */
+/* --- Global Chrome Layout Dimensions (#449 Overrides — Zero atlas.css conflict) --- */
+:root {
+  --topbar-h: 62px;
+  --rail-w: 60px;
+  --drawer-w: 420px;
+  --drawer-w-wide: 496px;
+  --outliner-w: 268px;
+}
+
+/* --- App Shell & Painted Good Medallion Helpers --- */
 .atlas-good-img {
   display: inline-block;
   flex-shrink: 0;
   vertical-align: middle;
-  border-radius: 3px;
+  border-radius: 4px;
   object-fit: contain;
 }
 
 .atlas-loading-error {
   max-width: 420px;
   text-align: center;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .folio-close-icon-btn svg,
@@ -24,8 +35,185 @@
   overflow: visible;
 }
 
-/* --- TopBar Chrome & Overflow Fixes --- */
+/* --- LeftRail (60px wide, 40px painted icons, zero vertical overflow at 800px) --- */
+.atlas-shell[data-flag-form='banner'] .left-rail-stack {
+  top: calc(var(--topbar-h) + 22px);
+}
+
+.rail-pod-head {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+
+.rail-btn {
+  width: var(--rail-w);
+  height: 58px;
+  padding: 3px 0 3px;
+  gap: 2px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.rail-btn .rail-icon-socket {
+  width: 42px;
+  height: 42px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: box-shadow 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+
+.rail-btn.active .rail-icon-socket {
+  box-shadow:
+    0 0 0 2px #f2d282,
+    0 3px 10px rgba(0, 0, 0, 0.58),
+    inset 0 1px 0 rgba(255, 244, 210, 0.5);
+}
+
+.rail-btn .rail-icon-img {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  display: block;
+}
+
+.rail-badge {
+  font-size: 11px;
+  min-width: 18px;
+  height: 18px;
+}
+
+/* --- Side Drawers & Full-Screen Folio Headers --- */
+.drawer-panel {
+  left: 88px;
+  width: var(--drawer-w);
+  max-height: calc(100vh - var(--topbar-h) - 82px);
+}
+
+.drawer-panel.side-war,
+.drawer-panel.side-journal {
+  width: 440px;
+}
+
+.drawer-panel.side-diplo {
+  width: 468px;
+}
+
+.drawer-title {
+  font-size: 17px;
+}
+
+.drawer-subtitle {
+  font-size: 12.5px;
+}
+
+.folio-header-icon {
+  width: 32px;
+  height: 32px;
+}
+
+.folio-title {
+  font-size: 19px;
+}
+
+.folio-tab-btn {
+  font-size: 13.5px;
+  padding: 6px 12px;
+}
+
+.folio-tab-key {
+  font-size: 11.5px;
+}
+
+/* --- TopBar (62px height, 2-tier Victoria 3 stacked stat deck, ZERO overlap at 1280 & 1440) --- */
+.topbar-left-deck {
+  gap: 7px;
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.topbar-right-cluster {
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.topbar-stat-deck {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 3px 9px;
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.topbar-tier-primary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  line-height: 1;
+}
+
+.topbar-tier-secondary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 2px 3px 0;
+  border-top: 1px solid rgba(223, 193, 127, 0.22);
+}
+
+.topbar-hint {
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.realm-title-main {
+  font-size: 14.5px;
+}
+
+.realm-title-sub {
+  font-size: 11px;
+}
+
+.topbar-stat-val {
+  font-size: 15.5px;
+  line-height: 1.1;
+}
+
+.topbar-stat-delta {
+  font-size: 11.5px;
+}
+
+.topbar-debt-tag {
+  font-size: 11px;
+}
+
+.topbar-mini-stat {
+  font-size: 12px;
+  gap: 4px;
+}
+
+.era-badge {
+  font-size: 11.5px;
+  padding: 5px 8px;
+  white-space: nowrap;
+}
+
+.topbar-minister-btn {
+  font-size: 12px;
+  padding: 5px 8px;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.topbar-minister-state {
+  font-size: 11.5px;
+}
+
 .topbar-menu-medallion {
+  width: 38px;
+  height: 38px;
   overflow: hidden;
 }
 
@@ -35,8 +223,68 @@
 
 .topbar-menu-medallion > svg {
   display: block;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
+}
+
+.topbar-kpi-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 23px;
+  height: 23px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, rgba(44, 31, 20, 0.92), rgba(24, 16, 10, 0.96));
+  border: 1px solid rgba(232, 198, 122, 0.56);
+  box-shadow: inset 0 1px 0 rgba(255, 242, 204, 0.2), 0 1px 2px rgba(0, 0, 0, 0.45);
+  color: #f6e0a8;
+  flex-shrink: 0;
+}
+
+.atlas-shell[data-atmo='night'] .topbar-kpi-badge {
+  background: linear-gradient(180deg, rgba(24, 38, 62, 0.94), rgba(14, 22, 38, 0.98));
+  border-color: rgba(218, 190, 124, 0.62);
+}
+
+.topbar-mini-icon-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 4px;
+  background: rgba(22, 15, 10, 0.58);
+  border: 1px solid rgba(224, 190, 118, 0.38);
+  color: #f0dba6;
+  flex-shrink: 0;
+}
+
+.atlas-shell[data-atmo='night'] .topbar-mini-icon-badge {
+  background: rgba(16, 26, 44, 0.74);
+  border-color: rgba(214, 184, 118, 0.46);
+}
+
+@media (max-width: 1340px) {
+  .topbar-left-deck {
+    gap: 5px;
+  }
+
+  .topbar-stat-deck {
+    padding: 3px 7px;
+  }
+
+  .topbar-tier-secondary {
+    gap: 6px;
+  }
+
+  .era-badge {
+    padding: 4px 6px;
+    font-size: 11px;
+  }
+
+  .topbar-minister-btn {
+    padding: 4px 7px;
+  }
 }
 
 .topbar-stat-delta.is-pos {
@@ -88,12 +336,157 @@
   border-color: rgba(232, 198, 122, 0.38);
 }
 
-/* --- TimeTelegraph Contrast & Icon Alignment --- */
+/* --- TimeTelegraph Contrast, Legibility, 4-Season Year Bar & Icon Alignment --- */
+.time-telegraph {
+  width: 288px;
+  height: 64px;
+}
+
+.telegraph-conduit {
+  left: 60px;
+  right: 6px;
+  top: 3px;
+  height: 55px;
+  gap: 3px;
+}
+
+.telegraph-date-plate {
+  height: 22px;
+  padding: 0 5px;
+  gap: 4px;
+}
+
+.telegraph-date-text {
+  font-size: 12px;
+}
+
+.telegraph-season-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+  letter-spacing: 0.01em;
+}
+
+.telegraph-season-badge.is-winter {
+  background: #1b4973;
+  border-color: #7eb8eb;
+  color: #f0f8ff;
+}
+
+.telegraph-season-badge.is-spring {
+  background: #1f5926;
+  border-color: #7ed484;
+  color: #effcf1;
+}
+
+.telegraph-season-badge.is-summer {
+  background: #6e4e08;
+  border-color: #f2c65a;
+  color: #fff9e2;
+}
+
+.telegraph-season-badge.is-autumn {
+  background: #7a330e;
+  border-color: #ea8c55;
+  color: #fff4eb;
+}
+
+.telegraph-season-bar-trigger {
+  display: block;
+  width: 100%;
+}
+
+.telegraph-season-bar {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 7px;
+  border-radius: 3px;
+  overflow: visible;
+  border: 1px solid rgba(232, 198, 122, 0.58);
+  background: #140e09;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+
+.tg-seg {
+  display: block;
+  height: 100%;
+  position: relative;
+}
+
+.tg-seg + .tg-seg {
+  border-left: 1px solid rgba(16, 10, 6, 0.72);
+}
+
+.tg-seg-win-start {
+  width: 16.67%;
+  background: linear-gradient(180deg, #74b0e6, #4b89c4);
+  border-radius: 2px 0 0 2px;
+}
+
+.tg-seg-spr {
+  width: 25%;
+  background: linear-gradient(180deg, #67ba6c, #448f49);
+}
+
+.tg-seg-sum {
+  width: 25%;
+  background: linear-gradient(180deg, #e5b74e, #c18f26);
+}
+
+.tg-seg-aut {
+  width: 25%;
+  background: linear-gradient(180deg, #db7940, #b55220);
+}
+
+.tg-seg-win-end {
+  width: 8.33%;
+  background: linear-gradient(180deg, #74b0e6, #4b89c4);
+  border-radius: 0 2px 2px 0;
+}
+
+.telegraph-season-pin {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: #fff9e6;
+  border: 1px solid #1e1308;
+  box-shadow: 0 0 6px rgba(255, 240, 185, 0.95), 0 0 2px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+  transition: left 180ms ease-out;
+}
+
+.telegraph-throttle-row {
+  height: 20px;
+}
+
+.telegraph-track {
+  height: 20px;
+}
+
+.telegraph-notch,
+.telegraph-step-key {
+  font-size: 11.5px;
+}
+
 .telegraph-atmo-btn {
+  width: 19px;
+  height: 19px;
   background: #140d08;
-  border-color: rgba(247, 223, 160, 0.78);
+  border-color: rgba(247, 223, 160, 0.8);
   color: #fff2c6;
-  --icon-tint: rgba(255, 242, 198, 0.34);
+  --icon-tint: rgba(255, 242, 198, 0.36);
 }
 
 .telegraph-atmo-btn:hover {
@@ -104,19 +497,19 @@
 
 .atlas-shell[data-atmo='night'] .telegraph-atmo-btn {
   background: #0d1628;
-  border-color: rgba(245, 221, 162, 0.78);
+  border-color: rgba(245, 221, 162, 0.8);
   color: #fff1c7;
-  --icon-tint: rgba(255, 241, 199, 0.36);
+  --icon-tint: rgba(255, 241, 199, 0.38);
 }
 
 .telegraph-play-btn svg {
   display: block;
 }
 
-/* --- AlertBar Hanging Pennants & Popover --- */
+/* --- AlertBar Hanging Pennants & Popover (Larger Pennants + 32px Medallions) --- */
 .alert-bar-root {
   position: fixed;
-  top: 52px;
+  top: calc(var(--topbar-h) + 2px);
   z-index: 24;
   display: flex;
   flex-direction: column;
@@ -129,14 +522,14 @@
 .alert-pennant-row {
   display: flex;
   align-items: flex-start;
-  gap: 5px;
+  gap: 6px;
   pointer-events: auto;
 }
 
 .alert-pennant-btn {
   position: relative;
-  width: 36px;
-  height: 46px;
+  width: 44px;
+  height: 56px;
   padding: 0;
   border: none;
   background: transparent;
@@ -146,37 +539,37 @@
   justify-content: center;
   transform: translateY(0);
   transition: transform 140ms ease, filter 140ms ease;
-  filter: drop-shadow(0 3px 4px rgba(12, 8, 4, 0.52));
+  filter: drop-shadow(0 3px 5px rgba(12, 8, 4, 0.56));
 }
 
 .alert-pennant-btn:hover {
   transform: translateY(2px);
-  filter: drop-shadow(0 4px 6px rgba(12, 8, 4, 0.6)) brightness(1.06);
+  filter: drop-shadow(0 4px 7px rgba(12, 8, 4, 0.64)) brightness(1.06);
 }
 
 .alert-pennant-btn.is-open {
   transform: translateY(3px);
-  filter: drop-shadow(0 5px 7px rgba(12, 8, 4, 0.65)) brightness(1.08);
+  filter: drop-shadow(0 5px 8px rgba(12, 8, 4, 0.68)) brightness(1.08);
 }
 
 .alert-pennant-badge {
   position: absolute;
-  right: -2px;
-  bottom: 5px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 3px;
-  border-radius: 8px;
+  right: -3px;
+  bottom: 6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 10px;
   background: #241a12;
-  border: 1.2px solid #e4bd5d;
+  border: 1.5px solid #e4bd5d;
   color: #f8eed8;
-  font-size: 9.5px;
+  font-size: 11.5px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   line-height: 1;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
 }
 
 .alert-pennant-badge.sev-warning {
@@ -189,16 +582,16 @@
 
 .alert-popover {
   pointer-events: auto;
-  width: 312px;
+  width: 382px;
   max-width: calc(100vw - 120px);
   padding: 0;
   overflow: hidden;
   border: 2px solid #3c2818;
-  box-shadow: 0 14px 32px rgba(10, 6, 3, 0.58);
+  box-shadow: 0 14px 32px rgba(10, 6, 3, 0.6);
 }
 
 .alert-popover-head {
-  padding: 7px 10px;
+  padding: 8px 12px;
   color: #faf2e0;
   border-bottom: 1.5px solid #e4bd5d;
 }
@@ -219,7 +612,7 @@
 }
 
 .alert-popover-head-left {
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -230,19 +623,19 @@
 
 .alert-popover-title {
   font-family: var(--font-display);
-  font-size: 14px;
+  font-size: 16px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .alert-popover-close {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   padding: 0;
-  border-radius: 2px;
+  border-radius: 3px;
   border: 1px solid rgba(244, 217, 140, 0.72);
-  background: rgba(18, 12, 8, 0.36);
+  background: rgba(18, 12, 8, 0.38);
   color: #faf2e0;
   cursor: pointer;
   display: inline-flex;
@@ -252,36 +645,37 @@
 }
 
 .alert-popover-close:hover {
-  background: rgba(18, 12, 8, 0.62);
+  background: rgba(18, 12, 8, 0.64);
 }
 
 .alert-popover-body {
-  padding: 9px 11px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
 }
 
 .alert-popover-summary {
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--ink);
+  line-height: 1.3;
 }
 
 .alert-popover-details {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 
 .alert-detail-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  font-size: 11px;
-  padding: 3px 5px;
-  border-radius: 2px;
+  gap: 8px;
+  font-size: 13px;
+  padding: 5px 7px;
+  border-radius: 4px;
   background: rgba(74, 53, 36, 0.07);
 }
 
@@ -292,7 +686,7 @@
 .alert-detail-lead {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   min-width: 0;
   flex: 1;
   background: transparent;
@@ -300,6 +694,7 @@
   padding: 0;
   text-align: left;
   font: inherit;
+  font-weight: 600;
   color: inherit;
 }
 
@@ -316,20 +711,20 @@
 .alert-detail-right {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 7px;
   flex-shrink: 0;
 }
 
 .alert-build-chip {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 2px 6px;
-  border-radius: 3px;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 4px;
   border: 1px solid #1d4e31;
   background: #235c3a;
   color: #f6fbf7;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
@@ -364,37 +759,99 @@
 }
 
 .alert-popover-impact {
-  font-size: 10.5px;
-  line-height: 1.35;
+  font-size: 12px;
+  line-height: 1.38;
 }
 
 .alert-popover-actions {
-  gap: 6px;
+  gap: 7px;
   margin-top: 2px;
+}
+
+.alert-popover-actions .btn {
+  font-size: 13px;
+  padding: 6px 12px;
 }
 
 .alert-popover-primary {
   flex: 1;
 }
 
-/* --- Outliner Chrome, Section Icons, Empire Queue & Night Contrast --- */
+/* --- Outliner (268px wide, 28px-32px icons, >=13px rows, high contrast Day/Night) --- */
+.outliner {
+  width: var(--outliner-w);
+  top: calc(var(--topbar-h) + 16px);
+  max-height: calc(100vh - var(--topbar-h) - 96px);
+}
+
+.outliner-title {
+  font-size: 15px;
+}
+
+.outliner .section-label {
+  font-size: 13px;
+  letter-spacing: 0.03em;
+}
+
+.outliner-row {
+  font-size: 13px;
+  padding: 6px 8px;
+  gap: 7px;
+}
+
 .outliner-close-btn {
-  width: 24px;
-  height: 24px;
-  min-width: 24px;
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
 }
 
 .outliner-sec-title {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 7px;
   min-width: 0;
+}
+
+.outliner-sec-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  background: rgba(157, 119, 56, 0.16);
+  border: 1px solid rgba(157, 119, 56, 0.36);
+  color: var(--ink);
+  flex-shrink: 0;
+}
+
+.atlas-shell[data-atmo='night'] .outliner-sec-icon {
+  background: rgba(214, 184, 118, 0.16);
+  border-color: rgba(214, 184, 118, 0.4);
+  color: #f4dfaa;
+}
+
+.outliner-icon-frame {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 5px;
+  background: rgba(74, 53, 36, 0.1);
+  border: 1px solid rgba(145, 112, 62, 0.4);
+  flex-shrink: 0;
+}
+
+.atlas-shell[data-atmo='night'] .outliner-icon-frame {
+  background: rgba(14, 22, 38, 0.88);
+  border-color: rgba(214, 184, 118, 0.42);
 }
 
 .outliner-row-lead {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 7px;
   min-width: 0;
   flex: 1;
 }
@@ -408,13 +865,13 @@
 .outliner-queue-item {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 5px;
   width: 100%;
-  padding: 5px 7px;
+  padding: 6px 8px;
   border-radius: var(--radius-xs);
   background: var(--parchment-bright);
   border: 1px solid var(--parchment-line);
-  font-size: 11px;
+  font-size: 13px;
   color: var(--ink);
   text-align: left;
   cursor: pointer;
@@ -428,7 +885,7 @@
 
 .atlas-shell[data-atmo='night'] .outliner-queue-item {
   background: rgba(26, 36, 54, 0.9);
-  border-color: rgba(212, 182, 118, 0.24);
+  border-color: rgba(212, 182, 118, 0.26);
   color: var(--ink);
 }
 
@@ -448,22 +905,23 @@
 .outliner-shortage-wrap {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
 .outliner-shortage-main {
   flex: 1;
   min-width: 0;
+  padding: 5px 7px;
 }
 
 .outliner-shortage-cta {
   flex-shrink: 0;
-  padding: 4px 6px;
+  padding: 8px 9px;
   border-radius: var(--radius-xs);
   border: 1px solid #1d4e31;
   background: #235c3a;
   color: #f6fbf7;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   cursor: pointer;
   line-height: 1.1;
@@ -524,16 +982,16 @@
 }
 
 .outliner-status-msg {
-  font-size: 11px;
-  padding: 2px 4px;
+  font-size: 12.5px;
+  padding: 3px 5px;
 }
 
 .outliner-more-row {
   justify-content: center;
-  font-size: 10.5px;
+  font-size: 12px;
 }
 
-/* --- LensBar & Bottom-Right Map Dock --- */
+/* --- LensBar & Bottom-Right Map Dock (32px Building + 26px Good Medallions) --- */
 .map-dock.map-dock-br {
   position: fixed;
   right: 12px;
@@ -543,34 +1001,87 @@
   align-items: flex-end;
 }
 
+.lens-palette {
+  max-width: calc(100vw - 88px);
+}
+
+.lens-palette-title {
+  font-size: 14px;
+}
+
+.lens-pillar-head {
+  font-size: 12.5px;
+}
+
+.lens-palette-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
 .lens-close-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  font-size: 12px;
 }
 
 .lens-bld-btn {
-  gap: 4px;
-  padding: 3px 6px;
+  gap: 6px;
+  padding: 4px 7px;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.lens-bld-icon-frame {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 5px;
+  background: rgba(74, 53, 36, 0.1);
+  border: 1px solid rgba(145, 112, 62, 0.44);
+  flex-shrink: 0;
+}
+
+.lens-bld-btn.active .lens-bld-icon-frame {
+  background: rgba(15, 36, 22, 0.45);
+  border-color: rgba(188, 240, 204, 0.6);
+}
+
+.atlas-shell[data-atmo='night'] .lens-bld-icon-frame {
+  background: rgba(12, 20, 34, 0.88);
+  border-color: rgba(214, 184, 118, 0.45);
+}
+
+.lens-bld-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .lens-bld-out-icon {
   margin-left: auto;
-  opacity: 0.92;
+  flex-shrink: 0;
 }
 
 .lens-legend-title {
   font-weight: 700;
-  font-size: 10px;
+  font-size: 12px;
   text-transform: uppercase;
+}
+
+.map-legend-strip {
+  font-size: 12px;
 }
 
 .lens-more-popover {
   display: grid;
   grid-template-columns: 1fr;
   gap: 4px;
-  min-width: 192px;
-  padding: 6px;
+  min-width: 224px;
+  padding: 7px;
   border-radius: 8px;
   background: var(--panel, rgba(28, 22, 17, 0.96));
   border: 1px solid var(--border, rgba(196, 160, 92, 0.45));
@@ -586,43 +1097,47 @@
 .lens-more-item {
   justify-content: space-between;
   width: 100%;
-  padding: 5px 8px;
+  padding: 6px 10px;
   gap: 8px;
+  font-size: 13px;
 }
 
 .lens-more-item-lead {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .lens-more-hotkey {
-  opacity: 0.68;
-  font-size: 10px;
+  opacity: 0.78;
+  font-size: 12px;
   font-weight: 700;
 }
 
 .map-dock-bar-compact {
-  gap: 4px;
-  padding: 5px 7px;
+  gap: 5px;
+  padding: 6px 9px;
 }
 
 .lens-btn-compact {
-  gap: 4px;
-  padding: 4px 8px;
+  gap: 6px;
+  padding: 6px 11px;
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .dock-icon-btn {
-  width: 30px;
-  height: 28px;
+  width: 38px;
+  height: 36px;
   padding: 0;
 }
 
 .dock-cam-btn-compact {
-  padding: 4px 7px;
+  padding: 6px 10px;
+  font-size: 13px;
 }
 
-/* --- MapHoverTooltip Classes --- */
+/* --- MapHoverTooltip Classes (28px Medallions & Alpine Impassable Clarity) --- */
 .mini-hover-flag {
   display: block;
   flex-shrink: 0;
@@ -630,21 +1145,45 @@
   box-shadow: 0 1px 2px rgba(20, 12, 6, 0.35);
 }
 
+.map-hover-minimal {
+  max-width: 320px;
+  padding: 6px 11px;
+}
+
+.map-hover-minimal-line1 {
+  font-size: 14px;
+}
+
+.map-hover-minimal-realm {
+  font-size: 12.5px;
+}
+
+.map-hover-minimal-line2 {
+  font-size: 12.5px;
+  margin-top: 3px;
+}
+
+.map-hover-minimal-monument {
+  font-size: 12px;
+  gap: 6px;
+  margin-top: 4px;
+}
+
 .map-hover-lobby {
-  max-width: 276px;
-  padding: 7px 10px;
+  max-width: 310px;
+  padding: 8px 12px;
 }
 
 .map-hover-lobby-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
 }
 
 .map-hover-lobby-title {
   font-family: var(--font-display);
-  font-size: 13.5px;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1.15;
@@ -655,8 +1194,9 @@
 }
 
 .map-hover-lobby-sub {
-  margin-top: 4px;
-  padding-top: 3px;
+  margin-top: 5px;
+  padding-top: 4px;
+  font-size: 12px;
 }
 
 .map-hover-lobby-region {
@@ -667,24 +1207,31 @@
 .map-hover-lobby-cta {
   color: var(--brass-dark);
   font-weight: 700;
-  font-size: 10px;
+  font-size: 11.5px;
 }
 
 .atlas-shell[data-atmo='night'] .map-hover-lobby-cta {
   color: #f4d386;
 }
 
+.map-hover-detailed {
+  max-width: 328px;
+}
+
 .map-hover-detailed-loc {
   color: #f8f2e4;
+  font-size: 14.5px;
 }
 
 .map-hover-detailed-owner {
-  gap: 4px;
+  gap: 5px;
   color: #dfd6c2;
+  font-size: 12.5px;
 }
 
 .map-hover-detailed-line2 {
   border-top-color: rgba(255, 255, 255, 0.14);
+  font-size: 13px;
 }
 
 .map-hover-detailed-label {
@@ -692,12 +1239,29 @@
 }
 
 .map-hover-detailed-monument {
-  margin-top: 3px;
+  margin-top: 5px;
 }
 
 .map-hover-rgo-inline {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 6px;
   vertical-align: middle;
+}
+
+.map-hover-mountain-barrier {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 5px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(24, 30, 42, 0.94);
+  border: 1px solid rgba(226, 184, 108, 0.72);
+  color: #fbe6b8;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: normal;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
 }

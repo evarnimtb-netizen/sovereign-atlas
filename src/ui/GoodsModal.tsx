@@ -9,6 +9,7 @@ import {
   flyToState,
   fmtCompact,
   openEntityRef,
+  pushToast,
   sendCommand,
   setLens,
   setSelectedState,
@@ -19,11 +20,70 @@ import {
   GoodIcon,
   ProfessionIcon,
   UiIcon,
+  type UiIconName,
 } from './icons/index.tsx';
 import { FlowStrip, PriceHeatBar } from './primitives/index.ts';
 import { Sparkline } from './Sparkline.tsx';
 
 const EMPTY_PRICE_HIST: readonly number[] = [];
+
+const MODAL_POLICY_STANCES: readonly {
+  id: string;
+  lvl: number;
+  label: string;
+  icon: UiIconName;
+  cls: string;
+  tip: string;
+}[] = [
+  {
+    id: 'sub_high',
+    lvl: -0.25,
+    label: 'Subsidize -25%',
+    icon: 'treasury',
+    cls: 'tariff-subsidy-high',
+    tip: 'Heavy State Subsidy (-25%): lowers price, boosts output & draws imports (costs Treasury)',
+  },
+  {
+    id: 'sub_low',
+    lvl: -0.1,
+    label: 'Subsidize -10%',
+    icon: 'wage',
+    cls: 'tariff-subsidy-low',
+    tip: 'Light State Subsidy (-10%): eases domestic shortage at modest Treasury cost',
+  },
+  {
+    id: 'free',
+    lvl: 0,
+    label: 'Free 0%',
+    icon: 'trade',
+    cls: 'tariff-free',
+    tip: 'Free Trade (0%): zero border duty for maximum import & export flow',
+  },
+  {
+    id: 'neutral',
+    lvl: 0.1,
+    label: 'Tariff 10%',
+    icon: 'legitimacy',
+    cls: 'tariff-neutral',
+    tip: 'Balanced Tariff (10%): moderate customs revenue with steady trade',
+  },
+  {
+    id: 'protect',
+    lvl: 0.25,
+    label: 'Tariff 25%',
+    icon: 'control',
+    cls: 'tariff-protect',
+    tip: 'Protective Tariff (25%): shields domestic workshops and raises customs revenue',
+  },
+];
+
+function activeStanceIdFor(tariff: number): string {
+  if (tariff <= -0.18) return 'sub_high';
+  if (tariff < -0.02) return 'sub_low';
+  if (tariff <= 0.02) return 'free';
+  if (tariff < 0.18) return 'neutral';
+  return 'protect';
+}
 
 export const GoodsModal = memo(function GoodsModal() {
   const activeGoodId = useStoreSlice((s) => s.activeGoodModalId);
@@ -33,24 +93,29 @@ export const GoodsModal = memo(function GoodsModal() {
 
 const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { activeGoodId: number }) {
   const detail = useStoreSlice((s) => s.goodDetailView);
+  const marketRow = useStoreSlice(
+    (s) => s.marketView?.goods.find((g) => g.goodId === activeGoodId) ?? null,
+  );
   const priceHistory = useStoreSlice((s) => s.priceHistory[activeGoodId] ?? EMPTY_PRICE_HIST);
   const playerCountryId = useStoreSlice((s) => s.playerCountryId);
   const graph = useStoreSlice((s) => s.graph);
 
   const def = GOODS[activeGoodId];
   const data = detail && detail.goodId === activeGoodId ? detail : null;
-  const price = data?.price ?? def.basePrice;
-  const base = data?.basePrice ?? def.basePrice;
+  const price = data?.price ?? marketRow?.price ?? def.basePrice;
+  const base = data?.basePrice ?? marketRow?.basePrice ?? def.basePrice;
   const delta = base > 0 ? (price - base) / base : 0;
   const hist = data && data.priceHistory.length >= 2 ? data.priceHistory : priceHistory;
+  const activeStanceId = activeStanceIdFor(marketRow?.tariff ?? 0);
 
-  const setTariff = (level: number) => {
+  const setTariff = (level: number, label: string) => {
     sendCommand({
       op: CommandOpcode.SetTariff,
       countryId: playerCountryId,
       goodId: activeGoodId,
       level,
     });
+    pushToast(`${def.name} policy set: ${label}`);
   };
 
   const producingBuildings = BUILDINGS.filter((b) =>
@@ -81,12 +146,12 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
             <div>
               <div className="modal-kicker">Commodity Ledger · MAPI &amp; Market Balance</div>
               <h2 className="modal-title goods-modal-title">
-                <GoodIcon goodId={activeGoodId} size={24} />
+                <GoodIcon goodId={activeGoodId} size={44} />
                 <span>{def.name}</span>
               </h2>
             </div>
             <button type="button" className="drawer-close" onClick={closeGoodDetail} aria-label="Close">
-              <UiIcon name="close" size={14} />
+              <UiIcon name="close" size={18} />
             </button>
           </div>
         </div>
@@ -95,7 +160,9 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
           <div className="stat-grid-3">
             <div className="stat-box">
               <div className="stat-box-label econ-kpi-head">
-                <UiIcon name="treasury" size={11} tone="brass" />
+                <span className="econ-icon-badge-sm econ-badge-brass">
+                  <UiIcon name="treasury" size={19} />
+                </span>
                 <span>Market Price</span>
               </div>
               <div className="stat-box-val">
@@ -108,7 +175,9 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
             </div>
             <div className="stat-box">
               <div className="stat-box-label econ-kpi-head">
-                <UiIcon name="trade" size={11} tone="info" />
+                <span className="econ-icon-badge-sm econ-badge-info">
+                  <UiIcon name="trade" size={19} />
+                </span>
                 <span>Sell / Buy</span>
               </div>
               <div className="stat-box-val">
@@ -117,7 +186,9 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
             </div>
             <div className="stat-box">
               <div className="stat-box-label econ-kpi-head">
-                <UiIcon name="supply" size={11} tone="muted" />
+                <span className="econ-icon-badge-sm">
+                  <UiIcon name="supply" size={19} />
+                </span>
                 <span>Warehouse Stock</span>
               </div>
               <div className="stat-box-val">{fmtCompact(data?.stockpile ?? 0)}</div>
@@ -132,32 +203,20 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
               <PriceHeatBar deltaRatio={delta} showLabel className="goods-modal-heat" />
             </div>
             <div className="row-between goods-modal-traj-head">
-              <span className="muted econ-meta-xs">Tariff Policy</span>
-              <div className="row-center goods-modal-tariff-btns">
-                <button
-                  type="button"
-                  className="btn btn-xs goods-modal-tariff-btn"
-                  onClick={() => setTariff(0.25)}
-                >
-                  <UiIcon name="control" size={11} />
-                  <span>Protect 25%</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-xs goods-modal-tariff-btn"
-                  onClick={() => setTariff(0.1)}
-                >
-                  <UiIcon name="legitimacy" size={11} />
-                  <span>Neutral 10%</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-xs btn-sage goods-modal-tariff-btn"
-                  onClick={() => setTariff(0)}
-                >
-                  <UiIcon name="trade" size={11} />
-                  <span>Free 0%</span>
-                </button>
+              <span className="muted econ-meta-xs">Tariff &amp; Subsidy Policy</span>
+              <div className="goods-modal-tariff-btns">
+                {MODAL_POLICY_STANCES.map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    className={`btn btn-xs goods-modal-tariff-btn ${st.cls} ${activeStanceId === st.id ? 'is-selected' : ''}`}
+                    title={st.tip}
+                    onClick={() => setTariff(st.lvl, st.label)}
+                  >
+                    <UiIcon name={st.icon} size={16} />
+                    <span>{st.label}</span>
+                  </button>
+                ))}
               </div>
             </div>
             <Sparkline data={hist} baseline={base} width={470} height={54} />
@@ -168,7 +227,9 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
             <div className="card card-brass">
               <div className="card-title goods-modal-card-title">
                 <span className="econ-card-heading">
-                  <UiIcon name="build" size={13} tone="brass" />
+                  <span className="econ-icon-badge econ-badge-brass">
+                    <UiIcon name="build" size={22} />
+                  </span>
                   <span>Expand Production · Producing Buildings</span>
                 </span>
                 <span className="muted econ-meta-xs">1-click Build Lens</span>
@@ -179,9 +240,11 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
                     b.pms.find((pm) => pm.outputs.some((o) => o.goodId === activeGoodId)) ?? b.pms[0];
                   return (
                     <div key={b.id} className="goods-producer-row">
-                      <div className="goods-producer-info">
-                        <div className="goods-producer-head">
-                          <BuildingIcon buildingId={b.id} size={17} tone="brass" />
+                      <div className="goods-producer-left">
+                        <span className="econ-icon-tile econ-icon-tile-lg">
+                          <BuildingIcon buildingId={b.id} size={36} />
+                        </span>
+                        <div className="goods-producer-info">
                           <button
                             type="button"
                             className="atlas-inline-link goods-producer-name"
@@ -189,12 +252,12 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
                           >
                             {b.name}
                           </button>
+                          <FlowStrip
+                            inputs={prodPm.inputs}
+                            outputs={prodPm.outputs}
+                            iconSize={28}
+                          />
                         </div>
-                        <FlowStrip
-                          inputs={prodPm.inputs}
-                          outputs={prodPm.outputs}
-                          iconSize={13}
-                        />
                       </div>
                       <button
                         type="button"
@@ -205,7 +268,7 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
                         }}
                         title={`Highlight profitable provinces and build ${b.name} directly on the map`}
                       >
-                        <UiIcon name="build" size={11} />
+                        <UiIcon name="build" size={15} />
                         <span>Build on Map →</span>
                       </button>
                     </div>
@@ -219,7 +282,9 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
             <div className="card">
               <div className="card-title goods-modal-card-title">
                 <span className="econ-card-heading">
-                  <UiIcon name="arrow-up" size={12} tone="pos" />
+                  <span className="econ-icon-badge-sm econ-badge-pos">
+                    <UiIcon name="arrow-up" size={15} />
+                  </span>
                   <span>Top Producers</span>
                 </span>
               </div>
@@ -237,7 +302,7 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
                       }}
                     >
                       <span className="u-row u-gap-1">
-                        <UiIcon name="locate" size={11} tone="muted" />
+                        <UiIcon name="locate" size={15} tone="muted" />
                         <span>{graph?.states[p.stateId]?.name ?? `State ${p.stateId}`}</span>
                       </span>
                       <span className="num pos">+{fmtCompact(p.output)}</span>
@@ -254,7 +319,9 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
             <div className="card">
               <div className="card-title goods-modal-card-title">
                 <span className="econ-card-heading">
-                  <UiIcon name="arrow-down" size={12} tone="neg" />
+                  <span className="econ-icon-badge-sm econ-badge-neg">
+                    <UiIcon name="arrow-down" size={15} />
+                  </span>
                   <span>Top Consumers</span>
                 </span>
               </div>
@@ -272,7 +339,7 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
                       }}
                     >
                       <span className="u-row u-gap-1">
-                        <UiIcon name="locate" size={11} tone="muted" />
+                        <UiIcon name="locate" size={15} tone="muted" />
                         <span>{graph?.states[c.stateId]?.name ?? `State ${c.stateId}`}</span>
                       </span>
                       <span className="num neg">-{fmtCompact(c.input)}</span>
@@ -291,7 +358,9 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
             <div className="card">
               <div className="card-title goods-modal-card-title">
                 <span className="econ-card-heading">
-                  <UiIcon name="population" size={13} tone="brass" />
+                  <span className="econ-icon-badge econ-badge-brass">
+                    <UiIcon name="population" size={22} />
+                  </span>
                   <span>Linked Strata &amp; Consuming Industries</span>
                 </span>
                 <span className="muted econ-meta-xs">Click to inspect</span>
@@ -307,9 +376,9 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
                         className="btn btn-xs goods-modal-chip-btn"
                         onClick={() => openEntityRef({ kind: 'pop', professionId: p.id })}
                       >
-                        <ProfessionIcon professionId={p.id} size={13} />
+                        <ProfessionIcon professionId={p.id} size={26} />
                         <span>{p.name}</span>
-                        <UiIcon name="chevron-right" size={10} />
+                        <UiIcon name="chevron-right" size={13} />
                       </button>
                     ))}
                   </div>
@@ -326,9 +395,9 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
                         className="btn btn-xs goods-modal-chip-btn"
                         onClick={() => openEntityRef({ kind: 'building', buildingId: b.id })}
                       >
-                        <BuildingIcon buildingId={b.id} size={13} />
+                        <BuildingIcon buildingId={b.id} size={24} />
                         <span>{b.name}</span>
-                        <UiIcon name="chevron-right" size={10} />
+                        <UiIcon name="chevron-right" size={13} />
                       </button>
                     ))}
                   </div>

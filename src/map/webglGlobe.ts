@@ -856,7 +856,7 @@ void main() {
     float slopeMag = length(vec2(td.g * 2.0 - 1.0, -(td.b * 2.0 - 1.0)));
     float roadPass = texture(uRoadMaskTex, uv).r;
     if (landElev <= 0.001) discard;
-    if (roadPass < 0.28 && landElev >= 0.25 && (slopeMag >= 0.14 || landElev >= 0.34)) discard;
+    if (roadPass < 0.12 && landElev >= 0.25 && (slopeMag >= 0.14 || landElev >= 0.34)) discard;
   }
   uint lid = uint(max(0, vLocId + 1));
   uint sid = uint(max(0, vStateId + 1));
@@ -890,6 +890,7 @@ uniform float uTiltRad;
 uniform int uMapStyle; // 0=political, 1=terrain, 2=data choropleth, 3=lens
 uniform float uAnimTime;
 uniform float uDayNightPhase;
+uniform float uSeasonPhase;
 uniform sampler2D uEuropeTerrainTex;
 uniform sampler2D uRoadMaskTex;
 uniform sampler2D uWorldSdfTex;
@@ -1157,10 +1158,18 @@ void main() {
     vec3 biome = mix(lowland, uplandHills, smoothstep(0.08, 0.29, landElev));
     float passMacroClear = smoothstep(0.22, 0.78, roadCorridor);
     biome = mix(biome, graniteRidge, smoothstep(0.32, 0.64, landElev) * (1.0 - passMacroClear * 0.78));
-    // Natural sunlit highland pass soil/scree along mountain roads (never dark lowland green slicing through snow!)
-    vec3 passFloorCol = mix(uplandHills, vec3(0.62, 0.57, 0.46), 0.48);
-    biome = mix(biome, passFloorCol, passMacroClear * smoothstep(0.16, 0.38, landElev) * 0.58);
+    // Natural sunlit highland pass soil/scree along mountain roads (widened navigable pass valleys!)
+    vec3 passFloorCol = mix(uplandHills, vec3(0.58, 0.60, 0.42), 0.54);
+    biome = mix(biome, passFloorCol, smoothstep(0.08, 0.38, roadCorridor) * smoothstep(0.14, 0.36, landElev) * 0.64);
     float tiltT = smoothstep(0.04, 0.48, uTiltRad);
+
+    // Continuous 4-Season Cycle weights from uSeasonPhase (0=Jan 1 -> 0.29=Spring -> 0.54=Summer -> 0.79=Autumn -> 1.0=Dec 31)
+    float sTheta = (uSeasonPhase - 0.04) * 6.2831853;
+    float winterW = pow(clamp(cos(sTheta), 0.0, 1.0), 1.35);
+    float springW = pow(clamp(sin(sTheta), 0.0, 1.0), 1.35);
+    float summerW = pow(clamp(-cos(sTheta), 0.0, 1.0), 1.35);
+    float autumnW = pow(clamp(-sin(sTheta), 0.0, 1.0), 1.35);
+    float seasonSnowShift = summerW * 0.06 - autumnW * 0.02 - winterW * 0.24 - springW * 0.05;
 
     // Native 3D Manor Lords Irregular Agricultural Strip Parcels (TEXTURE13) + 4-Channel JFA SDF Land-Water/Verge Blending (TEXTURE12)!
     float rawSlopeEst = length(vec2(td.g * 2.0 - 1.0, -(td.b * 2.0 - 1.0)));
@@ -1431,15 +1440,15 @@ void main() {
         nrmBase = mix(nrmBase, nrmRock, rBlend);
       }
 
-      // 3. Sample WIND-SCOURED GLACIAL SNOW (Layer 5) restricted to true high Alpine/Pyrenees/Carpathian/Nordic crests!
+      // 3. Sample WIND-SCOURED GLACIAL SNOW (Layer 5) restricted to true high Alpine/Pyrenees/Carpathian/Nordic crests (modulated by 4-season cycle!)
       float snowBreak = (rockFbm - 0.50) * 0.13 + (albRock.a - 0.50) * 0.10;
-      float snowLine = mix(0.64, 0.34, smoothstep(37.0, 66.0, abs(vLonLatDeg.y)));
+      float snowLine = clamp(mix(0.64, 0.34, smoothstep(37.0, 66.0, abs(vLonLatDeg.y))) + seasonSnowShift, 0.14, 0.78);
       float snowField = landElev + snowBreak + (nz - 0.72) * 0.10;
       float cliffShed = smoothstep(0.18, 0.42, slopeMag) * (0.68 + 0.32 * albRock.a);
       float snowWeight = smoothstep(snowLine - 0.07, snowLine + 0.11, snowField)
-                       * smoothstep(0.26, 0.38, landElev)
+                       * smoothstep(mix(0.26, 0.10, winterW), mix(0.38, 0.20, winterW), landElev)
                        * clamp(1.0 - cliffShed * 0.88, 0.06, 1.0)
-                       * (1.0 - roadClear * 0.97);
+                       * (1.0 - roadClear * 0.94);
       if (snowWeight > 0.01) {
         vec4 albS, nrmS;
         samplePbrLayer(5.0, pbrUvA * 0.90, pbrUvB * 0.85, antiTileMix, albS, nrmS);
@@ -1456,31 +1465,39 @@ void main() {
       pbrModAlbedo = mix(pbrModAlbedo, albBase.rgb, clamp(max(rockWeight * 0.82, snowMask * 0.86) * pbrT, 0.0, 0.92));
       biome = pbrModAlbedo;
     } else {
-      // Continental overview fast snowline (zero PBR texture fetches)
-      float snowLine = mix(0.64, 0.34, smoothstep(37.0, 66.0, abs(vLonLatDeg.y)));
+      // Continental overview fast snowline (zero PBR texture fetches, modulated by 4-season cycle!)
+      float snowLine = clamp(mix(0.64, 0.34, smoothstep(37.0, 66.0, abs(vLonLatDeg.y))) + seasonSnowShift, 0.14, 0.78);
       float snowField = landElev + (rockFbm - 0.50) * 0.11 + (nz - 0.72) * 0.10;
       float cliffShed = smoothstep(0.20, 0.44, slopeMag) * 0.72;
       snowMask = smoothstep(snowLine - 0.07, snowLine + 0.11, snowField)
-               * smoothstep(0.26, 0.38, landElev)
+               * smoothstep(mix(0.26, 0.10, winterW), mix(0.38, 0.20, winterW), landElev)
                * clamp(1.0 - cliffShed * 0.85, 0.08, 1.0)
-               * (1.0 - roadClear * 0.95);
+               * (1.0 - roadClear * 0.92);
     }
+
+    // Seasonal lowland & farmland coloration (Spring fresh emerald, Summer rich golden-verdant, Autumn ochre-russet, Winter cool frosted loam)
+    float vegSeasonMask = (1.0 - rockWeight * 0.85) * (1.0 - snowMask * 0.85);
+    biome *= mix(vec3(1.0), vec3(0.94, 1.11, 0.92), springW * 0.58 * vegSeasonMask);
+    biome *= mix(vec3(1.0), vec3(1.03, 1.02, 0.94), summerW * 0.30 * vegSeasonMask);
+    biome *= mix(vec3(1.0), vec3(1.16, 0.92, 0.68), autumnW * 0.62 * vegSeasonMask * (1.0 - medZoneT * 0.35));
+    biome *= mix(vec3(1.0), vec3(0.88, 0.91, 0.96), winterW * 0.35 * vegSeasonMask);
 
     // Impassable high mountain massif mask (Alps, Pyrenees, Sistema Iberico, Carpathians, Caucasus, Norway):
     // Mountains show pure raw sculpted rock & snow with ZERO province/political color fill or hover boxes!
-    // Road corridors carve navigable mountain passes cleanly through the mask.
-    impassableMtn = smoothstep(0.22, 0.28, landElev)
-                  * max(smoothstep(0.11, 0.19, slopeMag), smoothstep(0.31, 0.37, landElev))
-                  * (1.0 - smoothstep(0.12, 0.56, roadCorridor));
+    // Exaggerated wide carved historic mountain pass valleys cleanly interrupt the mask so gateways pop visibly & click cleanly!
+    float impassableRaw = smoothstep(0.22, 0.28, landElev)
+                        * max(smoothstep(0.11, 0.19, slopeMag), smoothstep(0.31, 0.37, landElev));
+    float passCarve = smoothstep(0.06, 0.34, roadCorridor);
+    impassableMtn = impassableRaw * (1.0 - passCarve);
 
-    // Combine macro Float64 terrain normal + crisp PBR tangent-space normal map + ultra-close grain (softened harmonious Reference #5 relief!)
-    vec2 pbrTanN = (nrmBase.rg * 2.0 - 1.0) * pbrT * mix(0.50, 1.05, clamp(rockWeight + snowMask * 0.45, 0.0, 1.0));
+    // Combine macro Float64 terrain normal + crisp PBR tangent-space normal map + ultra-close grain (boosted micro-crag relief inside impassable massifs!)
+    vec2 pbrTanN = (nrmBase.rg * 2.0 - 1.0) * pbrT * mix(0.50, 1.12, clamp(rockWeight + snowMask * 0.45 + impassableMtn * 0.40, 0.0, 1.0));
     float pbrRough = mix(0.86, nrmBase.b, pbrT);
     // Damp wet coastal/lake shoreline & alluvial riverbanks drop roughness for natural sunlit water-edge glint!
     pbrRough = mix(pbrRough, 0.22, clamp(coastWetRim * 0.85 + riverWetRim * 0.60, 0.0, 0.90));
     float pbrAo = mix(1.0, nrmBase.a, pbrT * 0.82);
-    float reliefGain = 1.24 + clamp((uZoomRatio - 2.0) * 0.11, 0.0, 0.38) + tiltT * 0.36;
-    float microAmp = closeMicroT * mix(0.12, 0.26, smoothstep(0.08, 0.42, landElev) + slopeMag * 0.5);
+    float reliefGain = 1.24 + clamp((uZoomRatio - 2.0) * 0.11, 0.0, 0.38) + tiltT * 0.36 + impassableMtn * 0.65;
+    float microAmp = closeMicroT * mix(0.12, 0.26, smoothstep(0.08, 0.42, landElev) + slopeMag * 0.5) + impassableMtn * 0.14;
     vec3 nrm = normalize(vec3(
       nx * reliefGain + pbrTanN.x + microDx * microAmp + furrowNormalDelta.x,
       ny * reliefGain + pbrTanN.y + microDy * microAmp + furrowNormalDelta.y,
@@ -1517,6 +1534,9 @@ void main() {
     vec3 climateSun = vec3(1.20, 1.12, 0.94);
     climateSun = mix(climateSun, vec3(1.25, 1.12, 0.88), medClimate * 0.55);
     climateSun = mix(climateSun, vec3(1.08, 1.11, 1.08), nordicClimate * 0.45);
+    // Seasonal solar color temperature: warm golden autumn light, crisp cool pale-blue winter sun!
+    climateSun = mix(climateSun, vec3(1.24, 1.06, 0.82), autumnW * 0.40);
+    climateSun = mix(climateSun, vec3(1.04, 1.10, 1.18), winterW * 0.48);
 
     vec3 lowShadow = mix(vec3(0.50, 0.58, 0.72), vec3(0.53, 0.60, 0.74), drawnT);
     vec3 alpineShadow = vec3(0.43, 0.52, 0.66);
@@ -1537,6 +1557,32 @@ void main() {
     vec3 snowLit = mix(vec3(0.46, 0.62, 0.85), vec3(1.00, 0.99, 0.96), smoothstep(0.12, 0.74, litFactor))
                  * (0.90 + 0.10 * nz) * pbrAo + vec3(pbrSpec * 0.65);
     litBiome = mix(litBiome, snowLit, snowMask * 0.86);
+
+    // Latitude-aware Winter lowland frost & crisp snow blanket (Alps, Russia, Poland, Nordics, Germany frosted in Dec-Feb; Med stays mild!)
+    float winterSnowCover = 0.0;
+    if (winterW > 0.01) {
+      float latWinter = smoothstep(43.0, 52.5, vLonLatDeg.y);
+      float eastChill = smoothstep(8.0, 26.0, vLonLatDeg.x) * 0.28;
+      float coastWarmth = coastBevel * 0.34;
+      float winterNoise = vNoise(geoKm * 4.2 + vec2(3.1, 7.7)) * 0.60 + vNoise(geoKm * 17.0) * 0.40;
+      float lowlandFrost = winterW * clamp(latWinter + eastChill + landElev * 1.12 - coastWarmth, 0.0, 1.0);
+      winterSnowCover = smoothstep(0.18, 0.72, lowlandFrost + (winterNoise - 0.5) * 0.34) * (1.0 - roadClear * 0.68);
+      litBiome = mix(litBiome, snowLit * vec3(0.95, 0.98, 1.02), winterSnowCover * 0.84);
+    }
+
+    // Unmistakable sculpted alpine slate-granite massif material + sharp snow crests inside impassable ranges
+    // (visually separates impassable peaks from green/ochre passable foothills in BOTH Political/Data AND Terrain modes!)
+    float impCore = smoothstep(0.24, 0.62, impassableMtn);
+    if (impCore > 0.005) {
+      float bLuma = dot(litBiome, vec3(0.299, 0.587, 0.114));
+      vec3 slateRock = mix(vec3(0.22, 0.26, 0.32), vec3(0.76, 0.75, 0.72), smoothstep(0.10, 0.82, litFactor));
+      float cragEdge = smoothstep(0.40, 0.78, rockFbm) * (0.55 + 0.45 * smoothstep(0.12, 0.36, slopeMag));
+      vec3 graniteMassif = mix(slateRock * (0.76 + 0.46 * bLuma), slateRock * 1.18, cragEdge * 0.55);
+      float sharpSnow = smoothstep(0.24, 0.56, snowMask + smoothstep(0.44, 0.70, landElev) * 0.30 * (1.0 - smoothstep(0.24, 0.46, slopeMag)));
+      graniteMassif = mix(graniteMassif, snowLit, clamp(max(snowMask * 0.92, sharpSnow * 0.80), 0.0, 0.95));
+      float massifBlend = isTerrain ? (impCore * 0.68) : (impCore * 0.88);
+      litBiome = mix(litBiome, graniteMassif, massifBlend);
+    }
 
     // Subtle vintage cartographic hypsometric contour lines at strategic/mid zoom (dissolve cleanly before 3D diorama!)
     float topoFade = smoothstep(1.4, 2.4, uZoomRatio) * (1.0 - smoothstep(5.4, 8.6, uZoomRatio));
@@ -1575,9 +1621,60 @@ void main() {
       float effReliefShare = mix(reliefShare, 1.0, impassableMtn);
       col = mix(glazed, litBiome, effReliefShare);
 
-      // Keep crisp sunlit glacier snow caps unmistakably legible across Stage 1–3!
+      // Keep crisp sunlit glacier snow caps & gentle winter frost glaze unmistakably legible across Stage 1–3!
       float snowPeekAmt = isLens ? 0.18 : (isPolitical ? mix(0.62, 0.78, drawnT) : 0.40);
       col = mix(col, snowLit, snowMask * snowPeekAmt);
+      if (winterSnowCover > 0.01) {
+        float frostGlaze = isLens ? 0.14 : (isPolitical ? 0.34 : 0.22);
+        col = mix(col, snowLit * vec3(0.94, 0.97, 1.02), winterSnowCover * frostGlaze);
+      }
+    }
+
+    // Cartographic Mountain-Wasteland Diagonal Hachures + Crisp Engraved Perimeter Contour (interrupted cleanly at all 11 carved passes!)
+    // Compute derivatives in uniform control flow (zero 2x2 quad-boundary artifacts along mountain edges!)
+    float hatchMask = smoothstep(0.28, 0.56, impassableMtn) * (1.0 - smoothstep(0.60, 0.90, snowMask) * 0.55);
+    float diag = geoKm.x * 0.76 + geoKm.y * 0.65;
+    float crossD = geoKm.x * 0.65 - geoKm.y * 0.76;
+    float h1 = diag * 11.5;
+    float h2 = diag * 23.0;
+    float c1 = crossD * 11.5;
+    float fw1 = max(0.03, fwidth(h1) * 1.15);
+    float fw2 = max(0.03, fwidth(h2) * 1.15);
+    float cfw1 = max(0.03, fwidth(c1) * 1.15);
+    if (hatchMask > 0.01) {
+      // Two fixed Earth-anchored harmonic octaves cross-faded by zoom -> ZERO swim, ZERO aliasing!
+      float d1 = abs(fract(h1) - 0.5);
+      float line1 = 1.0 - smoothstep(0.11 - fw1, 0.11 + fw1, d1);
+      float d2 = abs(fract(h2) - 0.5);
+      float line2 = 1.0 - smoothstep(0.09 - fw2, 0.09 + fw2, d2);
+      float closeOct = smoothstep(4.5, 9.5, uZoomRatio);
+      float diagLine = mix(line1, max(line1 * 0.75, line2), closeOct);
+
+      // Subtle engraved cross-hatch strictly on the steepest dark cliff facets
+      float cd1 = abs(fract(c1) - 0.5);
+      float crossLine = (1.0 - smoothstep(0.08 - cfw1, 0.08 + cfw1, cd1)) * smoothstep(0.20, 0.36, slopeMag) * 0.55;
+
+      float hachure = clamp(max(diagLine, crossLine), 0.0, 1.0) * hatchMask;
+      float hStrength = isTerrain
+        ? (0.20 * (1.0 - smoothstep(10.0, 22.0, uZoomRatio) * 0.55))
+        : (isLens ? 0.44 : (0.38 * (1.0 - smoothstep(14.0, 30.0, uZoomRatio) * 0.35)));
+      col = mix(col, vec3(0.11, 0.13, 0.17), hachure * hStrength);
+    }
+
+    // Crisp dark charcoal-slate engraved perimeter contour along impassableMtn boundary, cleanly opened at widened carved road passes!
+    float passOpening = 1.0 - smoothstep(0.08, 0.32, roadCorridor);
+    float impEdgeDist = abs(impassableMtn - 0.34);
+    float impFw = clamp(fwidth(impassableMtn), 0.04, 0.28);
+    float perimeterRing = (1.0 - smoothstep(impFw * 0.35, impFw * 1.45, impEdgeDist))
+                        * smoothstep(0.18, 0.25, landElev)
+                        * passOpening;
+    float innerRim = smoothstep(0.32, 0.44, impassableMtn) * (1.0 - smoothstep(0.44, 0.58, impassableMtn)) * passOpening;
+    if (innerRim > 0.01) {
+      col = mix(col, vec3(0.84, 0.85, 0.86), innerRim * (isTerrain ? 0.22 : 0.34));
+    }
+    if (perimeterRing > 0.01) {
+      float borderAlpha = isTerrain ? 0.58 : (isLens ? 0.82 : 0.78);
+      col = mix(col, vec3(0.10, 0.12, 0.16), perimeterRing * borderAlpha);
     }
   }
 
@@ -2520,6 +2617,7 @@ out vec4 fragColor;
 uniform float uZoomRatio;
 uniform int uMapStyle; // 0=political, 1=terrain, 2=data, 3=lens
 uniform float uDayNightPhase;
+uniform float uSeasonPhase;
 uniform highp int uCityMeshKind; // 0=townhouse, 1=cathedral, 2=fortressRing, 3=towerQuay, 4+=3D props, 8=alpineCrag
 uniform sampler2D uCityTrimTex;
 uniform highp sampler2DArray uTerrainAlbedoArr;
@@ -2777,6 +2875,14 @@ void main() {
     col *= mix(1.0, 0.72, underEave);
   }
 
+  // Subtle seasonal winter snow dusting on northern roofs & alpine crag crests (Jan/Dec cohesion!)
+  float cWinterW = pow(clamp(cos((uSeasonPhase - 0.04) * 6.2831853), 0.0, 1.0), 1.35);
+  if (cWinterW > 0.02 && (vPart > 0.5 && vPart < 1.5 || uCityMeshKind == 8)) {
+    float cLatW = smoothstep(43.5, 53.0, vWorldLonLat.y) + smoothstep(10.0, 26.0, vWorldLonLat.x) * 0.25;
+    float upSnow = smoothstep(0.25, 0.72, nrm.z) * cWinterW * clamp(cLatW, 0.0, 1.0);
+    vec3 roofSnow = mix(vec3(0.56, 0.68, 0.84), vec3(0.98, 0.98, 0.97), litNdl);
+    col = mix(col, roofSnow, upSnow * (uCityMeshKind == 8 ? 0.65 : 0.46));
+  }
   // Subtle neutral stone-parchment harmonization in Data & Build Lens modes so red/warm roofs never fight heatmap colors
   if (uMapStyle == 2 || uMapStyle == 3) {
     float cLuma = dot(col, vec3(0.299, 0.587, 0.114));
@@ -2990,6 +3096,7 @@ uniform float uZoomRatio;
 uniform int uMapStyle;
 uniform float uAnimTime;
 uniform float uDayNightPhase;
+uniform float uSeasonPhase;
 
 ${ATMO_GRADE_GLSL}
 
@@ -3039,15 +3146,57 @@ void main() {
   float northCool = smoothstep(54.0, 64.0, vLonLat.y);
   vec3 climateTint = mix(vec3(1.0), vec3(1.06, 1.00, 0.88), medWarm * 0.45);
   climateTint = mix(climateTint, vec3(0.90, 0.97, 1.04), northCool * 0.42);
-  // Organic autumn russet & amber-gold canopy accents on ~20% of temperate oaks & birches (Ulthuan WH2 foliage richness!)
-  if (vSpecies > 0.5 && vSpecies < 2.5 && vSeed > 0.78) {
-    float autT = smoothstep(0.78, 0.96, vSeed);
-    vec3 autTint = mix(vec3(1.24, 1.02, 0.62), vec3(1.34, 0.80, 0.44), autT);
-    albedo = mix(albedo, albedo * autTint, 0.58 * (1.0 - mapTintAmt * 0.65));
+
+  // Real-Time GPU 4-Season Botanical Transformation (Spring blossoms, Summer lush greens, Autumn russet deciduous, Winter frosted conifers!)
+  float fTheta = (uSeasonPhase - 0.04) * 6.2831853;
+  float fWinterW = pow(clamp(cos(fTheta), 0.0, 1.0), 1.35);
+  float fSpringW = pow(clamp(sin(fTheta), 0.0, 1.0), 1.35);
+  float fSummerW = pow(clamp(-cos(fTheta), 0.0, 1.0), 1.35);
+  float fAutumnW = pow(clamp(-sin(fTheta), 0.0, 1.0), 1.35);
+
+  bool isDeciduous = vSpecies > 0.5 && vSpecies < 2.5;
+  bool isConifer = vSpecies < 0.5 || (vSpecies > 3.5 && vSpecies < 4.5);
+  bool isGrassCard = vSpecies >= 4.5;
+  float seasonDamp = 1.0 - mapTintAmt * 0.55;
+
+  // Spring: fresh tender emerald flush + pale spring-blossom highlights on ~16% of temperate trees
+  if (fSpringW > 0.01 && (isDeciduous || isGrassCard)) {
+    albedo *= mix(vec3(1.0), vec3(0.92, 1.16, 0.86), fSpringW * 0.62 * seasonDamp);
+    if (isDeciduous && vSeed > 0.84) {
+      float blosT = smoothstep(0.84, 0.96, vSeed) * smoothstep(0.35, 0.85, vHeightT);
+      albedo = mix(albedo, vec3(0.94, 0.84, 0.86), blosT * fSpringW * 0.48 * seasonDamp);
+    }
+  }
+  // Summer: lush deep verdant richness
+  if (fSummerW > 0.01 && !isGrassCard) {
+    albedo *= mix(vec3(1.0), vec3(0.96, 1.06, 0.92), fSummerW * 0.28 * seasonDamp);
+  }
+  // Autumn: rich russet / burnt-amber / golden-ochre across deciduous trees & grasses (keep conifers evergreen!)
+  if (fAutumnW > 0.01 && (isDeciduous || isGrassCard)) {
+    vec3 autPal = vSeed < 0.38
+      ? vec3(1.36, 1.04, 0.46)
+      : (vSeed < 0.74 ? vec3(1.38, 0.76, 0.34) : vec3(1.24, 0.56, 0.28));
+    float autStrength = (isDeciduous ? 0.82 : 0.64) * fAutumnW * seasonDamp;
+    albedo = mix(albedo, albedo * autPal, autStrength);
+  } else if (isDeciduous && vSeed > 0.82) {
+    // Subtle natural warm variation outside peak autumn
+    float autT = smoothstep(0.82, 0.97, vSeed);
+    albedo = mix(albedo, albedo * mix(vec3(1.18, 1.02, 0.68), vec3(1.24, 0.84, 0.52), autT), 0.32 * seasonDamp);
+  }
+  // Winter: latitude-aware frosted snow-dusted upper crowns on pines/firs & muted wintry northern deciduous canopies
+  float fFrostCrown = 0.0;
+  if (fWinterW > 0.01) {
+    float fLatW = smoothstep(43.0, 52.5, vLonLat.y) + smoothstep(8.0, 26.0, vLonLat.x) * 0.26;
+    float frostAmt = fWinterW * clamp(fLatW + (isConifer ? 0.18 : 0.0), 0.0, 1.0);
+    if (isDeciduous) {
+      vec3 winterBare = mix(vec3(0.46, 0.42, 0.38), vec3(0.62, 0.65, 0.70), smoothstep(0.40, 0.88, vHeightT));
+      albedo = mix(albedo, winterBare, frostAmt * 0.68 * seasonDamp);
+    }
+    fFrostCrown = frostAmt * smoothstep(0.36, 0.86, vHeightT) * (isConifer ? 0.84 : (isGrassCard ? 0.72 : 0.60));
+    albedo = mix(albedo, vec3(0.90, 0.94, 0.98), fFrostCrown * (1.0 - mapTintAmt * 0.45));
   }
 
   // Blend canopy & undergrowth albedo cleanly with active map-mode state color while preserving leaf texture luminance!
-  bool isGrassCard = vSpecies >= 4.5;
   float effTint = isGrassCard ? min(0.86, mapTintAmt * 1.15) : mapTintAmt;
   vec3 naturalAlbedo = albedo * climateTint;
   if (effTint > 0.001) {
@@ -5054,6 +5203,7 @@ export interface WebGLRenderParams {
   perspFocalPx?: number;   // perspective focal length in CSS px (default max(w,h)*2.15)
   animTimeSec?: number;    // elapsed animation time for swaying steppe grass & abyssal veil
   dayNightPhase?: number;  // 0 = crisp day, 0.5 = golden dusk, 1.0 = moonlit night (default 0)
+  seasonPhase?: number;    // 0..1 continuous calendar year phase (0=Jan 1, 0.29=Spring, 0.54=Summer, 0.79=Autumn)
 }
 
 /**
@@ -5179,6 +5329,12 @@ function smoothBorderSegmentChains(flatCoords: ArrayLike<number>, passes = 1): n
   return out;
 }
 
+interface RoadTierSdfSet {
+  readonly dirt: PolylineSdfGrid | null;
+  readonly highway: PolylineSdfGrid | null;
+  readonly trunkRail: PolylineSdfGrid | null;
+}
+
 function buildForestInstances(
   terrain: TerrainPackData,
   isInsideLakeFn?: (lon: number, lat: number) => boolean,
@@ -5187,6 +5343,7 @@ function buildForestInstances(
   riverSdf?: PolylineSdfGrid | null,
   roadSdf?: PolylineSdfGrid | null,
   lookupStateIdFn?: (lon: number, lat: number) => number,
+  roadTierSdfs?: RoadTierSdfSet | null,
 ): { data: Float32Array; count: number } {
   const { width, height, seaLevel, minLon, maxLon, minLat, maxLat, rgba } = terrain;
   const lonSpan = maxLon - minLon;
@@ -5235,6 +5392,21 @@ function buildForestInstances(
     h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
     h = Math.imul(h ^ (h >>> 13), 3266489917) >>> 0;
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+
+  // Smooth bilinear 2D value noise for organic woodland edge wobble around roads & rails (zero ruler-cut strips!)
+  const smoothNoise2D = (x: number, y: number, salt: number): number => {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const fx = x - ix;
+    const fy = y - iy;
+    const ux = fx * fx * (3.0 - 2.0 * fx);
+    const uy = fy * fy * (3.0 - 2.0 * fy);
+    const a = forestHash01(ix, iy, salt);
+    const b = forestHash01(ix + 1, iy, salt);
+    const c = forestHash01(ix, iy + 1, salt);
+    const d = forestHash01(ix + 1, iy + 1, salt);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
   };
 
   const out: number[] = [];
@@ -5295,19 +5467,62 @@ function buildForestInstances(
         if (insideCity) continue;
       }
 
-      let rdClear = 1.0;
+      // Organic world-space 2D noise wobble (±38%) + road/rail-tier-dependent forest edge transition!
+      // Dirt trail = cozy narrow edge (0.0011..0.0034), Regional highway = medium (0.0018..0.0046),
+      // Paved trunk / active rail = wider cleared right-of-way (0.0025..0.0060), with gradual density + height taper!
+      const nWob =
+        smoothNoise2D(lon * 5.8, lat * 5.8, 31) * 0.68 +
+        smoothNoise2D(lon * 13.5 + 4.1, lat * 13.5 - 2.7, 37) * 0.32;
+      const roadWobble = 0.62 + 0.76 * nWob; // [0.62 .. 1.38] = ±38% organic meandering edge
+
       let roadTreeScale = 1.0;
-      if (roadSdf) {
-        rdClear = roadSdf.signedDistanceRad(lon, lat);
-        // Tight avenue pavement + shoulder exclusion (zero canopy overlap at 35° tilt, WITHOUT clear-cutting European forests!)
-        if (rdClear < 0.0016) continue;
-        // Roadside small-tree taper zone (0.0022..0.0044 rad): smoothly scales trees from 0.38x slender saplings beside avenues to 1.00x forest giants deeper in woods!
-        if (rdClear >= 0.0022 && rdClear < 0.0044) {
-          const tRoad = (rdClear - 0.0022) / 0.0022;
-          const smoothRoadT = tRoad * tRoad * (3.0 - 2.0 * tRoad);
-          roadTreeScale = 0.38 + 0.62 * smoothRoadT;
+      let roadDensityMult = 1.0;
+      let clearForTree = true;
+      let onRoadsideVerge = false;
+      let inRoadsideSaplingBand = false;
+      let roadExcluded = false;
+
+      const evalRoadBand = (
+        d: number,
+        minSafeHard: number,
+        baseHard: number,
+        baseTreeStart: number,
+        baseFullCanopy: number,
+      ): void => {
+        const hardExcl = Math.max(minSafeHard, baseHard * roadWobble);
+        if (d < hardExcl) {
+          roadExcluded = true;
+          return;
         }
+        const treeStart = Math.max(hardExcl + 0.00035, baseTreeStart * roadWobble);
+        const fullCanopy = Math.max(treeStart + 0.0010, baseFullCanopy * roadWobble);
+        if (d < treeStart) {
+          clearForTree = false;
+          onRoadsideVerge = true;
+        } else if (d < fullCanopy) {
+          const tRoad = (d - treeStart) / (fullCanopy - treeStart);
+          const sRoad = tRoad * tRoad * (3.0 - 2.0 * tRoad);
+          roadTreeScale = Math.min(roadTreeScale, 0.35 + 0.65 * sRoad);
+          roadDensityMult = Math.min(roadDensityMult, 0.28 + 0.72 * sRoad);
+          if (tRoad < 0.55) inRoadsideSaplingBand = true;
+        }
+      };
+
+      if (roadTierSdfs) {
+        if (roadTierSdfs.dirt) {
+          evalRoadBand(roadTierSdfs.dirt.signedDistanceRad(lon, lat), 0.0010, 0.0011, 0.0015, 0.0034);
+        }
+        if (!roadExcluded && roadTierSdfs.highway) {
+          evalRoadBand(roadTierSdfs.highway.signedDistanceRad(lon, lat), 0.0014, 0.0018, 0.0024, 0.0046);
+        }
+        if (!roadExcluded && roadTierSdfs.trunkRail) {
+          evalRoadBand(roadTierSdfs.trunkRail.signedDistanceRad(lon, lat), 0.0019, 0.0025, 0.0033, 0.0060);
+        }
+      } else if (roadSdf) {
+        evalRoadBand(roadSdf.signedDistanceRad(lon, lat), 0.0014, 0.0018, 0.0024, 0.0046);
       }
+      if (roadExcluded) continue;
+
       let rvClear = 1.0;
       if (riverSdf) {
         rvClear = riverSdf.signedDistanceRad(lon, lat);
@@ -5334,17 +5549,11 @@ function buildForestInstances(
       let species = -1;
       let scale = 1.0;
 
-      // Trees require tight avenue clearance (>= 0.0022 rad) from every Chaikin-smoothed road;
-      // 0.0016..0.0022 rad permits low roadside verge grass tufts ONLY (zero tall trees on pavement!)
-      const clearForTree = rdClear >= 0.0022;
-      const onRoadsideVerge = rdClear >= 0.0016 && rdClear < 0.0022;
-      const inRoadsideSaplingBand = rdClear >= 0.0022 && rdClear < 0.0034;
-
       if (onRoadsideVerge && landNorm <= 0.22) {
         // Low roadside verge meadow/wildflower grass tufts strictly outside shoulders (zero tall trees!)
-        if (forestHash01(cellIx, cellIy, 3) <= 0.14) {
+        if (forestHash01(cellIx, cellIy, 3) <= 0.16) {
           species = inPontic || inPuszta || inIberiaDry ? 6.0 : inMoorWetland ? 7.0 : 5.0;
-          scale = 0.36 + forestHash01(cellIx, cellIy, 4) * 0.12;
+          scale = 0.36 + forestHash01(cellIx, cellIy, 4) * 0.14;
         }
       } else if (clearForTree && bio >= 88 && landNorm < snowLine - 0.06) {
         const bioNorm = Math.max(0, (bio - 88) / 167);
@@ -5353,7 +5562,7 @@ function buildForestInstances(
         const foothillBoost = landNorm >= 0.11 && landNorm < snowLine - 0.07 ? 0.28 : 0.0;
         const riverEdgeBoost = rvClear >= 0.00145 && rvClear < 0.0040 ? 0.20 : 0.0;
         const groveMult = groveWave > 0.30 ? 1.38 : 0.36;
-        const keepProb = Math.min(0.96, (0.26 + 0.68 * bioNorm + foothillBoost + riverEdgeBoost) * groveMult);
+        const keepProb = Math.min(0.96, (0.26 + 0.68 * bioNorm + foothillBoost + riverEdgeBoost) * groveMult) * roadDensityMult;
         if (forestHash01(cellIx, cellIy, 5) <= keepProb) {
           if (landNorm >= snowLine - 0.19 || (lat >= 62.5 && forestHash01(cellIx, cellIy, 6) < 0.52)) {
             species = 4.0; // Snow-Dusted Sub-Alpine Fir near snowlines & Arctic North
@@ -5794,6 +6003,7 @@ export class WebGLGlobe {
       'uMapStyle',
       'uAnimTime',
       'uDayNightPhase',
+      'uSeasonPhase',
       'uTerrainAlbedoArr',
       'uTerrainNrmRoughArr',
       'uRoadMaskTex',
@@ -5833,6 +6043,7 @@ export class WebGLGlobe {
       'uMapStyle',
       'uAnimTime',
       'uDayNightPhase',
+      'uSeasonPhase',
       'uCityMeshKind',
       'uCityTrimTex',
       'uTerrainAlbedoArr',
@@ -5859,6 +6070,7 @@ export class WebGLGlobe {
       'uMapStyle',
       'uAnimTime',
       'uDayNightPhase',
+      'uSeasonPhase',
       'uPalette',
       'uFoliageAtlas',
       ...europeTerrainUniforms,
@@ -6528,7 +6740,8 @@ export class WebGLGlobe {
     const latSpan = latMax - latMin;
     const invLonSpan = W / lonSpan;
     const invLatSpan = H / latSpan;
-    const radTex = 1.85; // tight organic valley-pass corridor (~8-9 km) clearing rock/snow cleanly along roads without wide trenches
+    const radTex = 3.15; // generous, unmistakable, easily clickable carved mountain pass valleys (~14-16 km half-width)
+    const innerCore = radTex * 0.45;
     const radSq = radTex * radTex;
     const pad = Math.ceil(radTex);
 
@@ -6561,7 +6774,9 @@ export class WebGLGlobe {
             const dy = py - (ay + aby * t);
             const d2 = dx * dx + dy * dy;
             if (d2 >= radSq) continue;
-            const val = Math.round((1.0 - Math.sqrt(d2) / radTex) * 255);
+            const dist = Math.sqrt(d2);
+            const falloff = dist <= innerCore ? 1.0 : 1.0 - (dist - innerCore) / (radTex - innerCore);
+            const val = Math.round(falloff * 255);
             const idx = row + tx;
             if (val > mask[idx]) mask[idx] = val;
           }
@@ -7034,6 +7249,23 @@ export class WebGLGlobe {
     }
 
     if (rebuildForests && this.europeTerrainData) {
+      const srcRoads = this.lastResolvedRoads.length > 0 ? this.lastResolvedRoads : this.lastRoads;
+      const tier0Inputs: SdfPolylineInput[] = [];
+      const tier1Inputs: SdfPolylineInput[] = [];
+      const tier23Inputs: SdfPolylineInput[] = [];
+      for (let ri = 0; ri < srcRoads.length; ri++) {
+        const rd = srcRoads[ri];
+        const hw = roadHalfWidths[rd.tier] ?? 0.00024;
+        const entry: SdfPolylineInput = { points: rd.points, baseHalfWidthRad: hw };
+        if (rd.tier <= 0) tier0Inputs.push(entry);
+        else if (rd.tier === 1) tier1Inputs.push(entry);
+        else tier23Inputs.push(entry);
+      }
+      const roadTierSdfs: RoadTierSdfSet = {
+        dirt: tier0Inputs.length > 0 ? new PolylineSdfGrid(tier0Inputs, 0.34) : null,
+        highway: tier1Inputs.length > 0 ? new PolylineSdfGrid(tier1Inputs, 0.34) : null,
+        trunkRail: tier23Inputs.length > 0 ? new PolylineSdfGrid(tier23Inputs, 0.34) : null,
+      };
       const forestBuilt = buildForestInstances(
         this.europeTerrainData,
         this.isInsideLakeFn,
@@ -7042,6 +7274,7 @@ export class WebGLGlobe {
         riverSdf,
         roadSdf,
         this.lookupStateIdFn,
+        roadTierSdfs,
       );
       this.forestInstanceCount = forestBuilt.count;
       gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
@@ -7235,6 +7468,7 @@ export class WebGLGlobe {
       dst.perspFocalPx = p.perspFocalPx;
       dst.animTimeSec = p.animTimeSec;
       dst.dayNightPhase = p.dayNightPhase;
+      dst.seasonPhase = p.seasonPhase;
     }
 
     let drawCalls = 0;
@@ -7348,6 +7582,7 @@ export class WebGLGlobe {
     gl.uniform1f(this.locProg.uniforms.uZoomRatio, p.zoomRatio);
     gl.uniform1i(this.locProg.uniforms.uMapStyle, p.mapStyle);
     gl.uniform1f(this.locProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
+    gl.uniform1f(this.locProg.uniforms.uSeasonPhase, p.seasonPhase ?? 0);
     gl.bindVertexArray(this.locVao);
     gl.drawElements(gl.TRIANGLES, this.locTriCount, gl.UNSIGNED_INT, 0);
     drawCalls++;
@@ -7407,6 +7642,7 @@ export class WebGLGlobe {
       gl.uniform1f(this.cityProg.uniforms.uZoomRatio, p.zoomRatio);
       gl.uniform1i(this.cityProg.uniforms.uMapStyle, p.mapStyle);
       gl.uniform1f(this.cityProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
+      gl.uniform1f(this.cityProg.uniforms.uSeasonPhase, p.seasonPhase ?? 0);
 
       for (let bi = 0; bi < this.cityDrawOrder.length; bi++) {
         const b = this.cityDrawOrder[bi];
@@ -7430,6 +7666,7 @@ export class WebGLGlobe {
       gl.uniform1f(this.forestProg.uniforms.uZoomRatio, p.zoomRatio);
       gl.uniform1i(this.forestProg.uniforms.uMapStyle, p.mapStyle);
       gl.uniform1f(this.forestProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
+      gl.uniform1f(this.forestProg.uniforms.uSeasonPhase, p.seasonPhase ?? 0);
       gl.uniform1i(this.forestProg.uniforms.uPalette, 0);
       gl.activeTexture(gl.TEXTURE4);
       gl.bindTexture(gl.TEXTURE_2D, this.foliageAtlasTex);

@@ -1,27 +1,28 @@
 /* ============================================================================
-   Stage 4: Politics, Diplomacy & War Room Panel Styles
+   Stage 4 + Wave C (Eva Feedback): Politics, Diplomacy & War Room Styles
    Exclusive ownership: ui-politics
-   WCAG 2.1 AA/AAA across Day, Dusk & Night + 1280x800 zero-truncation geometry
+   Zero-squint typography (>= 11.5-12px micro, 13-14px body, 15-16px headers,
+   17-20px KPIs) + large unmistakable icons/medallions + WCAG Day/Dusk/Night
    ============================================================================ */
 
-/* ---------- Shared Utility Extensions for Stage 4 Panels ---------- */
+/* ---------- Shared Utility Extensions ---------- */
 
 .pd-row {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
 .pd-row-tight {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
 }
 
 .pd-row-md {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 9px;
 }
 
 .pd-row-lg {
@@ -48,99 +49,662 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
+  gap: 5px;
 }
 
 .pd-wrap {
   flex-wrap: wrap;
 }
 
+/* Framed heraldic icon badges */
+.pd-icon-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 5px;
+  border: 1.5px solid var(--parchment-line);
+  background: var(--parchment-well);
+  color: var(--ink);
+  flex-shrink: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 248, 232, 0.42), 0 1px 2px rgba(24, 16, 10, 0.14);
+}
+
+.pd-icon-badge-lg {
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+}
+
+.pd-icon-badge-sm {
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+}
+
+.atlas-shell[data-atmo='night'] .pd-icon-badge {
+  background: #141d2e;
+  border-color: rgba(212, 182, 118, 0.38);
+  color: #f4d88c;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.08);
+}
+
+/* Zero-squint badge & typography tokens (>= 11.5-12px micro, 13-14px body, 15-16px headers) */
 .pd-badge-sm {
-  font-size: 9px;
-  padding: 0 4px;
-  min-height: 14px;
-  gap: 3px;
+  font-size: 11.5px;
+  padding: 1px 6px;
+  min-height: 20px;
+  gap: 4px;
 }
 
 .pd-badge-xs {
-  font-size: 8.5px;
-  padding: 0 4px;
-  min-height: 14px;
-  gap: 2px;
+  font-size: 11.5px;
+  padding: 1px 5px;
+  min-height: 19px;
+  gap: 3px;
 }
 
 .pd-badge-md {
-  font-size: 9.5px;
-  gap: 3px;
+  font-size: 12px;
+  padding: 2px 7px;
+  min-height: 22px;
+  gap: 4px;
 }
 
 .pd-title-display {
   font-family: var(--font-display);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 700;
+  line-height: 1.2;
 }
 
 .pd-title-lg {
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 19px;
   font-weight: 700;
-  line-height: 1.12;
+  line-height: 1.15;
 }
 
 .pd-title-sm {
   font-family: var(--font-display);
-  font-size: 12.5px;
+  font-size: 15px;
   font-weight: 700;
+  line-height: 1.2;
 }
 
 .pd-muted-xs {
-  font-size: 9.5px;
-  line-height: 1.25;
+  font-size: 11.5px;
+  line-height: 1.3;
 }
 
 .pd-muted-sm {
-  font-size: 10px;
-  line-height: 1.28;
+  font-size: 12px;
+  line-height: 1.32;
 }
 
 .pd-muted-md {
-  font-size: 11px;
-  line-height: 1.35;
+  font-size: 13px;
+  line-height: 1.38;
 }
 
 .pd-kicker {
-  font-size: 9px;
+  font-size: 11.5px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   font-weight: 700;
 }
 
-.pd-mt-1 { margin-top: 3px; }
-.pd-mt-2 { margin-top: 5px; }
-.pd-mt-3 { margin-top: 6px; }
-.pd-mb-1 { margin-bottom: 4px; }
-.pd-mb-2 { margin-bottom: 6px; }
-.pd-mb-3 { margin-bottom: 8px; }
+.pd-mt-1 { margin-top: 4px; }
+.pd-mt-2 { margin-top: 6px; }
+.pd-mt-3 { margin-top: 8px; }
+.pd-mb-1 { margin-bottom: 5px; }
+.pd-mb-2 { margin-bottom: 7px; }
+.pd-mb-3 { margin-bottom: 9px; }
 
-.pd-meter-xs { height: 4px; }
-.pd-meter-sm { height: 5px; }
+.pd-meter-xs { height: 5px; }
+.pd-meter-sm { height: 6px; }
 
-/* ---------- Politics Panel Layout & Legitimacy ---------- */
+/* ---------- Politics Panel Layout, Typography & Portraits ---------- */
 
 .pol-folio-grid {
-  --folio-cols: 1.08fr 1.24fr 0.96fr;
+  --folio-cols: 0.96fr 1.36fr 0.98fr;
+}
+
+.pol-folio-grid .card-title {
+  font-size: 15px;
+  gap: 7px;
+}
+
+.pol-folio-grid .btn-xs {
+  font-size: 12px;
+  padding: 4px 8px;
+}
+
+.pol-col-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-xs);
+  border: 1.5px solid var(--parchment-line);
+  background: var(--parchment-well);
+}
+
+.pol-col-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-muted);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.pol-col-switch-btn:hover {
+  color: var(--ink);
+  background: var(--parchment-bright);
+}
+
+.pol-col-switch-btn.active {
+  background: var(--parchment-bright);
+  border-color: var(--brass-dark);
+  color: var(--ink);
+  box-shadow: var(--shadow-card);
+}
+
+.atlas-shell[data-atmo='night'] .pol-col-switch {
+  background: #121a2a;
+  border-color: rgba(212, 182, 118, 0.3);
+}
+
+.atlas-shell[data-atmo='night'] .pol-col-switch-btn {
+  color: #cfc4ad;
+}
+
+.atlas-shell[data-atmo='night'] .pol-col-switch-btn.active {
+  background: #1f2c44;
+  border-color: #e5be6b;
+  color: #fce7b2;
+}
+
+.pol-rad-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--oxblood);
+  box-shadow: 0 0 0 2px rgba(176, 48, 42, 0.25);
+  flex-shrink: 0;
+}
+
+/* Self-Explanatory Royal Court Actions */
+.pol-court-explainer {
+  font-size: 12px;
+  line-height: 1.32;
+  color: var(--ink-muted);
+  margin-bottom: 6px;
+}
+
+.pol-court-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.pol-court-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  border: 1.5px solid var(--parchment-line);
+  background: var(--parchment-bright);
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.pol-court-btn:hover {
+  border-color: var(--brass-dark);
+  background: var(--sovereign-bg);
+}
+
+.pol-court-btn-primary {
+  border-color: var(--brass);
+  background: linear-gradient(180deg, rgba(157, 119, 56, 0.16), rgba(157, 119, 56, 0.08));
+}
+
+.pol-court-btn-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.pol-court-btn-sub {
+  font-size: 11.5px;
+  line-height: 1.22;
+  color: var(--ink-muted);
+}
+
+.atlas-shell[data-atmo='night'] .pol-court-btn {
+  background: #1a2437;
+  border-color: rgba(212, 182, 118, 0.34);
+  color: #f3ead6;
+}
+
+.atlas-shell[data-atmo='night'] .pol-court-btn:hover {
+  background: #24334e;
+  border-color: #e5be6b;
+}
+
+.atlas-shell[data-atmo='night'] .pol-court-btn-sub {
+  color: #cfc4ad;
+}
+
+.pol-activist-jump-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin-top: 7px;
+  padding: 6px 9px;
+  border-radius: var(--radius-xs);
+  border: 1.5px solid var(--parchment-line);
+  background: var(--parchment-well);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.pol-activist-jump-bar:hover {
+  border-color: var(--brass-dark);
+  background: var(--sovereign-bg);
+}
+
+.atlas-shell[data-atmo='night'] .pol-activist-jump-bar {
+  background: #141d2e;
+  border-color: rgba(212, 182, 118, 0.32);
+  color: #f3ead6;
+}
+
+/* Framed Party Container Boxes Uniting Member Interest Groups */
+.party-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.party-group-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: var(--radius-xs);
+  border: 1.5px solid var(--parchment-line);
+  border-left: 5px solid var(--brass);
+  background: var(--parchment-well);
+  box-shadow: var(--shadow-card);
+}
+
+.party-group-box.in-gov {
+  border-color: var(--brass);
+  background: linear-gradient(180deg, rgba(157, 119, 56, 0.1), var(--parchment-well));
+}
+
+.party-accent-0 { border-left-color: #6e3b5c; }
+.party-accent-1 { border-left-color: #9d7738; }
+.party-accent-2 { border-left-color: #a8322a; }
+.party-accent-3 { border-left-color: #29628a; }
+.party-accent-4 { border-left-color: #7c5636; }
+.party-accent-5 { border-left-color: #3f7545; }
+.party-accent-6 { border-left-color: #5c4b44; }
+.party-accent-7 { border-left-color: #6a4c93; }
+
+.atlas-shell[data-atmo='night'] .party-group-box {
+  background: #141d2d;
+  border-color: rgba(212, 182, 118, 0.3);
+}
+
+.atlas-shell[data-atmo='night'] .party-group-box.in-gov {
+  background: linear-gradient(180deg, rgba(182, 142, 62, 0.14), #141d2d);
+  border-color: rgba(226, 190, 114, 0.55);
+}
+
+.party-group-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--parchment-line-soft);
+}
+
+.party-group-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.party-group-leader-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.party-ig-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+@media (max-width: 1360px) {
+  .party-ig-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Bolster / Suppress Stance Controls (Parties, IGs & Activists) */
+.pol-stance-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+  padding-top: 5px;
+  border-top: 1px solid var(--parchment-line-soft);
+}
+
+.pol-stance-bar > *,
+.activist-actions-row > * {
+  min-width: 0;
+  width: 100%;
+}
+
+.pol-stance-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  padding: 3px 5px;
+  border-radius: 3px;
+  border: 1px solid var(--parchment-line);
+  background: var(--parchment-bright);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.15;
+  cursor: pointer;
+  white-space: nowrap;
+  box-sizing: border-box;
+  transition: background 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+
+.ig-tile .pol-stance-btn {
+  gap: 3px;
+  padding: 3px 4px;
+  font-size: 11px;
+  white-space: normal;
+  text-align: center;
+}
+
+.ig-tile .pol-stance-btn img {
+  width: 14px;
+  height: 14px;
+}
+
+.pol-stance-btn:hover {
+  border-color: var(--brass-dark);
+}
+
+.pol-stance-btn-bolster.active {
+  background: #1f5c3a;
+  border-color: #133d25;
+  color: #f4fcf7;
+}
+
+.pol-stance-btn-suppress.active {
+  background: #8c241d;
+  border-color: #5c140f;
+  color: #fff6f5;
+}
+
+.pol-activist-emblem {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 7px;
+  border: 1.5px solid var(--brass);
+  background: #18110b;
+  flex-shrink: 0;
+  overflow: hidden;
+  box-shadow: 0 2px 4px rgba(20, 12, 6, 0.34);
+}
+
+/* Electoral-Law Party Gating Banner (!allowsParties) */
+.pol-no-parties-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: var(--radius-xs);
+  border: 1.5px solid var(--brass);
+  background: linear-gradient(180deg, rgba(157, 119, 56, 0.14), rgba(157, 119, 56, 0.06));
+  color: var(--ink);
+}
+
+.pol-no-parties-text {
+  font-size: 12.5px;
+  line-height: 1.32;
+}
+
+.atlas-shell[data-atmo='night'] .pol-no-parties-banner {
+  background: linear-gradient(180deg, rgba(182, 142, 62, 0.2), rgba(24, 34, 52, 0.92));
+  border-color: rgba(226, 190, 114, 0.55);
+  color: #f3ead6;
+}
+
+/* Esoteric Historical Law Tag & Voting Party Unlock Tags */
+.pol-esoteric-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid #8a641d;
+  background: #f5e6bf;
+  color: #4f3507;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.15;
+}
+
+.pm-pill.active .pol-esoteric-tag {
+  background: rgba(245, 220, 148, 0.24);
+  border-color: #f2cf7e;
+  color: #fff3cc;
+}
+
+.atlas-shell[data-atmo='night'] .pol-esoteric-tag {
+  background: rgba(182, 138, 48, 0.34);
+  border-color: #e5be6b;
+  color: #fce7b2;
+}
+
+.pol-voting-party-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.pol-voting-party-tag.unlocks-parties {
+  background: #d7efe0;
+  border: 1px solid #2b6e45;
+  color: #144427;
+}
+
+.pol-voting-party-tag.no-parties {
+  background: #ebe2d2;
+  border: 1px solid #7a664b;
+  color: #3f3120;
+}
+
+.pm-pill.active .pol-voting-party-tag.unlocks-parties {
+  background: rgba(120, 220, 155, 0.22);
+  border-color: #8ce0aa;
+  color: #e9fff0;
+}
+
+.pm-pill.active .pol-voting-party-tag.no-parties {
+  background: rgba(245, 232, 206, 0.2);
+  border-color: #d6c5a3;
+  color: #f8f1e2;
+}
+
+.atlas-shell[data-atmo='night'] .pol-voting-party-tag.unlocks-parties {
+  background: rgba(45, 118, 72, 0.36);
+  border-color: #6bc78b;
+  color: #b7f5cc;
+}
+
+.atlas-shell[data-atmo='night'] .pol-voting-party-tag.no-parties {
+  background: rgba(96, 108, 128, 0.32);
+  border-color: rgba(196, 186, 166, 0.44);
+  color: #e5dcc9;
+}
+
+.atlas-shell[data-atmo='night'] .pol-stance-btn {
+  background: #1c283e;
+  border-color: rgba(212, 182, 118, 0.32);
+  color: #f0e6d2;
+}
+
+.atlas-shell[data-atmo='night'] .pol-stance-btn:hover {
+  background: #273754;
+  border-color: #e5be6b;
+}
+
+.atlas-shell[data-atmo='night'] .pol-stance-btn-bolster.active {
+  background: #246b43;
+  border-color: #78d69a;
+  color: #f2fbf5;
+}
+
+.atlas-shell[data-atmo='night'] .pol-stance-btn-suppress.active {
+  background: #962c24;
+  border-color: #f08a80;
+  color: #fff5f4;
+}
+
+/* Political Activist Movement Cards */
+.activist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.activist-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  border-radius: var(--radius-xs);
+  border: 1.5px solid var(--parchment-line);
+  background: var(--parchment-bright);
+  box-shadow: var(--shadow-card);
+}
+
+.activist-card.is-radical {
+  border-color: var(--oxblood-border);
+}
+
+.activist-card.is-bolstered {
+  border-color: var(--laurel-border);
+}
+
+.atlas-shell[data-atmo='night'] .activist-card {
+  background: #192336;
+  border-color: rgba(212, 182, 118, 0.32);
+}
+
+.atlas-shell[data-atmo='night'] .activist-card.is-radical {
+  border-color: #e0766c;
+}
+
+.atlas-shell[data-atmo='night'] .activist-card.is-bolstered {
+  border-color: #62be82;
+}
+
+.activist-meters-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.activist-meter-col {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.activist-actions-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.15fr;
+  gap: 5px;
+  padding-top: 4px;
+  border-top: 1px solid var(--parchment-line-soft);
+}
+
+.activist-enact-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 27px;
+  font-size: 11.5px;
+  font-weight: 700;
 }
 
 .pol-card-compact {
-  padding: 6px 10px;
+  padding: 7px 10px;
 }
 
 .pol-leg-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  margin-bottom: 5px;
+  gap: 8px;
+  margin-bottom: 6px;
 }
 
 .pol-leg-head .card-title {
@@ -149,19 +713,20 @@
   padding: 0;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 7px;
 }
 
 .pol-leg-val {
   font-weight: 700;
-  font-size: 14px;
+  font-size: 20px;
+  line-height: 1;
 }
 
 .pol-leg-val.tone-pos { color: var(--laurel); }
 .pol-leg-val.tone-warn { color: var(--ochre); }
 .pol-leg-val.tone-neg { color: var(--oxblood); }
 
-/* EnactmentRing — theme-aware tokens (fixes 1.10:1 Night invisibility!) */
+/* EnactmentRing — theme-aware high-contrast tokens */
 .pol-enact-ring {
   flex-shrink: 0;
 }
@@ -176,20 +741,20 @@
 
 .pol-enact-pct {
   fill: var(--ink);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
   font-family: var(--font-mono, ui-monospace, monospace);
 }
 
 .pol-enact-stage {
   fill: var(--ink-muted);
-  font-size: 8px;
-  font-weight: 600;
+  font-size: 9.5px;
+  font-weight: 700;
   font-family: var(--font-ui, system-ui, sans-serif);
 }
 
 .atlas-shell[data-atmo='night'] .pol-enact-track {
-  stroke: rgba(212, 182, 118, 0.25);
+  stroke: rgba(212, 182, 118, 0.28);
 }
 
 .atlas-shell[data-atmo='night'] .pol-enact-arc {
@@ -201,13 +766,81 @@
 }
 
 .atlas-shell[data-atmo='night'] .pol-enact-stage {
-  fill: #d4c8b0;
+  fill: #dad0bc;
+}
+
+/* Framed Heraldic IG Emblem Container (38px medallions on IG tiles) */
+.pol-ig-crest-frame {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border-radius: 50%;
+  border: 1.5px solid var(--brass);
+  background: var(--parchment-well);
+  flex-shrink: 0;
+  box-shadow: 0 2px 4px rgba(20, 12, 6, 0.3);
+}
+
+.atlas-shell[data-atmo='night'] .pol-ig-crest-frame {
+  background: #131c2c;
+  border-color: rgba(226, 190, 114, 0.72);
+}
+
+/* IG Tile Typography & Zero-Truncation Wrapping at 1280x800 */
+.ig-tile {
+  padding: 8px 8px 7px;
+  gap: 6px;
+}
+
+.ig-tile-name {
+  font-size: 13.5px;
+  line-height: 1.18;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.ig-tile-clout {
+  font-size: 13px;
+}
+
+.ig-tile .ig-leader-row {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.ig-tile .ig-leader-link,
+.party-leader-row .ig-leader-link {
+  width: 100%;
+  font-size: 12px;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.24;
+}
+
+.ideo-pill {
+  gap: 5px;
+  padding: 3px 8px 3px 5px;
+  font-size: 11.5px;
+  min-height: 26px;
+  border-radius: 4px;
+}
+
+.ig-leader-pill-lg {
+  font-size: 12px;
+  padding: 4px 9px 4px 6px;
+  min-height: 30px;
 }
 
 /* Skill Bars (Cabinet, IG Leader, Talent Pool) */
 .pol-skill-row {
   display: flex;
-  gap: 6px;
+  gap: 7px;
 }
 
 .pol-skill-item {
@@ -219,7 +852,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 9px;
+  font-size: 11.5px;
+  font-weight: 600;
 }
 
 .pol-skill-fill-adm { background: #1f4c66; }
@@ -232,48 +866,32 @@
 .atlas-shell[data-atmo='night'] .pol-skill-fill-trd { background: #5bc2c7; }
 .atlas-shell[data-atmo='night'] .pol-skill-fill-mil { background: #e06b60; }
 
-/* Fix 1280x800 IG Leader Name Ellipsis Truncation:
-   Stack leader link above ideology pill so full name + age never clips at 1280x800! */
-.ig-tile .ig-leader-row {
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: flex-start;
-  gap: 3px;
+/* Coalition Top-3 Miniature Crest Strip (28px IG portraits) */
+.coalition-rec-card {
+  padding: 8px 9px;
+  gap: 6px;
 }
 
-.ig-tile .ig-leader-link,
-.party-leader-row .ig-leader-link {
-  width: 100%;
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-  line-height: 1.2;
-}
-
-.ig-leader-pill-lg {
-  font-size: 9.5px;
-  padding: 2px 6px;
-}
-
-/* Coalition Top-3 Miniature Crest Strip */
 .coalition-crest-strip {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 5px;
   flex-wrap: wrap;
 }
 
 .coalition-ig-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 9px;
-  padding: 1px 5px 1px 2px;
+  gap: 5px;
+  font-size: 11.5px;
+  padding: 2px 7px 2px 3px;
+  min-height: 26px;
 }
 
 .coalition-pred-val {
-  font-size: 12.5px;
+  font-size: 17px;
   font-weight: 700;
+  line-height: 1;
 }
 
 .coalition-pred-val.tone-pos { color: var(--laurel); }
@@ -281,22 +899,43 @@
 .coalition-pred-val.tone-neg { color: var(--oxblood); }
 
 /* Party Leader Row */
+.party-leader-row {
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
 .party-name-lbl {
-  font-size: 10.5px;
+  font-size: 13px;
   font-weight: 700;
 }
 
-/* Law Domain Tabs & 16-Category Palettes */
+.pol-prof-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px 3px 4px;
+  font-size: 12px;
+  min-height: 36px;
+}
+
+/* Law Domain Tabs (20px icons) & 16-Category Framed Crest Boxes (42x42 -> 32px icon) */
 .pol-law-domain-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  font-size: 9.5px;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 8px;
 }
 
 .law-cat-emblem {
+  width: 42px;
+  height: 42px;
+  border-radius: 6px;
+  border: 1.5px solid rgba(28, 18, 10, 0.55);
   color: #fbf5e8;
+  box-shadow: inset 0 1px 0 rgba(255, 245, 220, 0.32), 0 2px 4px rgba(20, 12, 6, 0.32);
 }
 
 .law-cat-pal-0  { background: linear-gradient(180deg, #6e2024, #461215); border-color: #461215; }
@@ -318,10 +957,17 @@
 
 .pol-law-cat-name {
   font-weight: 700;
-  font-size: 11.5px;
+  font-size: 13.5px;
   text-transform: uppercase;
   letter-spacing: 0.03em;
-  line-height: 1.15;
+  line-height: 1.2;
+}
+
+.law-opt-chip {
+  font-size: 12.5px;
+  padding: 4px 9px !important;
+  min-height: 30px !important;
+  gap: 5px;
 }
 
 .pol-law-opt-enacting {
@@ -354,8 +1000,8 @@
 .law-opt-stances {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  margin-left: 2px;
+  gap: 3px;
+  margin-left: 3px;
 }
 
 .law-stance-pair {
@@ -364,17 +1010,18 @@
   gap: 1px;
 }
 
-/* State Institution Tier Badges */
+/* State Institution Tier Badges (42x42 framed crests -> 28px icon) */
 .inst-tier-badge {
-  width: 26px;
-  height: 26px;
-  border-radius: 3px;
-  border: 1px solid transparent;
+  width: 42px;
+  height: 42px;
+  border-radius: 6px;
+  border: 1.5px solid transparent;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   color: #fbf5e8;
+  box-shadow: inset 0 1px 0 rgba(255, 245, 220, 0.28), 0 2px 4px rgba(20, 12, 6, 0.3);
 }
 
 .inst-stance-free         { background: linear-gradient(180deg, #2c6b4f, #1d4c37); border-color: #1d4c37; }
@@ -384,8 +1031,13 @@
 .inst-stance-totalitarian { background: linear-gradient(180deg, #6e1919, #380b0b); border-color: #380b0b; }
 .inst-stance-neutral      { background: linear-gradient(180deg, #6a5d4e, #463d33); border-color: #463d33; }
 
+.inst-name-lbl {
+  font-size: 13px;
+  font-weight: 700;
+}
+
 .inst-tier-title {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--ink-muted);
 }
@@ -395,39 +1047,60 @@
 }
 
 .pol-wing-slur {
-  font-size: 9.5px;
+  font-size: 11.5px;
   font-style: italic;
 }
 
 .pol-wing-fill-high { background: var(--oxblood); }
 .pol-wing-fill-mid  { background: var(--ochre); }
 
-/* ---------- Diplomacy Panel Refinements & WCAG Night Contrast ---------- */
+/* ---------- Diplomacy Panel: Bigger Icons, Bold Readability & Night WCAG ---------- */
 
 .diplo-flag-svg {
   display: block;
   flex-shrink: 0;
-  border-radius: 1.5px;
+  border-radius: 2px;
+}
+
+.eu-diplo-flag-code {
+  font-size: 11.5px;
+}
+
+.envoy-slot-row {
+  padding: 7px 8px;
+  gap: 5px;
+}
+
+.envoy-slot-tag {
+  font-size: 12.5px;
+  min-width: 58px;
 }
 
 .envoy-slot-select {
   flex: 1;
-  height: 22px;
-  font-size: 10.5px;
+  height: 30px;
+  font-size: 12.5px;
   min-width: 0;
 }
 
+.envoy-slot-status {
+  font-size: 12px;
+  gap: 4px;
+}
+
+/* Bigger 38x38 framed EnvoyTaskIcon badge (26px icon) */
 .envoy-task-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 3px;
-  border: 1px solid var(--parchment-line);
+  width: 38px;
+  height: 38px;
+  border-radius: 6px;
+  border: 1.5px solid var(--parchment-line);
   background: var(--parchment-well);
   color: var(--ink);
   flex-shrink: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 248, 232, 0.38);
 }
 
 .envoy-task-pill.is-active {
@@ -445,20 +1118,21 @@
 .envoy-mode-quick {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   flex-wrap: wrap;
 }
 
+/* Bigger 36x34 quick-mode toggle buttons (24px EnvoyTaskIcon) */
 .envoy-mode-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 19px;
+  width: 36px;
+  height: 34px;
   padding: 0;
-  border-radius: 2px;
-  border: 1px solid var(--parchment-line-soft);
-  background: transparent;
+  border-radius: 5px;
+  border: 1.5px solid var(--parchment-line);
+  background: var(--parchment-well);
   color: var(--ink-muted);
   cursor: pointer;
   transition: background 100ms ease, border-color 100ms ease, color 100ms ease;
@@ -467,13 +1141,14 @@
 .envoy-mode-btn:hover {
   border-color: var(--brass);
   color: var(--ink);
-  background: var(--parchment-well);
+  background: var(--parchment-bright);
 }
 
 .envoy-mode-btn.active {
   border-color: var(--brass-dark);
   background: var(--sovereign-bg);
   color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--brass);
 }
 
 .envoy-mode-btn.active.is-hostile {
@@ -484,56 +1159,73 @@
 
 .atlas-shell[data-atmo='night'] .envoy-task-pill {
   background: #141d2d;
-  border-color: rgba(212, 182, 118, 0.32);
-  color: #e9dfc9;
+  border-color: rgba(212, 182, 118, 0.42);
+  color: #f3e7ce;
 }
 
 .atlas-shell[data-atmo='night'] .envoy-task-pill.is-active {
-  background: rgba(45, 116, 72, 0.32);
+  background: rgba(45, 116, 72, 0.36);
   border-color: #62be82;
   color: #a9f0c0;
 }
 
 .atlas-shell[data-atmo='night'] .envoy-task-pill.is-hostile {
-  background: rgba(146, 44, 38, 0.34);
+  background: rgba(146, 44, 38, 0.38);
   border-color: #e0766c;
   color: #ffc2bc;
 }
 
 .atlas-shell[data-atmo='night'] .envoy-mode-btn {
-  border-color: rgba(212, 182, 118, 0.22);
-  color: #d0c4ae;
+  background: #141d2d;
+  border-color: rgba(212, 182, 118, 0.32);
+  color: #dad0bc;
 }
 
 .atlas-shell[data-atmo='night'] .envoy-mode-btn:hover {
-  background: rgba(45, 62, 92, 0.72);
+  background: rgba(45, 62, 92, 0.8);
   color: #f6eedc;
 }
 
 .atlas-shell[data-atmo='night'] .envoy-mode-btn.active {
-  background: rgba(182, 142, 62, 0.32);
+  background: rgba(182, 142, 62, 0.36);
   border-color: #e5be6b;
   color: #fce7b2;
 }
 
 .atlas-shell[data-atmo='night'] .envoy-mode-btn.active.is-hostile {
-  background: rgba(154, 48, 42, 0.36);
+  background: rgba(154, 48, 42, 0.4);
   border-color: #e0766c;
   color: #ffc2bc;
 }
 
-/* Diplomacy 4-Metric Power Strip with Icons */
-.eu-power-lbl-row {
-  display: inline-flex;
+/* Diplomacy 4-Metric Power Strip with Framed 24px Icons & Bold Figures */
+.eu-power-cell {
   align-items: center;
+  text-align: center;
   gap: 3px;
+  padding: 6px 4px;
+}
+
+.eu-power-lbl {
+  font-size: 11.5px;
+  line-height: 1.15;
+}
+
+.eu-power-val {
+  font-size: 14px;
+  font-weight: 700;
 }
 
 .atlas-shell[data-atmo='night'] .eu-power-lbl {
-  color: #cfc3ab;
+  color: #d8cdb6;
 }
 
-/* Fix Night Diplomacy Accordion Caret & Header Contrast (3.42:1 -> > 10:1) */
+/* Diplomacy Accordions & Action Rows (14px headers, 13.5px rows, > 10:1 Night carets) */
+.eu-acc-head {
+  padding: 7px 10px;
+  font-size: 13.5px;
+}
+
 .eu-acc-caret {
   display: inline-flex;
   align-items: center;
@@ -550,78 +1242,169 @@
   color: #f4d88c;
 }
 
+.eu-action-row {
+  padding: 8px 10px;
+  font-size: 13.5px;
+}
+
 .eu-acc-score {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
+  font-size: 12.5px;
 }
 
 .eu-acc-body-pad {
-  padding: 7px;
-  gap: 6px;
+  padding: 8px;
+  gap: 7px;
 }
 
 .diplo-law-chip {
-  font-size: 9.5px;
-  padding: 1px 5px;
-  gap: 3px;
+  font-size: 12px;
+  padding: 3px 7px;
+  gap: 5px;
 }
 
 .diplo-subtab-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 5px;
+  font-size: 12.5px;
+  padding: 6px 6px;
 }
 
 .diplo-roster-card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
+}
+
+.diplo-flag-name {
+  font-size: 12px;
 }
 
 .diplo-play-fill-high { background: var(--oxblood); }
 .diplo-play-fill-mid  { background: var(--ochre); }
 
-/* ---------- War Room Panel & Front Tug-of-War Visualization ---------- */
+/* ---------- War Room Panel: Bold 26-30px Icons + 1280x800 Above-the-Fold CTA Fit ---------- */
+
+.war-room-root {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.war-room-root > .card {
+  padding: 7px 9px;
+}
+
+.war-room-root .card-title {
+  margin-bottom: 5px;
+  padding-bottom: 4px;
+  font-size: 15px;
+}
+
+/* Compact horizontal KPI boxes with bold 34x34 framed 24px icons & 16px values */
+.war-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+.war-kpi-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  text-align: left;
+}
+
+.war-kpi-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
 
 .war-stat-label {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
+  font-size: 11.5px;
+  line-height: 1.1;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--ink-muted);
+  font-weight: 700;
 }
 
 .war-stat-val {
-  font-size: 12px;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+/* Crisp 2x2 Mobilization / Entity Grid with 28-30px Painted Portraits & Medallions */
+.war-entity-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .war-entity-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 7px;
+  padding: 3px 8px 3px 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  min-height: 36px;
+  justify-content: flex-start;
+}
+
+/* Compact Doctrine Sliders with Bold 34x34 Framed 24px Icons */
+.war-doctrine-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.war-doctrine-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.war-doctrine-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .war-doctrine-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 10.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.15;
 }
 
-.war-doctrine-hint {
-  font-size: 9.5px;
-  margin-bottom: 2px;
-  line-height: 1.25;
+.war-doctrine-pct {
+  font-size: 13.5px;
+  font-weight: 700;
 }
 
 .war-select-wrap {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex: 1;
   min-width: 0;
+}
+
+.war-select-wrap .atlas-select {
+  font-size: 12.5px;
+  height: 30px;
 }
 
 .war-select-wrap-wide {
@@ -632,8 +1415,29 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 7px;
   width: 100%;
+  min-height: 32px;
+  font-size: 13.5px;
+}
+
+/* Compact Empty Peace State so "Open Diplomacy ->" sits comfortably above fold at 1280x800 */
+.war-empty-peace {
+  padding: 8px 10px;
+  gap: 4px;
+}
+
+.war-empty-peace .empty-action-icon {
+  width: 36px;
+  height: 36px;
+}
+
+.war-empty-peace .empty-action-title {
+  font-size: 14.5px;
+}
+
+.war-empty-peace .empty-action-hint {
+  font-size: 12px;
 }
 
 .war-support-a { background: #3b70a3; }
@@ -646,8 +1450,8 @@
 .war-tug-box {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 5px 6px;
+  gap: 5px;
+  padding: 6px 8px;
   border-radius: var(--radius-xs);
   border: 1px solid var(--parchment-line-soft);
   background: var(--parchment-well);
@@ -658,13 +1462,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  font-size: 9.5px;
+  font-size: 12px;
 }
 
 .war-tug-side {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
 }
 
@@ -674,7 +1478,7 @@
 
 .war-tug-track {
   position: relative;
-  height: 10px;
+  height: 14px;
   border-radius: 3px;
   overflow: hidden;
   display: flex;
@@ -708,8 +1512,8 @@
   position: absolute;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: 14px;
-  height: 14px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   background: var(--parchment-bright);
   border: 1.5px solid var(--brass-dark);
@@ -718,12 +1522,12 @@
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
 .atlas-shell[data-atmo='night'] .war-tug-box {
   background: #141d2d;
-  border-color: rgba(212, 182, 118, 0.25);
+  border-color: rgba(212, 182, 118, 0.28);
 }
 
 .atlas-shell[data-atmo='night'] .war-tug-marker {
@@ -734,13 +1538,15 @@
 
 .war-posture-btn {
   flex: 1;
-  font-size: 9.5px;
+  font-size: 12.5px;
   width: 100%;
-  gap: 4px;
+  gap: 5px;
+  min-height: 32px;
 }
 
 .war-supply-val {
-  font-weight: 600;
+  font-weight: 700;
+  font-size: 12.5px;
 }
 
 .war-supply-val.tone-pos  { color: var(--laurel); }

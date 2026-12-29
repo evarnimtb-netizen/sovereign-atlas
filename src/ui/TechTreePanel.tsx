@@ -75,15 +75,15 @@ const TECH_VISUAL_CHIPS: Readonly<Record<number, readonly TechChipSpec[]>> = {
   29: [{ kind: 'ui', name: 'sol', tag: '+' }, { kind: 'ui', name: 'radicals', tag: '-' }],
 };
 
-function renderTechChip(chip: TechChipSpec, key: string, iconSize = 11) {
+function renderTechChip(chip: TechChipSpec, key: string, iconSize = 20, detail = false) {
   return (
-    <span key={key} className="tech-unlock-pip">
+    <span key={key} className={`tech-unlock-pip ${detail ? 'is-detail' : ''}`}>
       {chip.kind === 'building' ? (
         <BuildingIcon buildingId={chip.id} size={iconSize} />
       ) : chip.kind === 'good' ? (
         <GoodIcon goodId={chip.id} size={iconSize} />
       ) : (
-        <UiIcon name={chip.name} size={iconSize} />
+        <UiIcon name={chip.name} size={Math.max(14, iconSize - 2)} />
       )}
       {chip.tag ? <span className="num">{chip.tag}</span> : null}
     </span>
@@ -133,10 +133,10 @@ const BOARD_W = 1000;
 const BOARD_H = 600;
 const RAIL_W = 82;
 const COL_W = (BOARD_W - RAIL_W) / 7; // 131.14
-const CARD_W = 117;
+const CARD_W = 122;
 const CARD_PAD_X = (COL_W - CARD_W) / 2;
 const LANE_H = BOARD_H / 3; // 200
-const CARD_H = 84;
+const CARD_H = 94;
 
 interface NodePos {
   node: TechNodeDef;
@@ -175,8 +175,8 @@ function buildGraphLayout(): { positions: Map<number, NodePos>; edges: TechEdge[
           ids.length === 1
             ? laneTop + (LANE_H - CARD_H) / 2
             : slotIdx === 0
-              ? laneTop + 10
-              : laneTop + LANE_H - CARD_H - 10;
+              ? laneTop + 3
+              : laneTop + LANE_H - CARD_H - 3;
         positions.set(id, {
           node,
           branchIdx,
@@ -317,11 +317,13 @@ export const TechTreePanel = memo(function TechTreePanel() {
           <div className="row-between u-gap-2">
             <div className="u-min-w-0">
               <div className="section-label tech-status-kicker">
-                <UiIcon name="literacy" size={11} />
+                <UiIcon name="literacy" size={14} />
                 <span>Active Research · {ERA_COLUMNS[era.level]?.shortName ?? `Era ${era.level}`}</span>
               </div>
               <strong className="tech-status-title">
-                {activeDef ? <TechIcon techId={activeDef.id} size={16} /> : <UiIcon name="info" size={15} />}
+                <span className="tech-hero-badge is-sm">
+                  {activeDef ? <TechIcon techId={activeDef.id} size={34} /> : <UiIcon name="info" size={26} />}
+                </span>
                 <span className="u-trunc">{activeDef ? activeDef.name : 'No Active Research'}</span>
               </strong>
             </div>
@@ -361,10 +363,12 @@ export const TechTreePanel = memo(function TechTreePanel() {
         <div className={`card tech-detail-card branch-${inspectedBranch.id}`}>
           <div className="row-between u-gap-2">
             <div className="row-center u-gap-2 u-min-w-0">
-              <TechIcon techId={inspectedDef.id} size={18} />
+              <span className="tech-hero-badge">
+                <TechIcon techId={inspectedDef.id} size={44} />
+              </span>
               <strong className="tech-status-title u-trunc">{inspectedDef.name}</strong>
               <span className={`badge tech-branch-pill branch-${inspectedBranch.id}`}>
-                <TechDisciplineIcon branch={inspectedBranch.id} size={12} />
+                <TechDisciplineIcon branch={inspectedBranch.id} size={18} />
                 <span>{inspectedBranch.shortLabel}</span>
               </span>
               <span className="badge num u-shrink-0">
@@ -402,7 +406,7 @@ export const TechTreePanel = memo(function TechTreePanel() {
           <div className="row-between tech-detail-meta">
             <div className="row-center tech-detail-effects">
               {(TECH_VISUAL_CHIPS[inspectedDef.id] ?? []).map((chip, idx) =>
-                renderTechChip(chip, `det-${inspectedDef.id}-${idx}`, 12),
+                renderTechChip(chip, `det-${inspectedDef.id}-${idx}`, 28, true),
               )}
               <span className="muted u-trunc">{inspectedDef.unlockSummary}</span>
               {inspectedDef.effects?.map((eff) => (
@@ -484,7 +488,9 @@ export const TechTreePanel = memo(function TechTreePanel() {
                 className={`tech-lane-band branch-${br.id} ${idx === 2 ? 'is-last' : ''}`}
               >
                 <div className={`tech-lane-rail branch-${br.id}`}>
-                  <TechDisciplineIcon branch={br.id} size={18} />
+                  <span className="tech-lane-icon-box">
+                    <TechDisciplineIcon branch={br.id} size={26} />
+                  </span>
                   <span className="tech-lane-title">{br.label}</span>
                   <span className="badge num tech-lane-count">{laneCount}/10</span>
                 </div>
@@ -597,14 +603,14 @@ export const TechTreePanel = memo(function TechTreePanel() {
               >
                 <div className="tech-node-head">
                   <span className="tech-node-icon">
-                    <TechIcon techId={node.id} size={13} />
+                    <TechIcon techId={node.id} size={32} />
                   </span>
                   <div className="tech-node-title">{node.name}</div>
                 </div>
 
                 {chips.length > 0 && (
                   <div className="tech-node-unlocks">
-                    {chips.slice(0, 3).map((chip, idx) => renderTechChip(chip, `${node.id}-${idx}`, 11))}
+                    {chips.slice(0, 3).map((chip, idx) => renderTechChip(chip, `${node.id}-${idx}`, 22, false))}
                   </div>
                 )}
 

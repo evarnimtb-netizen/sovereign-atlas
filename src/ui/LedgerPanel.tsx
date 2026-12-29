@@ -97,7 +97,7 @@ const HistoryChart = memo(function HistoryChart({
         <div className="col-gap-sm ledger-compare-wrap">
           <div className="row-between muted u-fs-xs">
             <span className="u-row u-gap-1">
-              <UiIcon name={meta.icon} size={11} />
+              <UiIcon name={meta.icon} size={16} />
               <span>Top European Powers · {meta.label}</span>
             </span>
             <span>Time series records as months pass</span>
@@ -275,7 +275,7 @@ const MiniSparkCard = memo(function MiniSparkCard({
     >
       <div className="row-between u-full-w">
         <span className="stat-box-label u-row u-gap-1">
-          <UiIcon name={meta.icon} size={11} />
+          <UiIcon name={meta.icon} size={18} />
           <span>{metric.toUpperCase()}</span>
         </span>
         <span className={`num ledger-spark-val metric-${metric}`}>
@@ -387,7 +387,9 @@ const OverviewTab = memo(function OverviewTab() {
         <div className="card">
           <div className="row-between ledger-head-row">
             <div className="card-title ledger-head-title">
-              <UiIcon name="europe" size={14} tone="brass" />
+              <span className="folio-icon-badge is-sm">
+                <UiIcon name="europe" size={18} />
+              </span>
               <span>European Powers Ledger ({ledger.year})</span>
             </div>
             <input
@@ -418,7 +420,7 @@ const OverviewTab = memo(function OverviewTab() {
                 ).map(([k, label]) => (
                   <th key={k} className="ledger-sort-th" onClick={() => handleSort(k)}>
                     <span className="ledger-sort-th-inner">
-                      <UiIcon name={SORT_ICONS[k]} size={10} />
+                      <UiIcon name={SORT_ICONS[k]} size={14} />
                       <span>{label}</span>
                       {renderSortIcon(k)}
                     </span>
@@ -507,7 +509,7 @@ const OverviewTab = memo(function OverviewTab() {
             <div className="stat-grid-3">
               <div className="stat-box">
                 <div className="stat-box-label u-row u-gap-1">
-                  <UiIcon name="gdp" size={11} />
+                  <UiIcon name="gdp" size={18} />
                   <span>GDP Rank</span>
                 </div>
                 <div className="stat-box-val">
@@ -516,7 +518,7 @@ const OverviewTab = memo(function OverviewTab() {
               </div>
               <div className="stat-box">
                 <div className="stat-box-label u-row u-gap-1">
-                  <UiIcon name="treasury" size={11} />
+                  <UiIcon name="treasury" size={18} />
                   <span>£/Capita Rank</span>
                 </div>
                 <div className="stat-box-val">
@@ -525,7 +527,7 @@ const OverviewTab = memo(function OverviewTab() {
               </div>
               <div className="stat-box">
                 <div className="stat-box-label u-row u-gap-1">
-                  <UiIcon name="population" size={11} />
+                  <UiIcon name="population" size={18} />
                   <span>Population Rank</span>
                 </div>
                 <div className="stat-box-val">
@@ -534,7 +536,7 @@ const OverviewTab = memo(function OverviewTab() {
               </div>
               <div className="stat-box">
                 <div className="stat-box-label u-row u-gap-1">
-                  <UiIcon name="sol" size={11} />
+                  <UiIcon name="sol" size={18} />
                   <span>SoL Rank</span>
                 </div>
                 <div className="stat-box-val">
@@ -543,7 +545,7 @@ const OverviewTab = memo(function OverviewTab() {
               </div>
               <div className="stat-box">
                 <div className="stat-box-label u-row u-gap-1">
-                  <UiIcon name="literacy" size={11} />
+                  <UiIcon name="literacy" size={18} />
                   <span>Literacy Rank</span>
                 </div>
                 <div className="stat-box-val">
@@ -552,7 +554,7 @@ const OverviewTab = memo(function OverviewTab() {
               </div>
               <div className="stat-box">
                 <div className="stat-box-label u-row u-gap-1">
-                  <UiIcon name="prestige" size={11} />
+                  <UiIcon name="prestige" size={18} />
                   <span>Prestige Rank</span>
                 </div>
                 <div className="stat-box-val">
@@ -567,7 +569,9 @@ const OverviewTab = memo(function OverviewTab() {
         <div className="card">
           <div className="row-between ledger-head-row u-wrap">
             <div className="card-title ledger-head-title">
-              <UiIcon name={METRIC_META[chartMetric].icon} size={14} tone="brass" />
+              <span className="folio-icon-badge is-sm">
+                <UiIcon name={METRIC_META[chartMetric].icon} size={18} />
+              </span>
               <span>
                 {ledger.playerHistory.length >= 2 ? 'Historical Trajectory' : 'Great Powers Comparison'}
               </span>
@@ -598,8 +602,10 @@ const OverviewTab = memo(function OverviewTab() {
         {/* 2x2 Mini Trajectory Overview Grid */}
         <div className="card">
           <div className="card-title">
-            <span className="u-row u-gap-1">
-              <UiIcon name="gdp" size={13} tone="brass" />
+            <span className="u-row u-gap-2">
+              <span className="folio-icon-badge is-sm">
+                <UiIcon name="gdp" size={18} />
+              </span>
               <span>Macro Series</span>
             </span>
           </div>
@@ -788,9 +794,9 @@ const ExplorerTab = memo(function ExplorerTab() {
                   }}
                 >
                   <span className="ledger-sort-th-inner">
-                    <UiIcon name={c.icon} size={10} />
+                    <UiIcon name={c.icon} size={14} />
                     <span>{c.label}</span>
-                    {sortBy === c.key ? <UiIcon name={asc ? 'arrow-up' : 'arrow-down'} size={10} /> : null}
+                    {sortBy === c.key ? <UiIcon name={asc ? 'arrow-up' : 'arrow-down'} size={12} /> : null}
                   </span>
                 </th>
               ))}
@@ -966,8 +972,10 @@ const DrillTab = memo(function DrillTab() {
 
       <div className="card">
         <div className="card-title">
-          <span className="u-row u-gap-1">
-            <UiIcon name="europe" size={14} tone="brass" />
+          <span className="u-row u-gap-2">
+            <span className="folio-icon-badge is-sm">
+              <UiIcon name="europe" size={18} />
+            </span>
             <span>Provinces</span>
           </span>
         </div>
@@ -995,8 +1003,10 @@ const DrillTab = memo(function DrillTab() {
       {stateId !== null && (
         <div className="card card-brass">
           <div className="card-title">
-            <span className="u-row u-gap-1">
-              <UiIcon name="construction" size={14} tone="brass" />
+            <span className="u-row u-gap-2">
+              <span className="folio-icon-badge is-sm">
+                <UiIcon name="construction" size={18} />
+              </span>
               <span>Buildings</span>
             </span>
           </div>
@@ -1007,7 +1017,7 @@ const DrillTab = memo(function DrillTab() {
                 .map((b) => (
                   <div key={b.buildingId} className="row-between ledger-drill-building-row">
                     <span className="u-row u-gap-2">
-                      <BuildingIcon buildingId={b.buildingId} size={14} />
+                      <BuildingIcon buildingId={b.buildingId} size={32} />
                       <span>{BUILDINGS[b.buildingId]?.name ?? `Building ${b.buildingId}`}</span>
                     </span>
                     <span className="num">Lv.{b.level}</span>
@@ -1067,7 +1077,7 @@ export const LedgerPanel = memo(function LedgerPanel() {
             className={`subtab-btn ledger-tab-btn ${tab === id ? 'active' : ''}`}
             onClick={() => setTab(id)}
           >
-            <UiIcon name={icon} size={12} />
+            <UiIcon name={icon} size={20} />
             <span>{label}</span>
           </button>
         ))}

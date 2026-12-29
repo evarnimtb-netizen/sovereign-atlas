@@ -29,7 +29,7 @@ export const FlowStrip = memo(function FlowStrip({
   inputs = [],
   outputs = [],
   cashWeekly = null,
-  iconSize = 15,
+  iconSize = 28,
   onClickGood,
   className,
 }: FlowStripProps) {
@@ -75,7 +75,7 @@ export const FlowStrip = memo(function FlowStrip({
       )}
       {inputs.length > 0 && outputs.length > 0 && (
         <span className="flow-strip-arrow" aria-hidden="true">
-          <UiIcon name="chevron-right" size={12} />
+          <UiIcon name="chevron-right" size={16} />
         </span>
       )}
       {outputs.length > 0 && (

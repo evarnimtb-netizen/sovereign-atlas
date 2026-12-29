@@ -14,27 +14,37 @@ import {
   type InstitutionStance,
 } from '../data/politics.ts';
 import { CommandOpcode } from '../types/commands.ts';
-import type { LeaderBeliefInfo } from '../types/sim.ts';
+import type {
+  ActivistMovementView,
+  LeaderBeliefInfo,
+  PartyPoliticsView,
+  PoliticalStance,
+} from '../types/sim.ts';
 import type { VarnView } from '../types/simV9.ts';
 import {
   fmtPct,
   openEntityRef,
   pushToast,
   sendCommand,
+  setActivistStance,
   setGovernmentCoalition,
+  setIgStance,
   setInstitutionLocal,
+  setPartyStance,
   useStoreSlice,
 } from '../store/gameStore.ts';
 import {
+  ActivistIcon,
   IgEmblem,
   LawCategoryIcon,
   LawDomainIcon,
   PersonalIdeologyIcon,
   ProfessionIcon,
+  StanceSealIcon,
   UiIcon,
   type UiIconName,
 } from './icons/index.tsx';
-import { AtlasButton, ThresholdBar } from './primitives/index.ts';
+import { AtlasButton, EmptyActionState, ThresholdBar } from './primitives/index.ts';
 import { openLeaderDossier } from './EntityInspectorModal.tsx';
 import { NestedTooltip, type TooltipContent, type TooltipRow } from './NestedTooltip.tsx';
 
@@ -47,32 +57,40 @@ const CABINET_ROLES: readonly { code: number; key: string; label: string }[] = [
 ];
 
 type SkillTone = 'adm' | 'fin' | 'trd' | 'mil';
+type CenterTab = 'parties' | 'activists';
+type RightTab = 'laws' | 'institutions';
 
 function EnactmentRing({ progress, chance }: { progress: number; chance: number }) {
-  const r = 28;
+  const r = 33;
   const circ = 2 * Math.PI * r;
   const clamped = Math.max(0, Math.min(1, progress));
   const dash = clamped * circ;
   const stage = Math.min(3, Math.floor(clamped * 3) + 1);
 
   return (
-    <svg width={70} height={70} viewBox="0 0 70 70" className="pol-enact-ring" aria-label={`Enactment chance ${Math.round(chance * 100)}%, Stage ${stage} of 3`}>
-      <circle cx={35} cy={35} r={r} fill="none" className="pol-enact-track" strokeWidth={6} />
+    <svg
+      width={82}
+      height={82}
+      viewBox="0 0 82 82"
+      className="pol-enact-ring"
+      aria-label={`Enactment chance ${Math.round(chance * 100)}%, Stage ${stage} of 3`}
+    >
+      <circle cx={41} cy={41} r={r} fill="none" className="pol-enact-track" strokeWidth={7} />
       <circle
-        cx={35}
-        cy={35}
+        cx={41}
+        cy={41}
         r={r}
         fill="none"
         className="pol-enact-arc"
-        strokeWidth={6}
+        strokeWidth={7}
         strokeDasharray={`${dash} ${circ}`}
         strokeLinecap="round"
-        transform="rotate(-90 35 35)"
+        transform="rotate(-90 41 41)"
       />
-      <text x={35} y={32} textAnchor="middle" className="pol-enact-pct">
+      <text x={41} y={38} textAnchor="middle" className="pol-enact-pct">
         {Math.round(chance * 100)}%
       </text>
-      <text x={35} y={45} textAnchor="middle" className="pol-enact-stage">
+      <text x={41} y={53} textAnchor="middle" className="pol-enact-stage">
         STAGE {stage}/3
       </text>
     </svg>
@@ -132,12 +150,30 @@ function InstitutionTierBadge({ instId, stance }: { instId: number; stance: Inst
       : 'neutral';
   return (
     <span className={`inst-tier-badge inst-stance-${stanceKey}`} aria-hidden="true">
-      <UiIcon name={institutionIconName(instId, stance)} size={15} />
+      <UiIcon name={institutionIconName(instId, stance)} size={28} />
     </span>
   );
 }
 
 const CHAMBER_PALETTE = ['#3b70a3', '#9d7738', '#599869', '#8a639d', '#c85a4a', '#3f8f96'];
+
+function fmtWeeklyCost(cost: number | undefined): string {
+  const v = Math.max(0, cost ?? 0);
+  if (v >= 100) return `£${Math.round(v)}/w`;
+  return `£${v.toFixed(0)}/w`;
+}
+
+function fmtFlatCost(cost: number | undefined): string {
+  return `£${Math.round(Math.max(0, cost ?? 0))}`;
+}
+
+function maskToIgIds(mask: number): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < INTEREST_GROUPS.length; i++) {
+    if ((mask & (1 << i)) !== 0) out.push(i);
+  }
+  return out;
+}
 
 function buildFallbackVarnView(
   countryId: number,
@@ -299,6 +335,8 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
 
   const [selectedIgId, setSelectedIgId] = useState<number | null>(null);
   const [homeAffairsLvl, setHomeAffairsLvl] = useState<number>(2);
+  const [centerTab, setCenterTab] = useState<CenterTab>('parties');
+  const [rightTab, setRightTab] = useState<RightTab>('laws');
   const [lawDomain, setLawDomain] = useState<LawDomainId | 'all'>('power');
   const [highlightedLawId, setHighlightedLawId] = useState<number | null>(null);
   const liveVarn = useStoreSlice(
@@ -365,6 +403,23 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
     });
   };
 
+  const openActivistLeader = (m: ActivistMovementView) => {
+    const pIdeo = getPersonalIdeology(m.personalIdeologyId);
+    const backingIds = maskToIgIds(m.backingIgMask);
+    const targetLaw = LAW_GROUPS_16[m.targetLawCategory]?.options[m.targetLawOption]?.name;
+    openLeaderDossier({
+      leaderId: 9000 + m.id,
+      name: m.leaderName,
+      age: m.leaderAge,
+      role: 'ig_leader',
+      igId: backingIds[0] ?? 3,
+      partyName: m.name,
+      personalIdeologyId: m.personalIdeologyId,
+      supportsLaws: targetLaw ? [targetLaw, ...pIdeo.supports] : [...pIdeo.supports],
+      opposesLaws: [...pIdeo.opposes],
+    });
+  };
+
   const activeEnact = politics.activeEnactment;
   const activeCat = activeEnact ? LAW_GROUPS_16[activeEnact.category] ?? LAW_CATEGORIES[activeEnact.category] : null;
   const activeLaw = activeCat && activeEnact ? activeCat.options[activeEnact.targetLaw] : null;
@@ -373,6 +428,22 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
       ? liveVarn
       : buildFallbackVarnView(playerCountryId, politics.laws, legPct, politics.igs);
 
+  const earlyCouncilCost = politics.earlyCouncilCost ?? 62.5;
+  const sponsorPressCost = politics.sponsorPressCost ?? 39.0;
+  const enforceDisciplineCost = politics.enforceDisciplineCost ?? 80.0;
+  const totalStanceCost = politics.totalPoliticalStanceCost ?? 0;
+
+  const activists: readonly ActivistMovementView[] = politics.activists ?? [];
+  const hasHighRadicalism = activists.some((m) => m.radicalism >= 0.4);
+  const maxRadicalismPct = activists.reduce((mx, m) => Math.max(mx, Math.round(m.radicalism * 100)), 0);
+
+  // Electoral-Law Party Gating: Parties exist ONLY when Voting/Selection law allows them (not Autocracy 0 or Sortition 5)
+  const votingLawIdx = politics.laws[1] ?? 0;
+  const allowsParties =
+    (politics as { allowsParties?: boolean }).allowsParties ??
+    (votingLawIdx !== 0 && votingLawIdx !== 5);
+  const votingLawName = LAW_GROUPS_16[1]?.options[votingLawIdx]?.name ?? 'No Voting';
+
   const visibleLawGroups =
     lawDomain === 'all'
       ? LAW_GROUPS_16
@@ -380,6 +451,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
 
   const jumpToLaw = (lawCatId: number) => {
     const grp = LAW_GROUPS_16[lawCatId];
+    setRightTab('laws');
     if (grp) {
       setLawDomain(grp.domain);
       setHighlightedLawId(lawCatId);
@@ -397,9 +469,31 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
   const sortedIgsByClout = [...politics.igs].sort((a, b) => b.clout - a.clout);
   const govIgs = sortedIgsByClout.filter((ig) => ig.inGovernment);
   const oppIgs = sortedIgsByClout.filter((ig) => !ig.inGovernment);
-
   const govClout = govIgs.reduce((acc, ig) => acc + ig.clout, 0);
   const oppClout = Math.max(0, 1 - govClout);
+
+  // Partition Interest Groups inside their framed Party boxes using `party.memberIgMask`
+  const partyBlocks = (() => {
+    const parties: readonly PartyPoliticsView[] = politics.parties ?? [];
+    const assignedIds = new Set<number>();
+    const blocks = parties.map((party) => {
+      const mask =
+        party.memberIgMask && party.memberIgMask > 0
+          ? party.memberIgMask
+          : 1 << party.dominantIgId;
+      const members = sortedIgsByClout.filter((ig) => (mask & (1 << ig.igId)) !== 0);
+      for (const m of members) assignedIds.add(m.igId);
+      const combinedClout =
+        members.length > 0
+          ? members.reduce((sum, ig) => sum + ig.clout, 0)
+          : party.sizePct;
+      const bolsterCost = members.reduce((s, ig) => s + (ig.bolsterCostPreview ?? 12), 0);
+      const suppressCost = members.reduce((s, ig) => s + (ig.suppressCostPreview ?? 14), 0);
+      return { party, members, combinedClout, bolsterCost, suppressCost };
+    });
+    const independentIgs = sortedIgsByClout.filter((ig) => !assignedIds.has(ig.igId));
+    return { blocks, independentIgs };
+  })();
 
   const selectedIg =
     selectedIgId !== null
@@ -446,6 +540,43 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
     return { supporters, opposers };
   };
 
+  const toggleIgStance = (igId: number, current: PoliticalStance | undefined, target: -1 | 1) => {
+    const next: PoliticalStance = current === target ? 0 : target;
+    setIgStance(igId, next);
+    const label = igDisplayName(igId);
+    pushToast(
+      next === 1
+        ? `Bolstering ${label}`
+        : next === -1
+          ? `Suppressing ${label}`
+          : `Ended stance on ${label}`,
+    );
+  };
+
+  const togglePartyStance = (party: PartyPoliticsView, target: -1 | 1) => {
+    const next: PoliticalStance = party.stance === target ? 0 : target;
+    setPartyStance(party.partyId, next);
+    pushToast(
+      next === 1
+        ? `Bolstering ${party.name}`
+        : next === -1
+          ? `Suppressing ${party.name}`
+          : `Ended stance on ${party.name}`,
+    );
+  };
+
+  const toggleActivistStance = (m: ActivistMovementView, target: -1 | 1) => {
+    const next: PoliticalStance = m.stance === target ? 0 : target;
+    setActivistStance(m.id, next);
+    pushToast(
+      next === 1
+        ? `Bolstering ${m.name}`
+        : next === -1
+          ? `Suppressing ${m.name}`
+          : `Ended stance on ${m.name}`,
+    );
+  };
+
   const renderIgTile = (ig: (typeof politics.igs)[number]) => {
     const def = INTEREST_GROUPS[ig.igId];
     const displayName = igDisplayName(ig.igId);
@@ -455,6 +586,10 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
     const pIdeo = ldr ? getPersonalIdeology(ldr.personalIdeologyId) : null;
     const backs = ldr?.supportsLaws?.[0] ?? pIdeo?.supports[0] ?? null;
     const opposes = ldr?.opposesLaws?.[0] ?? pIdeo?.opposes[0] ?? null;
+    const igStance = ig.stance ?? 0;
+    const bolsterPreview = ig.bolsterCostPreview ?? 12;
+    const suppressPreview = ig.suppressCostPreview ?? 14;
+
     return (
       <div
         key={ig.igId}
@@ -471,7 +606,9 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
         title={`Inspect ${displayName} — view leader, ideology stances, traits & coalition controls`}
       >
         <div className="ig-tile-top">
-          <IgEmblem igId={ig.igId} size={26} />
+          <span className="pol-ig-crest-frame">
+            <IgEmblem igId={ig.igId} size={38} />
+          </span>
           <div className="ig-tile-meta">
             <div className="ig-tile-name">{displayName}</div>
             <div className="ig-tile-nums">
@@ -480,6 +617,15 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                 {ig.approval >= 0 ? '+' : ''}
                 {ig.approval.toFixed(0)}
               </span>
+              {ig.inGovernment && (
+                <span className="badge badge-sage pd-badge-xs">Gov</span>
+              )}
+              {igStance === 1 && (
+                <span className="badge badge-sage pd-badge-xs">Bolstered</span>
+              )}
+              {igStance === -1 && (
+                <span className="badge badge-terracotta pd-badge-xs">Suppressed</span>
+              )}
             </div>
           </div>
         </div>
@@ -515,7 +661,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
               }}
               title={`Inspect ${ldr.name}'s ${pIdeo.name} beliefs & law stances`}
             >
-              <PersonalIdeologyIcon ideologyId={pIdeo.id} size={11} />
+              <PersonalIdeologyIcon ideologyId={pIdeo.id} size={20} />
               <span>{pIdeo.name}</span>
             </button>
           </div>
@@ -524,25 +670,83 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
           <div className="badge-row pd-row-tight">
             {backs && (
               <span className="badge badge-sage pd-badge-xs">
-                <UiIcon name="arrow-up" size={9} />
+                <UiIcon name="arrow-up" size={12} />
                 <span>{backs}</span>
               </span>
             )}
             {opposes && (
               <span className="badge badge-terracotta pd-badge-xs">
-                <UiIcon name="arrow-down" size={9} />
+                <UiIcon name="arrow-down" size={12} />
                 <span>{opposes}</span>
               </span>
             )}
           </div>
         )}
+
+        {/* IG-Level Bolster / Suppress Toggle Bar */}
+        <div className="pol-stance-bar" onClick={(e) => e.stopPropagation()}>
+          <NestedTooltip
+            content={{
+              title: igStance === 1 ? `Stop Bolstering ${displayName}` : `Bolster ${displayName}`,
+              value: fmtWeeklyCost(bolsterPreview),
+              category: 'politics',
+              description:
+                'Channels weekly state patronage to grow this estate’s political clout and approval.',
+              rows: [
+                { label: 'Clout Momentum', value: '+22%', tone: 'pos' },
+                { label: 'Approval Target', value: '+1.5', tone: 'pos' },
+                { label: 'Treasury Cost', value: `−${fmtWeeklyCost(bolsterPreview)}`, tone: 'warn' },
+              ],
+            }}
+          >
+            <button
+              type="button"
+              className={`pol-stance-btn pol-stance-btn-bolster ${igStance === 1 ? 'active' : ''}`}
+              aria-pressed={igStance === 1}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleIgStance(ig.igId, igStance, 1);
+              }}
+            >
+              <StanceSealIcon kind="bolster" size={16} />
+              <span>Bolster {fmtWeeklyCost(bolsterPreview)}</span>
+            </button>
+          </NestedTooltip>
+          <NestedTooltip
+            content={{
+              title: igStance === -1 ? `Stop Suppressing ${displayName}` : `Suppress ${displayName}`,
+              value: fmtWeeklyCost(suppressPreview),
+              category: 'politics',
+              description:
+                'Deploys policing and censorship to shrink this estate’s clout at the risk of unrest.',
+              rows: [
+                { label: 'Clout Momentum', value: '−24%', tone: 'neg' },
+                { label: 'Approval & Unrest', value: '−2.5 Appr · +Unrest', tone: 'neg' },
+                { label: 'Treasury Cost', value: `−${fmtWeeklyCost(suppressPreview)}`, tone: 'warn' },
+              ],
+            }}
+          >
+            <button
+              type="button"
+              className={`pol-stance-btn pol-stance-btn-suppress ${igStance === -1 ? 'active' : ''}`}
+              aria-pressed={igStance === -1}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleIgStance(ig.igId, igStance, -1);
+              }}
+            >
+              <StanceSealIcon kind="suppress" size={16} />
+              <span>Suppress {fmtWeeklyCost(suppressPreview)}</span>
+            </button>
+          </NestedTooltip>
+        </div>
       </div>
     );
   };
 
   return (
     <div className="folio-grid-3 pol-folio-grid">
-      {/* COL 1: Progressive Disclosure — Layer 1 Summary Tiles OR Layer 2 Dedicated IG Dossier */}
+      {/* COL 1: Government & Royal Court (OR Layer 2 Dedicated IG Dossier) */}
       <div className="folio-col">
         {selectedIg && selectedIgDef ? (
           <>
@@ -553,7 +757,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                 className="btn btn-xs"
                 onClick={() => setSelectedIgId(null)}
               >
-                ← All Groups
+                ← Back to Court
               </button>
               <div className="ig-switcher-strip" role="tablist" aria-label="Switch interest group">
                 {INTEREST_GROUPS.map((g) => (
@@ -564,7 +768,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                     onClick={() => setSelectedIgId(g.id)}
                     title={g.name}
                   >
-                    <IgEmblem igId={g.id} size={22} />
+                    <IgEmblem igId={g.id} size={28} />
                   </button>
                 ))}
               </div>
@@ -573,7 +777,9 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
             {/* Sovereign IG Header Card */}
             <div className="card card-brass">
               <div className="pd-row-lg pd-mb-2">
-                <IgEmblem igId={selectedIg.igId} size={44} />
+                <span className="pol-ig-crest-frame">
+                  <IgEmblem igId={selectedIg.igId} size={54} />
+                </span>
                 <div className="u-flex-1 u-min-w-0">
                   <div className="pd-between-tight">
                     <strong className="pd-title-lg">{selectedIgDef.name}</strong>
@@ -618,7 +824,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
 
               <button
                 type="button"
-                className={`btn u-full-w ${selectedIg.inGovernment ? 'btn-danger' : 'btn-sage'}`}
+                className={`btn u-full-w pd-mb-2 ${selectedIg.inGovernment ? 'btn-danger' : 'btn-sage'}`}
                 onClick={() =>
                   sendCommand({
                     op: CommandOpcode.SetIgGovernment,
@@ -632,13 +838,40 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                   ? `Remove ${selectedIgDef.name} from Government`
                   : `Invite ${selectedIgDef.name} into Government`}
               </button>
+
+              <div className="pol-stance-bar">
+                <button
+                  type="button"
+                  className={`pol-stance-btn pol-stance-btn-bolster ${(selectedIg.stance ?? 0) === 1 ? 'active' : ''}`}
+                  onClick={() => toggleIgStance(selectedIg.igId, selectedIg.stance, 1)}
+                >
+                  <StanceSealIcon kind="bolster" size={18} />
+                  <span>
+                    {(selectedIg.stance ?? 0) === 1 ? 'Bolstering' : 'Bolster'}{' '}
+                    {fmtWeeklyCost(selectedIg.bolsterCostPreview ?? 12)}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={`pol-stance-btn pol-stance-btn-suppress ${(selectedIg.stance ?? 0) === -1 ? 'active' : ''}`}
+                  onClick={() => toggleIgStance(selectedIg.igId, selectedIg.stance, -1)}
+                >
+                  <StanceSealIcon kind="suppress" size={18} />
+                  <span>
+                    {(selectedIg.stance ?? 0) === -1 ? 'Suppressing' : 'Suppress'}{' '}
+                    {fmtWeeklyCost(selectedIg.suppressCostPreview ?? 14)}
+                  </span>
+                </button>
+              </div>
             </div>
 
-            {/* IG Leader Card (with Personal Ideology & clickable Leader Dossier) */}
+            {/* IG Leader Card */}
             <div className="card">
               <div className="card-title">
                 <span className="pd-row">
-                  <UiIcon name="cabinet" size={13} tone="brass" />
+                  <span className="pd-icon-badge">
+                    <UiIcon name="cabinet" size={22} tone="brass" />
+                  </span>
                   <span>Faction Leader</span>
                 </span>
                 {(selectedIg.leader || selectedLeader) && (
@@ -660,27 +893,27 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                           onClick={() => openBeliefLeader(ldr, selectedIg.igId)}
                         >
                           <span>{ldr.name}</span>
-                          <UiIcon name="chevron-right" size={12} />
+                          <UiIcon name="chevron-right" size={14} />
                         </button>
                         <div className="muted pd-muted-sm">
                           {pIdeo.shortSummary}
                         </div>
                       </div>
                       <span className="ideo-pill ig-leader-pill-lg" style={{ background: pIdeo.color }}>
-                        <PersonalIdeologyIcon ideologyId={pIdeo.id} size={11} />
+                        <PersonalIdeologyIcon ideologyId={pIdeo.id} size={22} />
                         <span>{pIdeo.name}</span>
                       </span>
                     </div>
                     <div className="badge-row pd-row-tight">
                       {(ldr.supportsLaws.length > 0 ? ldr.supportsLaws : pIdeo.supports).slice(0, 3).map((s) => (
                         <span key={s} className="badge badge-sage pd-badge-sm">
-                          <UiIcon name="arrow-up" size={9} />
+                          <UiIcon name="arrow-up" size={11} />
                           <span>{s}</span>
                         </span>
                       ))}
                       {(ldr.opposesLaws.length > 0 ? ldr.opposesLaws : pIdeo.opposes).slice(0, 2).map((o) => (
                         <span key={o} className="badge badge-terracotta pd-badge-sm">
-                          <UiIcon name="arrow-down" size={9} />
+                          <UiIcon name="arrow-down" size={11} />
                           <span>{o}</span>
                         </span>
                       ))}
@@ -727,7 +960,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                   <span>{selectedIdeo.name}</span>
                 </div>
                 <div className="section-label pd-row-tight">
-                  <UiIcon name="arrow-up" size={10} tone="pos" />
+                  <UiIcon name="arrow-up" size={12} tone="pos" />
                   <span>Endorses</span>
                 </div>
                 <div className="badge-row pd-mb-2">
@@ -743,14 +976,14 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                         onClick={() => openEntityRef({ kind: 'law', categoryId: cat.id })}
                         title={`Inspect ${cat.name} statute`}
                       >
-                        <UiIcon name="arrow-up" size={10} />
+                        <UiIcon name="arrow-up" size={11} />
                         <span>{opt.name}</span>
                       </button>
                     );
                   })}
                 </div>
                 <div className="section-label pd-row-tight">
-                  <UiIcon name="arrow-down" size={10} tone="neg" />
+                  <UiIcon name="arrow-down" size={12} tone="neg" />
                   <span>Opposes</span>
                 </div>
                 <div className="badge-row">
@@ -766,7 +999,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                         onClick={() => openEntityRef({ kind: 'law', categoryId: cat.id })}
                         title={`Inspect ${cat.name} statute`}
                       >
-                        <UiIcon name="arrow-down" size={10} />
+                        <UiIcon name="arrow-down" size={11} />
                         <span>{opt.name}</span>
                       </button>
                     );
@@ -821,14 +1054,14 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                   <button
                     key={p.id}
                     type="button"
-                    className={`badge u-clickable ${p.primaryIg === selectedIg.igId ? 'badge-brass' : ''}`}
+                    className={`badge u-clickable pol-prof-chip ${p.primaryIg === selectedIg.igId ? 'badge-brass' : ''}`}
                     onClick={() => openEntityRef({ kind: 'pop', professionId: p.id })}
                     title={`Inspect ${p.name} statistics, assets, consumption & opinion`}
                   >
-                    <ProfessionIcon professionId={p.id} size={12} />
+                    <ProfessionIcon professionId={p.id} size={30} />
                     <span>{p.name}</span>
-                    {p.primaryIg === selectedIg.igId && <UiIcon name="star" size={10} />}
-                    <UiIcon name="chevron-right" size={10} />
+                    {p.primaryIg === selectedIg.igId && <UiIcon name="star" size={15} />}
+                    <UiIcon name="chevron-right" size={14} />
                   </button>
                 ))}
               </div>
@@ -836,11 +1069,13 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
           </>
         ) : (
           <>
-            {/* TOP OF COL 1: Government Legitimacy ThresholdBar + One-Click Top-3 Coalitions */}
+            {/* 1. Government Legitimacy Breakdown */}
             <div className="card">
               <div className="pol-leg-head">
                 <span className="card-title">
-                  <UiIcon name="legitimacy" size={14} tone="brass" />
+                  <span className="pd-icon-badge">
+                    <UiIcon name="legitimacy" size={22} tone="brass" />
+                  </span>
                   <span>Government Legitimacy</span>
                 </span>
                 <span className={`num pol-leg-val ${legToneCls}`}>
@@ -865,6 +1100,11 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                       </span>
                     );
                   })}
+                  {totalStanceCost > 0.1 && (
+                    <span className="badge badge-ochre num pd-badge-sm">
+                      Stances −{fmtWeeklyCost(totalStanceCost)}
+                    </span>
+                  )}
                 </div>
               ) : (
                 <div className="pd-between-tight pd-muted-sm pd-mb-1">
@@ -877,12 +1117,14 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
               </div>
             </div>
 
-            {/* One-Click "Choose Government" — Top 3 Distinct Recommended Coalitions with Miniature IG Crests */}
+            {/* 2. One-Click "Choose Government" — Top 3 Recommended Coalitions */}
             {recommendedGovs.length > 0 && (
               <div className="card card-brass">
                 <div className="card-title">
                   <span className="pd-row">
-                    <UiIcon name="cabinet" size={14} tone="brass" />
+                    <span className="pd-icon-badge">
+                      <UiIcon name="cabinet" size={22} tone="brass" />
+                    </span>
                     <span>Choose Government (Top 3)</span>
                   </span>
                   <span className="badge badge-brass num">{recommendedGovs.length}</span>
@@ -901,7 +1143,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                           <div className="pd-row">
                             <span className="coalition-crest-strip" aria-label="Coalition interest groups">
                               {rec.uniqueIgIds.map((igId) => (
-                                <IgEmblem key={igId} igId={igId} size={18} title={igDisplayName(igId)} />
+                                <IgEmblem key={igId} igId={igId} size={28} title={igDisplayName(igId)} />
                               ))}
                             </span>
                             <strong className={`num coalition-pred-val ${predTone}`}>
@@ -916,7 +1158,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                           </div>
                           {rec.isCurrent ? (
                             <span className="badge badge-sage pd-badge-md">
-                              <UiIcon name="check" size={11} />
+                              <UiIcon name="check" size={15} />
                               <span>Current</span>
                             </span>
                           ) : (
@@ -935,11 +1177,11 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                             const pIdeo = liveIg?.leader ? getPersonalIdeology(liveIg.leader.personalIdeologyId) : null;
                             return (
                               <span key={igId} className="badge coalition-ig-badge">
-                                <IgEmblem igId={igId} size={14} />
+                                <IgEmblem igId={igId} size={22} />
                                 <span>{igDisplayName(igId)}</span>
                                 {pIdeo && (
                                   <>
-                                    <PersonalIdeologyIcon ideologyId={pIdeo.id} size={10} />
+                                    <PersonalIdeologyIcon ideologyId={pIdeo.id} size={18} />
                                     <span>{pIdeo.name}</span>
                                   </>
                                 )}
@@ -957,15 +1199,50 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
               </div>
             )}
 
-            {/* Living Chamber / Royal Court Bar + Coalition Strain + Party Leaders */}
+            {/* 3. Self-Explanatory Royal Court / Assembly Card */}
             <div className="card card-brass">
               <div className="pd-between pd-mb-1">
-                <strong className="pd-title-display">
-                  {varn.regimeNouns.chamber}
+                <strong className="pd-row pd-title-display">
+                  <span className="pd-icon-badge">
+                    <UiIcon name="prestige" size={20} tone="brass" />
+                  </span>
+                  <span>{varn.regimeNouns.chamber}</span>
                 </strong>
-                <span className={`badge num ${varn.govMinority ? 'badge-terracotta' : 'badge-sage'}`}>
-                  {varn.govSeats}/{varn.totalSeats} {varn.govMinority ? 'Minority' : 'Majority'}
-                </span>
+                <NestedTooltip
+                  content={{
+                    title: `${varn.regimeNouns.chamber} Seat Balance`,
+                    value: `${varn.govSeats}/${varn.totalSeats} (${varn.govMinority ? 'Minority' : 'Majority'})`,
+                    category: 'politics',
+                    description:
+                      'Seats reflect the clout of every political party. Holding at least 61 of 120 seats (Majority) speeds up constitutional law enactment and stabilizes Legitimacy.',
+                    rows: [
+                      { label: 'Majority Threshold', value: `${Math.floor(varn.totalSeats / 2) + 1}+ seats`, tone: 'pos' },
+                      {
+                        label: 'Current Standing',
+                        value: varn.govMinority ? 'Minority (slower laws)' : 'Majority (faster laws)',
+                        tone: varn.govMinority ? 'neg' : 'pos',
+                      },
+                    ],
+                  }}
+                >
+                  <span className={`badge num pd-badge-md u-help ${varn.govMinority ? 'badge-terracotta' : 'badge-sage'}`}>
+                    {varn.govSeats}/{varn.totalSeats} {varn.govMinority ? 'Minority' : 'Majority'}
+                  </span>
+                </NestedTooltip>
+              </div>
+
+              <div className="pol-court-explainer">
+                {allowsParties ? (
+                  <>
+                    Shows which parties hold seats in your {varn.regimeNouns.chamber}. Holding{' '}
+                    <strong>{Math.floor(varn.totalSeats / 2) + 1}+/{varn.totalSeats}</strong> speeds up laws &amp; raises Legitimacy.
+                  </>
+                ) : (
+                  <>
+                    Estates advise the realm under <strong>{votingLawName}</strong> without electoral parties. Holding{' '}
+                    <strong>{Math.floor(varn.totalSeats / 2) + 1}+/{varn.totalSeats}</strong> clout speeds up laws &amp; raises Legitimacy.
+                  </>
+                )}
               </div>
 
               <div className="varn-chamber-bar" role="img" aria-label={`${varn.regimeNouns.chamber} seat balance`}>
@@ -983,97 +1260,203 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
               </div>
 
               <div className="pd-between pd-muted-sm pd-mt-2 pd-mb-2">
-                <span className="muted">
-                  Coalition Strain:{' '}
-                  <strong className={`num ${varn.coalitionStrain > 0.6 ? 'neg' : varn.coalitionStrain > 0.35 ? 'warn-txt' : 'pos'}`}>
-                    {Math.round(varn.coalitionStrain * 100)}%
-                  </strong>
-                </span>
-                <span className="muted num">
-                  Next {varn.regimeNouns.assembly}: {varn.nextCongressWeeks}w
-                </span>
-              </div>
-
-              <div className="pd-between-tight">
-                <AtlasButton
-                  size="sm"
-                  className="u-flex-1"
-                  onClick={() => {
-                    sendCommand({
-                      op: 41 as CommandOpcode,
-                      countryId: playerCountryId,
-                      partyId: varn.parties[0]?.id ?? 0,
-                    } as unknown as Parameters<typeof sendCommand>[0]);
-                    pushToast(`Called early ${varn.regimeNouns.assembly}`);
+                <NestedTooltip
+                  content={{
+                    title: 'Coalition Strain',
+                    value: `${Math.round(varn.coalitionStrain * 100)}%`,
+                    category: 'politics',
+                    description:
+                      'Measures ideological friction inside your ruling coalition. High strain slows reforms and sparks rebellious splinter wings.',
                   }}
                 >
-                  Call Early {varn.regimeNouns.assembly}
-                </AtlasButton>
-                <AtlasButton
-                  size="sm"
-                  variant="primary"
-                  className="u-flex-1"
-                  onClick={() => {
-                    const topAxis = varn.topFlashpoints[0]?.axis ?? 8;
-                    sendCommand({
-                      op: 40 as CommandOpcode,
-                      countryId: playerCountryId,
-                      axis: topAxis,
-                      pole: 1,
-                    } as unknown as Parameters<typeof sendCommand>[0]);
-                    pushToast('Sponsored press & pamphlets on top issue');
-                  }}
-                >
-                  Sponsor Press
-                </AtlasButton>
+                  <span className="muted nt-term u-help">
+                    Coalition Strain:{' '}
+                    <strong className={`num ${varn.coalitionStrain > 0.6 ? 'neg' : varn.coalitionStrain > 0.35 ? 'warn-txt' : 'pos'}`}>
+                      {Math.round(varn.coalitionStrain * 100)}%
+                    </strong>
+                  </span>
+                </NestedTooltip>
+                {allowsParties ? (
+                  <NestedTooltip
+                    content={{
+                      title: `Next ${varn.regimeNouns.assembly}`,
+                      value: `${varn.nextCongressWeeks} weeks`,
+                      category: 'politics',
+                      description:
+                        'Scheduled session when all 120 seats are recalculated from live Interest Group clout and party standing.',
+                    }}
+                  >
+                    <span className="muted num nt-term u-help">
+                      Next {varn.regimeNouns.assembly}: {varn.nextCongressWeeks}w
+                    </span>
+                  </NestedTooltip>
+                ) : (
+                  <NestedTooltip
+                    content={{
+                      title: votingLawIdx === 5 ? 'Lot-Drawn Council' : 'Crown Appointment',
+                      value: 'No Elections',
+                      category: 'politics',
+                      description: `Under ${votingLawName}, electoral parties and scheduled elections are inactive. Pass a Voting Franchise law to open party politics.`,
+                    }}
+                  >
+                    <span className="badge pd-badge-xs u-help">
+                      <UiIcon name="lock" size={11} />
+                      <span>{votingLawIdx === 5 ? 'Sortition · No Parties' : 'No Elections'}</span>
+                    </span>
+                  </NestedTooltip>
+                )}
               </div>
 
-              {/* Political Parties & Party Leaders with Personal Beliefs */}
-              {politics.parties && politics.parties.length > 0 && (
-                <div className="party-leader-list">
-                  {politics.parties.slice(0, 4).map((party) => {
-                    const pIdeo = getPersonalIdeology(party.leader.personalIdeologyId);
-                    return (
-                      <div key={party.partyId} className="party-leader-row">
-                        <div className="u-min-w-0 u-flex-1">
-                          <div className="pd-row">
-                            <IgEmblem igId={party.dominantIgId} size={15} />
-                            <strong className="party-name-lbl">{party.name}</strong>
-                            <span className={`badge num pd-badge-xs ${party.inGov ? 'badge-sage' : ''}`}>
-                              {party.seats} seats
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            className="ig-leader-link pd-muted-xs"
-                            onClick={() => openBeliefLeader(party.leader, party.dominantIgId, party.name)}
-                          >
-                            {party.leader.name} ({party.leader.age}) ›
-                          </button>
-                        </div>
-                        <button
-                          type="button"
-                          className="ideo-pill ideo-pill-btn"
-                          style={{ background: pIdeo.color }}
-                          onClick={() => openBeliefLeader(party.leader, party.dominantIgId, party.name)}
-                          title={`Inspect ${party.leader.name}'s ${pIdeo.name} beliefs`}
-                        >
-                          <PersonalIdeologyIcon ideologyId={pIdeo.id} size={11} />
-                          <span>{pIdeo.name}</span>
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+              <div className="pol-court-actions">
+                <NestedTooltip
+                  content={{
+                    title: `Call Early ${varn.regimeNouns.assembly}`,
+                    value: fmtFlatCost(earlyCouncilCost),
+                    category: 'politics',
+                    description:
+                      'Convenes the assembly immediately to recalculate all 120 seats from current Interest Group clout.',
+                    rows: [
+                      { label: 'Treasury Cost', value: `−${fmtFlatCost(earlyCouncilCost)}`, tone: 'warn' },
+                      { label: 'Effect', value: `Recalculates ${varn.totalSeats} seats now`, tone: 'pos' },
+                    ],
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="pol-court-btn u-full-w"
+                    onClick={() => {
+                      sendCommand({
+                        op: 41 as CommandOpcode,
+                        countryId: playerCountryId,
+                        partyId: varn.parties[0]?.id ?? 0,
+                      } as unknown as Parameters<typeof sendCommand>[0]);
+                      pushToast(`Called early ${varn.regimeNouns.assembly} (−${fmtFlatCost(earlyCouncilCost)})`);
+                    }}
+                  >
+                    <span className="pol-court-btn-top">
+                      <span className="pd-row-tight">
+                        <UiIcon name="cabinet" size={16} tone="brass" />
+                        <span>Call Early {varn.regimeNouns.assembly}</span>
+                      </span>
+                      <span className="badge badge-ochre num pd-badge-xs">{fmtFlatCost(earlyCouncilCost)}</span>
+                    </span>
+                    <span className="pol-court-btn-sub">Recalculates {varn.totalSeats} seats now</span>
+                  </button>
+                </NestedTooltip>
+
+                <NestedTooltip
+                  content={{
+                    title: 'Sponsor Press',
+                    value: fmtFlatCost(sponsorPressCost),
+                    category: 'politics',
+                    description:
+                      'Funds broadsheets and royal pamphlets on the top national flashpoint to rally support for the ruling coalition.',
+                    rows: [
+                      { label: 'Treasury Cost', value: `−${fmtFlatCost(sponsorPressCost)}`, tone: 'warn' },
+                      { label: 'Effect', value: 'Boosts ruling coalition clout', tone: 'pos' },
+                    ],
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="pol-court-btn pol-court-btn-primary u-full-w"
+                    onClick={() => {
+                      const topAxis = varn.topFlashpoints[0]?.axis ?? 8;
+                      sendCommand({
+                        op: 40 as CommandOpcode,
+                        countryId: playerCountryId,
+                        axis: topAxis,
+                        pole: 1,
+                      } as unknown as Parameters<typeof sendCommand>[0]);
+                      pushToast(`Sponsored press & pamphlets (−${fmtFlatCost(sponsorPressCost)})`);
+                    }}
+                  >
+                    <span className="pol-court-btn-top">
+                      <span className="pd-row-tight">
+                        <UiIcon name="decree" size={16} tone="brass" />
+                        <span>Sponsor Press</span>
+                      </span>
+                      <span className="badge badge-brass num pd-badge-xs">{fmtFlatCost(sponsorPressCost)}</span>
+                    </span>
+                    <span className="pol-court-btn-sub">Boosts ruling coalition clout</span>
+                  </button>
+                </NestedTooltip>
+              </div>
+
+              {/* Compact Jump Bar to Political Activists */}
+              <button
+                type="button"
+                className="pol-activist-jump-bar"
+                onClick={() => setCenterTab('activists')}
+              >
+                <span className="pd-row">
+                  <UiIcon name="radicals" size={18} tone={hasHighRadicalism ? 'neg' : 'warn'} />
+                  <span>Political Activists ({activists.length})</span>
+                  {hasHighRadicalism && <span className="pol-rad-dot" aria-label="High radicalism" />}
+                </span>
+                <span className="pd-row-tight">
+                  {maxRadicalismPct > 0 && (
+                    <span className={`badge num pd-badge-xs ${hasHighRadicalism ? 'badge-terracotta' : 'badge-ochre'}`}>
+                      Max Rad {maxRadicalismPct}%
+                    </span>
+                  )}
+                  <UiIcon name="chevron-right" size={16} />
+                </span>
+              </button>
             </div>
 
-            {/* Top 4-5 Live Flashpoints */}
+            {/* 4. Active Law Enactment Card */}
+            {activeEnact && activeCat && activeLaw ? (
+              <div className="card card-brass">
+                <div className="pd-between">
+                  <EnactmentRing progress={activeEnact.progress} chance={activeEnact.chance} />
+                  <div className="u-flex-1 u-min-w-0">
+                    <div className="muted pd-kicker">
+                      Enacting {activeCat.name}
+                    </div>
+                    <div className="pd-title-display pd-mb-1">
+                      {activeLaw.name}
+                    </div>
+                    <div className="badge-row pd-row-tight">
+                      <span className="badge badge-sage pd-badge-xs">Pass {fmtPct(pSuccess)}</span>
+                      <span className="badge badge-teal pd-badge-xs">Adv {fmtPct(pAdvance)}</span>
+                      <span className="badge badge-ochre pd-badge-xs">Deb {fmtPct(pDebate)}</span>
+                      <span className="badge badge-terracotta pd-badge-xs">Stall {fmtPct(pStall)}</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-danger"
+                    onClick={() =>
+                      sendCommand({
+                        op: CommandOpcode.CancelLawEnactment,
+                        countryId: playerCountryId,
+                      })
+                    }
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="card card-brass pol-card-compact">
+                <div className="pd-between">
+                  <strong className="pd-title-sm">
+                    {varn.regimeNouns.chamber} Floor
+                  </strong>
+                  <span className="badge pd-badge-sm">No Bill Pending</span>
+                </div>
+              </div>
+            )}
+
+            {/* 5. Top Live Flashpoints */}
             {varn.topFlashpoints.length > 0 && (
               <div className="card">
                 <div className="card-title">
                   <span className="pd-row">
-                    <UiIcon name="warn" size={13} tone="warn" />
+                    <span className="pd-icon-badge">
+                      <UiIcon name="warn" size={22} tone="warn" />
+                    </span>
                     <span>Live Flashpoints</span>
                   </span>
                   <span className="badge badge-ochre num">{Math.min(5, varn.topFlashpoints.length)}</span>
@@ -1082,8 +1465,8 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                   {varn.topFlashpoints.slice(0, 5).map((fp) => (
                     <div key={`${fp.axis}-${fp.lawCategory}`} className="varn-flashpoint">
                       <div className="pd-between-tight">
-                        <strong className="pd-row u-fs-sm">
-                          <LawCategoryIcon categoryId={fp.lawCategory} size={13} tone="brass" />
+                        <strong className="pd-row pd-muted-md">
+                          <LawCategoryIcon categoryId={fp.lawCategory} size={24} tone="brass" />
                           <span>{fp.label}</span>
                         </strong>
                         <span className="pd-row-tight">
@@ -1104,10 +1487,10 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
               </div>
             )}
 
-            {/* Active Wings — compact 1-line bar when 0 */}
+            {/* 6. Active Splinter Wings */}
             {varn.activeWings.length === 0 ? (
               <div className="card pol-card-compact">
-                <div className="pd-between u-fs-sm">
+                <div className="pd-between pd-muted-sm">
                   <span className="muted">
                     <strong>Active Wings:</strong> None splintering
                   </span>
@@ -1118,7 +1501,9 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
               <div className="card">
                 <div className="card-title">
                   <span className="pd-row">
-                    <UiIcon name="radicals" size={13} tone="neg" />
+                    <span className="pd-icon-badge">
+                      <UiIcon name="radicals" size={20} tone="neg" />
+                    </span>
                     <span>Active Wings</span>
                   </span>
                   <span className="badge num badge-terracotta">
@@ -1132,7 +1517,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                       <div key={w.id} className="varn-wing-card">
                         <div className="pd-between-tight">
                           <div className="u-min-w-0">
-                            <strong className="u-fs-sm">{w.name}</strong>{' '}
+                            <strong className="pd-muted-md">{w.name}</strong>{' '}
                             {w.slur && (
                               <span className="muted pol-wing-slur">
                                 (“{w.slur}”)
@@ -1163,7 +1548,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                               pushToast(`Funded ${w.name}`);
                             }}
                           >
-                            Fund Rival Wing
+                            Fund Rival Wing (£150)
                           </AtlasButton>
                           <AtlasButton
                             size="sm"
@@ -1175,10 +1560,10 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                                 countryId: playerCountryId,
                                 wingId: w.id,
                               } as unknown as Parameters<typeof sendCommand>[0]);
-                              pushToast(`Enforced discipline on ${w.name}`, 'warn');
+                              pushToast(`Enforced discipline on ${w.name} (−${fmtFlatCost(enforceDisciplineCost)})`, 'warn');
                             }}
                           >
-                            Discipline / Purge
+                            Discipline ({fmtFlatCost(enforceDisciplineCost)})
                           </AtlasButton>
                         </div>
                       </div>
@@ -1187,499 +1572,943 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                 </div>
               </div>
             )}
-
-            {/* Active Enactment + Clean 2-Column IG Tile Grid */}
-            {activeEnact && activeCat && activeLaw ? (
-              <div className="card card-brass">
-                <div className="pd-between">
-                  <EnactmentRing progress={activeEnact.progress} chance={activeEnact.chance} />
-                  <div className="u-flex-1 u-min-w-0">
-                    <div className="muted pd-kicker">
-                      Enacting {activeCat.name}
-                    </div>
-                    <div className="pd-title-display pd-mb-1">
-                      {activeLaw.name}
-                    </div>
-                    <div className="badge-row pd-row-tight">
-                      <span className="badge badge-sage">Pass {fmtPct(pSuccess)}</span>
-                      <span className="badge badge-teal">Adv {fmtPct(pAdvance)}</span>
-                      <span className="badge badge-ochre">Deb {fmtPct(pDebate)}</span>
-                      <span className="badge badge-terracotta">Stall {fmtPct(pStall)}</span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-xs btn-danger"
-                    onClick={() =>
-                      sendCommand({
-                        op: CommandOpcode.CancelLawEnactment,
-                        countryId: playerCountryId,
-                      })
-                    }
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="card card-brass pol-card-compact">
-                <div className="pd-between">
-                  <strong className="pd-title-sm">
-                    {varn.regimeNouns.chamber} Floor
-                  </strong>
-                  <span className="badge">No Bill Pending</span>
-                </div>
-              </div>
-            )}
-
-            {/* In Government Tiles */}
-            <div className="card">
-              <div className="card-title">
-                <span>In Government</span>
-                <span className="badge badge-sage num">{govIgs.length}</span>
-              </div>
-              {govIgs.length === 0 ? (
-                <div className="muted pd-muted-md">
-                  No faction in government — click any group below to form a coalition.
-                </div>
-              ) : (
-                <div className="ig-tile-grid">{govIgs.map(renderIgTile)}</div>
-              )}
-            </div>
-
-            {/* In Opposition Tiles */}
-            <div className="card">
-              <div className="card-title">
-                <span>In Opposition</span>
-                <span className="badge num">{oppIgs.length}</span>
-              </div>
-              <div className="ig-tile-grid">{oppIgs.map(renderIgTile)}</div>
-            </div>
           </>
         )}
       </div>
 
-      {/* COL 2: All 16 Constitutional Law Groups (Grouped by 3 Clean Domains) */}
+      {/* COL 2: Framed Party Boxes (when allowsParties) OR Estates & Groups (!allowsParties) | Political Activists */}
       <div className="folio-col">
-        <div className="card">
-          <div className="card-title pd-mb-2">
-            <span className="pd-row">
-              <UiIcon name="decree" size={14} tone="brass" />
-              <span>Constitutional Laws (16)</span>
-            </span>
-            {selectedIgDef && (
-              <span className="badge badge-brass pd-badge-md">
-                <IgEmblem igId={selectedIgDef.id} size={13} />
-                <span>{selectedIgDef.name}</span>
-                <UiIcon name="arrow-up" size={9} />
-                <UiIcon name="arrow-down" size={9} />
-              </span>
-            )}
-          </div>
+        <div className="pol-col-switch" role="tablist" aria-label="Political Factions and Activists">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={centerTab === 'parties'}
+            className={`pol-col-switch-btn ${centerTab === 'parties' ? 'active' : ''}`}
+            onClick={() => setCenterTab('parties')}
+          >
+            <UiIcon name="cabinet" size={18} />
+            <span>{allowsParties ? 'Parties & Groups' : 'Estates & Groups'}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={centerTab === 'activists'}
+            className={`pol-col-switch-btn ${centerTab === 'activists' ? 'active' : ''}`}
+            onClick={() => setCenterTab('activists')}
+          >
+            <UiIcon name="radicals" size={18} tone={hasHighRadicalism ? 'neg' : undefined} />
+            <span>Political Activists ({activists.length})</span>
+            {hasHighRadicalism && <span className="pol-rad-dot" aria-label="High radicalism alert" />}
+          </button>
+        </div>
 
-          <div className="subtabs pd-mb-3">
-            {LAW_DOMAINS.map((dom) => (
-              <button
-                key={dom.id}
-                type="button"
-                className={`subtab-btn pol-law-domain-btn ${lawDomain === dom.id ? 'active' : ''}`}
-                onClick={() => setLawDomain(dom.id)}
-              >
-                <LawDomainIcon domain={dom.id} size={13} />
-                <span>{dom.label}</span>
-              </button>
-            ))}
-            <button
-              type="button"
-              className={`subtab-btn pol-law-domain-btn ${lawDomain === 'all' ? 'active' : ''}`}
-              onClick={() => setLawDomain('all')}
-            >
-              <LawDomainIcon domain="all" size={13} />
-              <span>All</span>
-            </button>
-          </div>
-
-          <div className="col-gap-sm">
-            {visibleLawGroups.map((cat) => {
-              const currentIdx = politics.laws[cat.id] ?? 0;
-              const currentOpt = cat.options[currentIdx] ?? cat.options[0];
-              const legacyCat = LAW_CATEGORIES[cat.id];
-              const prefIdx = selectedIdeo && cat.id < 7 ? selectedIdeo.preferredLaws[cat.id] : -1;
-              const oppIdx = selectedIdeo && cat.id < 7 ? selectedIdeo.opposedLaws[cat.id] : -1;
-              const isHighlighted = highlightedLawId === cat.id;
-
-              return (
-                <div
-                  key={cat.id}
-                  id={`law-group-${cat.id}`}
-                  className={`building-card law-cat-card ${isHighlighted ? 'law-cat-highlight' : ''}`}
-                >
-                  <div className="pd-between">
-                    <div className="pd-row-md u-min-w-0">
-                      <span className={`law-cat-emblem law-cat-pal-${cat.id}`} aria-hidden="true">
-                        <LawCategoryIcon icon={cat.icon} categoryId={cat.id} size={14} />
-                      </span>
-                      <div className="u-min-w-0">
-                        <div className="pol-law-cat-name">
-                          {cat.name}
-                        </div>
-                        <div className="muted pd-muted-xs">
-                          {currentOpt.summary}
-                        </div>
-                        {currentOpt.effects && currentOpt.effects.length > 0 && (
-                          <div className="badge-row pd-row-tight pd-mt-1">
-                            {currentOpt.effects.map((ef) => (
-                              <span
-                                key={ef.label}
-                                className={`badge pd-badge-xs ${ef.tone === 'pos' ? 'badge-sage' : ef.tone === 'neg' ? 'badge-terracotta' : ''}`}
-                              >
-                                {ef.label}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
+        {centerTab === 'parties' ? (
+          !allowsParties ? (
+            <div className="party-group-list">
+              {/* Crisp Electoral-Law Party Gating Banner */}
+              <div className="pol-no-parties-banner">
+                <div className="pd-row-md u-min-w-0">
+                  <span className="pd-icon-badge">
+                    <UiIcon name="lock" size={20} tone="brass" />
+                  </span>
+                  <div className="pol-no-parties-text">
+                    <strong>Political Parties are dormant</strong> under{' '}
+                    <strong>{votingLawName}</strong> — pass an electoral franchise law to unlock parties.
                   </div>
-                  <div className="pm-pills law-opt-grid">
-                    {cat.options.map((opt) => {
-                      const isCur = opt.index === currentIdx;
-                      const isEnacting =
-                        activeEnact?.category === cat.id && activeEnact.targetLaw === opt.index;
-                      const endorsed = prefIdx === opt.index;
-                      const opposed = oppIdx === opt.index;
-                      const stanceCls = endorsed
-                        ? 'ig-endorses'
-                        : opposed
-                          ? 'ig-opposes'
-                          : '';
-                      const stances = getLawOptionStances(cat.id, opt.index, opt.name);
-                      const legacyOpt = legacyCat?.options[opt.index];
-                      const lawRows: TooltipRow[] = [];
-                      if (legacyOpt) {
-                        if (legacyOpt.taxEfficiency !== 0) {
-                          lawRows.push({
-                            label: 'Tax Efficiency',
-                            value: `${legacyOpt.taxEfficiency > 0 ? '+' : ''}${Math.round(legacyOpt.taxEfficiency * 100)}%`,
-                            tone: legacyOpt.taxEfficiency > 0 ? 'pos' : 'neg',
-                          });
-                        }
-                        if (legacyOpt.investmentPoolRate !== 0) {
-                          lawRows.push({
-                            label: 'Private Investment Pool',
-                            value: `${legacyOpt.investmentPoolRate > 0 ? '+' : ''}${Math.round(legacyOpt.investmentPoolRate * 100)}%`,
-                            tone: legacyOpt.investmentPoolRate > 0 ? 'pos' : 'warn',
-                          });
-                        }
-                        if (legacyOpt.literacyMod !== 0) {
-                          lawRows.push({
-                            label: 'Literacy Modifier',
-                            value: `${legacyOpt.literacyMod > 0 ? '+' : ''}${Math.round(legacyOpt.literacyMod * 100)}%`,
-                            tone: legacyOpt.literacyMod > 0 ? 'pos' : 'neg',
-                          });
-                        }
-                        if (legacyOpt.mobilityMod !== 0) {
-                          lawRows.push({
-                            label: 'Social Mobility',
-                            value: `${legacyOpt.mobilityMod > 0 ? '+' : ''}${Math.round(legacyOpt.mobilityMod * 100)}%`,
-                            tone: legacyOpt.mobilityMod > 0 ? 'pos' : 'neg',
-                          });
-                        }
-                      }
-                      if (opt.effects) {
-                        for (const ef of opt.effects) {
-                          lawRows.push({
-                            label: 'Effect',
-                            value: ef.label,
-                            tone: ef.tone === 'pos' ? 'pos' : ef.tone === 'neg' ? 'neg' : 'neutral',
-                          });
-                        }
-                      }
-                      if (stances.supporters.length > 0) {
-                        lawRows.push({
-                          label: 'Backed By',
-                          value: stances.supporters.map((id) => igDisplayName(id)).join(', '),
-                          tone: 'pos',
-                        });
-                      }
-                      if (stances.opposers.length > 0) {
-                        lawRows.push({
-                          label: 'Opposed By',
-                          value: stances.opposers.map((id) => igDisplayName(id)).join(', '),
-                          tone: 'neg',
-                        });
-                      }
-                      if (endorsed && selectedIgDef) {
-                        lawRows.push({ label: selectedIgDef.name, value: 'Endorses', tone: 'pos' });
-                      } else if (opposed && selectedIgDef) {
-                        lawRows.push({ label: selectedIgDef.name, value: 'Opposes', tone: 'neg' });
-                      }
-                      return (
+                </div>
+                <AtlasButton size="sm" variant="primary" className="u-shrink-0" onClick={() => jumpToLaw(1)}>
+                  View Voting Laws →
+                </AtlasButton>
+              </div>
+
+              {/* Governing Estates */}
+              <div className="party-group-box in-gov">
+                <div className="party-group-head">
+                  <div className="party-group-title-row">
+                    <strong className="pd-title-sm">In Government</strong>
+                    <span className="badge badge-sage num pd-badge-sm">
+                      {govIgs.length} estates · {fmtPct(govClout)} clout
+                    </span>
+                  </div>
+                </div>
+                {govIgs.length === 0 ? (
+                  <div className="muted pd-muted-md">
+                    No estate in government — invite a group below or choose a Top-3 coalition.
+                  </div>
+                ) : (
+                  <div className="party-ig-grid">
+                    {govIgs.map(renderIgTile)}
+                  </div>
+                )}
+              </div>
+
+              {/* Opposition Estates */}
+              <div className="party-group-box">
+                <div className="party-group-head">
+                  <div className="party-group-title-row">
+                    <strong className="pd-title-sm">In Opposition</strong>
+                    <span className="badge num pd-badge-sm">
+                      {oppIgs.length} estates · {fmtPct(oppClout)} clout
+                    </span>
+                  </div>
+                </div>
+                <div className="party-ig-grid">
+                  {oppIgs.map(renderIgTile)}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="party-group-list">
+              {partyBlocks.blocks.map(({ party, members, combinedClout, bolsterCost, suppressCost }) => {
+                const pIdeo = getPersonalIdeology(party.leader.personalIdeologyId);
+                const partyStance = party.stance ?? 0;
+                return (
+                  <div
+                    key={party.partyId}
+                    className={`party-group-box party-accent-${party.dominantIgId % 8} ${party.inGov ? 'in-gov' : ''}`}
+                  >
+                    <div className="party-group-head">
+                      <div className="party-group-title-row">
+                        <div className="pd-row u-min-w-0">
+                          <span className="pol-ig-crest-frame">
+                            <IgEmblem igId={party.dominantIgId} size={32} />
+                          </span>
+                          <div className="u-min-w-0">
+                            <div className="pd-row pd-wrap">
+                              <strong className="pd-title-sm">{party.name}</strong>
+                              <span className={`badge num pd-badge-sm ${party.inGov ? 'badge-sage' : ''}`}>
+                                {party.seats} seats
+                              </span>
+                              <span className="badge badge-brass num pd-badge-sm">
+                                {fmtPct(combinedClout)} clout
+                              </span>
+                              {partyStance === 1 && (
+                                <span className="badge badge-sage pd-badge-xs">
+                                  Bolstered {fmtWeeklyCost(party.weeklyStanceCost ?? bolsterCost)}
+                                </span>
+                              )}
+                              {partyStance === -1 && (
+                                <span className="badge badge-terracotta pd-badge-xs">
+                                  Suppressed {fmtWeeklyCost(party.weeklyStanceCost ?? suppressCost)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="party-group-leader-row">
+                        <button
+                          type="button"
+                          className="ig-leader-link u-flex-1"
+                          onClick={() => openBeliefLeader(party.leader, party.dominantIgId, party.name)}
+                        >
+                          Leader: {party.leader.name} ({party.leader.age}) ›
+                        </button>
+                        <button
+                          type="button"
+                          className="ideo-pill ideo-pill-btn"
+                          style={{ background: pIdeo.color }}
+                          onClick={() => openBeliefLeader(party.leader, party.dominantIgId, party.name)}
+                          title={`Inspect ${party.leader.name}'s ${pIdeo.name} beliefs`}
+                        >
+                          <PersonalIdeologyIcon ideologyId={pIdeo.id} size={20} />
+                          <span>{pIdeo.name}</span>
+                        </button>
+                      </div>
+
+                      {/* Party-Level Bolster / Suppress Controls */}
+                      <div className="pol-stance-bar">
                         <NestedTooltip
-                          key={opt.index}
                           content={{
-                            title: `${cat.name}: ${opt.name}`,
-                            value: isCur ? 'Enacted' : isEnacting ? 'In Debate' : 'Reform',
-                            description: opt.summary,
-                            rows: lawRows,
+                            title: partyStance === 1 ? `Stop Bolstering ${party.name}` : `Bolster ${party.name}`,
+                            value: fmtWeeklyCost(bolsterCost),
+                            category: 'politics',
+                            description:
+                              'Bolsters every Interest Group united inside this party, lifting their collective clout and approval.',
+                            rows: [
+                              { label: 'Member Groups', value: `${members.length} estates`, tone: 'neutral' },
+                              { label: 'Clout Momentum', value: '+22% each', tone: 'pos' },
+                              { label: 'Weekly Patronage', value: `−${fmtWeeklyCost(bolsterCost)}`, tone: 'warn' },
+                            ],
                           }}
                         >
                           <button
                             type="button"
-                            className={`pm-pill law-opt-chip ${isCur ? 'active' : ''} ${stanceCls} ${isEnacting ? 'pol-law-opt-enacting' : ''}`}
-                            disabled={isCur || isEnacting}
-                            onClick={() =>
-                              sendCommand({
-                                op: CommandOpcode.StartLawEnactment,
-                                countryId: playerCountryId,
-                                category: cat.id,
-                                targetLaw: opt.index,
-                              })
-                            }
+                            className={`pol-stance-btn pol-stance-btn-bolster ${partyStance === 1 ? 'active' : ''}`}
+                            aria-pressed={partyStance === 1}
+                            onClick={() => togglePartyStance(party, 1)}
                           >
-                            {isCur ? (
-                              <UiIcon name="check" size={11} />
-                            ) : (
-                              <LawCategoryIcon icon={cat.icon} categoryId={cat.id} size={11} />
-                            )}
-                            <span>{opt.name}</span>
-                            {isCur && <span className="law-active-dot" aria-hidden="true" />}
-                            {(stances.supporters.length > 0 || stances.opposers.length > 0) && (
-                              <span className="law-opt-stances" aria-hidden="true">
-                                {stances.supporters.slice(0, 2).map((igId) => (
-                                  <span key={`s-${igId}`} className="law-stance-pair" title={`${igDisplayName(igId)} supports`}>
-                                    <IgEmblem igId={igId} size={13} />
-                                    <UiIcon name="arrow-up" size={9} className="ig-stance-up" />
-                                  </span>
-                                ))}
-                                {stances.opposers.slice(0, 2).map((igId) => (
-                                  <span key={`o-${igId}`} className="law-stance-pair" title={`${igDisplayName(igId)} opposes`}>
-                                    <IgEmblem igId={igId} size={13} />
-                                    <UiIcon name="arrow-down" size={9} className="ig-stance-down" />
-                                  </span>
-                                ))}
-                              </span>
-                            )}
-                            {isEnacting ? ' …' : ''}
+                            <StanceSealIcon kind="bolster" size={18} />
+                            <span>Bolster Party ({fmtWeeklyCost(bolsterCost)})</span>
                           </button>
                         </NestedTooltip>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
 
-      {/* COL 3: Characterful 5-Tier Institutions, Active Cabinet & Talent Pool */}
-      <div className="folio-col">
-        {/* Expressive 5-Tier State Institutions */}
-        <div className="card">
-          <div className="card-title">
-            <span className="pd-row">
-              <UiIcon name="control" size={14} tone="brass" />
-              <span>State Institutions</span>
-            </span>
-          </div>
-          <div className="col-gap-sm">
-            {INSTITUTIONS.map((inst) => {
-              const lvl = inst.id < 4 ? (instLevels[inst.id as 0 | 1 | 2 | 3] ?? 0) : homeAffairsLvl;
-              const tier = inst.tiers[lvl] ?? inst.tiers[0];
-              const badgeCls = stanceBadgeClass(tier.stance);
-              const setLvl = (next: number) => {
-                const clamped = Math.max(0, Math.min(5, next));
-                if (inst.id < 4) setInstitutionLocal(inst.id as 0 | 1 | 2 | 3, clamped);
-                else setHomeAffairsLvl(clamped);
-              };
-
-              return (
-                <div key={inst.key} className="building-card">
-                  <div className="pd-between">
-                    <NestedTooltip content={buildInstitutionTooltip(inst, lvl)}>
-                      <div className="pd-row-md u-min-w-0 u-help">
-                        <InstitutionTierBadge instId={inst.id} stance={tier.stance} />
-                        <div className="u-min-w-0">
-                          <div className="pd-row-tight">
-                            <span className="u-fw-bold u-fs-sm">{inst.name}</span>
-                            <span className={`badge pd-badge-sm ${badgeCls}`}>
-                              Lv.{lvl}
-                            </span>
-                            <span className="muted num pd-muted-xs">
-                              £{tier.weeklyUpkeep}/wk
-                            </span>
-                          </div>
-                          <div
-                            className={`nt-term inst-tier-title ${tier.stance === 'totalitarian' || tier.stance === 'stern' ? 'is-stern' : ''}`}
+                        <NestedTooltip
+                          content={{
+                            title: partyStance === -1 ? `Stop Suppressing ${party.name}` : `Suppress ${party.name}`,
+                            value: fmtWeeklyCost(suppressCost),
+                            category: 'politics',
+                            description:
+                              'Suppresses every Interest Group inside this party, shrinking their seat share at the risk of unrest.',
+                            rows: [
+                              { label: 'Member Groups', value: `${members.length} estates`, tone: 'neutral' },
+                              { label: 'Clout Momentum', value: '−24% each', tone: 'neg' },
+                              { label: 'Weekly Policing', value: `−${fmtWeeklyCost(suppressCost)}`, tone: 'warn' },
+                            ],
+                          }}
+                        >
+                          <button
+                            type="button"
+                            className={`pol-stance-btn pol-stance-btn-suppress ${partyStance === -1 ? 'active' : ''}`}
+                            aria-pressed={partyStance === -1}
+                            onClick={() => togglePartyStance(party, -1)}
                           >
-                            {tier.name}
-                          </div>
-                        </div>
+                            <StanceSealIcon kind="suppress" size={18} />
+                            <span>Suppress Party ({fmtWeeklyCost(suppressCost)})</span>
+                          </button>
+                        </NestedTooltip>
                       </div>
-                    </NestedTooltip>
-
-                    <div className="pd-row-tight u-shrink-0">
-                      <NestedTooltip
-                        content={buildInstitutionTooltip(inst, lvl, Math.max(0, lvl - 1))}
-                      >
-                        <button
-                          type="button"
-                          className="btn btn-xs"
-                          disabled={lvl <= 0}
-                          onClick={() => setLvl(lvl - 1)}
-                          aria-label={`Decrease ${inst.name}`}
-                        >
-                          −
-                        </button>
-                      </NestedTooltip>
-                      <NestedTooltip
-                        content={buildInstitutionTooltip(inst, lvl, Math.min(5, lvl + 1))}
-                      >
-                        <button
-                          type="button"
-                          className="btn btn-xs btn-primary"
-                          disabled={lvl >= 5}
-                          onClick={() => setLvl(lvl + 1)}
-                          aria-label={`Increase ${inst.name}`}
-                        >
-                          +
-                        </button>
-                      </NestedTooltip>
                     </div>
-                  </div>
 
-                  <div className="badge-row pd-row-tight">
-                    {tier.effects.map((eff) => (
-                      <span
-                        key={eff.label}
-                        className={`badge pd-badge-sm ${eff.warning ? 'badge-terracotta' : eff.positive ? 'badge-sage' : ''}`}
-                      >
-                        {eff.label}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="card">
-          <div className="card-title">
-            <span className="pd-row">
-              <UiIcon name="cabinet" size={14} tone="brass" />
-              <span>Active Cabinet</span>
-            </span>
-          </div>
-          <div className="col-gap-sm">
-            {CABINET_ROLES.map((slot) => {
-              const leader = cabinet.find((l) => l.role === slot.key);
-              return (
-                <NestedTooltip
-                  key={slot.key}
-                  content={{
-                    title: `${slot.label}: ${leader ? leader.name : 'Vacant'}`,
-                    value: leader ? `Age ${leader.age}` : 'Empty Seat',
-                    description: leader
-                      ? 'Cabinet ratings boost tax collection, trade profits, and army combat power.'
-                      : 'Hire a candidate from the Talent Pool to fill this ministry.',
-                    rows: leader
-                      ? [
-                          { label: 'Administration', value: `${leader.admin}/10`, tone: leader.admin >= 7 ? 'pos' : 'neutral' },
-                          { label: 'Finance', value: `${leader.econ}/10`, tone: leader.econ >= 7 ? 'pos' : 'neutral' },
-                          { label: 'Diplomacy & Trade', value: `${leader.diplo}/10`, tone: leader.diplo >= 7 ? 'pos' : 'neutral' },
-                          { label: 'Military Command', value: `${leader.military}/10`, tone: leader.military >= 7 ? 'pos' : 'neutral' },
-                        ]
-                      : undefined,
-                  }}
-                >
-                  <div className="building-card u-full-w">
-                    <div className="pd-between">
-                      <div>
-                        <div className="muted pd-kicker">
-                          {slot.label}
-                        </div>
-                        <div className="pd-title-sm">
-                          {leader ? leader.name : 'Vacant'}
-                        </div>
-                      </div>
-                      {leader && (
-                        <div className="pd-row-tight">
-                          <span className="badge badge-plum pd-badge-sm">
-                            <IgEmblem igId={leader.igId} size={13} />
-                            <span>{igDisplayName(leader.igId)}</span>
-                          </span>
-                          <span className="badge num pd-badge-sm">
-                            Age {leader.age}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                    {leader && (
-                      <div className="pol-skill-row pd-mt-1">
-                        <SkillBar label="Admin" value={leader.admin} tone="adm" />
-                        <SkillBar label="Finance" value={leader.econ} tone="fin" />
-                        <SkillBar label="Trade" value={leader.diplo} tone="trd" />
-                        <SkillBar label="Military" value={leader.military} tone="mil" />
+                    {/* Nested Member Interest Group Cards */}
+                    {members.length > 0 && (
+                      <div className="party-ig-grid">
+                        {members.map(renderIgTile)}
                       </div>
                     )}
                   </div>
-                </NestedTooltip>
-              );
-            })}
-          </div>
-        </div>
+                );
+              })}
 
-        {/* Universal Talent Pool */}
-        <div className="card card-brass">
-          <div className="card-title">
-            <span className="pd-row">
-              <UiIcon name="population" size={14} tone="brass" />
-              <span>Talent Pool</span>
-            </span>
-            <span className="badge badge-brass num">{pool.length}</span>
-          </div>
-          {pool.length === 0 ? (
-            <div className="empty-state pol-card-compact">
-              No candidates waiting. Expand Universities or adopt Meritocratic Civil Service.
-            </div>
-          ) : (
-            <div className="col-gap-sm">
-              {pool.map((cand) => (
-                <div key={cand.leaderId} className="building-card">
-                  <div className="pd-between">
-                    <div>
-                      <strong className="u-fs-sm">{cand.name}</strong>{' '}
-                      <span className="muted pd-muted-xs">
-                        ({IDEOLOGIES[cand.ideologyId]?.name ?? 'Moderate'}, {cand.age})
+              {/* Any Independent / Unassigned Interest Groups */}
+              {partyBlocks.independentIgs.length > 0 && (
+                <div className="party-group-box">
+                  <div className="party-group-head">
+                    <div className="party-group-title-row">
+                      <strong className="pd-title-sm">Independent Estates</strong>
+                      <span className="badge num pd-badge-sm">
+                        {partyBlocks.independentIgs.length} groups
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-xs btn-primary"
-                      onClick={() =>
-                        sendCommand({
-                          op: CommandOpcode.HirePoolLeader,
-                          countryId: playerCountryId,
-                          leaderId: cand.leaderId,
-                        })
-                      }
-                    >
-                      Hire
-                    </button>
                   </div>
-                  <div className="pol-skill-row">
-                    <SkillBar label="ADM" value={cand.admin} tone="adm" />
-                    <SkillBar label="FIN" value={cand.econ} tone="fin" />
-                    <SkillBar label="TRD" value={cand.diplo} tone="trd" />
-                    <SkillBar label="MIL" value={cand.military} tone="mil" />
+                  <div className="party-ig-grid">
+                    {partyBlocks.independentIgs.map(renderIgTile)}
                   </div>
                 </div>
-              ))}
+              )}
             </div>
-          )}
+          )
+        ) : (
+          /* Political Activists Menu (6 Dynamic Organic Movements) */
+          <div className="activist-list">
+            {activists.length === 0 ? (
+              <EmptyActionState
+                icon={<UiIcon name="radicals" size={24} tone="brass" />}
+                title="No Active Political Movements"
+                hint="Organic activist movements emerge as citizens debate constitutional reforms and taxation."
+                actionLabel="View Parties & Groups"
+                onAction={() => setCenterTab('parties')}
+              />
+            ) : (
+              activists.map((m) => {
+                const pIdeo = getPersonalIdeology(m.personalIdeologyId);
+                const targetCat = LAW_GROUPS_16[m.targetLawCategory];
+                const targetOpt = targetCat?.options[m.targetLawOption];
+                const targetLawName = targetOpt?.name ?? `Law #${m.targetLawOption}`;
+                const backingIgs = maskToIgIds(m.backingIgMask);
+                const supportPct = Math.round(m.support * 100);
+                const radPct = Math.round(m.radicalism * 100);
+                const isAlreadyEnacted = (politics.laws[m.targetLawCategory] ?? -1) === m.targetLawOption;
+                const isCurrentlyDebating =
+                  activeEnact?.category === m.targetLawCategory &&
+                  activeEnact.targetLaw === m.targetLawOption;
+                const bolsterCost = m.bolsterCostPreview ?? 12;
+                const suppressCost = m.suppressCostPreview ?? 15;
+                const enactBonusPct = Math.round(m.support * (m.stance === 1 ? 35 : 25));
+
+                return (
+                  <div
+                    key={m.id}
+                    className={`activist-card ${m.radicalism >= 0.4 ? 'is-radical' : ''} ${m.stance === 1 ? 'is-bolstered' : ''}`}
+                  >
+                    <div className="pd-between-top">
+                      <div className="pd-row-md u-min-w-0">
+                        <span className="pol-activist-emblem" title={m.name}>
+                          <ActivistIcon movementId={m.id} size={42} title={m.name} />
+                        </span>
+                        <div className="u-min-w-0">
+                          <div className="pd-row pd-wrap">
+                            <strong className="pd-title-sm">{m.name}</strong>
+                            {m.stance === 1 && (
+                              <span className="badge badge-sage pd-badge-xs">
+                                Bolstered {fmtWeeklyCost(m.weeklyCost || bolsterCost)}
+                              </span>
+                            )}
+                            {m.stance === -1 && (
+                              <span className="badge badge-terracotta pd-badge-xs">
+                                Suppressed {fmtWeeklyCost(m.weeklyCost || suppressCost)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="pd-row pd-wrap pd-mt-1">
+                            <button
+                              type="button"
+                              className="entity-chip pd-badge-sm"
+                              onClick={() => jumpToLaw(m.targetLawCategory)}
+                              title={`Inspect ${targetCat?.name ?? 'Law'}: ${targetLawName}`}
+                            >
+                              <LawCategoryIcon categoryId={m.targetLawCategory} size={15} />
+                              <span>Demands: {targetLawName}</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Clickable Activist Leader + Ideology + Backing IG Crests */}
+                    <div className="party-group-leader-row">
+                      <div className="pd-row pd-wrap">
+                        <button
+                          type="button"
+                          className="ig-leader-link"
+                          onClick={() => openActivistLeader(m)}
+                        >
+                          {m.leaderName} ({m.leaderAge}) ›
+                        </button>
+                        <button
+                          type="button"
+                          className="ideo-pill ideo-pill-btn"
+                          style={{ background: pIdeo.color }}
+                          onClick={() => openActivistLeader(m)}
+                          title={`${m.leaderName} · ${pIdeo.name}: ${pIdeo.shortSummary}`}
+                        >
+                          <PersonalIdeologyIcon ideologyId={pIdeo.id} size={18} />
+                          <span>{pIdeo.name}</span>
+                        </button>
+                      </div>
+                      {backingIgs.length > 0 && (
+                        <span className="coalition-crest-strip" title="Backing Interest Groups">
+                          {backingIgs.map((igId) => (
+                            <IgEmblem key={igId} igId={igId} size={22} title={igDisplayName(igId)} />
+                          ))}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Dual Support & Radicalism Meters */}
+                    <div className="activist-meters-grid">
+                      <div className="activist-meter-col">
+                        <div className="pd-between pd-muted-xs">
+                          <span className="muted u-fw-bold">Support</span>
+                          <span className="num u-fw-bold">{supportPct}%</span>
+                        </div>
+                        <ThresholdBar
+                          value={m.support}
+                          normalized
+                          tone="info"
+                          thresholds={[25, 50, 75]}
+                          ariaLabel={`${m.name} support`}
+                        />
+                      </div>
+                      <div className="activist-meter-col">
+                        <div className="pd-between pd-muted-xs">
+                          <span className="muted u-fw-bold">Radicalism</span>
+                          <span className={`num u-fw-bold ${radPct >= 40 ? 'neg' : radPct >= 20 ? 'warn-txt' : 'pos'}`}>
+                            {radPct}%
+                          </span>
+                        </div>
+                        <ThresholdBar
+                          value={m.radicalism}
+                          normalized
+                          tone={radPct >= 40 ? 'neg' : radPct >= 20 ? 'warn' : 'pos'}
+                          thresholds={[25, 50, 75]}
+                          ariaLabel={`${m.name} radicalism`}
+                        />
+                      </div>
+                    </div>
+
+                    {/* 3 Action Buttons: Bolster | Suppress | Enact Demand -> */}
+                    <div className="activist-actions-row">
+                      <NestedTooltip
+                        content={{
+                          title: m.stance === 1 ? `Stop Bolstering ${m.name}` : `Bolster ${m.name}`,
+                          value: fmtWeeklyCost(bolsterCost),
+                          category: 'politics',
+                          description:
+                            'Grows movement support and lifts passage odds when enacting its demanded law.',
+                          rows: [
+                            { label: 'Law Enactment Bonus', value: `+${enactBonusPct}% odds`, tone: 'pos' },
+                            { label: 'Weekly Patronage', value: `−${fmtWeeklyCost(bolsterCost)}`, tone: 'warn' },
+                          ],
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className={`pol-stance-btn pol-stance-btn-bolster u-full-w ${m.stance === 1 ? 'active' : ''}`}
+                          aria-pressed={m.stance === 1}
+                          onClick={() => toggleActivistStance(m, 1)}
+                        >
+                          <StanceSealIcon kind="bolster" size={18} />
+                          <span>Bolster {fmtWeeklyCost(bolsterCost)}</span>
+                        </button>
+                      </NestedTooltip>
+
+                      <NestedTooltip
+                        content={{
+                          title: m.stance === -1 ? `Stop Suppressing ${m.name}` : `Suppress ${m.name}`,
+                          value: fmtWeeklyCost(suppressCost),
+                          category: 'politics',
+                          description:
+                            'Drains movement support over time through policing; sparks short-term radicalism tension.',
+                          rows: [
+                            { label: 'Support Drain', value: 'Steady decline', tone: 'pos' },
+                            { label: 'Tension Risk', value: '+Short-term radicalism', tone: 'neg' },
+                            { label: 'Weekly Policing', value: `−${fmtWeeklyCost(suppressCost)}`, tone: 'warn' },
+                          ],
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className={`pol-stance-btn pol-stance-btn-suppress u-full-w ${m.stance === -1 ? 'active' : ''}`}
+                          aria-pressed={m.stance === -1}
+                          onClick={() => toggleActivistStance(m, -1)}
+                        >
+                          <StanceSealIcon kind="suppress" size={18} />
+                          <span>Suppress {fmtWeeklyCost(suppressCost)}</span>
+                        </button>
+                      </NestedTooltip>
+
+                      <NestedTooltip
+                        content={{
+                          title: `Enact ${targetLawName}`,
+                          value: isAlreadyEnacted ? 'Enacted' : isCurrentlyDebating ? 'In Debate' : `+${enactBonusPct}% backing`,
+                          category: 'politics',
+                          description:
+                            isAlreadyEnacted
+                              ? 'This movement’s demanded statute is already enacted.'
+                              : `Introduces ${targetLawName} directly to the floor with +${enactBonusPct}% activist enactment momentum.`,
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="btn btn-xs btn-primary activist-enact-btn u-full-w"
+                          disabled={isAlreadyEnacted || isCurrentlyDebating}
+                          onClick={() => {
+                            sendCommand({
+                              op: CommandOpcode.StartLawEnactment,
+                              countryId: playerCountryId,
+                              category: m.targetLawCategory,
+                              targetLaw: m.targetLawOption,
+                            });
+                            pushToast(`Started debating ${targetLawName}`);
+                          }}
+                        >
+                          {isAlreadyEnacted ? (
+                            <>
+                              <UiIcon name="check" size={14} />
+                              <span>Enacted</span>
+                            </>
+                          ) : isCurrentlyDebating ? (
+                            <span>Debating…</span>
+                          ) : (
+                            <>
+                              <LawCategoryIcon categoryId={m.targetLawCategory} size={15} />
+                              <span>Enact →</span>
+                            </>
+                          )}
+                        </button>
+                      </NestedTooltip>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* COL 3: Constitutional Laws (16) | State Institutions & Cabinet */}
+      <div className="folio-col">
+        <div className="pol-col-switch" role="tablist" aria-label="Laws and State Institutions">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={rightTab === 'laws'}
+            className={`pol-col-switch-btn ${rightTab === 'laws' ? 'active' : ''}`}
+            onClick={() => setRightTab('laws')}
+          >
+            <UiIcon name="decree" size={18} />
+            <span>Laws (16)</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={rightTab === 'institutions'}
+            className={`pol-col-switch-btn ${rightTab === 'institutions' ? 'active' : ''}`}
+            onClick={() => setRightTab('institutions')}
+          >
+            <UiIcon name="control" size={18} />
+            <span>Institutions &amp; Cabinet</span>
+          </button>
         </div>
+
+        {rightTab === 'laws' ? (
+          <div className="card">
+            <div className="card-title pd-mb-2">
+              <span className="pd-row">
+                <span className="pd-icon-badge">
+                  <UiIcon name="decree" size={22} tone="brass" />
+                </span>
+                <span>Constitutional Laws (16)</span>
+              </span>
+              {selectedIgDef && (
+                <span className="badge badge-brass pd-badge-md">
+                  <IgEmblem igId={selectedIgDef.id} size={22} />
+                  <span>{selectedIgDef.name}</span>
+                  <UiIcon name="arrow-up" size={13} />
+                  <UiIcon name="arrow-down" size={13} />
+                </span>
+              )}
+            </div>
+
+            <div className="subtabs pd-mb-3">
+              {LAW_DOMAINS.map((dom) => (
+                <button
+                  key={dom.id}
+                  type="button"
+                  className={`subtab-btn pol-law-domain-btn ${lawDomain === dom.id ? 'active' : ''}`}
+                  onClick={() => setLawDomain(dom.id)}
+                >
+                  <LawDomainIcon domain={dom.id} size={20} />
+                  <span>{dom.label}</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                className={`subtab-btn pol-law-domain-btn ${lawDomain === 'all' ? 'active' : ''}`}
+                onClick={() => setLawDomain('all')}
+              >
+                <LawDomainIcon domain="all" size={20} />
+                <span>All</span>
+              </button>
+            </div>
+
+            <div className="col-gap-sm">
+              {visibleLawGroups.map((cat) => {
+                const currentIdx = politics.laws[cat.id] ?? 0;
+                const currentOpt = cat.options[currentIdx] ?? cat.options[0];
+                const legacyCat = LAW_CATEGORIES[cat.id];
+                const prefIdx = selectedIdeo && cat.id < 7 ? selectedIdeo.preferredLaws[cat.id] : -1;
+                const oppIdx = selectedIdeo && cat.id < 7 ? selectedIdeo.opposedLaws[cat.id] : -1;
+                const isHighlighted = highlightedLawId === cat.id;
+
+                return (
+                  <div
+                    key={cat.id}
+                    id={`law-group-${cat.id}`}
+                    className={`building-card law-cat-card ${isHighlighted ? 'law-cat-highlight' : ''}`}
+                  >
+                    <div className="pd-between">
+                      <div className="pd-row-md u-min-w-0">
+                        <span className={`law-cat-emblem law-cat-pal-${cat.id}`} aria-hidden="true">
+                          <LawCategoryIcon icon={cat.icon} categoryId={cat.id} size={32} />
+                        </span>
+                        <div className="u-min-w-0">
+                          <div className="pol-law-cat-name">
+                            {cat.name}
+                          </div>
+                          <div className="muted pd-muted-xs">
+                            {currentOpt.summary}
+                          </div>
+                          {currentOpt.effects && currentOpt.effects.length > 0 && (
+                            <div className="badge-row pd-row-tight pd-mt-1">
+                              {currentOpt.effects.map((ef) => (
+                                <span
+                                  key={ef.label}
+                                  className={`badge pd-badge-xs ${ef.tone === 'pos' ? 'badge-sage' : ef.tone === 'neg' ? 'badge-terracotta' : ''}`}
+                                >
+                                  {ef.label}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="pm-pills law-opt-grid">
+                      {cat.options.map((opt) => {
+                        const isCur = opt.index === currentIdx;
+                        const isEnacting =
+                          activeEnact?.category === cat.id && activeEnact.targetLaw === opt.index;
+                        const endorsed = prefIdx === opt.index;
+                        const opposed = oppIdx === opt.index;
+                        const stanceCls = endorsed
+                          ? 'ig-endorses'
+                          : opposed
+                            ? 'ig-opposes'
+                            : '';
+                        const stances = getLawOptionStances(cat.id, opt.index, opt.name);
+                        const isEsoteric = Boolean((opt as { esoteric?: boolean }).esoteric);
+                        const votingUnlocksParties = cat.id === 1 && opt.index !== 0 && opt.index !== 5;
+                        const legacyOpt = legacyCat?.options[opt.index];
+                        const lawRows: TooltipRow[] = [];
+                        if (isEsoteric) {
+                          lawRows.push({
+                            label: 'Historical Structure',
+                            value: 'Esoteric / Unique Polity',
+                            tone: 'warn',
+                          });
+                        }
+                        if (cat.id === 1) {
+                          lawRows.push({
+                            label: 'Political Parties',
+                            value: votingUnlocksParties ? 'Unlocks Electoral Parties' : 'Parties Dormant (No Elections)',
+                            tone: votingUnlocksParties ? 'pos' : 'muted',
+                          });
+                        }
+                        if (legacyOpt) {
+                          if (legacyOpt.taxEfficiency !== 0) {
+                            lawRows.push({
+                              label: 'Tax Efficiency',
+                              value: `${legacyOpt.taxEfficiency > 0 ? '+' : ''}${Math.round(legacyOpt.taxEfficiency * 100)}%`,
+                              tone: legacyOpt.taxEfficiency > 0 ? 'pos' : 'neg',
+                            });
+                          }
+                          if (legacyOpt.investmentPoolRate !== 0) {
+                            lawRows.push({
+                              label: 'Private Investment Pool',
+                              value: `${legacyOpt.investmentPoolRate > 0 ? '+' : ''}${Math.round(legacyOpt.investmentPoolRate * 100)}%`,
+                              tone: legacyOpt.investmentPoolRate > 0 ? 'pos' : 'warn',
+                            });
+                          }
+                          if (legacyOpt.literacyMod !== 0) {
+                            lawRows.push({
+                              label: 'Literacy Modifier',
+                              value: `${legacyOpt.literacyMod > 0 ? '+' : ''}${Math.round(legacyOpt.literacyMod * 100)}%`,
+                              tone: legacyOpt.literacyMod > 0 ? 'pos' : 'neg',
+                            });
+                          }
+                          if (legacyOpt.mobilityMod !== 0) {
+                            lawRows.push({
+                              label: 'Social Mobility',
+                              value: `${legacyOpt.mobilityMod > 0 ? '+' : ''}${Math.round(legacyOpt.mobilityMod * 100)}%`,
+                              tone: legacyOpt.mobilityMod > 0 ? 'pos' : 'neg',
+                            });
+                          }
+                        }
+                        if (opt.effects) {
+                          for (const ef of opt.effects) {
+                            lawRows.push({
+                              label: 'Effect',
+                              value: ef.label,
+                              tone: ef.tone === 'pos' ? 'pos' : ef.tone === 'neg' ? 'neg' : 'neutral',
+                            });
+                          }
+                        }
+                        if (stances.supporters.length > 0) {
+                          lawRows.push({
+                            label: 'Backed By',
+                            value: stances.supporters.map((id) => igDisplayName(id)).join(', '),
+                            tone: 'pos',
+                          });
+                        }
+                        if (stances.opposers.length > 0) {
+                          lawRows.push({
+                            label: 'Opposed By',
+                            value: stances.opposers.map((id) => igDisplayName(id)).join(', '),
+                            tone: 'neg',
+                          });
+                        }
+                        if (endorsed && selectedIgDef) {
+                          lawRows.push({ label: selectedIgDef.name, value: 'Endorses', tone: 'pos' });
+                        } else if (opposed && selectedIgDef) {
+                          lawRows.push({ label: selectedIgDef.name, value: 'Opposes', tone: 'neg' });
+                        }
+                        return (
+                          <NestedTooltip
+                            key={opt.index}
+                            content={{
+                              title: `${cat.name}: ${opt.name}`,
+                              value: isCur ? 'Enacted' : isEnacting ? 'In Debate' : 'Reform',
+                              description: opt.summary,
+                              rows: lawRows,
+                            }}
+                          >
+                            <button
+                              type="button"
+                              className={`pm-pill law-opt-chip ${isCur ? 'active' : ''} ${stanceCls} ${isEnacting ? 'pol-law-opt-enacting' : ''}`}
+                              disabled={isCur || isEnacting}
+                              onClick={() =>
+                                sendCommand({
+                                  op: CommandOpcode.StartLawEnactment,
+                                  countryId: playerCountryId,
+                                  category: cat.id,
+                                  targetLaw: opt.index,
+                                })
+                              }
+                            >
+                              {isCur ? (
+                                <UiIcon name="check" size={16} />
+                              ) : (
+                                <LawCategoryIcon icon={cat.icon} categoryId={cat.id} size={18} />
+                              )}
+                              <span>{opt.name}</span>
+                              {isCur && <span className="law-active-dot" aria-hidden="true" />}
+                              {isEsoteric && (
+                                <span className="pol-esoteric-tag">
+                                  <UiIcon name="star" size={11} />
+                                  <span>Esoteric</span>
+                                </span>
+                              )}
+                              {cat.id === 1 && (
+                                <span className={`pol-voting-party-tag ${votingUnlocksParties ? 'unlocks-parties' : 'no-parties'}`}>
+                                  {votingUnlocksParties ? 'Unlocks Parties' : 'No Parties'}
+                                </span>
+                              )}
+                              {(stances.supporters.length > 0 || stances.opposers.length > 0) && (
+                                <span className="law-opt-stances" aria-hidden="true">
+                                  {stances.supporters.slice(0, 2).map((igId) => (
+                                    <span key={`s-${igId}`} className="law-stance-pair" title={`${igDisplayName(igId)} supports`}>
+                                      <IgEmblem igId={igId} size={22} />
+                                      <UiIcon name="arrow-up" size={12} className="ig-stance-up" />
+                                    </span>
+                                  ))}
+                                  {stances.opposers.slice(0, 2).map((igId) => (
+                                    <span key={`o-${igId}`} className="law-stance-pair" title={`${igDisplayName(igId)} opposes`}>
+                                      <IgEmblem igId={igId} size={22} />
+                                      <UiIcon name="arrow-down" size={12} className="ig-stance-down" />
+                                    </span>
+                                  ))}
+                                </span>
+                              )}
+                              {isEnacting ? ' …' : ''}
+                            </button>
+                          </NestedTooltip>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* Expressive 5-Tier State Institutions */}
+            <div className="card">
+              <div className="card-title">
+                <span className="pd-row">
+                  <span className="pd-icon-badge">
+                    <UiIcon name="control" size={22} tone="brass" />
+                  </span>
+                  <span>State Institutions</span>
+                </span>
+              </div>
+              <div className="col-gap-sm">
+                {INSTITUTIONS.map((inst) => {
+                  const lvl = inst.id < 4 ? (instLevels[inst.id as 0 | 1 | 2 | 3] ?? 0) : homeAffairsLvl;
+                  const tier = inst.tiers[lvl] ?? inst.tiers[0];
+                  const badgeCls = stanceBadgeClass(tier.stance);
+                  const setLvl = (next: number) => {
+                    const clamped = Math.max(0, Math.min(5, next));
+                    if (inst.id < 4) setInstitutionLocal(inst.id as 0 | 1 | 2 | 3, clamped);
+                    else setHomeAffairsLvl(clamped);
+                  };
+
+                  return (
+                    <div key={inst.key} className="building-card">
+                      <div className="pd-between">
+                        <NestedTooltip content={buildInstitutionTooltip(inst, lvl)}>
+                          <div className="pd-row-md u-min-w-0 u-help">
+                            <InstitutionTierBadge instId={inst.id} stance={tier.stance} />
+                            <div className="u-min-w-0">
+                              <div className="pd-row-tight">
+                                <span className="inst-name-lbl">{inst.name}</span>
+                                <span className={`badge pd-badge-sm ${badgeCls}`}>
+                                  Lv.{lvl}
+                                </span>
+                                <span className="muted num pd-muted-xs">
+                                  £{tier.weeklyUpkeep}/wk
+                                </span>
+                              </div>
+                              <div
+                                className={`nt-term inst-tier-title ${tier.stance === 'totalitarian' || tier.stance === 'stern' ? 'is-stern' : ''}`}
+                              >
+                                {tier.name}
+                              </div>
+                            </div>
+                          </div>
+                        </NestedTooltip>
+
+                        <div className="pd-row-tight u-shrink-0">
+                          <NestedTooltip
+                            content={buildInstitutionTooltip(inst, lvl, Math.max(0, lvl - 1))}
+                          >
+                            <button
+                              type="button"
+                              className="btn btn-xs"
+                              disabled={lvl <= 0}
+                              onClick={() => setLvl(lvl - 1)}
+                              aria-label={`Decrease ${inst.name}`}
+                            >
+                              −
+                            </button>
+                          </NestedTooltip>
+                          <NestedTooltip
+                            content={buildInstitutionTooltip(inst, lvl, Math.min(5, lvl + 1))}
+                          >
+                            <button
+                              type="button"
+                              className="btn btn-xs btn-primary"
+                              disabled={lvl >= 5}
+                              onClick={() => setLvl(lvl + 1)}
+                              aria-label={`Increase ${inst.name}`}
+                            >
+                              +
+                            </button>
+                          </NestedTooltip>
+                        </div>
+                      </div>
+
+                      <div className="badge-row pd-row-tight">
+                        {tier.effects.map((eff) => (
+                          <span
+                            key={eff.label}
+                            className={`badge pd-badge-sm ${eff.warning ? 'badge-terracotta' : eff.positive ? 'badge-sage' : ''}`}
+                          >
+                            {eff.label}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Active Cabinet */}
+            <div className="card">
+              <div className="card-title">
+                <span className="pd-row">
+                  <span className="pd-icon-badge">
+                    <UiIcon name="cabinet" size={22} tone="brass" />
+                  </span>
+                  <span>Active Cabinet</span>
+                </span>
+              </div>
+              <div className="col-gap-sm">
+                {CABINET_ROLES.map((slot) => {
+                  const leader = cabinet.find((l) => l.role === slot.key);
+                  return (
+                    <NestedTooltip
+                      key={slot.key}
+                      content={{
+                        title: `${slot.label}: ${leader ? leader.name : 'Vacant'}`,
+                        value: leader ? `Age ${leader.age}` : 'Empty Seat',
+                        description: leader
+                          ? 'Cabinet ratings boost tax collection, trade profits, and army combat power.'
+                          : 'Hire a candidate from the Talent Pool to fill this ministry.',
+                        rows: leader
+                          ? [
+                              { label: 'Administration', value: `${leader.admin}/10`, tone: leader.admin >= 7 ? 'pos' : 'neutral' },
+                              { label: 'Finance', value: `${leader.econ}/10`, tone: leader.econ >= 7 ? 'pos' : 'neutral' },
+                              { label: 'Diplomacy & Trade', value: `${leader.diplo}/10`, tone: leader.diplo >= 7 ? 'pos' : 'neutral' },
+                              { label: 'Military Command', value: `${leader.military}/10`, tone: leader.military >= 7 ? 'pos' : 'neutral' },
+                            ]
+                          : undefined,
+                      }}
+                    >
+                      <div className="building-card u-full-w">
+                        <div className="pd-between">
+                          <div>
+                            <div className="muted pd-kicker">
+                              {slot.label}
+                            </div>
+                            <div className="pd-title-sm">
+                              {leader ? leader.name : 'Vacant'}
+                            </div>
+                          </div>
+                          {leader && (
+                            <div className="pd-row-tight">
+                              <span className="badge badge-plum pd-badge-md">
+                                <IgEmblem igId={leader.igId} size={24} />
+                                <span>{igDisplayName(leader.igId)}</span>
+                              </span>
+                              <span className="badge num pd-badge-sm">
+                                Age {leader.age}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                        {leader && (
+                          <div className="pol-skill-row pd-mt-1">
+                            <SkillBar label="Admin" value={leader.admin} tone="adm" />
+                            <SkillBar label="Finance" value={leader.econ} tone="fin" />
+                            <SkillBar label="Trade" value={leader.diplo} tone="trd" />
+                            <SkillBar label="Military" value={leader.military} tone="mil" />
+                          </div>
+                        )}
+                      </div>
+                    </NestedTooltip>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Universal Talent Pool */}
+            <div className="card card-brass">
+              <div className="card-title">
+                <span className="pd-row">
+                  <span className="pd-icon-badge">
+                    <UiIcon name="population" size={22} tone="brass" />
+                  </span>
+                  <span>Talent Pool</span>
+                </span>
+                <span className="badge badge-brass num">{pool.length}</span>
+              </div>
+              {pool.length === 0 ? (
+                <div className="empty-state pol-card-compact">
+                  No candidates waiting. Expand Universities or adopt Meritocratic Civil Service.
+                </div>
+              ) : (
+                <div className="col-gap-sm">
+                  {pool.map((cand) => (
+                    <div key={cand.leaderId} className="building-card">
+                      <div className="pd-between">
+                        <div>
+                          <strong className="pd-muted-md">{cand.name}</strong>{' '}
+                          <span className="muted pd-muted-xs">
+                            ({IDEOLOGIES[cand.ideologyId]?.name ?? 'Moderate'}, {cand.age})
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-xs btn-primary"
+                          onClick={() =>
+                            sendCommand({
+                              op: CommandOpcode.HirePoolLeader,
+                              countryId: playerCountryId,
+                              leaderId: cand.leaderId,
+                            })
+                          }
+                        >
+                          Hire
+                        </button>
+                      </div>
+                      <div className="pol-skill-row">
+                        <SkillBar label="ADM" value={cand.admin} tone="adm" />
+                        <SkillBar label="FIN" value={cand.econ} tone="fin" />
+                        <SkillBar label="TRD" value={cand.diplo} tone="trd" />
+                        <SkillBar label="MIL" value={cand.military} tone="mil" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

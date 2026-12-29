@@ -159,56 +159,64 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
   };
 
   return (
-    <div className="col-gap-md">
+    <div className="war-room-root">
       {/* Standing Forces Summary & Direct Entity Links */}
       <div className="card">
         <div className="card-title">
           <span className="pd-row">
-            <UiIcon name="war" size={14} tone="brass" />
+            <span className="pd-icon-badge">
+              <UiIcon name="war" size={22} tone="brass" />
+            </span>
             <span>Standing Forces &amp; Logistics</span>
           </span>
           <span className="badge badge-brass num pd-badge-md">
-            <UiIcon name="warscore" size={11} />
+            <UiIcon name="warscore" size={16} />
             <span>Power {Math.round(country?.militaryPower ?? 0)}</span>
           </span>
         </div>
-        <div className="stat-grid-3 pd-mb-2">
-          <div className="stat-box">
-            <div className="stat-box-label war-stat-label">
-              <UiIcon name="manpower" size={12} tone="info" />
-              <span>Active Troops</span>
-            </div>
-            <div className="stat-box-val war-stat-val">
-              {fmtCompact(Math.round((country?.militaryPower ?? 30) * 140))}
-            </div>
-          </div>
-          <div className="stat-box">
-            <div className="stat-box-label war-stat-label">
-              <UiIcon name="supply" size={12} tone="brass" />
-              <span>Est. Upkeep</span>
-            </div>
-            <div className="stat-box-val war-stat-val">
-              {fmtMoney((country?.weeklyExpense ?? 0) * 0.28)}/wk
+        <div className="war-kpi-grid">
+          <div className="stat-box war-kpi-box">
+            <span className="pd-icon-badge">
+              <UiIcon name="manpower" size={24} tone="info" />
+            </span>
+            <div className="war-kpi-meta">
+              <div className="war-stat-label">Troops</div>
+              <div className="war-stat-val num">
+                {fmtCompact(Math.round((country?.militaryPower ?? 30) * 140))}
+              </div>
             </div>
           </div>
-          <div className="stat-box">
-            <div className="stat-box-label war-stat-label">
-              <UiIcon name="war" size={12} tone="neg" />
-              <span>Active Wars</span>
+          <div className="stat-box war-kpi-box">
+            <span className="pd-icon-badge">
+              <UiIcon name="supply" size={24} tone="brass" />
+            </span>
+            <div className="war-kpi-meta">
+              <div className="war-stat-label">Upkeep</div>
+              <div className="war-stat-val num">
+                {fmtMoney((country?.weeklyExpense ?? 0) * 0.28)}/w
+              </div>
             </div>
-            <div className="stat-box-val war-stat-val">
-              {warRoom?.activeWars.length ?? 0}
+          </div>
+          <div className="stat-box war-kpi-box">
+            <span className="pd-icon-badge">
+              <UiIcon name="war" size={24} tone="neg" />
+            </span>
+            <div className="war-kpi-meta">
+              <div className="war-stat-label">Wars</div>
+              <div className="war-stat-val num">
+                {warRoom?.activeWars.length ?? 0}
+              </div>
             </div>
           </div>
         </div>
-        <div className="badge-row">
+        <div className="war-entity-grid">
           <button
             type="button"
             className="entity-chip war-entity-chip"
             onClick={() => openEntityRef({ kind: 'pop', professionId: 6 })}
             title="Inspect Military stratum (Officers & Soldiers)"
           >
-            <ProfessionIcon professionId={6} size={13} />
+            <ProfessionIcon professionId={6} size={28} />
             <span>Military Stratum</span>
           </button>
           <button
@@ -217,7 +225,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
             onClick={() => openEntityRef({ kind: 'ig', igId: 6 })}
             title="Inspect Armed Forces interest group"
           >
-            <IgEmblem igId={6} size={14} />
+            <IgEmblem igId={6} size={28} />
             <span>Armed Forces</span>
           </button>
           <button
@@ -226,8 +234,8 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
             onClick={() => openGoodDetail(13)}
             title="Inspect Arms market & supply"
           >
-            <GoodIcon goodId={13} size={14} />
-            <span>Arms</span>
+            <GoodIcon goodId={13} size={28} />
+            <span>Arms Supply</span>
           </button>
           <button
             type="button"
@@ -235,8 +243,8 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
             onClick={() => openGoodDetail(0)}
             title="Inspect Grain ration supply"
           >
-            <GoodIcon goodId={0} size={14} />
-            <span>Grain</span>
+            <GoodIcon goodId={0} size={28} />
+            <span>Grain Rations</span>
           </button>
         </div>
       </div>
@@ -245,80 +253,106 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
       <div className="card card-brass">
         <div className="card-title">
           <span className="pd-row">
-            <UiIcon name="defensive-pact" size={14} tone="brass" />
+            <span className="pd-icon-badge">
+              <UiIcon name="defensive-pact" size={22} tone="brass" />
+            </span>
             <span>Military Doctrine &amp; Readiness</span>
           </span>
-          <span className="badge badge-brass">3 Factors</span>
+          <span className="badge badge-brass pd-badge-sm">3 Factors</span>
         </div>
-        <div className="col-gap-sm">
-          <div>
-            <div className="pd-between">
-              <span className="war-doctrine-label">
-                <UiIcon name="manpower" size={13} tone="info" />
-                <span>Manpower Size</span>
+        <div className="war-doctrine-list">
+          <NestedTooltip
+            content={{
+              title: 'Manpower Size',
+              value: `${Math.round(manpowerScale * 100)}%`,
+              category: 'military',
+              description: 'Levies & conscription depth — allows mass armies even with modest industry.',
+            }}
+          >
+            <div className="war-doctrine-row u-full-w">
+              <span className="pd-icon-badge">
+                <UiIcon name="manpower" size={24} tone="info" />
               </span>
-              <span className="num u-fs-sm">{Math.round(manpowerScale * 100)}%</span>
+              <div className="war-doctrine-body">
+                <div className="pd-between">
+                  <span className="war-doctrine-label">Manpower Size</span>
+                  <span className="num war-doctrine-pct">{Math.round(manpowerScale * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.25}
+                  max={2.0}
+                  step={0.05}
+                  value={manpowerScale}
+                  className="atlas-slider"
+                  aria-label="Manpower Size"
+                  onChange={(e) => applyMilitaryFactors(Number(e.target.value), qualityScale, supplyScale)}
+                />
+              </div>
             </div>
-            <div className="muted war-doctrine-hint">
-              Levies &amp; conscription depth — allows mass armies even with modest industry
-            </div>
-            <input
-              type="range"
-              min={0.25}
-              max={2.0}
-              step={0.05}
-              value={manpowerScale}
-              className="atlas-slider"
-              aria-label="Manpower Size"
-              onChange={(e) => applyMilitaryFactors(Number(e.target.value), qualityScale, supplyScale)}
-            />
-          </div>
+          </NestedTooltip>
 
-          <div>
-            <div className="pd-between">
-              <span className="war-doctrine-label">
-                <UiIcon name="war" size={13} tone="brass" />
-                <span>Troop Quality</span>
+          <NestedTooltip
+            content={{
+              title: 'Troop Quality',
+              value: `${Math.round(qualityScale * 100)}%`,
+              category: 'military',
+              description: 'Officer corps, drill, equipment & pay — boosts combat efficiency & morale.',
+            }}
+          >
+            <div className="war-doctrine-row u-full-w">
+              <span className="pd-icon-badge">
+                <UiIcon name="war" size={24} tone="brass" />
               </span>
-              <span className="num u-fs-sm">{Math.round(qualityScale * 100)}%</span>
+              <div className="war-doctrine-body">
+                <div className="pd-between">
+                  <span className="war-doctrine-label">Troop Quality</span>
+                  <span className="num war-doctrine-pct">{Math.round(qualityScale * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.25}
+                  max={2.0}
+                  step={0.05}
+                  value={qualityScale}
+                  className="atlas-slider"
+                  aria-label="Troop Quality"
+                  onChange={(e) => applyMilitaryFactors(manpowerScale, Number(e.target.value), supplyScale)}
+                />
+              </div>
             </div>
-            <div className="muted war-doctrine-hint">
-              Officer corps, drill, equipment &amp; pay — boosts combat efficiency &amp; morale
-            </div>
-            <input
-              type="range"
-              min={0.25}
-              max={2.0}
-              step={0.05}
-              value={qualityScale}
-              className="atlas-slider"
-              aria-label="Troop Quality"
-              onChange={(e) => applyMilitaryFactors(manpowerScale, Number(e.target.value), supplyScale)}
-            />
-          </div>
+          </NestedTooltip>
 
-          <div>
-            <div className="pd-between">
-              <span className="war-doctrine-label">
-                <UiIcon name="supply" size={13} tone="pos" />
-                <span>Supply &amp; Logistics</span>
+          <NestedTooltip
+            content={{
+              title: 'Supply & Logistics',
+              value: `${Math.round(supplyScale * 100)}%`,
+              category: 'military',
+              description: 'Arms, grain, roads, rail & ports — sustains fronts and prevents attrition.',
+            }}
+          >
+            <div className="war-doctrine-row u-full-w">
+              <span className="pd-icon-badge">
+                <UiIcon name="supply" size={24} tone="pos" />
               </span>
-              <span className="num u-fs-sm">{Math.round(supplyScale * 100)}%</span>
+              <div className="war-doctrine-body">
+                <div className="pd-between">
+                  <span className="war-doctrine-label">Supply &amp; Logistics</span>
+                  <span className="num war-doctrine-pct">{Math.round(supplyScale * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.25}
+                  max={2.0}
+                  step={0.05}
+                  value={supplyScale}
+                  className="atlas-slider"
+                  aria-label="Supply and Logistics"
+                  onChange={(e) => applyMilitaryFactors(manpowerScale, qualityScale, Number(e.target.value))}
+                />
+              </div>
             </div>
-            <div className="muted war-doctrine-hint">
-              Arms, grain, roads, rail &amp; ports — sustains fronts and prevents attrition
-            </div>
-            <input
-              type="range"
-              min={0.25}
-              max={2.0}
-              step={0.05}
-              value={supplyScale}
-              className="atlas-slider"
-              aria-label="Supply and Logistics"
-              onChange={(e) => applyMilitaryFactors(manpowerScale, qualityScale, Number(e.target.value))}
-            />
-          </div>
+          </NestedTooltip>
         </div>
       </div>
 
@@ -326,7 +360,9 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
       <div className="card card-brass">
         <div className="card-title">
           <span className="pd-row">
-            <UiIcon name="warscore" size={14} tone="neg" />
+            <span className="pd-icon-badge">
+              <UiIcon name="warscore" size={22} tone="neg" />
+            </span>
             <span>Diplomatic Play / Declare War</span>
           </span>
         </div>
@@ -336,8 +372,8 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
               {targetSeed && (
                 <MiniWarFlag
                   spec={getRegimeFlagSpec(targetSeed.key, targetSeed.laws[0], bookmark, targetSeed.laws[2])}
-                  width={20}
-                  height={13}
+                  width={28}
+                  height={18}
                 />
               )}
               <select
@@ -354,7 +390,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
               </select>
             </div>
             <div className="war-select-wrap war-select-wrap-wide">
-              <UiIcon name="decree" size={13} tone="brass" />
+              <UiIcon name="decree" size={22} tone="brass" />
               <select
                 className="atlas-select u-flex-1"
                 value={goalKind}
@@ -371,7 +407,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
           </div>
           {goalKind === 4 && graph && (
             <div className="war-select-wrap">
-              <UiIcon name="pin" size={13} tone="brass" />
+              <UiIcon name="pin" size={22} tone="brass" />
               <select
                 className="atlas-select u-flex-1"
                 value={goalStateId}
@@ -387,7 +423,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
             </div>
           )}
           <button type="button" className="btn btn-danger war-btn-cta" onClick={handleDeclareWar}>
-            <UiIcon name="war" size={14} />
+            <UiIcon name="war" size={22} />
             <span>Launch Campaign</span>
           </button>
         </div>
@@ -397,17 +433,20 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
       <div className="card">
         <div className="card-title">
           <span className="pd-row">
-            <UiIcon name="war" size={14} tone="neg" />
+            <span className="pd-icon-badge">
+              <UiIcon name="war" size={22} tone="neg" />
+            </span>
             <span>Active Wars ({warRoom?.activeWars.length ?? 0})</span>
           </span>
         </div>
         {!warRoom || warRoom.activeWars.length === 0 ? (
           <EmptyActionState
-            icon="envoys"
+            icon={<UiIcon name="envoys" size={24} tone="brass" />}
             title="Europe Is at Peace"
-            hint="No active wars. Prepare a diplomatic play or align allies before opening strategic theaters."
+            hint="Prepare a diplomatic play or rally allies before opening theaters."
             actionLabel="Open Diplomacy →"
             onAction={() => setActiveDrawer('diplomacy', true)}
+            className="war-empty-peace"
           />
         ) : (
           <div className="col-gap-sm">
@@ -505,7 +544,9 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
         <div className="card">
           <div className="card-title">
             <span className="pd-row">
-              <UiIcon name="globe" size={14} tone="brass" />
+              <span className="pd-icon-badge">
+                <UiIcon name="globe" size={20} tone="brass" />
+              </span>
               <span>Strategic Theaters ({warRoom.theaters.length})</span>
             </span>
           </div>
@@ -574,7 +615,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
                       <div className="war-tug-def" />
                       <div className="war-tug-mid" aria-hidden="true" />
                       <span className="war-tug-marker" style={{ left: `${frontPct}%` }} aria-hidden="true">
-                        <UiIcon name="war" size={9} />
+                        <UiIcon name="war" size={14} />
                       </span>
                     </div>
                   </div>
@@ -698,7 +739,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
                             });
                           }}
                         >
-                          <UiIcon name={st.icon} size={12} />
+                          <UiIcon name={st.icon} size={22} />
                           <span>{st.label}</span>
                         </button>
                       </NestedTooltip>
@@ -706,7 +747,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
                   </div>
 
                   <div className="war-select-wrap">
-                    <UiIcon name="cabinet" size={13} tone="brass" />
+                    <UiIcon name="cabinet" size={20} tone="brass" />
                     <select
                       className="atlas-select u-flex-1"
                       value={meta.generalId ?? ''}

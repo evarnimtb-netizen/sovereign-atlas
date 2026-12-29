@@ -11,9 +11,361 @@ use crate::catalog::{
     LAW_CATEGORY_COUNT, LAW_OPTION_COUNTS, LAW_TO_VARN_AXIS, LawEffects, PERSONAL_IDEOLOGY_COUNT,
     PROFESSIONS, PROFESSION_COUNT,
 };
-use crate::state::{JournalEntry, LawEnactment, PendingEvent, SimState};
+use crate::economy::FISCAL_SCALE;
+use crate::state::{JournalEntry, LawEnactment, PendingEvent, SimState, ACTIVIST_COUNT};
 use crate::varn::{CountryEcon, RegimeMode};
 use crate::warfare::{modify_relation, push_chronicle, CHRON_JOURNAL_DONE, CHRON_LAW_ENACTED};
+
+/// Universal definition of one of the 6 organic Political Activist movements.
+#[derive(Clone, Copy, Debug)]
+pub struct ActivistTemplate {
+    pub id: u8,
+    pub name: &'static str,
+    pub personal_ideology_id: u8,
+    pub target_law_category: u8,
+    pub primary_law_option: u8,
+    pub alt_law_option: u8,
+    pub backing_ig_mask: u8,
+}
+
+pub const ACTIVIST_TEMPLATES: [ActivistTemplate; ACTIVIST_COUNT] = [
+    ActivistTemplate {
+        id: 0,
+        name: "Constitutional Reform League",
+        personal_ideology_id: 1, // Reformer
+        target_law_category: 0,  // Governance
+        primary_law_option: 2,   // Constitutional Monarchy
+        alt_law_option: 4,       // Parliamentary Republic
+        backing_ig_mask: (1 << 3) | (1 << 2), // Intelligentsia + Petite Bourgeoisie
+    },
+    ActivistTemplate {
+        id: 1,
+        name: "Free Trade Merchants' Union",
+        personal_ideology_id: 4, // Market Liberal
+        target_law_category: 3,  // Trade Policy
+        primary_law_option: 3,   // Free Trade
+        alt_law_option: 2,       // Mercantilism
+        backing_ig_mask: (1 << 2) | (1 << 1), // Petite Bourgeoisie + Industrialists
+    },
+    ActivistTemplate {
+        id: 2,
+        name: "Peasant Land-Rights Movement",
+        personal_ideology_id: 11, // Agrarian Populist
+        target_law_category: 7,   // Land Reform
+        primary_law_option: 3,    // Homesteading
+        alt_law_option: 2,        // Commercialized Agriculture
+        backing_ig_mask: 1 << 5,  // Rural Folk
+    },
+    ActivistTemplate {
+        id: 3,
+        name: "Workers' Suffrage Front",
+        personal_ideology_id: 9, // Socialist
+        target_law_category: 1,  // Voting / Distribution of Power
+        primary_law_option: 4,   // Universal Suffrage
+        alt_law_option: 3,       // Wealth Voting
+        backing_ig_mask: (1 << 4) | (1 << 3), // Trade Unions + Intelligentsia
+    },
+    ActivistTemplate {
+        id: 4,
+        name: "Altar & Throne Society",
+        personal_ideology_id: 6, // Traditionalist
+        target_law_category: 8,  // Church & State
+        primary_law_option: 0,   // State Religion
+        alt_law_option: 1,       // Freedom of Conscience
+        backing_ig_mask: (1 << 0) | (1 << 7), // Landowners + Devout
+    },
+    ActivistTemplate {
+        id: 5,
+        name: "Guild Protectionist Circle",
+        personal_ideology_id: 5, // Protectionist
+        target_law_category: 3,  // Trade Policy
+        primary_law_option: 1,   // Protectionism
+        alt_law_option: 2,       // Mercantilism
+        backing_ig_mask: (1 << 1) | (1 << 6), // Industrialists + Armed Forces
+    },
+];
+
+/// Returns the active target law option for movement `m` in `country_id`
+/// (steps up to `alt_law_option` if `primary_law_option` is already enacted).
+#[inline]
+pub fn activist_target_option(state: &SimState, country_id: usize, m: usize) -> u8 {
+    let tpl = &ACTIVIST_TEMPLATES[m % ACTIVIST_COUNT];
+    if country_id >= state.n_countries {
+        return tpl.primary_law_option;
+    }
+    let cur = state.country_laws[SimState::law_idx(country_id, tpl.target_law_category as usize)];
+    if cur == tpl.primary_law_option {
+        tpl.alt_law_option
+    } else {
+        tpl.primary_law_option
+    }
+}
+
+/// Stable per-country movement leader name seed & age (never flickers across weeks).
+#[inline]
+pub fn activist_leader_seed_age(state: &SimState, country_id: usize, m: usize) -> (u32, u8) {
+    let cap = if country_id < state.country_capital_state.len() {
+        state.country_capital_state[country_id] as u32
+    } else {
+        country_id as u32
+    };
+    let seed = ((country_id as u32 + 1).wrapping_mul(733)
+        ^ cap.wrapping_mul(419)
+        ^ ((m as u32 + 1).wrapping_mul(97)))
+        ^ 0x5A3D;
+    let age = 29 + ((seed % 26) as u8);
+    (seed, age)
+}
+
+/// Preview weekly treasury cost of Bolstering (`+1`) or Suppressing (`-1`) one IG.
+#[inline]
+pub fn ig_stance_unit_cost(state: &SimState, country_id: usize, stance: i8) -> f32 {
+    if country_id >= state.n_countries || stance == 0 {
+        return 0.0;
+    }
+    let base = (state.country_gdp[country_id].max(200.0) * FISCAL_SCALE * 0.012).clamp(2.5, 42.0);
+    if stance < 0 {
+        base * 1.15
+    } else {
+        base
+    }
+}
+
+/// Preview weekly treasury cost of Bolstering (`+1`) or Suppressing (`-1`) one Activist movement.
+#[inline]
+pub fn activist_stance_unit_cost(state: &SimState, country_id: usize, stance: i8) -> f32 {
+    if country_id >= state.n_countries || stance == 0 {
+        return 0.0;
+    }
+    let base = (state.country_gdp[country_id].max(200.0) * FISCAL_SCALE * 0.009).clamp(2.0, 32.0);
+    if stance < 0 {
+        base * 1.20
+    } else {
+        base
+    }
+}
+
+/// Total weekly treasury patronage + policing expense for active IG & Activist stances.
+pub fn political_stance_expense(state: &SimState, country_id: usize) -> f32 {
+    if country_id >= state.n_countries {
+        return 0.0;
+    }
+    let credit_lim = state.country_credit_limit[country_id];
+    let headroom = state.country_treasury[country_id] + credit_lim - state.country_debt[country_id];
+    if credit_lim > 0.0 && headroom <= 10.0 {
+        return 0.0;
+    }
+    let mut total = 0.0f32;
+    let ig_base = country_id * IG_COUNT;
+    if ig_base + IG_COUNT <= state.ig_stance.len() {
+        for ig in 0..IG_COUNT {
+            let st = state.ig_stance[ig_base + ig];
+            if st != 0 {
+                total += ig_stance_unit_cost(state, country_id, st);
+            }
+        }
+    }
+    let act_base = country_id * ACTIVIST_COUNT;
+    if act_base + ACTIVIST_COUNT <= state.activist_stance.len() {
+        for m in 0..ACTIVIST_COUNT {
+            let st = state.activist_stance[act_base + m];
+            if st != 0 {
+                total += activist_stance_unit_cost(state, country_id, st);
+            }
+        }
+    }
+    if !total.is_finite() || total <= 0.0 {
+        0.0
+    } else if credit_lim > 0.0 && headroom < total * 2.0 {
+        total.min((headroom * 0.45).max(0.0))
+    } else {
+        total
+    }
+}
+
+/// Maps a Varn party's strongest issue axis & sign to its dominant Interest Group (`0..7`)
+/// and inferred Personal Ideology (`0..11`).
+pub fn infer_party_ig_and_pidg(prog: &[f32; crate::varn::K], fallback_idx: usize) -> (usize, u8) {
+    let mut best_ax = 0usize;
+    let mut best_val = 0.0f32;
+    for ax in 0..crate::varn::K {
+        if prog[ax].abs() > best_val.abs() {
+            best_val = prog[ax];
+            best_ax = ax;
+        }
+    }
+    let pos = best_val >= 0.0;
+    match best_ax {
+        0 | 10 => if pos { (5, 11) } else { (0, 6) },
+        1 | 13 => if pos { (4, 9) } else { (1, 4) },
+        2 => if pos { (7, 10) } else { (3, 0) },
+        3 | 12 => if pos { (6, 7) } else { (3, 8) },
+        4 | 7 => if pos { (3, 3) } else { (0, 2) },
+        5 => if pos { (1, 5) } else { (2, 4) },
+        6 | 11 => if pos { (3, 0) } else { (7, 6) },
+        8 | 9 | 15 => if pos { (2, 4) } else { (1, 5) },
+        14 => if pos { (0, 2) } else { (3, 1) },
+        _ => (fallback_idx % IG_COUNT, (fallback_idx % PERSONAL_IDEOLOGY_COUNT) as u8),
+    }
+}
+
+/// Returns `true` ONLY when the Voting/Selection law (`cat 1`) permits electoral political parties.
+/// `false` for `0` (No Voting / Autocracy) and `5` (Venetian Sortition / Ballot by Lot);
+/// `true` for `1` (Landed), `2` (Wealth), `3` (Universal Male), `4` (Universal), and `6` (Corporatist Guild Chambers).
+#[inline]
+pub fn allows_parties(voting_law: u8) -> bool {
+    !matches!(voting_law, 0 | 5)
+}
+
+/// Computes deterministic non-overlapping `memberIgMask` (`u8`) for each active party of `country_id`.
+/// Returns empty when `!allows_parties(voting_law)` (Autocracy or Venetian Sortition).
+pub fn compute_party_ig_memberships(state: &SimState, country_id: usize) -> Vec<(usize, usize, u8)> {
+    if country_id >= state.n_countries {
+        return Vec::new();
+    }
+    let voting_law = state.country_laws[SimState::law_idx(country_id, 1)];
+    if !allows_parties(voting_law) {
+        return Vec::new();
+    }
+    // Affinity distance between an IG (0..7) and a party's dominant IG (0..7): lower is closer.
+    const IG_AFFINITY: [[u8; IG_COUNT]; IG_COUNT] = [
+        [0, 3, 4, 6, 7, 5, 2, 1], // 0 Landowners <-> Devout, Armed Forces
+        [3, 0, 1, 4, 6, 5, 2, 4], // 1 Industrialists <-> Petite B., Armed Forces
+        [4, 1, 0, 2, 5, 4, 3, 5], // 2 Petite Bourgeoisie <-> Industrialists, Intelligentsia
+        [6, 4, 2, 0, 1, 3, 5, 7], // 3 Intelligentsia <-> Trade Unions, Petite B.
+        [7, 6, 5, 1, 0, 2, 6, 7], // 4 Trade Unions <-> Intelligentsia, Rural Folk
+        [5, 5, 4, 3, 2, 0, 4, 3], // 5 Rural Folk <-> Trade Unions, Devout
+        [2, 2, 3, 5, 6, 4, 0, 2], // 6 Armed Forces <-> Landowners, Industrialists, Devout
+        [1, 4, 5, 7, 7, 3, 2, 0], // 7 Devout <-> Landowners, Armed Forces, Rural Folk
+    ];
+
+    let mut entries: Vec<(usize, usize, u8)> = Vec::new();
+    if let Some(vc) = state.varn.countries.get(country_id) {
+        for (pi, pa) in vc.parties.iter().enumerate() {
+            if !pa.alive {
+                continue;
+            }
+            let (dom_ig, _) = infer_party_ig_and_pidg(&pa.prog, pi);
+            entries.push((pi, dom_ig, 0u8));
+        }
+    }
+    if entries.is_empty() {
+        let mut ig_order: [(usize, f32); IG_COUNT] = [(0, 0.0); IG_COUNT];
+        for ig in 0..IG_COUNT {
+            ig_order[ig] = (ig, state.ig_clout[SimState::ig_idx(country_id, ig)]);
+        }
+        ig_order.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        for (pi, &(ig, _)) in ig_order.iter().take(3).enumerate() {
+            entries.push((pi, ig, 0u8));
+        }
+    }
+    if entries.is_empty() {
+        return entries;
+    }
+
+    let mut assigned = 0u8;
+    // Pass 1: give each party its own dominant IG if still unclaimed (or nearest unclaimed IG if contested)
+    for slot in entries.iter_mut() {
+        let dom = slot.1;
+        if (assigned & (1u8 << dom)) == 0 {
+            slot.2 |= 1u8 << dom;
+            assigned |= 1u8 << dom;
+        } else {
+            // Find closest unclaimed IG so every active party gets at least one member IG when <= 8 parties
+            let mut best_ig = None;
+            let mut best_d = 255u8;
+            for ig in 0..IG_COUNT {
+                if (assigned & (1u8 << ig)) == 0 {
+                    let d = IG_AFFINITY[dom][ig];
+                    if d < best_d {
+                        best_d = d;
+                        best_ig = Some(ig);
+                    }
+                }
+            }
+            if let Some(ig) = best_ig {
+                slot.1 = ig;
+                slot.2 |= 1u8 << ig;
+                assigned |= 1u8 << ig;
+            }
+        }
+    }
+
+    // Pass 2: assign every remaining IG (0..7) to the ideologically closest active party
+    for ig in 0..IG_COUNT {
+        if (assigned & (1u8 << ig)) != 0 {
+            continue;
+        }
+        let mut best_idx = 0usize;
+        let mut best_d = 255u8;
+        for (idx, &(_, dom, _)) in entries.iter().enumerate() {
+            let d = IG_AFFINITY[ig][dom];
+            if d < best_d {
+                best_d = d;
+                best_idx = idx;
+            }
+        }
+        entries[best_idx].2 |= 1u8 << ig;
+        assigned |= 1u8 << ig;
+    }
+
+    entries
+}
+
+/// Sets Bolster (`+1`), Neutral (`0`), or Suppress (`-1`) on a single Interest Group.
+pub fn set_ig_stance(state: &mut SimState, country_id: usize, ig_id: usize, stance: i8) -> bool {
+    if country_id >= state.n_countries || ig_id >= IG_COUNT {
+        return false;
+    }
+    let idx = SimState::ig_idx(country_id, ig_id);
+    if idx >= state.ig_stance.len() {
+        state.ig_stance.resize(state.n_countries * IG_COUNT, 0);
+    }
+    state.ig_stance[idx] = stance.clamp(-1, 1);
+    true
+}
+
+/// Sets Bolster (`+1`), Neutral (`0`), or Suppress (`-1`) on all member IGs of `party_id`.
+pub fn set_party_stance(state: &mut SimState, country_id: usize, party_id: usize, stance: i8) -> bool {
+    if country_id >= state.n_countries {
+        return false;
+    }
+    let memberships = compute_party_ig_memberships(state, country_id);
+    let Some(&(_, _, mask)) = memberships.iter().find(|&&(pid, _, _)| pid == party_id) else {
+        return false;
+    };
+    if mask == 0 {
+        return false;
+    }
+    let clamped = stance.clamp(-1, 1);
+    if state.ig_stance.len() < state.n_countries * IG_COUNT {
+        state.ig_stance.resize(state.n_countries * IG_COUNT, 0);
+    }
+    for ig in 0..IG_COUNT {
+        if (mask & (1u8 << ig)) != 0 {
+            state.ig_stance[SimState::ig_idx(country_id, ig)] = clamped;
+        }
+    }
+    true
+}
+
+/// Sets Bolster (`+1`), Neutral (`0`), or Suppress (`-1`) on a Political Activist movement (`0..5`).
+pub fn set_activist_stance(
+    state: &mut SimState,
+    country_id: usize,
+    movement_id: usize,
+    stance: i8,
+) -> bool {
+    if country_id >= state.n_countries || movement_id >= ACTIVIST_COUNT {
+        return false;
+    }
+    let idx = SimState::activist_idx(country_id, movement_id);
+    if idx >= state.activist_stance.len() {
+        state.activist_stance.resize(state.n_countries * ACTIVIST_COUNT, 0);
+    }
+    state.activist_stance[idx] = stance.clamp(-1, 1);
+    true
+}
 
 /// Single transparent line item in `legitimacyBreakdown` (sums to live `country_legitimacy`).
 #[derive(Clone, Copy, Debug)]
@@ -200,10 +552,12 @@ fn ideology_law_stance(ideology_id: usize, category: usize, law_val: u8) -> f32 
 #[inline]
 fn voting_law_weight(voting_law: u8, stratum: u8) -> f32 {
     match voting_law {
-        0 => match stratum { 2 => 3.0, 1 => 0.9, _ => 0.12 }, // Autocracy
-        1 => match stratum { 2 => 2.5, 1 => 1.1, _ => 0.25 }, // Landed
-        2 => match stratum { 2 => 2.0, 1 => 1.8, _ => 0.45 }, // Wealth suffrage
-        3 => match stratum { 2 => 1.4, 1 => 1.4, _ => 1.00 }, // Universal male
+        0 => match stratum { 2 => 3.0, 1 => 0.9, _ => 0.12 },  // Autocracy
+        1 => match stratum { 2 => 2.5, 1 => 1.1, _ => 0.25 },  // Landed
+        2 => match stratum { 2 => 2.0, 1 => 1.8, _ => 0.45 },  // Wealth suffrage
+        3 => match stratum { 2 => 1.4, 1 => 1.4, _ => 1.00 },  // Universal male
+        5 => match stratum { 2 => 2.4, 1 => 1.6, _ => 0.25 },  // Venetian Sortition (patrician/guild lottery)
+        6 => match stratum { 2 => 1.5, 1 => 2.2, _ => 0.95 },  // Corporatist Guild Chambers (occupational syndicates)
         _ => match stratum { 2 => 1.15, 1 => 1.2, _ => 1.25 }, // Universal
     }
 }
@@ -295,6 +649,10 @@ pub fn compute_legitimacy_for_mask_with_pidg(
         1 => "Landed estate & aristocratic charter",
         2 => "Constitutional assembly mandate",
         3 => "Civic & mercantile council mandate",
+        5 => "Noble Sejm & Liberum Veto charter",
+        6 => "Serene Doge & Council of Ten stability",
+        7 => "Technocratic Directorate scientific mandate",
+        8 => "Syndicalist Council Commune mandate",
         _ => "Popular republican mandate",
     };
 
@@ -362,7 +720,9 @@ pub fn compute_legitimacy_for_mask_with_pidg(
     }
     let avg_clash = if pairs > 0 { clash_acc / pairs as f32 } else { 0.0 };
     let size_drag = if gov_cnt > 3 { (gov_cnt - 3) as f32 * 0.025 } else { 0.0 };
-    let clash_penalty = -((avg_clash * 0.16 + size_drag).clamp(0.0, 0.20));
+    // Venetian Sortition (voting == 5) eliminates electoral party factionalism, halving clash drag!
+    let sortition_mult = if laws[1] == 5 { 0.50 } else { 1.0 };
+    let clash_penalty = -(((avg_clash * 0.16 + size_drag) * sortition_mult).clamp(0.0, 0.20));
     let clash_hint = if clash_penalty <= -0.05 {
         "Remove conflicting factions from government"
     } else {
@@ -605,16 +965,46 @@ pub fn enactment_odds(
             }
         }
     }
-    let raw = 0.30 + leg * 0.25 + support * 0.60 - oppose * 0.50 + varn_mod;
-    (support, oppose, raw.clamp(0.06, 0.90))
+    // Political Activist movements backing this exact law boost enactment chance (`+support * 0.25`, boosted when Bolstered).
+    let mut activist_mod = 0.0f32;
+    let act_base = country_id * ACTIVIST_COUNT;
+    if act_base + ACTIVIST_COUNT <= state.activist_support.len() {
+        for m in 0..ACTIVIST_COUNT {
+            let tpl = &ACTIVIST_TEMPLATES[m];
+            if tpl.target_law_category as usize == category
+                && activist_target_option(state, country_id, m) == target_law
+            {
+                let sup = state.activist_support[act_base + m].clamp(0.0, 1.0);
+                let st = state.activist_stance[act_base + m];
+                let mult = if st > 0 {
+                    0.35
+                } else if st < 0 {
+                    0.12
+                } else {
+                    0.25
+                };
+                activist_mod += sup * mult;
+            }
+        }
+    }
+    // Noble Sejm & Liberum Veto (cat 0 == 5) adds stiff legislative veto friction (-14%).
+    let veto_pen = if state.country_laws[SimState::law_idx(country_id, 0)] == 5 {
+        -0.14
+    } else {
+        0.0
+    };
+    let raw = 0.30 + leg * 0.25 + support * 0.60 - oppose * 0.50 + varn_mod + activist_mod + veto_pen;
+    (support, oppose, raw.clamp(0.06, 0.92))
 }
 
 /// Derives universal `RegimeMode` from Governance (cat 0) & Voting (cat 1) laws.
 #[inline]
 pub fn regime_from_laws(gov: u8, voting: u8) -> RegimeMode {
-    if voting >= 3 {
+    if gov == 8 || matches!(voting, 3 | 4) {
         RegimeMode::Mass
-    } else if gov >= 2 || voting == 2 {
+    } else if voting == 5 || matches!(gov, 5 | 6) {
+        RegimeMode::Oligarchic
+    } else if voting == 6 || gov == 7 || gov >= 2 || voting == 2 {
         RegimeMode::Constitutional
     } else if gov == 1 || voting == 1 {
         RegimeMode::Oligarchic
@@ -804,7 +1194,15 @@ pub fn tick_politics_week(state: &mut SimState) {
             let dev = state.state_devastation[s];
 
             let tax_pain = (tax_rate - 0.26).max(0.0) * 0.45;
-            let base_drift_const = tax_pain + dev * 0.04 - eff.welfare_cost * 0.15;
+            let gov_law = state.country_laws[SimState::law_idx(c, 0)];
+            let tax_law = state.country_laws[SimState::law_idx(c, 4)];
+            let land_law = state.country_laws[SimState::law_idx(c, 7)];
+            let bank_law = state.country_laws[SimState::law_idx(c, 15)];
+            let esoteric_unrest = (if gov_law == 6 { -0.018 } else { 0.0 }) // Serene Doge & Council of Ten
+                + (if tax_law == 5 { 0.015 } else { 0.0 })                 // Tax Farming (Ferme Generale)
+                + (if land_law == 4 { -0.016 } else { 0.0 })               // Mir Peasant Communes
+                + (if bank_law == 5 { 0.012 } else { 0.0 });               // Land-Backed Assignats
+            let base_drift_const = tax_pain + dev * 0.04 - eff.welfare_cost * 0.15 + esoteric_unrest;
             let lit_bld_bonus = (uni_lvl * 0.04 + press_lvl * 0.03).min(0.28) + eff.literacy_mod * 0.9;
 
             let mut st_unrest_num = 0.0f32;
@@ -853,8 +1251,45 @@ pub fn tick_politics_week(state: &mut SimState) {
         let mut any_angry = false;
         for c in 0..n_c {
             let ig_base = c * IG_COUNT;
-            let weight_sum = sc.ig_weight_sum[c];
-            let inv_wsum = if weight_sum > 0.0 { 1.0 / weight_sum } else { 0.0 };
+            let credit_lim = state.country_credit_limit[c];
+            let can_fund_stance = credit_lim <= 0.0
+                || (state.country_treasury[c] + credit_lim - state.country_debt[c]) > 10.0;
+
+            // Apply IG Bolster (+22%) / Suppress (-24%) & esoteric law clout multipliers before normalizing.
+            let gov_law_c = state.country_laws[SimState::law_idx(c, 0)];
+            let tax_law_c = state.country_laws[SimState::law_idx(c, 4)];
+            let bur_law_c = state.country_laws[SimState::law_idx(c, 5)];
+            let mut adj_w = [0.0f32; IG_COUNT];
+            let mut adj_sum = 0.0f32;
+            for ig in 0..IG_COUNT {
+                let idx = ig_base + ig;
+                let stance = if can_fund_stance && idx < state.ig_stance.len() {
+                    state.ig_stance[idx]
+                } else {
+                    0
+                };
+                let mut mult = if stance > 0 {
+                    1.22
+                } else if stance < 0 {
+                    0.76
+                } else {
+                    1.0
+                };
+                if gov_law_c == 5 && ig == 0 {
+                    mult *= 1.55; // Noble Sejm empowers Landowners
+                } else if gov_law_c == 7 && ig == 3 {
+                    mult *= 1.40; // Technocratic Directorate empowers Intelligentsia
+                } else if gov_law_c == 8 && ig == 4 {
+                    mult *= 1.50; // Syndicalist Council Commune empowers Trade Unions
+                }
+                if tax_law_c == 5 && (ig == 1 || ig == 2) {
+                    mult *= 1.25; // Tax Farming enriches financiers & merchants
+                }
+                let w = sc.ig_weights[idx] * mult;
+                adj_w[ig] = w;
+                adj_sum += w;
+            }
+            let inv_wsum = if adj_sum > 0.0 { 1.0 / adj_sum } else { 0.0 };
             let eff = sc.law_fx[c];
             let law_off = c * LAW_CATEGORY_COUNT;
             let laws_slice = &state.country_laws[law_off..law_off + LAW_CATEGORY_COUNT];
@@ -862,12 +1297,18 @@ pub fn tick_politics_week(state: &mut SimState) {
             let mut gov_clout = 0.0f32;
             let mut gov_approval_sum = 0.0f32;
             let mut angry_powerful = 0.0f32;
+            let mut suppress_unrest_drag = 0.0f32;
 
             for ig in 0..IG_COUNT {
                 let idx = ig_base + ig;
                 let w_ig = sc.ig_weights[idx];
-                let clout = if weight_sum > 0.0 {
-                    (w_ig * inv_wsum).clamp(0.01, 0.70)
+                let stance = if can_fund_stance && idx < state.ig_stance.len() {
+                    state.ig_stance[idx]
+                } else {
+                    0
+                };
+                let clout = if adj_sum > 0.0 {
+                    (adj_w[ig] * inv_wsum).clamp(0.01, 0.72)
                 } else {
                     1.0 / IG_COUNT as f32
                 };
@@ -889,16 +1330,93 @@ pub fn tick_politics_week(state: &mut SimState) {
                 };
                 let in_gov = state.ig_in_gov[idx] != 0;
                 let gov_bonus = if in_gov { 0.24 } else { -0.04 };
+                let stance_app = if stance > 0 {
+                    0.15
+                } else if stance < 0 {
+                    -0.25
+                } else {
+                    0.0
+                };
+                let base_law_app = (law_score * 0.11).clamp(-0.72, 0.72);
+                let esoteric_app = if ig == 0 {
+                    (if gov_law_c == 5 { 0.18 } else { 0.0 })
+                        + (if bur_law_c == 4 { 0.18 } else { 0.0 })
+                        + (if tax_law_c == 6 { -0.35 } else { 0.0 }) // Physiocratic Single Land Tax angers Landowners
+                } else {
+                    0.0
+                };
                 let target_approval =
-                    (law_score * 0.14 + gov_bonus - (avg_u - 0.15) * 0.9).clamp(-1.0, 1.0);
-                let new_app = state.ig_approval[idx] + (target_approval - state.ig_approval[idx]) * 0.12;
+                    (base_law_app + gov_bonus + stance_app + esoteric_app - (avg_u - 0.15) * 0.85)
+                        .clamp(-1.0, 1.0);
+                let new_app = state.ig_approval[idx] + (target_approval - state.ig_approval[idx]) * 0.14;
                 state.ig_approval[idx] = new_app;
+
+                if stance < 0 {
+                    suppress_unrest_drag += new_clout * 0.008;
+                }
 
                 if in_gov {
                     gov_clout += new_clout;
                     gov_approval_sum += new_clout * new_app;
                 } else if new_clout >= 0.12 && new_app < -0.45 {
                     angry_powerful += new_clout;
+                }
+            }
+
+            // Update 6 organic Political Activist movements (zero-allocation)
+            let act_base = c * ACTIVIST_COUNT;
+            if act_base + ACTIVIST_COUNT <= state.activist_support.len() {
+                let lit = state.country_literacy[c].clamp(0.05, 0.98);
+                let tax_strain = (state.country_tax_rate[c] - 0.25).max(0.0);
+                for m in 0..ACTIVIST_COUNT {
+                    let aidx = act_base + m;
+                    let tpl = &ACTIVIST_TEMPLATES[m];
+                    let target_opt = activist_target_option(state, c, m);
+                    let cur_opt = laws_slice[tpl.target_law_category as usize];
+                    let unmet = if cur_opt != target_opt { 1.0f32 } else { 0.20f32 };
+
+                    let mut backing_clout = 0.0f32;
+                    for ig in 0..IG_COUNT {
+                        if (tpl.backing_ig_mask & (1u8 << ig)) != 0 {
+                            backing_clout += state.ig_clout[ig_base + ig];
+                        }
+                    }
+                    let lit_factor = match m {
+                        0 | 3 => lit * 0.26,
+                        1 => lit * 0.16,
+                        4 => (1.0 - lit) * 0.14,
+                        _ => 0.08,
+                    };
+                    let stance = if can_fund_stance { state.activist_stance[aidx] } else { 0 };
+                    let stance_sup = if stance > 0 {
+                        0.20
+                    } else if stance < 0 {
+                        -0.22
+                    } else {
+                        0.0
+                    };
+                    let target_sup = (0.06 + backing_clout * 0.52 * unmet + lit_factor + stance_sup)
+                        .clamp(0.03, 0.88);
+                    let rate = if stance != 0 { 0.14 } else { 0.08 };
+                    let next_sup = state.activist_support[aidx]
+                        + (target_sup - state.activist_support[aidx]) * rate;
+                    state.activist_support[aidx] = next_sup.clamp(0.02, 0.90);
+
+                    let stance_rad = if stance < 0 {
+                        0.18 * (0.35 + next_sup)
+                    } else if stance > 0 {
+                        -0.08
+                    } else {
+                        0.0
+                    };
+                    let target_rad = (0.04 + unmet * 0.08 + tax_strain * 0.45 + stance_rad)
+                        .clamp(0.02, 0.92);
+                    let next_rad = state.activist_radicalism[aidx]
+                        + (target_rad - state.activist_radicalism[aidx]) * 0.12;
+                    state.activist_radicalism[aidx] = next_rad.clamp(0.02, 0.95);
+                    if stance < 0 && next_sup > 0.15 {
+                        suppress_unrest_drag += next_sup * 0.004;
+                    }
                 }
             }
 
@@ -928,8 +1446,13 @@ pub fn tick_politics_week(state: &mut SimState) {
             };
             state.country_authority[c] = (base_auth * mon_auth).clamp(20.0, 420.0);
 
-            if angry_powerful > 0.22 {
-                sc.angry_drag[c] = (angry_powerful - 0.22) * 0.015;
+            let total_drag = if angry_powerful > 0.22 {
+                (angry_powerful - 0.22) * 0.015 + suppress_unrest_drag
+            } else {
+                suppress_unrest_drag
+            };
+            if total_drag > 1e-4 {
+                sc.angry_drag[c] = total_drag;
                 any_angry = true;
             }
         }

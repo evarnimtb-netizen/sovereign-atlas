@@ -51,7 +51,7 @@ function pushSeries(arr: number[], value: number) {
 }
 
 const OrnateMenuEmblem = ({ activeSkin }: { activeSkin: AtlasSkinId }) => (
-  <svg width={32} height={32} viewBox="0 0 36 36" fill="none" aria-hidden="true">
+  <svg width={34} height={34} viewBox="0 0 36 36" fill="none" aria-hidden="true">
     {/* Sculpted Outer Bezel & Corner Rivets */}
     <circle
       cx={18}
@@ -347,8 +347,8 @@ export const TopBar = memo(function TopBar({
                   className="topbar-stat topbar-stat-btn"
                   onClick={() => setActiveDrawer('market', true)}
                 >
-                  <span className="topbar-stat-icon">
-                    <UiIcon name="treasury" size={14} />
+                  <span className="topbar-stat-icon topbar-kpi-badge">
+                    <UiIcon name="treasury" size={18} />
                   </span>
                   <span className="topbar-stat-val">£{fmtMoney(country.treasury)}</span>
                   <span className={`topbar-stat-delta ${weeklyToneCls}`}>
@@ -393,8 +393,8 @@ export const TopBar = memo(function TopBar({
                   className="topbar-stat topbar-stat-btn"
                   onClick={() => setActiveDrawer('ledger', true)}
                 >
-                  <span className="topbar-stat-icon">
-                    <UiIcon name="gdp" size={14} />
+                  <span className="topbar-stat-icon topbar-kpi-badge">
+                    <UiIcon name="gdp" size={18} />
                   </span>
                   <span className="topbar-stat-val">£{fmtCompact(country.gdp)}</span>
                 </button>
@@ -438,8 +438,8 @@ export const TopBar = memo(function TopBar({
                   className={`topbar-stat topbar-stat-btn topbar-leg-btn ${legPct < 45 ? 'is-low' : ''}`}
                   onClick={() => setActiveDrawer('politics', true)}
                 >
-                  <span className={`topbar-stat-icon ${legToneCls}`}>
-                    <UiIcon name="legitimacy" size={14} />
+                  <span className={`topbar-stat-icon topbar-kpi-badge ${legToneCls}`}>
+                    <UiIcon name="legitimacy" size={18} />
                   </span>
                   <span className={`topbar-stat-val is-strong ${legToneCls}`}>
                     {legPct}%
@@ -470,7 +470,9 @@ export const TopBar = memo(function TopBar({
                 }}
               >
                 <span className="topbar-mini-stat">
-                  <UiIcon name="population" size={12} />
+                  <span className="topbar-mini-icon-badge">
+                    <UiIcon name="population" size={15} />
+                  </span>
                   <span className="num">{fmtCompact(country.population)}</span>
                 </span>
               </NestedTooltip>
@@ -496,7 +498,9 @@ export const TopBar = memo(function TopBar({
                 }}
               >
                 <span className="topbar-mini-stat">
-                  <UiIcon name="sol" size={12} />
+                  <span className="topbar-mini-icon-badge">
+                    <UiIcon name="sol" size={15} />
+                  </span>
                   <span className="num">{country.sol.toFixed(1)}</span>
                 </span>
               </NestedTooltip>
@@ -521,7 +525,9 @@ export const TopBar = memo(function TopBar({
                 }}
               >
                 <span className="topbar-mini-stat">
-                  <UiIcon name="literacy" size={12} />
+                  <span className="topbar-mini-icon-badge">
+                    <UiIcon name="literacy" size={15} />
+                  </span>
                   <span className="num">{fmtPct(country.literacy)}</span>
                 </span>
               </NestedTooltip>
@@ -552,7 +558,9 @@ export const TopBar = memo(function TopBar({
                   onClick={() => setActiveDrawer('diplomacy', true)}
                   title="Open Automated Diplomatic Corps (F4)"
                 >
-                  <UiIcon name="envoys" size={12} />
+                  <span className="topbar-mini-icon-badge">
+                    <UiIcon name="envoys" size={15} />
+                  </span>
                   <span className="num">{activeEnvoyCount > 0 ? `${activeEnvoyCount}/${totalEnvoys}` : `${totalEnvoys} Env`}</span>
                 </button>
               </NestedTooltip>
@@ -570,7 +578,9 @@ export const TopBar = memo(function TopBar({
                 }}
               >
                 <span className="topbar-mini-stat kpi-hide-md" title="Realm Prestige">
-                  <UiIcon name="prestige" size={12} />
+                  <span className="topbar-mini-icon-badge">
+                    <UiIcon name="prestige" size={15} />
+                  </span>
                   <span className="num">{Math.round(country.prestige)}</span>
                 </span>
               </NestedTooltip>
@@ -618,7 +628,7 @@ export const TopBar = memo(function TopBar({
           title="Cabinet Automation — delegate economic, trade, or military domains to AI ministers"
           aria-label="Open Cabinet Automation"
         >
-          <UiIcon name="cabinet" size={13} />
+          <UiIcon name="cabinet" size={18} />
           <span>Cabinet</span>
           <span className="topbar-minister-state">{autoCount > 0 ? `Auto (${autoCount})` : 'Manual'}</span>
         </button>
