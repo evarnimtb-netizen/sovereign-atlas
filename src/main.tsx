@@ -1,6 +1,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/atlas.css';
+import './styles/hud-chrome.css';
+import './styles/econ-panels.css';
+import './styles/politics-diplo.css';
+import './styles/folios-modals.css';
 import { App } from './App.tsx';
 
 const rootEl = document.getElementById('root');

@@ -137,6 +137,29 @@ const ROLE_TO_NUM: Record<string, number> = {
   admiral: 4,
 };
 
+/** Maps polity keys to Varn `CulturePack` codes: 0=WesternCentral, 1=EasternOrthodox, 2=OttomanIslamic. */
+function culturePackCodeForCountry(key: string): number {
+  switch (key) {
+    case 'ottoman':
+    case 'morocco':
+    case 'algiers':
+    case 'tunis':
+    case 'persia':
+    case 'mamluk':
+      return 2;
+    case 'russia':
+    case 'muscovy':
+    case 'greece':
+    case 'serbia':
+    case 'wallachia':
+    case 'moldavia':
+    case 'bulgaria':
+      return 1;
+    default:
+      return 0;
+  }
+}
+
 /** Unified 10 Paradox Map Modes (0..9) + legacy MapMode aliases. */
 export const MAP_MODE_TO_NUM: Record<MapMode | ParadoxMapMode, number> = {
   political: 0,
@@ -315,7 +338,7 @@ export function encodeScenarioInitBuffer(
     for (let cat = 0; cat < 7; cat++) {
       view.setUint8(off++, c.laws[cat]);
     }
-    view.setUint8(off++, 0);
+    view.setUint8(off++, culturePackCodeForCountry(c.key));
     view.setUint8(off++, 0);
     view.setFloat32(off, c.treasury, true); off += 4;
     view.setFloat32(off, c.taxRate, true); off += 4;
@@ -713,6 +736,11 @@ export class SimWasmBridge {
     if (raw.country.envoys) {
       for (const e of raw.country.envoys) {
         e.targetName = e.targetCountryId >= 0 ? (countries[e.targetCountryId]?.name ?? null) : null;
+      }
+    }
+    if (raw.country.constructionQueue) {
+      for (const q of raw.country.constructionQueue) {
+        q.stateName = this.graph.states[q.stateId]?.name ?? `State #${q.stateId}`;
       }
     }
     return raw;

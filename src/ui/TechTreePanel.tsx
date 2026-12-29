@@ -1,36 +1,26 @@
 import { memo, useMemo, useState } from 'react';
-import { TECH_TREE, type TechBranch, type TechNodeDef } from '../data/techTree.ts';
+import { BuildingId } from '../data/buildings.ts';
+import { GoodId } from '../data/goods.ts';
 import { TECH_ERAS } from '../data/politics.ts';
+import { TECH_TREE, type TechBranch, type TechNodeDef } from '../data/techTree.ts';
 import { selectTech, useStoreSlice } from '../store/gameStore.ts';
+import {
+  BuildingIcon,
+  GoodIcon,
+  TechDisciplineIcon,
+  TechIcon,
+  UiIcon,
+  type UiIconName,
+} from './icons/index.tsx';
 
 const BRANCHES: readonly {
   id: TechBranch;
   label: string;
   shortLabel: string;
-  color: string;
-  tint: string;
 }[] = [
-  {
-    id: 'production',
-    label: 'Production',
-    shortLabel: 'Production',
-    color: 'var(--oxblood)',
-    tint: 'rgba(140, 36, 29, 0.055)',
-  },
-  {
-    id: 'logistics',
-    label: 'Logistics & Commerce',
-    shortLabel: 'Logistics & Commerce',
-    color: 'var(--indigo)',
-    tint: 'rgba(31, 76, 102, 0.055)',
-  },
-  {
-    id: 'statecraft',
-    label: 'Statecraft & Society',
-    shortLabel: 'Statecraft & Society',
-    color: 'var(--plum)',
-    tint: 'rgba(91, 52, 92, 0.055)',
-  },
+  { id: 'production', label: 'Production', shortLabel: 'Production' },
+  { id: 'logistics', label: 'Logistics & Commerce', shortLabel: 'Logistics & Commerce' },
+  { id: 'statecraft', label: 'Statecraft & Society', shortLabel: 'Statecraft & Society' },
 ];
 
 const ERA_COLUMNS: readonly { era: number; year: string; shortName: string }[] = [
@@ -42,6 +32,63 @@ const ERA_COLUMNS: readonly { era: number; year: string; shortName: string }[] =
   { era: 5, year: '1895', shortName: 'Electric' },
   { era: 6, year: '1920', shortName: 'Modern' },
 ];
+
+type TechChipSpec =
+  | { kind: 'building'; id: number; tag?: string }
+  | { kind: 'good'; id: number; tag?: string }
+  | { kind: 'ui'; name: UiIconName; tag?: string };
+
+/** Semantic visual unlock chips for all 30 techs so every card reads cleanly without prose. */
+const TECH_VISUAL_CHIPS: Readonly<Record<number, readonly TechChipSpec[]>> = {
+  // Production (0..9)
+  0: [{ kind: 'building', id: BuildingId.ToolWorkshop, tag: '+5%' }, { kind: 'good', id: GoodId.Tools }],
+  1: [{ kind: 'building', id: BuildingId.GrainFarm }, { kind: 'building', id: BuildingId.FiberEstate }, { kind: 'building', id: BuildingId.TimberCamp }],
+  2: [{ kind: 'building', id: BuildingId.CoalMine }, { kind: 'good', id: GoodId.Coal }, { kind: 'good', id: GoodId.Iron }],
+  3: [{ kind: 'building', id: BuildingId.IronMine }, { kind: 'building', id: BuildingId.Sawmill }, { kind: 'good', id: GoodId.Engines }],
+  4: [{ kind: 'building', id: BuildingId.TextileMill }, { kind: 'building', id: BuildingId.FurnitureWorkshop }],
+  5: [{ kind: 'building', id: BuildingId.ToolWorkshop }, { kind: 'building', id: BuildingId.ArmsFoundry }, { kind: 'building', id: BuildingId.OilWell }],
+  6: [{ kind: 'building', id: BuildingId.SteelFoundry }, { kind: 'good', id: GoodId.Steel }, { kind: 'good', id: GoodId.Grain }],
+  7: [{ kind: 'building', id: BuildingId.PaperMill }, { kind: 'building', id: BuildingId.OilWell }, { kind: 'good', id: GoodId.Paper }],
+  8: [{ kind: 'building', id: BuildingId.PowerPlant }, { kind: 'good', id: GoodId.Electricity }, { kind: 'building', id: BuildingId.SteelFoundry }],
+  9: [{ kind: 'building', id: BuildingId.PrecisionGuild }, { kind: 'building', id: BuildingId.ArmsFoundry }, { kind: 'good', id: GoodId.Electricity }],
+  // Logistics & Commerce (10..19)
+  10: [{ kind: 'ui', name: 'trade', tag: '+' }, { kind: 'ui', name: 'treasury' }],
+  11: [{ kind: 'building', id: BuildingId.RoadDepot }, { kind: 'building', id: BuildingId.Warehouse }],
+  12: [{ kind: 'building', id: BuildingId.CanalLock }, { kind: 'ui', name: 'access', tag: '+' }],
+  13: [{ kind: 'building', id: BuildingId.UrbanMarket }, { kind: 'building', id: BuildingId.TradeCompany }],
+  14: [{ kind: 'building', id: BuildingId.BankExchange }, { kind: 'ui', name: 'debt', tag: '-' }],
+  15: [{ kind: 'building', id: BuildingId.PortDock }, { kind: 'ui', name: 'trade', tag: '+' }],
+  16: [{ kind: 'building', id: BuildingId.RailDepot, tag: '+36' }, { kind: 'ui', name: 'access' }],
+  17: [{ kind: 'building', id: BuildingId.BankExchange }, { kind: 'building', id: BuildingId.Warehouse }],
+  18: [{ kind: 'building', id: BuildingId.RailDepot }, { kind: 'building', id: BuildingId.TradeCompany }],
+  19: [{ kind: 'building', id: BuildingId.PortDock }, { kind: 'building', id: BuildingId.RoadDepot }, { kind: 'good', id: GoodId.Oil }],
+  // Statecraft & Society (20..29)
+  20: [{ kind: 'ui', name: 'tax', tag: '+' }, { kind: 'ui', name: 'control' }],
+  21: [{ kind: 'ui', name: 'literacy', tag: '+' }, { kind: 'good', id: GoodId.Paper }],
+  22: [{ kind: 'building', id: BuildingId.AdminCenter }, { kind: 'ui', name: 'control', tag: '+' }],
+  23: [{ kind: 'building', id: BuildingId.University }, { kind: 'building', id: BuildingId.PressHospital }],
+  24: [{ kind: 'ui', name: 'legitimacy', tag: '+' }, { kind: 'ui', name: 'envoys', tag: '+1' }],
+  25: [{ kind: 'ui', name: 'control', tag: '+' }, { kind: 'ui', name: 'cabinet', tag: '+' }],
+  26: [{ kind: 'ui', name: 'radicals', tag: '-' }, { kind: 'ui', name: 'loyalists', tag: '+' }],
+  27: [{ kind: 'building', id: BuildingId.University }, { kind: 'building', id: BuildingId.AdminCenter }],
+  28: [{ kind: 'building', id: BuildingId.PressHospital }, { kind: 'ui', name: 'legitimacy', tag: '+' }],
+  29: [{ kind: 'ui', name: 'sol', tag: '+' }, { kind: 'ui', name: 'radicals', tag: '-' }],
+};
+
+function renderTechChip(chip: TechChipSpec, key: string, iconSize = 11) {
+  return (
+    <span key={key} className="tech-unlock-pip">
+      {chip.kind === 'building' ? (
+        <BuildingIcon buildingId={chip.id} size={iconSize} />
+      ) : chip.kind === 'good' ? (
+        <GoodIcon goodId={chip.id} size={iconSize} />
+      ) : (
+        <UiIcon name={chip.name} size={iconSize} />
+      )}
+      {chip.tag ? <span className="num">{chip.tag}</span> : null}
+    </span>
+  );
+}
 
 function fmtEtaMonths(remainingCost: number, monthlyRate: number): string {
   if (remainingCost <= 0) return 'Done';
@@ -86,10 +133,10 @@ const BOARD_W = 1000;
 const BOARD_H = 600;
 const RAIL_W = 82;
 const COL_W = (BOARD_W - RAIL_W) / 7; // 131.14
-const CARD_W = 112;
+const CARD_W = 117;
 const CARD_PAD_X = (COL_W - CARD_W) / 2;
 const LANE_H = BOARD_H / 3; // 200
-const CARD_H = 76;
+const CARD_H = 84;
 
 interface NodePos {
   node: TechNodeDef;
@@ -128,8 +175,8 @@ function buildGraphLayout(): { positions: Map<number, NodePos>; edges: TechEdge[
           ids.length === 1
             ? laneTop + (LANE_H - CARD_H) / 2
             : slotIdx === 0
-              ? laneTop + 14
-              : laneTop + LANE_H - CARD_H - 14;
+              ? laneTop + 10
+              : laneTop + LANE_H - CARD_H - 10;
         positions.set(id, {
           node,
           branchIdx,
@@ -160,32 +207,28 @@ function buildGraphLayout(): { positions: Map<number, NodePos>; edges: TechEdge[
       let d: string;
 
       if (sameEra && !crossBranch) {
-        // Vertical connector inside a 2-node cell (top card -> bottom card)
         const x1 = from.cx;
         const y1 = from.y + from.h;
         const x2 = to.cx;
         const y2 = to.y - 2;
         d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
       } else if (sameEra && crossBranch) {
-        // Cross-branch same-era connector (e.g. 5 -> 16): exit right-bottom and curve cleanly down-left
         const x1 = from.x + from.w;
         const y1 = from.cy + 14;
         const x2 = to.x - 3;
         const y2 = to.cy - 10;
-        const bulgeRight = from.x + from.w + 13;
+        const bulgeRight = from.x + from.w + 11;
         const midY = (y1 + y2) / 2;
-        const bulgeLeft = to.x - 15;
+        const bulgeLeft = to.x - 13;
         d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${bulgeRight.toFixed(1)} ${(y1 + 26).toFixed(1)}, ${bulgeRight.toFixed(1)} ${midY.toFixed(1)}, ${((x1 + x2) / 2).toFixed(1)} ${midY.toFixed(1)} S ${bulgeLeft.toFixed(1)} ${(y2 - 26).toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
       } else if (crossBranch) {
-        // Cross-branch forward connector (e.g. 3 -> 15, 8 -> 19)
         const x1 = from.x + from.w;
         const y1 = from.cy + 16;
         const x2 = to.x - 3;
         const y2 = to.cy - 14;
-        const dx = Math.max(24, (x2 - x1) * 0.55);
+        const dx = Math.max(22, (x2 - x1) * 0.55);
         d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${(x1 + dx).toFixed(1)} ${y1.toFixed(1)}, ${(x2 - dx).toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
       } else if (to.node.era - from.node.era >= 2) {
-        // Multi-era span inside same branch: bow slightly outward so it glides past mid-era cards
         const x1 = from.x + from.w;
         const y1 = from.cy;
         const x2 = to.x - 3;
@@ -197,12 +240,11 @@ function buildGraphLayout(): { positions: Map<number, NodePos>; edges: TechEdge[
         const c2x = x1 + (x2 - x1) * 0.66;
         d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${c1x.toFixed(1)} ${(y1 + bow).toFixed(1)}, ${c2x.toFixed(1)} ${(y2 + bow).toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
       } else {
-        // Standard adjacent-era smooth cubic Bezier
         const x1 = from.x + from.w;
         const y1 = from.cy;
         const x2 = to.x - 3;
         const y2 = to.cy;
-        const dx = Math.max(16, (x2 - x1) * 0.52);
+        const dx = Math.max(14, (x2 - x1) * 0.52);
         d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${(x1 + dx).toFixed(1)} ${y1.toFixed(1)}, ${(x2 - dx).toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
       }
 
@@ -267,56 +309,23 @@ export const TechTreePanel = memo(function TechTreePanel() {
   );
 
   return (
-    <div
-      className="tech-folio-root"
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        height: '100%',
-        minHeight: 0,
-        gap: 8,
-        overflow: 'hidden',
-      }}
-    >
+    <div className="tech-folio-root">
       {/* Top Compact Research Status + Hovered/Selected Tech Inspector */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1.65fr',
-          gap: 8,
-          flexShrink: 0,
-        }}
-      >
+      <div className="tech-top-grid">
         {/* Active Research Card */}
-        <div
-          className="card card-brass"
-          style={{
-            padding: '7px 10px',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            gap: 4,
-          }}
-        >
-          <div className="row-between">
-            <div style={{ minWidth: 0 }}>
-              <div className="section-label" style={{ margin: 0, fontSize: 9.5 }}>
-                Active Research · {ERA_COLUMNS[era.level]?.shortName ?? `Era ${era.level}`}
+        <div className="card card-brass tech-status-card">
+          <div className="row-between u-gap-2">
+            <div className="u-min-w-0">
+              <div className="section-label tech-status-kicker">
+                <UiIcon name="literacy" size={11} />
+                <span>Active Research · {ERA_COLUMNS[era.level]?.shortName ?? `Era ${era.level}`}</span>
               </div>
-              <strong
-                style={{
-                  fontSize: 14,
-                  fontFamily: 'var(--font-display)',
-                  display: 'block',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                {activeDef ? activeDef.name : 'No Active Research'}
+              <strong className="tech-status-title">
+                {activeDef ? <TechIcon techId={activeDef.id} size={16} /> : <UiIcon name="info" size={15} />}
+                <span className="u-trunc">{activeDef ? activeDef.name : 'No Active Research'}</span>
               </strong>
             </div>
-            <div className="row-center" style={{ gap: 4, flexShrink: 0 }}>
+            <div className="row-center u-gap-1 u-shrink-0">
               <span className="badge num">{totalUnlocked}/30</span>
               <span className="badge badge-brass num">
                 +{innovationRate.toFixed(2)}/mo
@@ -326,80 +335,49 @@ export const TechTreePanel = memo(function TechTreePanel() {
 
           {activeDef ? (
             <div>
-              <div className="row-between muted num" style={{ fontSize: 10, marginBottom: 3 }}>
-                <span
-                  style={{
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                  }}
-                >
-                  {activeDef.unlockSummary}
-                </span>
-                <span style={{ flexShrink: 0 }}>
+              <div className="row-between num tech-status-sub">
+                <span className="u-trunc">{activeDef.unlockSummary}</span>
+                <span className="u-shrink-0">
                   {Math.round((activeStatus?.progress ?? 0) * 100)}% · {activeEta}
                 </span>
               </div>
-              <div className="meter" style={{ height: 6 }}>
+              <div className="meter tech-meter-md">
                 <div
-                  className="meter-fill"
+                  className="meter-fill tech-meter-fill-brass"
                   style={{
                     width: `${Math.max(3, Math.min(100, (activeStatus?.progress ?? 0) * 100))}%`,
-                    background: '#9d7738',
                   }}
                 />
               </div>
             </div>
           ) : (
-            <div className="muted" style={{ fontSize: 10.5 }}>
+            <div className="muted u-fs-sm">
               Click any highlighted technology below to begin researching.
             </div>
           )}
         </div>
 
         {/* Focused Technology Detail Inspector */}
-        <div
-          className="card"
-          style={{
-            padding: '7px 10px',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            gap: 4,
-            borderLeft: `3px solid ${inspectedBranch.color}`,
-          }}
-        >
-          <div className="row-between" style={{ gap: 6 }}>
-            <div className="row-center" style={{ gap: 6, minWidth: 0 }}>
-              <strong
-                style={{
-                  fontSize: 14,
-                  fontFamily: 'var(--font-display)',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                {inspectedDef.name}
-              </strong>
-              <span
-                className="badge"
-                style={{
-                  borderColor: inspectedBranch.color,
-                  color: inspectedBranch.color,
-                  flexShrink: 0,
-                }}
-              >
-                {inspectedBranch.shortLabel}
+        <div className={`card tech-detail-card branch-${inspectedBranch.id}`}>
+          <div className="row-between u-gap-2">
+            <div className="row-center u-gap-2 u-min-w-0">
+              <TechIcon techId={inspectedDef.id} size={18} />
+              <strong className="tech-status-title u-trunc">{inspectedDef.name}</strong>
+              <span className={`badge tech-branch-pill branch-${inspectedBranch.id}`}>
+                <TechDisciplineIcon branch={inspectedBranch.id} size={12} />
+                <span>{inspectedBranch.shortLabel}</span>
               </span>
-              <span className="badge num" style={{ flexShrink: 0 }}>
+              <span className="badge num u-shrink-0">
                 {ERA_COLUMNS[inspectedDef.era]?.shortName ?? `E${inspectedDef.era}`} · {inspectedDef.cost} pts · {inspectedEta}
               </span>
             </div>
 
-            <div className="row-center" style={{ gap: 5, flexShrink: 0 }}>
+            <div className="row-center u-gap-1 u-shrink-0">
               {inspectedUnlocked ? (
-                <span className="badge badge-sage">✓ Researched</span>
+                <span className="badge badge-sage u-row u-gap-1">
+                  <UiIcon name="check" size={11} />
+                  <span>Researched</span>
+                </span>
               ) : inspectedActive ? (
                 <span className="badge badge-brass num">
                   Researching {Math.round((statusById.get(inspectedDef.id)?.progress ?? 0) * 100)}%
@@ -413,40 +391,30 @@ export const TechTreePanel = memo(function TechTreePanel() {
                   Research Now →
                 </button>
               ) : (
-                <span className="badge">🔒 Locked</span>
+                <span className="badge u-row u-gap-1">
+                  <UiIcon name="lock" size={11} />
+                  <span>Locked</span>
+                </span>
               )}
             </div>
           </div>
 
-          <div
-            className="row-between"
-            style={{ gap: 8, fontSize: 10.5, alignItems: 'center', flexWrap: 'wrap' }}
-          >
-            <div className="row-center" style={{ gap: 4, flexWrap: 'wrap', flex: 1, minWidth: 0 }}>
-              <span
-                className="muted"
-                style={{
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                {inspectedDef.unlockSummary}
-              </span>
+          <div className="row-between tech-detail-meta">
+            <div className="row-center tech-detail-effects">
+              {(TECH_VISUAL_CHIPS[inspectedDef.id] ?? []).map((chip, idx) =>
+                renderTechChip(chip, `det-${inspectedDef.id}-${idx}`, 12),
+              )}
+              <span className="muted u-trunc">{inspectedDef.unlockSummary}</span>
               {inspectedDef.effects?.map((eff) => (
-                <span key={eff} className="badge badge-sage" style={{ fontSize: 9.5 }}>
+                <span key={eff} className="badge badge-sage u-fs-xs">
                   {eff}
                 </span>
               ))}
             </div>
-            <div className="row-center" style={{ gap: 4, flexShrink: 0 }}>
-              <span className="dim" style={{ fontSize: 9.5, textTransform: 'uppercase' }}>
-                Prereqs:
-              </span>
+            <div className="row-center u-gap-1 u-shrink-0">
+              <span className="tech-prereq-label">Prereqs:</span>
               {inspectedPrereqs.length === 0 ? (
-                <span className="badge" style={{ fontSize: 9.5 }}>
-                  Foundational
-                </span>
+                <span className="badge u-fs-xs">Foundational</span>
               ) : (
                 inspectedPrereqs.map((pid) => {
                   const pDef = TECH_TREE[pid];
@@ -454,10 +422,10 @@ export const TechTreePanel = memo(function TechTreePanel() {
                   return (
                     <span
                       key={pid}
-                      className={`badge ${met ? 'badge-sage' : 'badge-terracotta'}`}
-                      style={{ fontSize: 9.5 }}
+                      className={`badge u-fs-xs u-row u-gap-1 ${met ? 'badge-sage' : 'badge-terracotta'}`}
                     >
-                      {met ? '✓' : '✗'} {pDef?.name}
+                      <UiIcon name={met ? 'check' : 'cross'} size={10} />
+                      <span>{pDef?.name}</span>
                     </span>
                   );
                 })
@@ -468,104 +436,41 @@ export const TechTreePanel = memo(function TechTreePanel() {
       </div>
 
       {/* Main Full-Screen Interactive SVG Tech Tree Board (Zero Scroll) */}
-      <div
-        className="tech-board-stage"
-        style={{
-          flex: 1,
-          minHeight: 0,
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-          borderRadius: 'var(--radius-xs)',
-          border: '1.5px solid var(--parchment-line)',
-          background: 'var(--parchment-well)',
-          boxShadow: 'inset 0 1px 4px rgba(42, 31, 22, 0.14)',
-        }}
-      >
+      <div className="tech-board-stage">
         {/* Era Column Header Strip */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: `${((RAIL_W / BOARD_W) * 100).toFixed(3)}% repeat(7, 1fr)`,
-            height: 26,
-            flexShrink: 0,
-            borderBottom: '1.5px solid var(--brass)',
-            background: 'var(--parchment-mid)',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 9,
-              fontWeight: 700,
-              letterSpacing: '0.06em',
-              textTransform: 'uppercase',
-              color: 'var(--ink-muted)',
-              borderRight: '1px solid var(--parchment-line)',
-            }}
-          >
-            Era
+        <div className="tech-era-strip">
+          <div className="tech-era-corner">
+            <UiIcon name="literacy" size={11} />
+            <span>Era</span>
           </div>
           {ERA_COLUMNS.map((col) => {
             const isCurr = col.era === currentEraLevel;
             return (
               <div
                 key={col.era}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 4,
-                  fontSize: 10,
-                  fontWeight: 700,
-                  color: isCurr ? 'var(--ink)' : 'var(--ink-muted)',
-                  background: isCurr ? 'var(--sovereign-bg)' : undefined,
-                  borderRight: col.era < 6 ? '1px solid rgba(74, 53, 36, 0.16)' : undefined,
-                  borderBottom: isCurr ? '2px solid var(--brass-dark)' : undefined,
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  padding: '0 3px',
-                }}
+                className={`tech-era-col ${isCurr ? 'is-current' : ''}`}
               >
                 <span>{col.shortName}</span>
-                <span style={{ opacity: 0.5 }}>·</span>
-                <span className="num" style={{ opacity: 0.8 }}>{col.year}</span>
+                <span className="tech-era-sep">·</span>
+                <span className="num tech-era-year">{col.year}</span>
               </div>
             );
           })}
         </div>
 
         {/* 3-Swimlane Interactive Graph Stage */}
-        <div
-          style={{
-            position: 'relative',
-            flex: 1,
-            minHeight: 0,
-            width: '100%',
-            overflow: 'hidden',
-          }}
-        >
+        <div className="tech-stage-canvas">
           {/* Background Era Column Gridlines */}
           {ERA_COLUMNS.map((col) => (
             <div
               key={`bg-col-${col.era}`}
               aria-hidden="true"
+              className={`tech-col-bg ${col.era === 6 ? 'is-last' : ''} ${
+                col.era === currentEraLevel ? 'is-current' : col.era % 2 === 1 ? 'is-alt' : ''
+              }`}
               style={{
-                position: 'absolute',
-                top: 0,
-                bottom: 0,
                 left: `${((RAIL_W + col.era * COL_W) / BOARD_W) * 100}%`,
                 width: `${(COL_W / BOARD_W) * 100}%`,
-                borderRight: col.era < 6 ? '1px dashed rgba(74, 53, 36, 0.13)' : undefined,
-                background:
-                  col.era === currentEraLevel
-                    ? 'rgba(157, 119, 56, 0.065)'
-                    : col.era % 2 === 1
-                      ? 'rgba(74, 53, 36, 0.025)'
-                      : 'transparent',
-                pointerEvents: 'none',
               }}
             />
           ))}
@@ -576,58 +481,12 @@ export const TechTreePanel = memo(function TechTreePanel() {
             return (
               <div
                 key={`lane-${br.id}`}
-                style={{
-                  position: 'absolute',
-                  left: 0,
-                  right: 0,
-                  top: `${(idx / 3) * 100}%`,
-                  height: `${100 / 3}%`,
-                  background: br.tint,
-                  borderBottom: idx < 2 ? '1px solid rgba(74, 53, 36, 0.22)' : undefined,
-                  pointerEvents: 'none',
-                }}
+                className={`tech-lane-band branch-${br.id} ${idx === 2 ? 'is-last' : ''}`}
               >
-                <div
-                  style={{
-                    position: 'absolute',
-                    left: 0,
-                    top: 0,
-                    bottom: 0,
-                    width: `${(RAIL_W / BOARD_W) * 100}%`,
-                    borderRight: '1.5px solid var(--parchment-line)',
-                    borderLeft: `4px solid ${br.color}`,
-                    background: 'var(--parchment-bright)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    textAlign: 'center',
-                    padding: '4px 5px',
-                    gap: 4,
-                  }}
-                >
-                  <span
-                    style={{
-                      fontFamily: 'var(--font-display)',
-                      fontSize: 12,
-                      fontWeight: 700,
-                      color: br.color,
-                      lineHeight: 1.12,
-                    }}
-                  >
-                    {br.label}
-                  </span>
-                  <span
-                    className="badge num"
-                    style={{
-                      fontSize: 9.5,
-                      padding: '1px 5px',
-                      borderColor: br.color,
-                      color: br.color,
-                    }}
-                  >
-                    {laneCount}/10
-                  </span>
+                <div className={`tech-lane-rail branch-${br.id}`}>
+                  <TechDisciplineIcon branch={br.id} size={18} />
+                  <span className="tech-lane-title">{br.label}</span>
+                  <span className="badge num tech-lane-count">{laneCount}/10</span>
                 </div>
               </div>
             );
@@ -638,59 +497,20 @@ export const TechTreePanel = memo(function TechTreePanel() {
             viewBox={`0 0 ${BOARD_W} ${BOARD_H}`}
             preserveAspectRatio="none"
             aria-hidden="true"
-            style={{
-              position: 'absolute',
-              inset: 0,
-              width: '100%',
-              height: '100%',
-              pointerEvents: 'none',
-              overflow: 'visible',
-            }}
+            className="tech-edges-svg"
           >
             <defs>
-              <marker
-                id="tech-arrow-done"
-                viewBox="0 0 8 8"
-                refX="6"
-                refY="4"
-                markerWidth="5"
-                markerHeight="5"
-                orient="auto"
-              >
-                <path d="M 0 1 L 7 4 L 0 7 z" fill="#1f5937" />
+              <marker id="tech-arrow-done" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="5" markerHeight="5" orient="auto">
+                <path d="M 0 1 L 7 4 L 0 7 z" fill="var(--tech-edge-done)" />
               </marker>
-              <marker
-                id="tech-arrow-avail"
-                viewBox="0 0 8 8"
-                refX="6"
-                refY="4"
-                markerWidth="5"
-                markerHeight="5"
-                orient="auto"
-              >
-                <path d="M 0 1 L 7 4 L 0 7 z" fill="#9d7738" />
+              <marker id="tech-arrow-avail" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="5" markerHeight="5" orient="auto">
+                <path d="M 0 1 L 7 4 L 0 7 z" fill="var(--tech-edge-avail)" />
               </marker>
-              <marker
-                id="tech-arrow-lock"
-                viewBox="0 0 8 8"
-                refX="6"
-                refY="4"
-                markerWidth="5"
-                markerHeight="5"
-                orient="auto"
-              >
-                <path d="M 0 1 L 7 4 L 0 7 z" fill="rgba(74, 53, 36, 0.42)" />
+              <marker id="tech-arrow-lock" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="5" markerHeight="5" orient="auto">
+                <path d="M 0 1 L 7 4 L 0 7 z" fill="var(--tech-edge-lock)" />
               </marker>
-              <marker
-                id="tech-arrow-hi"
-                viewBox="0 0 8 8"
-                refX="6"
-                refY="4"
-                markerWidth="6"
-                markerHeight="6"
-                orient="auto"
-              >
-                <path d="M 0 1 L 7 4 L 0 7 z" fill="#7a5419" />
+              <marker id="tech-arrow-hi" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M 0 1 L 7 4 L 0 7 z" fill="var(--tech-edge-hi)" />
               </marker>
             </defs>
 
@@ -702,17 +522,17 @@ export const TechTreePanel = memo(function TechTreePanel() {
               const isHighlighted =
                 edge.from.node.id === focusId || edge.to.node.id === focusId;
 
-              let stroke = 'rgba(74, 53, 36, 0.34)';
+              let edgeCls = 'edge-lock';
               let marker = 'url(#tech-arrow-lock)';
               if (fromUnlocked && toUnlocked) {
-                stroke = '#1f5937';
+                edgeCls = 'edge-done';
                 marker = 'url(#tech-arrow-done)';
               } else if (fromUnlocked && toActiveOrAvail) {
-                stroke = '#9d7738';
+                edgeCls = 'edge-avail';
                 marker = 'url(#tech-arrow-avail)';
               }
               if (isHighlighted) {
-                stroke = fromUnlocked && toUnlocked ? '#1f5937' : '#7a5419';
+                edgeCls = fromUnlocked && toUnlocked ? 'edge-hi-done' : 'edge-hi';
                 marker = fromUnlocked && toUnlocked ? 'url(#tech-arrow-done)' : 'url(#tech-arrow-hi)';
               }
 
@@ -720,12 +540,9 @@ export const TechTreePanel = memo(function TechTreePanel() {
                 <path
                   key={`${edge.from.node.id}-${edge.to.node.id}`}
                   d={edge.d}
-                  fill="none"
-                  stroke={stroke}
-                  strokeWidth={isHighlighted ? 2.6 : edge.crossBranch ? 1.8 : 1.7}
+                  className={`tech-edge-path ${edgeCls}`}
+                  strokeWidth={isHighlighted ? 2.6 : edge.crossBranch ? 1.9 : 1.8}
                   strokeDasharray={edge.crossBranch ? '6 4' : undefined}
-                  opacity={isHighlighted ? 1 : fromUnlocked ? 0.9 : 0.72}
-                  vectorEffect="non-scaling-stroke"
                   markerEnd={marker}
                 />
               );
@@ -745,8 +562,9 @@ export const TechTreePanel = memo(function TechTreePanel() {
             const isFocused = focusId === node.id;
             const isRelated =
               inspectedDef.prereqs.includes(node.id) || node.prereqs.includes(inspectedDef.id);
+            const chips = TECH_VISUAL_CHIPS[node.id] ?? [];
 
-            const cls = unlocked
+            const stateCls = unlocked
               ? 'unlocked'
               : active
                 ? 'active'
@@ -758,7 +576,9 @@ export const TechTreePanel = memo(function TechTreePanel() {
               <button
                 key={node.id}
                 type="button"
-                className={`tech-node-card ${cls}`}
+                className={`tech-node-card branch-${br.id} ${stateCls} ${
+                  isFocused ? 'is-focused' : isRelated ? 'is-related' : ''
+                }`}
                 onMouseEnter={() => setHoveredId(node.id)}
                 onMouseLeave={() => setHoveredId((prev) => (prev === node.id ? null : prev))}
                 onClick={() => {
@@ -769,84 +589,51 @@ export const TechTreePanel = memo(function TechTreePanel() {
                 }}
                 title={`${node.name} (Era ${node.era}, Cost ${node.cost}) — ${node.unlockSummary}`}
                 style={{
-                  position: 'absolute',
                   left: `${(pos.x / BOARD_W) * 100}%`,
                   top: `${(pos.y / BOARD_H) * 100}%`,
                   width: `${(pos.w / BOARD_W) * 100}%`,
                   height: `${(pos.h / BOARD_H) * 100}%`,
-                  padding: '4px 6px',
-                  justifyContent: 'space-between',
-                  borderLeft: `3px solid ${unlocked ? '#1f5937' : active ? '#9d7738' : br.color}`,
-                  outline: isFocused
-                    ? '2px solid #7a5419'
-                    : isRelated
-                      ? '1.5px dashed rgba(122, 84, 25, 0.7)'
-                      : undefined,
-                  outlineOffset: 1,
-                  cursor: 'pointer',
-                  overflow: 'hidden',
-                  zIndex: isFocused ? 5 : active ? 4 : 2,
                 }}
               >
-                <div
-                  style={{
-                    fontWeight: 700,
-                    fontSize: 10,
-                    lineHeight: 1.12,
-                    color: 'var(--ink)',
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                  }}
-                >
-                  {node.name}
+                <div className="tech-node-head">
+                  <span className="tech-node-icon">
+                    <TechIcon techId={node.id} size={13} />
+                  </span>
+                  <div className="tech-node-title">{node.name}</div>
                 </div>
 
-                <div
-                  style={{
-                    fontSize: 8.5,
-                    lineHeight: 1.15,
-                    color: 'var(--ink-muted)',
-                    display: '-webkit-box',
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: 'vertical',
-                    overflow: 'hidden',
-                  }}
-                >
-                  {node.unlockSummary}
-                </div>
+                {chips.length > 0 && (
+                  <div className="tech-node-unlocks">
+                    {chips.slice(0, 3).map((chip, idx) => renderTechChip(chip, `${node.id}-${idx}`, 11))}
+                  </div>
+                )}
 
                 {active && (
-                  <div className="meter" style={{ height: 4, width: '100%' }}>
+                  <div className="meter tech-meter-sm">
                     <div
-                      className="meter-fill"
-                      style={{ width: `${Math.max(4, pct)}%`, background: 'var(--brass)' }}
+                      className="meter-fill tech-meter-fill-brass"
+                      style={{ width: `${Math.max(4, pct)}%` }}
                     />
                   </div>
                 )}
 
-                <div
-                  className="row-between"
-                  style={{ width: '100%', gap: 2, fontSize: 8.5, lineHeight: 1.1 }}
-                >
-                  <span className="num" style={{ color: 'var(--ink-muted)', fontWeight: 600 }}>
+                <div className="row-between tech-node-foot">
+                  <span className="num tech-node-eta">
                     {fmtEtaMonths(node.cost, innovationRate)}
                   </span>
                   {unlocked ? (
-                    <span className="pos" style={{ fontSize: 8.5, fontWeight: 700 }}>
-                      ✓ Done
+                    <span className="pos tech-node-status">
+                      <UiIcon name="check" size={10} />
+                      <span>Done</span>
                     </span>
                   ) : active ? (
-                    <span className="warn-txt num" style={{ fontSize: 8.5, fontWeight: 700 }}>
-                      {pct}%
-                    </span>
+                    <span className="warn-txt num tech-node-status">{pct}%</span>
                   ) : avail ? (
-                    <span style={{ color: br.color, fontWeight: 700, fontSize: 8.5 }}>
-                      Ready
-                    </span>
+                    <span className={`tech-node-status is-ready-${br.id}`}>Ready</span>
                   ) : (
-                    <span style={{ color: 'var(--ink-muted)', fontSize: 8.5 }}>
-                      🔒 {node.cost}
+                    <span className="tech-node-status is-locked num">
+                      <UiIcon name="lock" size={9} />
+                      <span>{node.cost}</span>
                     </span>
                   )}
                 </div>

@@ -3,8 +3,18 @@ import { CommandOpcode } from '../types/commands.ts';
 import { BudgetPanel } from './BudgetPanel.tsx';
 import { MacroBuilder } from './MacroBuilder.tsx';
 import { AtlasButton } from './AtlasButton.tsx';
+import { UiIcon, type UiIconName } from './icons/index.tsx';
+import { ThresholdBar } from './primitives/index.ts';
 import { NestedTooltip } from './NestedTooltip.tsx';
-import { fmtCompact, fmtMoney, fmtPct, locateStateOnGlobe, pushToast, sendCommand, useStoreSlice } from '../store/gameStore.ts';
+import {
+  fmtCompact,
+  fmtMoney,
+  fmtPct,
+  locateStateOnGlobe,
+  pushToast,
+  sendCommand,
+  useStoreSlice,
+} from '../store/gameStore.ts';
 
 /**
  * Economy folio = FISCAL ONLY (Victoria 3 style): taxes, consumption excises, wages, credit,
@@ -40,17 +50,17 @@ export const EconomyPanel = memo(function EconomyPanel() {
   const milSupExp = spendOther * (wMilSup / wSum);
   const infraExp = spendOther * (wInfra / wSum);
 
-  const incomeLines: Array<{ label: string; value: number }> = [
-    { label: 'Direct & Excise Taxes', value: taxes },
-    { label: 'Customs Tariffs', value: tariffs },
-    ...(other > 0.5 ? [{ label: 'Minting & Dividends', value: other }] : []),
+  const incomeLines: Array<{ label: string; value: number; icon: UiIconName }> = [
+    { label: 'Direct & Excise Taxes', value: taxes, icon: 'tax' },
+    { label: 'Customs Tariffs', value: tariffs, icon: 'trade' },
+    ...(other > 0.5 ? [{ label: 'Minting & Dividends', value: other, icon: 'gdp' as UiIconName }] : []),
   ];
-  const expenseLines: Array<{ label: string; value: number }> = [
-    { label: 'Administration & Civic', value: adminExp },
-    { label: 'Soldier Pay & Levies', value: milPayExp },
-    { label: 'Army Supply & Munitions', value: milSupExp },
-    { label: 'Infrastructure Upkeep', value: infraExp },
-    { label: 'Debt Interest', value: interestWk },
+  const expenseLines: Array<{ label: string; value: number; icon: UiIconName }> = [
+    { label: 'Administration & Civic', value: adminExp, icon: 'decree' },
+    { label: 'Soldier Pay & Levies', value: milPayExp, icon: 'war' },
+    { label: 'Army Supply & Munitions', value: milSupExp, icon: 'supply' },
+    { label: 'Infrastructure Upkeep', value: infraExp, icon: 'access' },
+    { label: 'Debt Interest', value: interestWk, icon: 'debt' },
   ];
   const maxLine = Math.max(1, ...incomeLines.map((l) => l.value), ...expenseLines.map((l) => l.value));
 
@@ -73,23 +83,28 @@ export const EconomyPanel = memo(function EconomyPanel() {
     return list.sort((a, b) => b.dev - a.dev).slice(0, 6);
   })();
 
+  const debtPct = Math.min(100, Math.max(country.debt > 0 ? 3 : 0, debtRatio * 100));
+  const debtTone = debtRatio > 0.7 ? 'neg' : debtRatio > 0.4 ? 'warn' : 'pos';
+
   return (
-    <div className="folio-grid-2" style={{ '--folio-cols': '1.1fr 1fr' } as React.CSSProperties}>
+    <div className="folio-grid-2 econ-folio-grid">
       <div className="folio-col">
         <div className="subtabs">
           <button
             type="button"
-            className={`subtab-btn ${tab === 'fiscal' ? 'active' : ''}`}
+            className={`subtab-btn econ-tab-btn ${tab === 'fiscal' ? 'active' : ''}`}
             onClick={() => setTab('fiscal')}
           >
-            Fiscal Policy
+            <UiIcon name="treasury" size={13} />
+            <span>Fiscal Policy</span>
           </button>
           <button
             type="button"
-            className={`subtab-btn ${tab === 'batch' ? 'active' : ''}`}
+            className={`subtab-btn econ-tab-btn ${tab === 'batch' ? 'active' : ''}`}
             onClick={() => setTab('batch')}
           >
-            Batch Production
+            <UiIcon name="build" size={13} />
+            <span>Batch Production</span>
           </button>
         </div>
         {tab === 'fiscal' ? <BudgetPanel compact /> : <MacroBuilder />}
@@ -98,47 +113,69 @@ export const EconomyPanel = memo(function EconomyPanel() {
       <div className="folio-col">
         <div className="card card-brass">
           <div className="card-title">
-            <span>Treasury &amp; Weekly Ledger</span>
+            <span className="econ-card-heading">
+              <UiIcon name="treasury" size={14} tone="brass" />
+              <span>Treasury &amp; Weekly Ledger</span>
+            </span>
             <span className={`num ${country.weeklyBalance >= 0 ? 'pos' : 'neg'}`}>
               {country.weeklyBalance >= 0 ? '+' : ''}
               £{fmtMoney(country.weeklyBalance)}/wk
             </span>
           </div>
 
-          <div className="stat-grid-3" style={{ marginBottom: 8 }}>
+          <div className="stat-grid-3 econ-stat-grid">
             <div className="stat-box">
-              <div className="stat-box-label">Bullion Reserve</div>
+              <div className="stat-box-label econ-kpi-head">
+                <UiIcon name="treasury" size={11} tone="brass" />
+                <span>Bullion Reserve</span>
+              </div>
               <div className="stat-box-val">£{fmtMoney(country.treasury)}</div>
             </div>
             <div className="stat-box">
-              <div className="stat-box-label">Tax Efficiency</div>
+              <div className="stat-box-label econ-kpi-head">
+                <UiIcon name="tax" size={11} tone="pos" />
+                <span>Tax Efficiency</span>
+              </div>
               <div className={`stat-box-val ${(tb?.taxWastePct ?? 0) > 0.05 ? 'warn-txt' : 'pos'}`}>
                 {fmtPct(tb?.adminEfficiency ?? 1)}
               </div>
             </div>
             <div className="stat-box">
-              <div className="stat-box-label">Inflation</div>
+              <div className="stat-box-label econ-kpi-head">
+                <UiIcon name="gdp" size={11} tone="warn" />
+                <span>Inflation</span>
+              </div>
               <div className="stat-box-val">{fmtPct(country.inflation, 1)}</div>
             </div>
           </div>
 
           <div className="fiscal-lines">
-            <div className="section-label">Income (+£{fmtMoney(country.weeklyIncome)}/wk)</div>
+            <div className="section-label u-row u-gap-1">
+              <UiIcon name="arrow-up" size={11} tone="pos" />
+              <span>Income (+£{fmtMoney(country.weeklyIncome)}/wk)</span>
+            </div>
             {incomeLines.map((l) => (
               <div key={l.label} className="fiscal-line">
-                <span>{l.label}</span>
+                <span className="econ-line-label">
+                  <UiIcon name={l.icon} size={13} tone="pos" />
+                  <span className="u-trunc">{l.label}</span>
+                </span>
                 <span className="fiscal-line-bar">
                   <span className="fiscal-line-fill pos-fill" style={{ width: `${(l.value / maxLine) * 100}%` }} />
                 </span>
                 <span className="num pos">+£{fmtMoney(l.value)}</span>
               </div>
             ))}
-            <div className="section-label" style={{ marginTop: 6 }}>
-              Expenses (−£{fmtMoney(country.weeklyExpense)}/wk)
+            <div className="section-label econ-section-mt u-row u-gap-1">
+              <UiIcon name="arrow-down" size={11} tone="neg" />
+              <span>Expenses (−£{fmtMoney(country.weeklyExpense)}/wk)</span>
             </div>
             {expenseLines.map((l) => (
               <div key={l.label} className="fiscal-line">
-                <span>{l.label}</span>
+                <span className="econ-line-label">
+                  <UiIcon name={l.icon} size={13} tone="muted" />
+                  <span className="u-trunc">{l.label}</span>
+                </span>
                 <span className="fiscal-line-bar">
                   <span className="fiscal-line-fill neg-fill" style={{ width: `${(l.value / maxLine) * 100}%` }} />
                 </span>
@@ -150,26 +187,27 @@ export const EconomyPanel = memo(function EconomyPanel() {
 
         <div className="card">
           <div className="card-title">
-            <span>Debt &amp; Bankruptcy</span>
-            <span className="num muted" style={{ fontSize: 11 }}>
+            <span className="econ-card-heading">
+              <UiIcon name="debt" size={14} tone="warn" />
+              <span>Debt &amp; Bankruptcy</span>
+            </span>
+            <span className="num muted econ-meta-num">
               {fmtPct(country.interestRate, 1)} APR
             </span>
           </div>
-          <div className="row-between" style={{ fontSize: 11, marginBottom: 4 }}>
+          <div className="row-between econ-debt-head">
             <span className="muted">Principal / credit limit</span>
             <span className="num">
               £{fmtMoney(country.debt)} / £{fmtMoney(country.creditLimit)}
             </span>
           </div>
-          <div className="meter" style={{ height: 7, marginBottom: 8 }}>
-            <div
-              className="meter-fill"
-              style={{
-                width: `${Math.min(100, Math.max(country.debt > 0 ? 3 : 0, debtRatio * 100))}%`,
-                background: debtRatio > 0.7 ? '#8c241d' : debtRatio > 0.4 ? '#9f6b1e' : '#1f5937',
-              }}
-            />
-          </div>
+          <ThresholdBar
+            value={debtPct}
+            tone={debtTone}
+            height={7}
+            ariaLabel="Sovereign debt relative to credit limit"
+            className="econ-debt-bar"
+          />
           <NestedTooltip
             content={{
               title: 'Declare Bankruptcy',
@@ -183,9 +221,9 @@ export const EconomyPanel = memo(function EconomyPanel() {
               ],
             }}
           >
-            <span style={{ display: 'inline-block', width: '100%' }}>
+            <span className="econ-full-span">
               {confirmBankrupt ? (
-                <span className="row-center" style={{ gap: 6 }}>
+                <span className="row-center u-gap-2">
                   <AtlasButton
                     variant="danger"
                     size="sm"
@@ -208,10 +246,12 @@ export const EconomyPanel = memo(function EconomyPanel() {
                 <AtlasButton
                   variant="danger"
                   size="sm"
+                  className="econ-bankruptcy-btn"
                   disabled={country.debt <= 0}
                   onClick={() => setConfirmBankrupt(true)}
                 >
-                  Declare Bankruptcy
+                  <UiIcon name="warn" size={12} />
+                  <span>Declare Bankruptcy</span>
                 </AtlasButton>
               )}
             </span>
@@ -222,17 +262,20 @@ export const EconomyPanel = memo(function EconomyPanel() {
         {topProvinces.length > 0 && (
           <div className="card">
             <div className="card-title">
-              <span>Top Tax-Base Provinces</span>
-              <span className="muted num" style={{ fontSize: 10 }}>
+              <span className="econ-card-heading">
+                <UiIcon name="gdp" size={14} tone="brass" />
+                <span>Top Tax-Base Provinces</span>
+              </span>
+              <span className="muted num econ-meta-xs">
                 GDP £{fmtCompact(country.gdp)}
               </span>
             </div>
-            <table className="atlas-table" style={{ fontSize: 10.5 }}>
+            <table className="atlas-table econ-table">
               <thead>
                 <tr>
                   <th>Province</th>
                   <th>Geography</th>
-                  <th style={{ textAlign: 'right' }}>Development</th>
+                  <th className="econ-td-right">Development</th>
                 </tr>
               </thead>
               <tbody>
@@ -243,11 +286,16 @@ export const EconomyPanel = memo(function EconomyPanel() {
                     onClick={() => locateStateOnGlobe(p.id)}
                     title={`Inspect ${p.name} on globe`}
                   >
-                    <td style={{ fontWeight: 600 }}>{p.name}</td>
+                    <td>
+                      <span className="econ-td-name">
+                        <UiIcon name="locate" size={11} tone="muted" />
+                        <span>{p.name}</span>
+                      </span>
+                    </td>
                     <td className="muted">
                       {p.terrain}{p.coastal ? ' · Port' : ''}
                     </td>
-                    <td className="num pos" style={{ textAlign: 'right' }}>
+                    <td className="num pos econ-td-right">
                       £{p.dev.toFixed(1)}
                     </td>
                   </tr>

@@ -5,6 +5,7 @@ import { GOODS } from '../data/goods.ts';
 import { assignMonumentsToStates } from '../data/monuments.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
 import { isFullScreenDrawer, useStoreSlice } from '../store/gameStore.ts';
+import { GoodIcon, MonumentIcon } from './icons/index.tsx';
 
 function capFirst(s: string): string {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
@@ -26,12 +27,7 @@ function MiniHoverFlag({ spec, width = 22, height = 15 }: { spec: FlagSpec; widt
       width={width}
       height={height}
       viewBox="0 0 30 20"
-      style={{
-        display: 'block',
-        flexShrink: 0,
-        borderRadius: 1.5,
-        boxShadow: '0 1px 2px rgba(20, 12, 6, 0.35)',
-      }}
+      className="mini-hover-flag"
       aria-hidden="true"
     >
       {spec.pattern === 'h-bicolor' ? (
@@ -223,45 +219,22 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
     return (
       <div
         ref={elRef}
-        className="map-hover-tooltip"
-        style={{
-          maxWidth: 276,
-          padding: '7px 10px',
-          opacity: posRef.current.onGlobe ? 1 : 0,
-        }}
+        className="map-hover-tooltip map-hover-lobby"
+        style={{ opacity: posRef.current.onGlobe ? 1 : 0 }}
         role="status"
         aria-live="off"
       >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            minWidth: 0,
-          }}
-        >
+        <div className="map-hover-lobby-head">
           {ownerFlagSpec && <MiniHoverFlag spec={ownerFlagSpec} width={24} height={16} />}
-          <span
-            style={{
-              fontFamily: 'var(--font-display)',
-              fontSize: 13.5,
-              fontWeight: 700,
-              letterSpacing: '0.02em',
-              lineHeight: 1.15,
-              color: 'var(--ink)',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-          >
+          <span className="map-hover-lobby-title">
             {realmName}
           </span>
         </div>
-        <div className="map-hover-line2" style={{ marginTop: 4, paddingTop: 3 }}>
-          <span className="muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+        <div className="map-hover-line2 map-hover-lobby-sub">
+          <span className="muted map-hover-lobby-region">
             {regionSubtitle}
           </span>
-          <span style={{ color: 'var(--brass-dark)', fontWeight: 700, fontSize: 10 }}>
+          <span className="map-hover-lobby-cta">
             Click to select realm
           </span>
         </div>
@@ -279,10 +252,8 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
   const primaryTitle = showSubLocation ? `${st.name} (${hoveredLoc!.name})` : st.name;
 
   const metric = mapBuffers?.stateMetric[hoveredStateId] ?? 0;
-  const rgoName =
-    hoveredLoc !== null
-      ? GOODS[hoveredLoc.rgoGoodId]?.name ?? 'Grain'
-      : 'Grain';
+  const rgoGoodId = hoveredLoc !== null ? hoveredLoc.rgoGoodId : 0;
+  const rgoName = GOODS[rgoGoodId]?.name ?? 'Grain';
 
   let line2Label = '';
   let line2Val = '';
@@ -404,10 +375,24 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
           <span>{primaryTitle}</span>
           {owner && <span className="map-hover-minimal-realm">· {owner.shortName}</span>}
         </div>
-        <div className="map-hover-minimal-line2">{metaTxt}</div>
+        <div className="map-hover-minimal-line2">
+          {globeMode === 'political' ? (
+            <span className="map-hover-rgo-inline">
+              <span>{terrainTxt} ·</span>
+              <GoodIcon goodId={rgoGoodId} size={11} />
+              <span>{rgoName}</span>
+            </span>
+          ) : (
+            metaTxt
+          )}
+        </div>
         {primaryMonument && (
           <div className="map-hover-minimal-monument">
-            <span aria-hidden="true">★</span>
+            <MonumentIcon
+              monumentId={primaryMonument.id}
+              archetype={primaryMonument.archetype}
+              size={12}
+            />
             <span>
               {primaryMonument.name}
               {extraMonumentCount > 0 ? ` +${extraMonumentCount}` : ''}
@@ -427,9 +412,9 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
       aria-live="off"
     >
       <div className="map-hover-line1">
-        <span className="map-hover-loc" style={{ color: '#f8f2e4' }}>{primaryTitle}</span>
+        <span className="map-hover-loc map-hover-detailed-loc">{primaryTitle}</span>
         {owner && (
-          <span className="map-hover-owner" style={{ gap: 4, color: '#dfd6c2' }}>
+          <span className="map-hover-owner map-hover-detailed-owner">
             {ownerFlagSpec ? (
               <MiniHoverFlag spec={ownerFlagSpec} width={15} height={10} />
             ) : (
@@ -439,13 +424,17 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
           </span>
         )}
       </div>
-      <div className="map-hover-line2" style={{ borderTopColor: 'rgba(255,255,255,0.12)' }}>
-        <span style={{ color: '#d4cbb8' }}>{line2Label}</span>
+      <div className="map-hover-line2 map-hover-detailed-line2">
+        <span className="map-hover-detailed-label">{line2Label}</span>
         <span className={`num ${line2Tone}`}>{line2Val}</span>
       </div>
       {primaryMonument && (
-        <div className="map-hover-minimal-monument" style={{ marginTop: 3 }}>
-          <span aria-hidden="true">★</span>
+        <div className="map-hover-minimal-monument map-hover-detailed-monument">
+          <MonumentIcon
+            monumentId={primaryMonument.id}
+            archetype={primaryMonument.archetype}
+            size={12}
+          />
           <span>
             {primaryMonument.name}
             {extraMonumentCount > 0 ? ` +${extraMonumentCount}` : ''}

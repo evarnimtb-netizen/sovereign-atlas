@@ -7,6 +7,8 @@ import {
   triggerJournalDecision,
   useStoreSlice,
 } from '../store/gameStore.ts';
+import { UiIcon, type UiIconName } from './icons/index.tsx';
+import { AtlasButton, EmptyActionState } from './primitives/index.ts';
 
 const GOAL_LABELS: readonly string[] = [
   'Open Market',
@@ -33,7 +35,13 @@ export const JournalPanel = memo(function JournalPanel() {
   const countries = getBookmarkCountries(bookmark);
 
   if (!journal) {
-    return <div className="empty-state">Waiting for Realm Journal & Chronicle…</div>;
+    return (
+      <EmptyActionState
+        icon="decree"
+        title="Waiting for Realm Journal"
+        hint="Campaign objectives, systemic situations, and chronicle entries will populate shortly."
+      />
+    );
   }
 
   const activeEntries = journal.entries.filter((e) => e.active && !e.completed);
@@ -45,17 +53,19 @@ export const JournalPanel = memo(function JournalPanel() {
   const hasActiveTreaty = Boolean(
     diplomacy?.relations.some((r) => r.allied || r.defensivePact || r.tradePact || r.customsUnion),
   );
-  const statecraftSteps = [
-    {
-      id: 'pop',
-      label: 'Inspect a Social Stratum',
-      hint: 'Click Aristocrats or any estate to view assets, taxes & needs',
-      done: false,
-      cta: 'Inspect',
-      onClick: () => openEntityRef({ kind: 'pop', professionId: 0 }),
-    },
+
+  const statecraftSteps: readonly {
+    id: string;
+    icon: UiIconName;
+    label: string;
+    hint: string;
+    done: boolean;
+    cta: string;
+    onClick: () => void;
+  }[] = [
     {
       id: 'build',
+      icon: 'build',
       label: 'Expand Provincial Industry',
       hint: 'Use the Build Lens to construct workshops or estates on the map',
       done: hasQueuedBuild,
@@ -64,6 +74,7 @@ export const JournalPanel = memo(function JournalPanel() {
     },
     {
       id: 'trade',
+      icon: 'trade',
       label: 'Open a Trade Route',
       hint: 'Import scarce goods or export domestic surpluses in Trade',
       done: hasTradeRoute,
@@ -72,6 +83,7 @@ export const JournalPanel = memo(function JournalPanel() {
     },
     {
       id: 'law',
+      icon: 'decree',
       label: 'Debate a Constitutional Law',
       hint: 'Advance reforms across all 16 constitutional law domains',
       done: hasActiveLaw,
@@ -80,51 +92,67 @@ export const JournalPanel = memo(function JournalPanel() {
     },
     {
       id: 'diplo',
+      icon: 'alliance',
       label: 'Forge a Diplomatic Pact',
       hint: 'Negotiate alliances or commercial treaties in the Chancery',
       done: hasActiveTreaty,
       cta: 'Chancery',
       onClick: () => setActiveDrawer('diplomacy', true),
     },
+    {
+      id: 'pop',
+      icon: 'population',
+      label: 'Inspect a Social Stratum',
+      hint: 'Click Aristocrats or any estate to view assets, taxes & needs',
+      done: false,
+      cta: 'Inspect',
+      onClick: () => openEntityRef({ kind: 'pop', professionId: 0 }),
+    },
   ];
+
+  const nextObjective = statecraftSteps.find((st) => !st.done) ?? statecraftSteps[0];
 
   return (
     <div className="col-gap-md">
-      {/* First-Campaign Statecraft Guide (Victoria 3 "Learn the Game" compact checklist) */}
+      {/* Above-the-Fold Primary Action Banner */}
+      <div className="card card-brass journal-cta-banner">
+        <div className="journal-cta-copy">
+          <UiIcon name={nextObjective.icon} size={18} tone="brass" />
+          <div className="u-min-w-0">
+            <div className="journal-cta-title">{nextObjective.label}</div>
+            <div className="journal-cta-hint">{nextObjective.hint}</div>
+          </div>
+        </div>
+        <AtlasButton variant="primary" size="sm" onClick={nextObjective.onClick} className="u-shrink-0">
+          {nextObjective.cta} →
+        </AtlasButton>
+      </div>
+
+      {/* First-Campaign Statecraft Guide */}
       <div className="card">
         <div className="card-title">
-          <span>Statecraft Objectives</span>
+          <span className="journal-card-head-label">
+            <UiIcon name="decree" size={14} tone="brass" />
+            <span>Statecraft Objectives</span>
+          </span>
           <span className="badge badge-brass num">
             {statecraftSteps.filter((st) => st.done).length}/{statecraftSteps.length}
           </span>
         </div>
         <div className="col-gap-sm">
           {statecraftSteps.map((step) => (
-            <div
-              key={step.id}
-              className="row-between"
-              style={{
-                padding: '4px 6px',
-                background: 'var(--parchment-bright)',
-                border: '1px solid var(--parchment-line-soft)',
-                borderRadius: 2,
-                gap: 6,
-              }}
-            >
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 11, fontWeight: 700, color: step.done ? 'var(--sage)' : 'var(--ink)' }}>
-                  {step.done ? '✓ ' : '• '}
-                  {step.label}
+            <div key={step.id} className="row-between journal-step-row">
+              <div className="u-min-w-0">
+                <div className={`journal-step-label ${step.done ? 'is-done' : ''}`}>
+                  <UiIcon name={step.done ? 'check' : step.icon} size={12} />
+                  <span>{step.label}</span>
                 </div>
-                <div className="muted" style={{ fontSize: 9.5 }}>
-                  {step.hint}
-                </div>
+                <div className="journal-step-hint">{step.hint}</div>
               </div>
               <button
                 type="button"
-                className={`btn btn-xs ${step.done ? '' : 'btn-primary'}`}
+                className={`btn btn-xs u-shrink-0 ${step.done ? '' : 'btn-primary'}`}
                 onClick={step.onClick}
-                style={{ flexShrink: 0 }}
               >
                 {step.cta}
               </button>
@@ -136,14 +164,20 @@ export const JournalPanel = memo(function JournalPanel() {
       {/* Active Systemic Situations */}
       <div className="card card-brass">
         <div className="card-title">
-          <span>Active Situations & Journal ({activeEntries.length})</span>
+          <span className="journal-card-head-label">
+            <UiIcon name="warn" size={14} tone="brass" />
+            <span>Active Situations &amp; Journal ({activeEntries.length})</span>
+          </span>
         </div>
 
         {activeEntries.length === 0 ? (
-          <div className="empty-state" style={{ padding: 10 }}>
-            No emergent crises or industrial transformations currently active. Situations trigger
-            organically from trade, railways, literacy, debt, or shortages.
-          </div>
+          <EmptyActionState
+            icon="literacy"
+            title="No Emergent Crises Active"
+            hint="Situations trigger organically from trade, railways, literacy, debt, or shortages."
+            actionLabel="Inspect Economy"
+            onAction={() => setActiveDrawer('market', true)}
+          />
         ) : (
           <div className="col-gap-sm">
             {activeEntries.map((entry) => {
@@ -151,25 +185,22 @@ export const JournalPanel = memo(function JournalPanel() {
               return (
                 <div key={entry.templateId} className="building-card">
                   <div className="row-between">
-                    <strong style={{ fontSize: 12.5, fontFamily: 'var(--font-display)' }}>
-                      {entry.title}
+                    <strong className="journal-entry-title">
+                      <UiIcon name="decree" size={13} tone="brass" />
+                      <span>{entry.title}</span>
                     </strong>
                     <span className="badge badge-brass num">{pct}%</span>
                   </div>
-                  <div className="muted" style={{ fontSize: 11 }}>
-                    {entry.description}
-                  </div>
-                  <div className="meter" style={{ height: 6 }}>
+                  <div className="journal-entry-desc">{entry.description}</div>
+                  <div className="meter tech-meter-md">
                     <div
-                      className="meter-fill"
-                      style={{ width: `${pct}%`, background: '#9d7738' }}
+                      className="meter-fill tech-meter-fill-brass"
+                      style={{ width: `${pct}%` }}
                     />
                   </div>
                   {entry.decisionLabel && (
-                    <div className="row-between" style={{ marginTop: 3 }}>
-                      <span className="dim" style={{ fontSize: 10 }}>
-                        Triggered Wk {entry.triggeredWeek}
-                      </span>
+                    <div className="row-between journal-entry-foot">
+                      <span className="dim u-fs-xs">Triggered Wk {entry.triggeredWeek}</span>
                       <button
                         type="button"
                         className="btn btn-xs btn-primary"
@@ -190,12 +221,16 @@ export const JournalPanel = memo(function JournalPanel() {
       {completedEntries.length > 0 && (
         <div className="card">
           <div className="card-title">
-            <span>Completed Milestones ({completedEntries.length})</span>
+            <span className="journal-card-head-label">
+              <UiIcon name="star" size={14} tone="brass" />
+              <span>Completed Milestones ({completedEntries.length})</span>
+            </span>
           </div>
           <div className="badge-row">
             {completedEntries.map((e) => (
-              <span key={e.templateId} className="badge badge-sage" title={e.description}>
-                ✓ {e.title}
+              <span key={e.templateId} className="badge badge-sage u-row u-gap-1" title={e.description}>
+                <UiIcon name="check" size={11} />
+                <span>{e.title}</span>
               </span>
             ))}
           </div>
@@ -205,15 +240,20 @@ export const JournalPanel = memo(function JournalPanel() {
       {/* Realm Chronicle */}
       <div className="card">
         <div className="card-title">
-          <span>Realm Chronicle</span>
-          <span className="num muted" style={{ fontSize: 10.5 }}>
-            {journal.chronicle.length} events
+          <span className="journal-card-head-label">
+            <UiIcon name="globe" size={14} tone="brass" />
+            <span>Realm Chronicle</span>
           </span>
+          <span className="num muted u-fs-sm">{journal.chronicle.length} events</span>
         </div>
         {journal.chronicle.length === 0 ? (
-          <div className="empty-state" style={{ padding: 10 }}>
-            History is being written — major treaties, technologies, and plays will appear here.
-          </div>
+          <EmptyActionState
+            icon="globe"
+            title="History Awaits"
+            hint="Major treaties, technologies, and diplomatic plays will be chronicled here."
+            actionLabel="Open Diplomacy"
+            onAction={() => setActiveDrawer('diplomacy', true)}
+          />
         ) : (
           <div className="col-gap-sm">
             {journal.chronicle
@@ -224,32 +264,18 @@ export const JournalPanel = memo(function JournalPanel() {
                 const nameA = countries[item.countryA]?.shortName ?? '';
                 const nameB = item.countryB >= 0 ? countries[item.countryB]?.shortName ?? '' : '';
                 return (
-                  <div
-                    key={`${item.week}-${idx}`}
-                    className="row-between"
-                    style={{
-                      padding: '4px 6px',
-                      background: 'var(--parchment-bright)',
-                      border: '1px solid var(--parchment-line-soft)',
-                      borderRadius: 2,
-                      fontSize: 11,
-                      gap: 6,
-                    }}
-                  >
-                    <span style={{ minWidth: 0 }}>
-                      <strong className="num" style={{ color: 'var(--brass-dark)', marginRight: 6 }}>
-                        {item.year}
-                      </strong>
+                  <div key={`${item.week}-${idx}`} className="row-between journal-chronicle-row">
+                    <span className="u-min-w-0">
+                      <strong className="num journal-chronicle-year">{item.year}</strong>
                       {item.summary
                         ? formatChronicleSummary(item.summary)
                         : `${nameA}${nameB ? ` · ${nameB}` : ''}`}
                     </span>
-                    <span className="row-center" style={{ gap: 4, flexShrink: 0 }}>
+                    <span className="row-center u-gap-1 u-shrink-0">
                       {nameA && (
                         <button
                           type="button"
-                          className="entity-chip"
-                          style={{ fontSize: 9.5, padding: '0 4px' }}
+                          className="entity-chip journal-country-chip"
                           onClick={() => openEntityRef({ kind: 'country', countryId: item.countryA })}
                         >
                           {nameA}
@@ -258,8 +284,7 @@ export const JournalPanel = memo(function JournalPanel() {
                       {nameB && item.countryB !== item.countryA && (
                         <button
                           type="button"
-                          className="entity-chip"
-                          style={{ fontSize: 9.5, padding: '0 4px' }}
+                          className="entity-chip journal-country-chip"
                           onClick={() => openEntityRef({ kind: 'country', countryId: item.countryB })}
                         >
                           {nameB}

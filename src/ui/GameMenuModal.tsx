@@ -1,5 +1,4 @@
 import { memo, useMemo, useRef, useState } from 'react';
-import { realmTitleFor } from './realmTitle.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
 import {
   flyToState,
@@ -18,10 +17,12 @@ import {
   type AtmosphereMode,
 } from '../store/gameStore.ts';
 import { CountryFlag } from './CountryFlag.tsx';
+import { UiIcon, type UiIconName } from './icons/index.tsx';
 import {
   setHoverTooltipsEnabled,
   useHoverTooltipsEnabled,
 } from './NestedTooltip.tsx';
+import { realmTitleFor } from './realmTitle.ts';
 import {
   ATLAS_SKIN_META,
   ATLAS_SKIN_ORDER,
@@ -125,13 +126,11 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
               size="topbar"
               title={realmTitle.fullTitle}
             />
-            <div style={{ minWidth: 0 }}>
+            <div className="u-min-w-0">
               <div className="modal-kicker">
                 Campaign Menu · {dateLabel} · {clock.paused ? 'Paused' : `${clock.speed}×`}
               </div>
-              <h2 className="modal-title" style={{ fontSize: 20, lineHeight: 1.12 }}>
-                {realmTitle.fullTitle}
-              </h2>
+              <h2 className="modal-title game-menu-title-lg">{realmTitle.fullTitle}</h2>
             </div>
           </div>
           <button
@@ -141,7 +140,7 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
             title="Resume Campaign (Esc / Tab)"
             aria-label="Close pause menu"
           >
-            ×
+            <UiIcon name="close" size={14} />
           </button>
         </header>
 
@@ -149,20 +148,23 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
           {/* Primary Resume Action */}
           <button
             type="button"
-            className="lobby-start-btn game-menu-resume-btn"
+            className="lobby-start-btn game-menu-resume-btn u-row u-gap-2"
             onClick={onClose}
           >
-            Resume Campaign
+            <UiIcon name="play" size={14} />
+            <span>Resume Campaign</span>
           </button>
 
           {/* Save / Load / Import Campaign Ledger */}
           <section className="game-menu-section">
-            <div className="game-menu-section-title">Campaign Ledger</div>
+            <div className="game-menu-section-title u-row u-gap-1">
+              <UiIcon name="decree" size={12} />
+              <span>Campaign Ledger</span>
+            </div>
             <div className="game-menu-btn-row">
               <button
                 type="button"
-                className="btn btn-primary"
-                style={{ flex: 1 }}
+                className="btn btn-primary u-flex-1"
                 onClick={() => {
                   saveGame();
                   onClose();
@@ -172,8 +174,7 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
               </button>
               <button
                 type="button"
-                className="btn"
-                style={{ flex: 1 }}
+                className="btn u-flex-1"
                 onClick={() => {
                   loadGame();
                   onClose();
@@ -183,8 +184,7 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
               </button>
               <button
                 type="button"
-                className="btn"
-                style={{ flex: 1 }}
+                className="btn u-flex-1"
                 onClick={() => fileRef.current?.click()}
               >
                 Import .sav
@@ -194,7 +194,7 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
               ref={fileRef}
               type="file"
               accept=".sav,application/octet-stream"
-              style={{ display: 'none' }}
+              className="game-menu-hidden-input"
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 if (f) {
@@ -208,7 +208,10 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
 
           {/* Quick Settings: Sound, Debug Telemetry, Era Craft Skin */}
           <section className="game-menu-section">
-            <div className="game-menu-section-title">Quick Settings</div>
+            <div className="game-menu-section-title u-row u-gap-1">
+              <UiIcon name="menu" size={12} />
+              <span>Quick Settings</span>
+            </div>
             <div className="game-menu-settings-grid">
               <button
                 type="button"
@@ -262,26 +265,26 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
             </div>
 
             <div
-              className="game-menu-skin-grid"
-              style={{ marginTop: 6 }}
+              className="game-menu-skin-grid game-menu-atmo-row"
               role="group"
               aria-label="Atmosphere Lighting"
             >
               {(
                 [
-                  { id: 'auto', label: 'Auto Cycle' },
-                  { id: 'day', label: 'Always Day' },
-                  { id: 'dusk', label: 'Golden Dusk' },
-                  { id: 'night', label: 'Moonlit Night' },
+                  { id: 'auto', label: 'Auto Cycle', icon: 'reset' as UiIconName },
+                  { id: 'day', label: 'Always Day', icon: 'sun' as UiIconName },
+                  { id: 'dusk', label: 'Golden Dusk', icon: 'dusk' as UiIconName },
+                  { id: 'night', label: 'Moonlit Night', icon: 'moon' as UiIconName },
                 ] as const
               ).map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
-                  className={`btn btn-xs ${atmosphereMode === opt.id ? 'btn-active' : ''}`}
+                  className={`btn btn-xs u-row u-gap-1 ${atmosphereMode === opt.id ? 'btn-active' : ''}`}
                   onClick={() => setAtmosphereMode(opt.id as AtmosphereMode)}
                 >
-                  {opt.label}
+                  <UiIcon name={opt.icon} size={11} />
+                  <span>{opt.label}</span>
                 </button>
               ))}
             </div>
@@ -290,10 +293,11 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
           {/* Switch Realm (Tag Switch across all 28 European powers) */}
           <section className="game-menu-section">
             <div className="row-between">
-              <div className="game-menu-section-title" style={{ margin: 0 }}>
-                Switch Realm (Tag Switch)
+              <div className="game-menu-section-title game-menu-section-title-inline u-row u-gap-1">
+                <UiIcon name="europe" size={12} />
+                <span>Switch Realm (Tag Switch)</span>
               </div>
-              <span className="badge">{filteredRealms.length} / {countries.length}</span>
+              <span className="badge num">{filteredRealms.length} / {countries.length}</span>
             </div>
             <input
               type="text"
@@ -326,8 +330,7 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
           <div className="game-menu-footer">
             <button
               type="button"
-              className="btn btn-danger"
-              style={{ width: '100%' }}
+              className="btn btn-danger u-full-w"
               onClick={() => {
                 onClose();
                 returnToLobby();

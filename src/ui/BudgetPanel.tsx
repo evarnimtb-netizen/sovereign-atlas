@@ -10,10 +10,13 @@ import {
   openGoodDetail,
   sendCommand,
   setBudgetSlidersLocal,
+  setLens,
   setMilitaryFactorsLocal,
   toggleConsumptionTaxLocal,
   useStoreSlice,
 } from '../store/gameStore.ts';
+import { GoodIcon, UiIcon } from './icons/index.tsx';
+import { ThresholdBar } from './primitives/index.ts';
 
 const CONSUMPTION_TAX_GOODS = [0, 1, 10, 11, 12]; // Grain, Timber, Clothes, Furniture, Luxury
 const TAX_TIERS: readonly { rate: number; label: string; pct: string }[] = [
@@ -65,22 +68,34 @@ export const BudgetPanel = memo(function BudgetPanel({
       {!compact && (
         <div className="card">
           <div className="card-title">
-            <span>Treasury &amp; Weekly Ledger</span>
+            <span className="econ-card-heading">
+              <UiIcon name="treasury" size={14} tone="brass" />
+              <span>Treasury &amp; Weekly Ledger</span>
+            </span>
             <span className={`num ${country.weeklyBalance >= 0 ? 'pos' : 'neg'}`}>
               {fmtMoney(country.weeklyBalance, true)}/wk
             </span>
           </div>
           <div className="stat-grid-3">
             <div className="stat-box">
-              <div className="stat-box-label">Income</div>
+              <div className="stat-box-label econ-kpi-head">
+                <UiIcon name="arrow-up" size={11} tone="pos" />
+                <span>Income</span>
+              </div>
               <div className="stat-box-val pos">+£{fmtMoney(country.weeklyIncome)}</div>
             </div>
             <div className="stat-box">
-              <div className="stat-box-label">Expense</div>
+              <div className="stat-box-label econ-kpi-head">
+                <UiIcon name="arrow-down" size={11} tone="neg" />
+                <span>Expense</span>
+              </div>
               <div className="stat-box-val neg">-£{fmtMoney(country.weeklyExpense)}</div>
             </div>
             <div className="stat-box">
-              <div className="stat-box-label">Inflation</div>
+              <div className="stat-box-label econ-kpi-head">
+                <UiIcon name="gdp" size={11} tone="warn" />
+                <span>Inflation</span>
+              </div>
               <div className="stat-box-val">{fmtPct(country.inflation, 1)}</div>
             </div>
           </div>
@@ -90,27 +105,22 @@ export const BudgetPanel = memo(function BudgetPanel({
       {/* Tax Tier & Wage Sliders */}
       <div className="card">
         <div className="card-title">
-          <span>Taxation &amp; Wages</span>
-          <span className="num muted" style={{ fontSize: 11 }}>
+          <span className="econ-card-heading">
+            <UiIcon name="tax" size={14} tone="brass" />
+            <span>Taxation &amp; Wages</span>
+          </span>
+          <span className="num muted econ-meta-num">
             Direct Tax {fmtPct(country.taxRate)}
           </span>
         </div>
 
         <div className="col-gap-sm">
-          <div className="row-between" style={{ gap: 4 }}>
+          <div className="row-between budget-tax-row">
             {TAX_TIERS.map((tier) => (
               <button
                 key={tier.rate}
                 type="button"
-                className={`btn btn-xs ${Math.abs(country.taxRate - tier.rate) < 0.03 ? 'btn-active' : ''}`}
-                style={{
-                  flex: 1,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  lineHeight: 1.12,
-                  padding: '4px 2px',
-                  height: 'auto',
-                }}
+                className={`btn btn-xs budget-tax-tier-btn ${Math.abs(country.taxRate - tier.rate) < 0.03 ? 'btn-active' : ''}`}
                 onClick={() =>
                   sendCommand({
                     op: CommandOpcode.SetTaxRate,
@@ -119,20 +129,23 @@ export const BudgetPanel = memo(function BudgetPanel({
                   })
                 }
               >
-                <span style={{ fontWeight: 700, fontSize: 9.5 }}>{tier.label}</span>
-                <span className="num" style={{ fontSize: 8.5, opacity: 0.85 }}>{tier.pct}</span>
+                <span className="budget-tax-tier-label">{tier.label}</span>
+                <span className="num budget-tax-tier-pct">{tier.pct}</span>
               </button>
             ))}
           </div>
 
-          <div style={{ marginTop: 4 }}>
-            <div className="row-between" style={{ fontSize: 10.5 }}>
-              <span className="muted">Administration Wages</span>
+          <div className="budget-slider-first">
+            <div className="row-between budget-slider-head">
+              <span className="budget-slider-title">
+                <UiIcon name="decree" size={14} tone="brass" />
+                <span>Administration Wages</span>
+              </span>
               <span className="num">
                 {Math.round(prefs.adminScale * 100)}% · £{fmtMoney(adminWeekly)}/wk
               </span>
             </div>
-            <div className="muted" style={{ fontSize: 9.5, marginBottom: 2 }}>
+            <div className="muted budget-slider-sub">
               <button type="button" className="atlas-inline-link" onClick={() => openEntityRef({ kind: 'pop', professionId: 3 })}>
                 Bureaucrats
               </button>
@@ -153,6 +166,7 @@ export const BudgetPanel = memo(function BudgetPanel({
               step={0.05}
               value={prefs.adminScale}
               className="atlas-slider"
+              aria-label="Administration Wages"
               onChange={(e) =>
                 setBudgetSlidersLocal(
                   Number(e.target.value),
@@ -164,13 +178,16 @@ export const BudgetPanel = memo(function BudgetPanel({
           </div>
 
           <div>
-            <div className="row-between" style={{ fontSize: 10.5 }}>
-              <span className="muted">Soldier &amp; Officer Pay</span>
+            <div className="row-between budget-slider-head">
+              <span className="budget-slider-title">
+                <UiIcon name="war" size={14} tone="neg" />
+                <span>Soldier &amp; Officer Pay</span>
+              </span>
               <span className="num">
                 {Math.round(prefs.milQuality * 100)}% · £{fmtMoney(milPayWeekly)}/wk
               </span>
             </div>
-            <div className="muted" style={{ fontSize: 9.5, marginBottom: 2 }}>
+            <div className="muted budget-slider-sub">
               <button type="button" className="atlas-inline-link" onClick={() => openEntityRef({ kind: 'pop', professionId: 6 })}>
                 Military
               </button>
@@ -187,6 +204,7 @@ export const BudgetPanel = memo(function BudgetPanel({
               step={0.05}
               value={prefs.milQuality}
               className="atlas-slider"
+              aria-label="Soldier and Officer Pay"
               onChange={(e) => {
                 const q = Number(e.target.value);
                 setMilitaryFactorsLocal(prefs.milManpower, q, prefs.milSupply);
@@ -195,13 +213,16 @@ export const BudgetPanel = memo(function BudgetPanel({
           </div>
 
           <div>
-            <div className="row-between" style={{ fontSize: 10.5 }}>
-              <span className="muted">Army Supply &amp; Munitions</span>
+            <div className="row-between budget-slider-head">
+              <span className="budget-slider-title">
+                <UiIcon name="supply" size={14} tone="warn" />
+                <span>Army Supply &amp; Munitions</span>
+              </span>
               <span className="num">
                 {Math.round(prefs.milSupply * 100)}% · £{fmtMoney(milSupWeekly)}/wk
               </span>
             </div>
-            <div className="muted" style={{ fontSize: 9.5, marginBottom: 2 }}>
+            <div className="muted budget-slider-sub">
               <button type="button" className="atlas-inline-link" onClick={() => openGoodDetail(13)}>
                 Small Arms
               </button>
@@ -218,6 +239,7 @@ export const BudgetPanel = memo(function BudgetPanel({
               step={0.05}
               value={prefs.milSupply}
               className="atlas-slider"
+              aria-label="Army Supply and Munitions"
               onChange={(e) => {
                 const sup = Number(e.target.value);
                 setMilitaryFactorsLocal(prefs.milManpower, prefs.milQuality, sup);
@@ -226,13 +248,16 @@ export const BudgetPanel = memo(function BudgetPanel({
           </div>
 
           <div>
-            <div className="row-between" style={{ fontSize: 10.5 }}>
-              <span className="muted">Levies &amp; Manpower Depth</span>
+            <div className="row-between budget-slider-head">
+              <span className="budget-slider-title">
+                <UiIcon name="manpower" size={14} tone="info" />
+                <span>Levies &amp; Manpower Depth</span>
+              </span>
               <span className="num">
                 {Math.round(prefs.milManpower * 100)}% · £{fmtMoney(milLevWeekly)}/wk
               </span>
             </div>
-            <div className="muted" style={{ fontSize: 9.5, marginBottom: 2 }}>
+            <div className="muted budget-slider-sub">
               <button type="button" className="atlas-inline-link" onClick={() => openEntityRef({ kind: 'pop', professionId: 0 })}>
                 Peasants
               </button>
@@ -245,6 +270,7 @@ export const BudgetPanel = memo(function BudgetPanel({
               step={0.05}
               value={prefs.milManpower}
               className="atlas-slider"
+              aria-label="Levies and Manpower Depth"
               onChange={(e) => {
                 const mp = Number(e.target.value);
                 setMilitaryFactorsLocal(mp, prefs.milQuality, prefs.milSupply);
@@ -253,13 +279,16 @@ export const BudgetPanel = memo(function BudgetPanel({
           </div>
 
           <div>
-            <div className="row-between" style={{ fontSize: 10.5 }}>
-              <span className="muted">Infrastructure Upkeep</span>
+            <div className="row-between budget-slider-head">
+              <span className="budget-slider-title">
+                <UiIcon name="access" size={14} tone="pos" />
+                <span>Infrastructure Upkeep</span>
+              </span>
               <span className="num">
                 {Math.round(prefs.infraScale * 100)}% · £{fmtMoney(infraWeekly)}/wk
               </span>
             </div>
-            <div className="muted" style={{ fontSize: 9.5, marginBottom: 2 }}>
+            <div className="muted budget-slider-sub">
               Roads, ports, canals &amp; railways · Local market access
             </div>
             <input
@@ -269,6 +298,7 @@ export const BudgetPanel = memo(function BudgetPanel({
               step={0.05}
               value={prefs.infraScale}
               className="atlas-slider"
+              aria-label="Infrastructure Upkeep"
               onChange={(e) =>
                 setBudgetSlidersLocal(
                   prefs.adminScale,
@@ -281,26 +311,28 @@ export const BudgetPanel = memo(function BudgetPanel({
         </div>
       </div>
 
-      {/* Consumption Tax Toggles — Clean Toggle Pills with Est. Yield (right-click opens good detail) */}
+      {/* Consumption Tax Toggles — GoodIcon + Est. Yield (right-click opens good detail) */}
       <div className="card">
         <div className="card-title">
-          <span>Consumption Excises</span>
-          <span className="muted" style={{ fontSize: 9.5 }}>15% excise · right-click to inspect</span>
+          <span className="econ-card-heading">
+            <UiIcon name="trade" size={14} tone="brass" />
+            <span>Consumption Excises</span>
+          </span>
+          <span className="muted budget-excise-hint">15% excise · right-click to inspect</span>
         </div>
-        <div className="badge-row" style={{ gap: 5 }}>
+        <div className="badge-row budget-excise-grid">
           {CONSUMPTION_TAX_GOODS.map((gid) => {
             const g = GOODS[gid];
             const active = !!prefs.consumptionTaxes[gid];
             const estYield = Math.max(
               3,
-              Math.round((country.weeklyIncome * (gid === 0 ? 0.14 : gid === 12 ? 0.11 : 0.08))),
+              Math.round(country.weeklyIncome * (gid === 0 ? 0.14 : gid === 12 ? 0.11 : 0.08)),
             );
             return (
               <button
                 key={gid}
                 type="button"
-                className={`btn btn-xs ${active ? 'btn-active' : ''}`}
-                style={{ gap: 5, padding: '4px 8px', height: 'auto' }}
+                className={`btn btn-xs budget-excise-btn ${active ? 'btn-active' : ''}`}
                 title={`${active ? 'Repeal' : 'Levy'} 15% consumption excise on ${g.name} (est. +£${estYield}/wk · Right-click to inspect ${g.name})`}
                 onContextMenu={(e) => {
                   e.preventDefault();
@@ -317,8 +349,10 @@ export const BudgetPanel = memo(function BudgetPanel({
                   } as unknown as Parameters<typeof sendCommand>[0]);
                 }}
               >
-                <span>{active ? '✓' : '+'} {g.name}</span>
-                <span className={`num ${active ? '' : 'pos'}`} style={{ fontSize: 9, opacity: 0.9 }}>
+                <GoodIcon goodId={gid} size={15} />
+                {active && <UiIcon name="check" size={10} />}
+                <span>{g.name}</span>
+                <span className={`num budget-excise-yield ${active ? '' : 'pos'}`}>
                   +£{estYield}/w
                 </span>
               </button>
@@ -331,41 +365,59 @@ export const BudgetPanel = memo(function BudgetPanel({
       {!compact && (
         <div className="card">
           <div className="card-title">
-            <span>Sovereign Credit</span>
-            <span className="num muted" style={{ fontSize: 11 }}>
+            <span className="econ-card-heading">
+              <UiIcon name="debt" size={14} tone="warn" />
+              <span>Sovereign Credit</span>
+            </span>
+            <span className="num muted econ-meta-num">
               APR {fmtPct(country.interestRate, 2)}
             </span>
           </div>
-          <div className="row-between" style={{ fontSize: 10.5, marginBottom: 4 }}>
+          <div className="row-between budget-credit-head">
             <span className="muted">Principal / Limit</span>
             <span className="num">
               £{fmtMoney(country.debt)} / £{fmtMoney(country.creditLimit)}
             </span>
           </div>
-          <div className="meter" style={{ height: 7 }}>
-            <div
-              className="meter-fill"
-              style={{
-                width: `${Math.max(debtRatio * 100, country.debt > 0 ? 3 : 0)}%`,
-                background: debtRatio > 0.7 ? '#8c241d' : debtRatio > 0.4 ? '#9f6b1e' : '#1f5937',
-              }}
-            />
-          </div>
+          <ThresholdBar
+            value={Math.max(debtRatio * 100, country.debt > 0 ? 3 : 0)}
+            tone={debtRatio > 0.7 ? 'neg' : debtRatio > 0.4 ? 'warn' : 'pos'}
+            height={7}
+            ariaLabel="Sovereign credit utilization"
+          />
         </div>
       )}
 
-      {/* Construction & Investment Pool */}
+      {/* Construction & Investment Pool — positive primary CTA for fiscal growth */}
       <div className="card">
         <div className="card-title">
-          <span>Construction &amp; Capital Pool</span>
+          <span className="econ-card-heading">
+            <UiIcon name="construction" size={14} tone="brass" />
+            <span>Construction &amp; Capital Pool</span>
+          </span>
+          <button
+            type="button"
+            className="btn btn-xs btn-primary u-row u-gap-1"
+            onClick={() => setLens('build', 0)}
+            title="Open Build Lens on the map to expand provincial industry"
+          >
+            <UiIcon name="build" size={11} />
+            <span>Build on Map</span>
+          </button>
         </div>
         <div className="stat-grid">
           <div className="stat-box">
-            <div className="stat-box-label">Private Pool</div>
+            <div className="stat-box-label econ-kpi-head">
+              <UiIcon name="treasury" size={11} tone="brass" />
+              <span>Private Pool</span>
+            </div>
             <div className="stat-box-val">£{fmtMoney(country.investmentPool)}</div>
           </div>
           <div className="stat-box">
-            <div className="stat-box-label">Capacity</div>
+            <div className="stat-box-label econ-kpi-head">
+              <UiIcon name="construction" size={11} tone="info" />
+              <span>Capacity</span>
+            </div>
             <div className="stat-box-val">{fmtCompact(country.constructionPoints)} pts</div>
           </div>
         </div>
@@ -375,20 +427,21 @@ export const BudgetPanel = memo(function BudgetPanel({
       {!compact && (
         <div className="card card-brass">
           <div className="card-title">
-            <span>Technology Era {currentEra.level}</span>
-            <span className="num muted" style={{ fontSize: 10 }}>
+            <span className="econ-card-heading">
+              <UiIcon name="literacy" size={14} tone="brass" />
+              <span>Technology Era {currentEra.level}</span>
+            </span>
+            <span className="num muted econ-meta-xs">
               +{country.innovation.toFixed(1)}/wk
             </span>
           </div>
-          <div className="row-between" style={{ fontSize: 10.5, marginBottom: 3 }}>
+          <div className="row-between budget-era-head">
             <span className="muted">
               {nextEra.level > currentEra.level ? `Next: Era ${nextEra.level}` : 'Max Era Reached'}
             </span>
             <span className="num">{Math.round(techPct)}%</span>
           </div>
-          <div className="meter" style={{ height: 6 }}>
-            <div className="meter-fill" style={{ width: `${techPct}%`, background: '#3f8f96' }} />
-          </div>
+          <ThresholdBar value={techPct} tone="info" height={6} ariaLabel="Technology era progress" />
         </div>
       )}
     </div>

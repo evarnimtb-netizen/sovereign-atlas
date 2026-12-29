@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { GLOSSARY } from './glossary.ts';
+import { UiIcon, type UiIconName } from './icons/index.tsx';
 
 const HOVER_TOOLTIPS_STORAGE_KEY = 'sa_hover_tooltips';
 
@@ -98,85 +99,25 @@ const HOVER_DELAY_MS = 750;
 const RING_RADIUS = 10.5;
 const RING_CIRCUMFERENCE = Number((2 * Math.PI * RING_RADIUS).toFixed(3));
 
+const TOOLTIP_CAT_ICON: Readonly<Record<TooltipCategory, { cls: string; icon: UiIconName }>> = {
+  economy: { cls: 'nt-cat-economy', icon: 'treasury' },
+  politics: { cls: 'nt-cat-politics', icon: 'legitimacy' },
+  law: { cls: 'nt-cat-politics', icon: 'decree' },
+  military: { cls: 'nt-cat-military', icon: 'war' },
+  diplomacy: { cls: 'nt-cat-diplomacy', icon: 'envoys' },
+  science: { cls: 'nt-cat-science', icon: 'literacy' },
+  cabinet: { cls: 'nt-cat-cabinet', icon: 'cabinet' },
+  society: { cls: 'nt-cat-society', icon: 'population' },
+};
+
 function CategoryEmblem({ category }: { category?: TooltipCategory }) {
   if (!category) return null;
-  const props = {
-    width: 14,
-    height: 14,
-    viewBox: '0 0 20 20',
-    fill: 'none',
-    stroke: 'currentColor',
-    strokeWidth: 1.7,
-    strokeLinecap: 'round' as const,
-    strokeLinejoin: 'round' as const,
-    'aria-hidden': true as const,
-  };
-  switch (category) {
-    case 'economy':
-      return (
-        <span className="nt-cat-icon nt-cat-economy">
-          <svg {...props}>
-            <circle cx={10} cy={10} r={7} />
-            <path d="M10 5.5v9M7.5 8c0-1 1.1-1.6 2.5-1.6s2.5.6 2.5 1.6-1 1.4-2.5 1.8-2.5.8-2.5 1.9 1.1 1.8 2.5 1.8 2.5-.7 2.5-1.8" />
-          </svg>
-        </span>
-      );
-    case 'politics':
-    case 'law':
-      return (
-        <span className="nt-cat-icon nt-cat-politics">
-          <svg {...props}>
-            <path d="M10 3v14M6 17h8M4 6.5h12" />
-            <path d="M4 6.5L2.5 11.5a2 2 0 0 0 3 0L4 6.5zM16 6.5l-1.5 5a2 2 0 0 0 3 0l-1.5-5z" />
-          </svg>
-        </span>
-      );
-    case 'military':
-      return (
-        <span className="nt-cat-icon nt-cat-military">
-          <svg {...props}>
-            <path d="M4 16L15 5M12 4l4 4M5 4l11 11M4 8l4-4" />
-          </svg>
-        </span>
-      );
-    case 'diplomacy':
-      return (
-        <span className="nt-cat-icon nt-cat-diplomacy">
-          <svg {...props}>
-            <path d="M4 4h12v12H4z" />
-            <circle cx={10} cy={10} r={2.5} fill="currentColor" />
-          </svg>
-        </span>
-      );
-    case 'science':
-      return (
-        <span className="nt-cat-icon nt-cat-science">
-          <svg {...props}>
-            <circle cx={10} cy={10} r={6.5} />
-            <circle cx={10} cy={10} r={2} />
-            <path d="M10 3.5v2M10 14.5v2M3.5 10h2M14.5 10h2" />
-          </svg>
-        </span>
-      );
-    case 'cabinet':
-      return (
-        <span className="nt-cat-icon nt-cat-cabinet">
-          <svg {...props}>
-            <path d="M3 14.5h14l1-7.5-4.2 3L10 4.5 6.2 10 2 7l1 7.5zM3.5 17h13" />
-          </svg>
-        </span>
-      );
-    case 'society':
-    default:
-      return (
-        <span className="nt-cat-icon nt-cat-society">
-          <svg {...props}>
-            <circle cx={10} cy={6.5} r={3} />
-            <path d="M4.5 16.5a5.5 5.5 0 0 1 11 0" />
-          </svg>
-        </span>
-      );
-  }
+  const spec = TOOLTIP_CAT_ICON[category] ?? TOOLTIP_CAT_ICON.society;
+  return (
+    <span className={`nt-cat-icon ${spec.cls}`}>
+      <UiIcon name={spec.icon} size={14} />
+    </span>
+  );
 }
 
 function TooltipSparkline({ chart }: { chart: TooltipChartSpec }) {
@@ -415,18 +356,7 @@ function FloatingCard({
                     title="Close pinned tooltip (Esc)"
                     aria-label="Close pinned tooltip"
                   >
-                    <svg
-                      width={10}
-                      height={10}
-                      viewBox="0 0 12 12"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth={2}
-                      strokeLinecap="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" />
-                    </svg>
+                    <UiIcon name="close" size={10} />
                   </button>
                 )}
               </>
@@ -538,7 +468,7 @@ function FloatingCard({
           {pinned
             ? hasTerms
               ? 'Middle-click or 2-finger tap any underlined concept to pin side-by-side'
-              : 'Pinned · Esc, ✕, or click outside to close'
+              : 'Pinned · Esc, Close, or click outside to close'
             : 'Middle-click or 2-finger tap to pin'}
         </div>
       </div>
@@ -581,7 +511,7 @@ interface NestedTooltipProps {
  *   the descriptor box stays hidden until the ring completes (never auto-pins on hover!).
  * - Moving away cancels the ring immediately and closes any unpinned tooltip with zero ghosting.
  * - Middle-click (mouse wheel press) OR two-finger trackpad tap (context menu) cancels the ring,
- *   opens the tooltip immediately, and pins it on screen until Esc / ✕ / outside click.
+ *   opens the tooltip immediately, and pins it on screen until Esc / Close / outside click.
  */
 export function NestedTooltip({ content, children, className }: NestedTooltipProps) {
   const hoverTooltipsEnabled = useHoverTooltipsEnabled();

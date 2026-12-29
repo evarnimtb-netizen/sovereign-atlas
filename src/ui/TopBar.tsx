@@ -13,6 +13,7 @@ import {
 import { CountryFlag } from './CountryFlag.tsx';
 import { NestedTooltip } from './NestedTooltip.tsx';
 import { TimeTelegraph } from './TimeTelegraph.tsx';
+import { UiIcon } from './icons/index.tsx';
 import type { AtlasSkinId } from './skinResolver.ts';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -49,66 +50,8 @@ function pushSeries(arr: number[], value: number) {
   if (arr.length > MAX_HIST_POINTS) arr.shift();
 }
 
-/* Crisp engraved inline SVG pictograms */
-const CoinIcon = () => (
-  <svg width={14} height={14} viewBox="0 0 20 20" fill="none" aria-hidden="true">
-    <ellipse cx={10} cy={6.5} rx={6} ry={2.8} fill="#dfb862" stroke="#5b3e12" strokeWidth={1.2} />
-    <path d="M4 6.5v4c0 1.5 2.7 2.8 6 2.8s6-1.3 6-2.8v-4" fill="#c2953b" stroke="#5b3e12" strokeWidth={1.2} />
-    <path d="M4 10.5v3.5c0 1.5 2.7 2.8 6 2.8s6-1.3 6-2.8v-3.5" fill="#a87c2a" stroke="#5b3e12" strokeWidth={1.2} />
-  </svg>
-);
-
-const GdpBarIcon = () => (
-  <svg width={14} height={14} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M3 16.5h14M5 16.5V11M10 16.5V7.5M15 16.5V4.5" />
-    <path d="M4.5 9.5l5-3.8 5.5-2.2" />
-  </svg>
-);
-
-const LegitimacyIcon = () => (
-  <svg width={14} height={14} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M10 3v14M6 17h8M4 6.5h12" />
-    <path d="M4 6.5L2.5 11a2.2 2.2 0 0 0 3 0L4 6.5zM16 6.5L14.5 11a2.2 2.2 0 0 0 3 0L16 6.5z" />
-  </svg>
-);
-
-const PeopleMiniIcon = () => (
-  <svg width={12} height={12} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.65} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <circle cx={8} cy={6.5} r={2.6} />
-    <path d="M3.5 16a4.5 4.5 0 0 1 9 0" />
-    <circle cx={14.2} cy={7.5} r={2} />
-    <path d="M12.6 15.6a3.4 3.4 0 0 1 4.4-2" />
-  </svg>
-);
-
-const HearthMiniIcon = () => (
-  <svg width={12} height={12} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <circle cx={10} cy={10} r={3.4} />
-    <path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4" />
-  </svg>
-);
-
-const BookMiniIcon = () => (
-  <svg width={12} height={12} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M2.5 4.5h5a2.5 2.5 0 0 1 2.5 2.5v9.5a2 2 0 0 0-2-2H2.5V4.5zM17.5 4.5h-5A2.5 2.5 0 0 0 10 7v9.5a2 2 0 0 1 2-2h5.5V4.5z" />
-  </svg>
-);
-
-const EnvoyMiniIcon = () => (
-  <svg width={12} height={12} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <rect x={2.5} y={4.5} width={15} height={11} rx={1.5} />
-    <path d="M3 5.5l7 5.2 7-5.2" />
-  </svg>
-);
-
-const CrownMiniIcon = () => (
-  <svg width={12} height={12} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.65} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M3 14.5h14l1-7.5-4.2 3L10 4.5 6.2 10 2 7l1 7.5zM3.5 17h13" />
-  </svg>
-);
-
 const OrnateMenuEmblem = ({ activeSkin }: { activeSkin: AtlasSkinId }) => (
-  <svg width={34} height={34} viewBox="0 0 36 36" fill="none" aria-hidden="true">
+  <svg width={32} height={32} viewBox="0 0 36 36" fill="none" aria-hidden="true">
     {/* Sculpted Outer Bezel & Corner Rivets */}
     <circle
       cx={18}
@@ -145,13 +88,6 @@ const OrnateMenuEmblem = ({ activeSkin }: { activeSkin: AtlasSkinId }) => (
       <circle cx={18} cy={18} r={1.3} fill="var(--mm-icon)" stroke="none" />
       <path d="M18 10.6v2.2M18 23.2v2.2M10.6 18h2.2M23.2 18h2.2M12.8 12.8l1.6 1.6M21.6 21.6l1.6 1.6M23.2 12.8l-1.6 1.6M14.4 21.6l-1.6 1.6" />
     </g>
-  </svg>
-);
-
-const MinisterIcon = () => (
-  <svg width={13} height={13} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <circle cx={10} cy={6.5} r={3} />
-    <path d="M4 17c.6-3.3 3-5 6-5s5.400 1.700 6 5M8 12.500l2 2 2-2" />
   </svg>
 );
 
@@ -287,13 +223,14 @@ export const TopBar = memo(function TopBar({
   const techEra = TECH_ERAS[country?.techLevel ?? 0] ?? TECH_ERAS[0];
   const dateLabel = `${String(clock.day).padStart(2, '0')} ${MONTHS[(clock.month - 1) % 12] ?? 'Jan'} ${clock.year}`;
 
-  const weeklyColor = !country
-    ? 'var(--cream)'
+  const weeklyToneCls = !country
+    ? 'is-neutral'
     : country.weeklyBalance >= 0
-      ? '#9de3b0'
-      : '#f29a8f';
+      ? 'is-pos'
+      : 'is-neg';
 
-  const legToneColor = legPct >= 65 ? '#9de3b0' : legPct >= 45 ? '#f5cf7a' : '#ff9d91';
+  const legToneCls =
+    legPct >= 65 ? 'topbar-leg-tone-high' : legPct >= 45 ? 'topbar-leg-tone-mid' : 'topbar-leg-tone-low';
   const legBreakdown = country?.legitimacyBreakdown ?? [];
   const envoys = (country?.envoys ?? []).filter((e) => e.unlocked);
   const totalEnvoys = country?.envoyCount ?? (envoys.length > 0 ? envoys.length : 3);
@@ -411,10 +348,10 @@ export const TopBar = memo(function TopBar({
                   onClick={() => setActiveDrawer('market', true)}
                 >
                   <span className="topbar-stat-icon">
-                    <CoinIcon />
+                    <UiIcon name="treasury" size={14} />
                   </span>
                   <span className="topbar-stat-val">£{fmtMoney(country.treasury)}</span>
-                  <span className="topbar-stat-delta" style={{ color: weeklyColor }}>
+                  <span className={`topbar-stat-delta ${weeklyToneCls}`}>
                     {country.weeklyBalance >= 0 ? '+' : ''}
                     {fmtMoney(country.weeklyBalance)} £/wk
                   </span>
@@ -457,7 +394,7 @@ export const TopBar = memo(function TopBar({
                   onClick={() => setActiveDrawer('ledger', true)}
                 >
                   <span className="topbar-stat-icon">
-                    <GdpBarIcon />
+                    <UiIcon name="gdp" size={14} />
                   </span>
                   <span className="topbar-stat-val">£{fmtCompact(country.gdp)}</span>
                 </button>
@@ -498,28 +435,13 @@ export const TopBar = memo(function TopBar({
               >
                 <button
                   type="button"
-                  className="topbar-stat topbar-stat-btn"
+                  className={`topbar-stat topbar-stat-btn topbar-leg-btn ${legPct < 45 ? 'is-low' : ''}`}
                   onClick={() => setActiveDrawer('politics', true)}
-                  style={
-                    legPct < 45
-                      ? {
-                          background: 'rgba(176, 44, 34, 0.28)',
-                          borderColor: 'rgba(242, 154, 143, 0.55)',
-                          borderRadius: 3,
-                        }
-                      : undefined
-                  }
                 >
-                  <span
-                    className="topbar-stat-icon"
-                    style={{ color: legToneColor }}
-                  >
-                    <LegitimacyIcon />
+                  <span className={`topbar-stat-icon ${legToneCls}`}>
+                    <UiIcon name="legitimacy" size={14} />
                   </span>
-                  <span
-                    className="topbar-stat-val"
-                    style={{ color: legToneColor, fontWeight: 700 }}
-                  >
+                  <span className={`topbar-stat-val is-strong ${legToneCls}`}>
                     {legPct}%
                   </span>
                 </button>
@@ -548,7 +470,7 @@ export const TopBar = memo(function TopBar({
                 }}
               >
                 <span className="topbar-mini-stat">
-                  <PeopleMiniIcon />
+                  <UiIcon name="population" size={12} />
                   <span className="num">{fmtCompact(country.population)}</span>
                 </span>
               </NestedTooltip>
@@ -574,7 +496,7 @@ export const TopBar = memo(function TopBar({
                 }}
               >
                 <span className="topbar-mini-stat">
-                  <HearthMiniIcon />
+                  <UiIcon name="sol" size={12} />
                   <span className="num">{country.sol.toFixed(1)}</span>
                 </span>
               </NestedTooltip>
@@ -599,7 +521,7 @@ export const TopBar = memo(function TopBar({
                 }}
               >
                 <span className="topbar-mini-stat">
-                  <BookMiniIcon />
+                  <UiIcon name="literacy" size={12} />
                   <span className="num">{fmtPct(country.literacy)}</span>
                 </span>
               </NestedTooltip>
@@ -626,12 +548,11 @@ export const TopBar = memo(function TopBar({
               >
                 <button
                   type="button"
-                  className="topbar-mini-stat kpi-hide-sm"
-                  style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'inherit', padding: '0 2px' }}
+                  className="topbar-mini-stat topbar-envoy-btn kpi-hide-sm"
                   onClick={() => setActiveDrawer('diplomacy', true)}
                   title="Open Automated Diplomatic Corps (F4)"
                 >
-                  <EnvoyMiniIcon />
+                  <UiIcon name="envoys" size={12} />
                   <span className="num">{activeEnvoyCount > 0 ? `${activeEnvoyCount}/${totalEnvoys}` : `${totalEnvoys} Env`}</span>
                 </button>
               </NestedTooltip>
@@ -649,7 +570,7 @@ export const TopBar = memo(function TopBar({
                 }}
               >
                 <span className="topbar-mini-stat kpi-hide-md" title="Realm Prestige">
-                  <CrownMiniIcon />
+                  <UiIcon name="prestige" size={12} />
                   <span className="num">{Math.round(country.prestige)}</span>
                 </span>
               </NestedTooltip>
@@ -697,7 +618,7 @@ export const TopBar = memo(function TopBar({
           title="Cabinet Automation — delegate economic, trade, or military domains to AI ministers"
           aria-label="Open Cabinet Automation"
         >
-          <MinisterIcon />
+          <UiIcon name="cabinet" size={13} />
           <span>Cabinet</span>
           <span className="topbar-minister-state">{autoCount > 0 ? `Auto (${autoCount})` : 'Manual'}</span>
         </button>

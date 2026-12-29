@@ -23,18 +23,26 @@ import {
   toggleFreePortLocal,
   useStoreSlice,
 } from '../store/gameStore.ts';
-import { openMonumentDossier } from './EntityInspectorModal.tsx';
+import { openLeaderDossier, openMonumentDossier } from './EntityInspectorModal.tsx';
+import {
+  BuildingIcon,
+  GoodIcon,
+  MonumentIcon,
+  ProfessionIcon,
+  UiIcon,
+} from './icons/index.tsx';
+import { EmptyActionState, FlowStrip, ThresholdBar } from './primitives/index.ts';
 import { NestedTooltip } from './NestedTooltip.tsx';
 import { ProvinceSceneArt } from './ProvinceSceneArt.tsx';
 
 const EMPTY_MONUMENTS: readonly HistoricalMonument[] = [];
 
-const PILLARS: readonly { id: BuildingPillar; label: string; color: string }[] = [
-  { id: 'extraction', label: 'Extraction', color: '#b89242' },
-  { id: 'industry', label: 'Industry', color: '#c85a4a' },
-  { id: 'logistics', label: 'Logistics', color: '#3f8f96' },
-  { id: 'commerce', label: 'Commerce', color: '#8a639d' },
-  { id: 'civic', label: 'Civic', color: '#3b70a3' },
+const PILLARS: readonly { id: BuildingPillar; label: string; sampleBuildingId: number }[] = [
+  { id: 'extraction', label: 'Extraction', sampleBuildingId: 0 },
+  { id: 'industry', label: 'Industry', sampleBuildingId: 9 },
+  { id: 'logistics', label: 'Logistics', sampleBuildingId: 15 },
+  { id: 'commerce', label: 'Commerce', sampleBuildingId: 19 },
+  { id: 'civic', label: 'Civic', sampleBuildingId: 23 },
 ];
 
 const DECREES: readonly { id: string; label: string; upkeep: number; chip: string }[] = [
@@ -73,43 +81,13 @@ function defaultOwnershipForPillar(pillar: BuildingPillar): BuildingOwnership {
   }
 }
 
-function OwnershipIcon({ kind }: { kind: 'nat' | 'priv' | 'foreign' }) {
-  return (
-    <svg
-      width={11}
-      height={11}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.6}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      style={{ flexShrink: 0 }}
-      aria-hidden="true"
-    >
-      {kind === 'nat' && <path d="M2.5 13.5h11M4 13.5V7h2v6.5M10 13.5V7h2v6.5M2 7L8 3l6 4H2z" />}
-      {kind === 'priv' && (
-        <>
-          <circle cx={8} cy={8} r={5.5} />
-          <path d="M8 5v6M6.2 6.8c0-.7.8-1.1 1.8-1.1s1.8.4 1.8 1.1-.7 1-1.8 1.2-1.8.6-1.8 1.3.8 1.2 1.8 1.2 1.8-.5 1.8-1.2" />
-        </>
-      )}
-      {kind === 'foreign' && (
-        <>
-          <circle cx={8} cy={8} r={5.5} />
-          <path d="M2.8 8h10.4M8 2.5a8.5 8.5 0 0 1 0 11M8 2.5a8.5 8.5 0 0 0 0 11" />
-        </>
-      )}
-    </svg>
-  );
-}
-
 export const StateInspector = memo(function StateInspector() {
   const data = useStoreSlice((s) => s.stateInspector);
   const playerCountryId = useStoreSlice((s) => s.playerCountryId);
   const bookmark = useStoreSlice((s) => s.bookmark);
   const year = useStoreSlice((s) => s.clock.year);
   const graph = useStoreSlice((s) => s.graph);
+  const cabinet = useStoreSlice((s) => s.cabinet);
   const techLevel = useStoreSlice((s) => s.snapshot?.country.techLevel ?? 0);
   const stateNode = data && graph ? graph.states[data.stateId] ?? null : null;
   const monumentsByState = useMemo(
@@ -153,6 +131,40 @@ export const StateInspector = memo(function StateInspector() {
   const countries = getBookmarkCountries(bookmark);
   const ownerSeed = countries[data.ownerId];
   const isOwned = data.ownerId === playerCountryId;
+
+  // Loop 6 fix: resolve Head of State / Province Ruler for direct 1-click Leader Dossier access
+  const livePlayerRuler = isOwned ? cabinet.find((l) => l.role === 'ruler') ?? null : null;
+  const seedRuler = ownerSeed?.cabinet.find((c) => c.role === 'ruler') ?? ownerSeed?.cabinet[0] ?? null;
+  const ownerRuler = livePlayerRuler
+    ? {
+        leaderId: livePlayerRuler.leaderId,
+        name: livePlayerRuler.name,
+        age: livePlayerRuler.age,
+        role: 'ruler',
+        igId: livePlayerRuler.igId,
+        personalIdeologyId: livePlayerRuler.personalIdeologyId ?? livePlayerRuler.ideologyId,
+        traitName: livePlayerRuler.traitName,
+        traitEffect: livePlayerRuler.traitEffect,
+        admin: livePlayerRuler.admin,
+        econ: livePlayerRuler.econ,
+        diplo: livePlayerRuler.diplo,
+        military: livePlayerRuler.military,
+      }
+    : seedRuler
+      ? {
+          leaderId: data.ownerId * 100 + 1,
+          name: seedRuler.name,
+          age: seedRuler.age,
+          role: 'ruler',
+          igId: seedRuler.igId,
+          personalIdeologyId: seedRuler.ideologyId,
+          admin: seedRuler.admin,
+          econ: seedRuler.econ,
+          diplo: seedRuler.diplo,
+          military: seedRuler.military,
+        }
+      : null;
+
   const slotMap = new Map(data.buildings.map((b) => [b.buildingId, b]));
   const pillarHasBuildings = (p: BuildingPillar) =>
     BUILDINGS.some((b) => b.pillar === p && (slotMap.get(b.id)?.level ?? 0) > 0);
@@ -163,14 +175,14 @@ export const StateInspector = memo(function StateInspector() {
   const infraDeficit = Math.round(data.infrastructure - data.infrastructureUsed);
   const hasInfraShortage = infraDeficit < 0;
   const accessPct = Math.round(data.marketAccess * 100);
-  const accessColor =
+  const accessToneCls =
     hasInfraShortage
-      ? 'var(--ochre)'
+      ? 'is-warn'
       : data.marketAccess >= 0.8
-        ? 'var(--laurel)'
+        ? 'is-pos'
         : data.marketAccess >= 0.55
-          ? 'var(--ochre)'
-          : 'var(--oxblood)';
+          ? 'is-warn'
+          : 'is-neg';
   const hasBottleneckCta =
     isOwned &&
     !!data.marketBottleneck &&
@@ -201,37 +213,60 @@ export const StateInspector = memo(function StateInspector() {
     <div className="col-gap-sm state-inspector-compact">
       {/* Compact Header Card — always visible, zero scroll */}
       <div className="card state-header-card">
-        <div className="row-between" style={{ marginBottom: 4 }}>
+        <div className="row-between state-header-row">
           <button
             type="button"
-            className="atlas-inline-link row-center"
-            style={{ gap: 6 }}
+            className="atlas-inline-link row-center state-owner-btn"
             onClick={() => openEntityRef({ kind: 'country', countryId: data.ownerId })}
             title={`Inspect ${data.ownerName} dossier`}
           >
             <span
-              className="nation-crest"
-              style={{ background: ownerSeed?.color ?? '#64748b', width: 13, height: 13 }}
+              className="nation-crest state-owner-crest"
+              style={{ background: ownerSeed?.color ?? '#64748b' }}
             />
-            <strong style={{ fontSize: 12.5 }}>{data.ownerName}</strong>
+            <strong className="state-owner-name">{data.ownerName}</strong>
           </button>
-          <div className="row-center" style={{ gap: 5 }}>
+          <div className="row-center u-gap-1">
             {!isOwned && (
               <button
                 type="button"
                 className="btn btn-xs btn-primary"
                 onClick={() => openDiplomacyWith(data.ownerId)}
               >
-                Diplomacy
+                <UiIcon name="envoys" size={11} />
+                <span>Diplomacy</span>
               </button>
             )}
-            <span className="badge badge-ochre">Pop {fmtCompact(data.population)}</span>
+            <span className="badge badge-ochre u-row u-gap-1">
+              <UiIcon name="population" size={11} />
+              <span>{fmtCompact(data.population)}</span>
+            </span>
           </div>
         </div>
 
-        <div className="badge-row" style={{ marginBottom: 5, gap: 4 }}>
+        {/* Loop 6 Direct Head-of-State / Province Ruler Dossier Chip */}
+        {ownerRuler && (
+          <div className="state-ruler-row">
+            <button
+              type="button"
+              className="state-ruler-chip"
+              onClick={() => openLeaderDossier(ownerRuler)}
+              title={`Open ${ownerRuler.name} Leader Dossier (Head of State)`}
+            >
+              <UiIcon name="prestige" size={12} tone="brass" />
+              <span className="state-ruler-role">Ruler:</span>
+              <span className="state-ruler-name">{ownerRuler.name}</span>
+              <UiIcon name="chevron-right" size={11} tone="muted" />
+            </button>
+          </div>
+        )}
+
+        <div className="badge-row state-badges-row">
           {isCapitalState && (
-            <span className="badge badge-brass">Royal Capital</span>
+            <span className="badge badge-brass u-row u-gap-1">
+              <UiIcon name="prestige" size={10} />
+              <span>Royal Capital</span>
+            </span>
           )}
           {isCityState && !isCapitalState && (
             <span className="badge badge-brass">
@@ -240,18 +275,27 @@ export const StateInspector = memo(function StateInspector() {
           )}
           <span className="badge">{capFirstWord(data.terrain)}</span>
           {data.coastal && (
-            <span className="badge badge-teal">Harbor {Math.round(data.harborQuality * 100)}%</span>
+            <span className="badge badge-teal u-row u-gap-1">
+              <UiIcon name="trade" size={10} />
+              <span>Harbor {Math.round(data.harborQuality * 100)}%</span>
+            </span>
           )}
           {data.riverId && <span className="badge badge-cobalt">River: {data.riverId}</span>}
           {data.unrest > 0.25 && (
-            <span className="badge badge-terracotta">Unrest {fmtPct(data.unrest)}</span>
+            <span className="badge badge-terracotta u-row u-gap-1">
+              <UiIcon name="radicals" size={10} />
+              <span>Unrest {fmtPct(data.unrest)}</span>
+            </span>
           )}
           {data.constructionQueueLen > 0 && (
-            <span className="badge badge-ochre">Queue: {data.constructionQueueLen}</span>
+            <span className="badge badge-ochre u-row u-gap-1">
+              <UiIcon name="construction" size={10} />
+              <span>Queue: {data.constructionQueueLen}</span>
+            </span>
           )}
         </div>
 
-        <div className="stat-grid-3" style={{ gap: 5 }}>
+        <div className="stat-grid-3 state-kpi-grid">
           <NestedTooltip
             content={{
               title: 'Provincial GDP per Capita',
@@ -264,8 +308,11 @@ export const StateInspector = memo(function StateInspector() {
               ],
             }}
           >
-            <div className="stat-box" style={{ width: '100%', cursor: 'help', padding: '4px 6px' }}>
-              <div className="stat-box-label nt-term">GDP / cap</div>
+            <div className="stat-box state-kpi-box">
+              <div className="stat-box-label nt-term state-kpi-label">
+                <UiIcon name="gdp" size={11} tone="brass" />
+                <span>GDP / cap</span>
+              </div>
               <div className="stat-box-val">£{data.gdpPerCapita.toFixed(1)}</div>
             </div>
           </NestedTooltip>
@@ -281,8 +328,11 @@ export const StateInspector = memo(function StateInspector() {
               termKeys: ['sol'],
             }}
           >
-            <div className="stat-box" style={{ width: '100%', cursor: 'help', padding: '4px 6px' }}>
-              <div className="stat-box-label nt-term">SoL</div>
+            <div className="stat-box state-kpi-box">
+              <div className="stat-box-label nt-term state-kpi-label">
+                <UiIcon name="sol" size={11} tone="pos" />
+                <span>SoL</span>
+              </div>
               <div className="stat-box-val">{data.sol.toFixed(1)}</div>
             </div>
           </NestedTooltip>
@@ -298,8 +348,11 @@ export const StateInspector = memo(function StateInspector() {
               termKeys: ['literacy'],
             }}
           >
-            <div className="stat-box" style={{ width: '100%', cursor: 'help', padding: '4px 6px' }}>
-              <div className="stat-box-label nt-term">Literacy</div>
+            <div className="stat-box state-kpi-box">
+              <div className="stat-box-label nt-term state-kpi-label">
+                <UiIcon name="literacy" size={11} tone="info" />
+                <span>Literacy</span>
+              </div>
               <div className="stat-box-val">{fmtPct(data.literacy)}</div>
             </div>
           </NestedTooltip>
@@ -310,24 +363,27 @@ export const StateInspector = memo(function StateInspector() {
       <div className="subtabs" role="tablist" aria-label="Province sections">
         <button
           type="button"
-          className={`subtab-btn ${sectionTab === 'overview' ? 'active' : ''}`}
+          className={`subtab-btn econ-tab-btn ${sectionTab === 'overview' ? 'active' : ''}`}
           onClick={() => setSectionTab('overview')}
         >
-          Overview
+          <UiIcon name="globe" size={12} />
+          <span>Overview</span>
         </button>
         <button
           type="button"
-          className={`subtab-btn ${sectionTab === 'buildings' ? 'active' : ''}`}
+          className={`subtab-btn econ-tab-btn ${sectionTab === 'buildings' ? 'active' : ''}`}
           onClick={() => setSectionTab('buildings')}
         >
-          Buildings ({builtCount})
+          <UiIcon name="build" size={12} />
+          <span>Buildings ({builtCount})</span>
         </button>
         <button
           type="button"
-          className={`subtab-btn ${sectionTab === 'pops' ? 'active' : ''}`}
+          className={`subtab-btn econ-tab-btn ${sectionTab === 'pops' ? 'active' : ''}`}
           onClick={() => setSectionTab('pops')}
         >
-          Population
+          <UiIcon name="population" size={12} />
+          <span>Population</span>
         </button>
       </div>
 
@@ -372,7 +428,12 @@ export const StateInspector = memo(function StateInspector() {
                       title={`Inspect ${mon.name} dossier`}
                     >
                       <span className="state-monument-head">
-                        <span className="state-monument-star" aria-hidden="true">★</span>
+                        <MonumentIcon
+                          monumentId={mon.id}
+                          archetype={mon.archetype}
+                          size={15}
+                          className="state-monument-icon"
+                        />
                         <span className="state-monument-name">{mon.name}</span>
                         <span className="state-monument-era">{mon.eraBuilt}</span>
                       </span>
@@ -390,326 +451,368 @@ export const StateInspector = memo(function StateInspector() {
             </div>
           )}
 
-        {/* Selected EU5 Location Sub-Bar */}
-        {selectedLoc && (
-          <div className="state-loc-strip">
-            <div className="row-between" style={{ marginBottom: 2 }}>
-              <strong style={{ color: 'var(--ink)' }}>
-                {selectedLoc.name}
-                {selectedLoc.isCityState ? ' ★' : ''}
-              </strong>
-              <span className="num muted">
-                {Math.round(selectedLoc.areaKm2).toLocaleString('en-US')} km²
-              </span>
-            </div>
-            <div className="badge-row" style={{ gap: 4 }}>
-              <button
-                type="button"
-                className="badge badge-brass"
-                style={{ fontSize: 9.5, cursor: 'pointer' }}
-                onClick={() => openGoodDetail(selectedLoc.rgoGoodId)}
-                title="Open commodity detail ledger"
-              >
-                RGO: {GOODS[selectedLoc.rgoGoodId]?.name ?? `Good ${selectedLoc.rgoGoodId}`}
-              </button>
-              <span className="badge" style={{ fontSize: 9.5 }}>
-                {selectedLoc.terrain ? capFirstWord(selectedLoc.terrain) : ''}
-              </span>
-              {selectedLoc.coastal && (
-                <span className="badge badge-teal" style={{ fontSize: 9.5 }}>
-                  Harbor {Math.round(selectedLoc.harborQuality * 100)}%
-                </span>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Dual-Column Compact Instrument Strip: Control/Proximity + Market Access */}
-        <div className="state-meter-grid">
-          {(() => {
-            const ctrl = Math.max(0, Math.min(1, data.control ?? 0.85));
-            const prox = Math.max(0, Math.min(1, data.proximity ?? ctrl));
-            const ctrlPct = Math.round(ctrl * 100);
-            const proxPct = Math.round(prox * 100);
-            const ctrlColor = ctrl >= 0.8 ? 'var(--laurel)' : ctrl >= 0.55 ? 'var(--ochre)' : 'var(--oxblood)';
-            return (
-              <NestedTooltip
-                content={{
-                  title: 'EU5 Control & Capital Proximity',
-                  value: `${ctrlPct}%`,
-                  description:
-                    'Roads, Canals, Ports, and Railways reduce transit distance from your capital to raise Proximity; local Admin Centers convert Proximity into higher tax Control.',
-                  rows: [
-                    {
-                      label: 'State Control',
-                      value: `${ctrlPct}%`,
-                      tone: ctrl >= 0.75 ? 'pos' : ctrl >= 0.5 ? 'warn' : 'neg',
-                      termKey: 'control',
-                    },
-                    {
-                      label: 'Capital Proximity',
-                      value: `${proxPct}%`,
-                      tone: prox >= 0.7 ? 'pos' : 'muted',
-                      termKey: 'proximity',
-                    },
-                  ],
-                  termKeys: ['market_access', 'tax_waste'],
-                }}
-              >
-                <div className="state-meter-cell">
-                  <div className="row-between" style={{ fontSize: 10, marginBottom: 3 }}>
-                    <span className="muted nt-term">Control</span>
-                    <span className="num" style={{ color: ctrlColor, fontWeight: 700 }}>
-                      {ctrlPct}% · {proxPct}%
-                    </span>
-                  </div>
-                  <div className="meter" style={{ height: 5 }}>
-                    <div className="meter-fill" style={{ width: `${ctrlPct}%`, background: ctrlColor }} />
-                  </div>
-                </div>
-              </NestedTooltip>
-            );
-          })()}
-
-          <NestedTooltip
-            content={{
-              title: 'Market Access & Bottlenecks',
-              value: `${accessPct}%`,
-              description:
-                data.marketBottleneck?.primaryIssue ??
-                'Local transport capacity connects goods prices to the national market.',
-              rows: [
-                {
-                  label: 'Infra Balance',
-                  value: `${Math.round(data.infrastructure - data.infrastructureUsed)}`,
-                  tone: data.infrastructure >= data.infrastructureUsed ? 'pos' : 'neg',
-                  termKey: 'infra_balance',
-                },
-                {
-                  label: 'Qualification Ratio',
-                  value: fmtPct(data.marketBottleneck?.qualRatio ?? data.literacy),
-                  tone: 'neutral',
-                  termKey: 'qual_ratio',
-                },
-              ],
-              termKeys: ['market_access'],
-            }}
-          >
-            <div className="state-meter-cell">
-              <div className="row-between" style={{ fontSize: 10, marginBottom: 3 }}>
-                <span className="muted nt-term">Access</span>
-                <span className="num" style={{ color: accessColor, fontWeight: 700 }}>
-                  {accessPct}% ({Math.round(data.infrastructure)}/{Math.round(data.infrastructureUsed)})
+          {/* Selected EU5 Location Sub-Bar */}
+          {selectedLoc && (
+            <div className="state-loc-strip">
+              <div className="row-between state-loc-head">
+                <strong className="state-loc-title">
+                  <span>{selectedLoc.name}</span>
+                  {selectedLoc.isCityState && <UiIcon name="star" size={11} tone="brass" />}
+                </strong>
+                <span className="num muted">
+                  {Math.round(selectedLoc.areaKm2).toLocaleString('en-US')} km²
                 </span>
               </div>
-              <div className="meter" style={{ height: 5 }}>
-                <div
-                  className="meter-fill"
-                  style={{
-                    width: `${hasInfraShortage ? Math.min(92, Math.max(18, Math.round((data.infrastructure / Math.max(1, data.infrastructureUsed)) * 100))) : accessPct}%`,
-                    background: accessColor,
+              <div className="badge-row state-loc-badges">
+                <button
+                  type="button"
+                  className="badge badge-brass state-rgo-badge"
+                  onClick={() => openGoodDetail(selectedLoc.rgoGoodId)}
+                  title="Open commodity detail ledger"
+                >
+                  <GoodIcon goodId={selectedLoc.rgoGoodId} size={12} />
+                  <span>RGO: {GOODS[selectedLoc.rgoGoodId]?.name ?? `Good ${selectedLoc.rgoGoodId}`}</span>
+                </button>
+                <span className="badge state-loc-pill">
+                  {selectedLoc.terrain ? capFirstWord(selectedLoc.terrain) : ''}
+                </span>
+                {selectedLoc.coastal && (
+                  <span className="badge badge-teal state-loc-pill">
+                    Harbor {Math.round(selectedLoc.harborQuality * 100)}%
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Dual-Column Compact Instrument Strip: Control/Proximity + Market Access */}
+          <div className="state-meter-grid">
+            {(() => {
+              const ctrl = Math.max(0, Math.min(1, data.control ?? 0.85));
+              const prox = Math.max(0, Math.min(1, data.proximity ?? ctrl));
+              const ctrlPct = Math.round(ctrl * 100);
+              const proxPct = Math.round(prox * 100);
+              const ctrlToneCls = ctrl >= 0.8 ? 'is-pos' : ctrl >= 0.55 ? 'is-warn' : 'is-neg';
+              return (
+                <NestedTooltip
+                  content={{
+                    title: 'EU5 Control & Capital Proximity',
+                    value: `${ctrlPct}%`,
+                    description:
+                      'Roads, Canals, Ports, and Railways reduce transit distance from your capital to raise Proximity; local Admin Centers convert Proximity into higher tax Control.',
+                    rows: [
+                      {
+                        label: 'State Control',
+                        value: `${ctrlPct}%`,
+                        tone: ctrl >= 0.75 ? 'pos' : ctrl >= 0.5 ? 'warn' : 'neg',
+                        termKey: 'control',
+                      },
+                      {
+                        label: 'Capital Proximity',
+                        value: `${proxPct}%`,
+                        tone: prox >= 0.7 ? 'pos' : 'muted',
+                        termKey: 'proximity',
+                      },
+                    ],
+                    termKeys: ['market_access', 'tax_waste'],
                   }}
-                />
-              </div>
-            </div>
-          </NestedTooltip>
-        </div>
+                >
+                  <div className="state-meter-cell">
+                    <div className="row-between state-meter-head">
+                      <span className="muted nt-term state-meter-label">
+                        <UiIcon name="control" size={11} />
+                        <span>Control</span>
+                      </span>
+                      <span className={`num state-meter-val ${ctrlToneCls}`}>
+                        {ctrlPct}% · {proxPct}%
+                      </span>
+                    </div>
+                    <ThresholdBar value={ctrlPct} height={5} ariaLabel="Provincial control" />
+                  </div>
+                </NestedTooltip>
+              );
+            })()}
 
-        {/* Live Bottleneck Suggestion CTA */}
-        {hasBottleneckCta && data.marketBottleneck && (
-            <div
-              className="row-between"
-              style={{
-                padding: '4px 7px',
-                marginBottom: 6,
-                borderRadius: 2,
-                background: 'var(--ochre-bg)',
-                border: '1px solid var(--ochre-border)',
-                fontSize: 10.5,
+            <NestedTooltip
+              content={{
+                title: 'Market Access & Bottlenecks',
+                value: `${accessPct}%`,
+                description:
+                  data.marketBottleneck?.primaryIssue ??
+                  'Local transport capacity connects goods prices to the national market.',
+                rows: [
+                  {
+                    label: 'Infra Balance',
+                    value: `${Math.round(data.infrastructure - data.infrastructureUsed)}`,
+                    tone: data.infrastructure >= data.infrastructureUsed ? 'pos' : 'neg',
+                    termKey: 'infra_balance',
+                  },
+                  {
+                    label: 'Qualification Ratio',
+                    value: fmtPct(data.marketBottleneck?.qualRatio ?? data.literacy),
+                    tone: 'neutral',
+                    termKey: 'qual_ratio',
+                  },
+                ],
+                termKeys: ['market_access'],
               }}
             >
-              <span className="warn-txt">
-                ⚠ {BOTTLENECK_LABELS[data.marketBottleneck.primaryIssue] ?? data.marketBottleneck.primaryIssue}
+              <div className="state-meter-cell">
+                <div className="row-between state-meter-head">
+                  <span className="muted nt-term state-meter-label">
+                    <UiIcon name="access" size={11} />
+                    <span>Access</span>
+                  </span>
+                  <span className={`num state-meter-val ${accessToneCls}`}>
+                    {accessPct}% ({Math.round(data.infrastructure)}/{Math.round(data.infrastructureUsed)})
+                  </span>
+                </div>
+                <ThresholdBar
+                  value={
+                    hasInfraShortage
+                      ? Math.min(
+                          92,
+                          Math.max(18, Math.round((data.infrastructure / Math.max(1, data.infrastructureUsed)) * 100)),
+                        )
+                      : accessPct
+                  }
+                  tone={hasInfraShortage ? 'warn' : 'auto'}
+                  height={5}
+                  ariaLabel="Market access"
+                />
+              </div>
+            </NestedTooltip>
+          </div>
+
+          {/* Live Bottleneck Suggestion CTA */}
+          {hasBottleneckCta && data.marketBottleneck && (
+            <div className="row-between state-bottleneck-banner">
+              <span className="warn-txt state-bottleneck-msg">
+                <UiIcon name="warn" size={12} tone="warn" />
+                <span>{BOTTLENECK_LABELS[data.marketBottleneck.primaryIssue] ?? data.marketBottleneck.primaryIssue}</span>
               </span>
               <button
                 type="button"
                 className="btn btn-xs btn-primary"
                 onClick={() => setLens('build', data.marketBottleneck!.suggestedBuildingId)}
               >
-                + Build {suggestedBldName}
+                <UiIcon name="build" size={11} />
+                <span>Build {suggestedBldName}</span>
               </button>
             </div>
           )}
 
-        {/* Free Port Toggle, Decree & Single Primary Construction CTA */}
-        <div className="state-action-row">
-          {data.coastal && (
-            <button
-              type="button"
-              className={`btn btn-xs ${isFreePort ? 'btn-active' : ''}`}
-              disabled={!isOwned}
-              onClick={() => toggleFreePortLocal(data.stateId)}
-              title="Toggle zero-duty Free Port Zone to attract entrepôt trade"
-            >
-              {isFreePort ? '★ Free Port' : 'Free Port'}
-            </button>
-          )}
-          <select
-            className="atlas-select"
-            style={{ flex: 1 }}
-            value={activeDecree}
-            disabled={!isOwned}
-            onChange={(e) => setStateDecreeLocal(data.stateId, e.target.value)}
-            aria-label="State decree"
-            title={
-              DECREES.find((d) => d.id === activeDecree)?.chip ||
-              'Funded from weekly treasury — no mana cost'
-            }
-          >
-            {DECREES.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.label}
-              </option>
-            ))}
-          </select>
-          {isOwned && !hasBottleneckCta && (
-            <button
-              type="button"
-              className="btn btn-xs btn-primary"
-              onClick={() => setLens('build', 0)}
-              title={`Open Construction Lens in ${data.name}`}
-            >
-              + Construct
-            </button>
-          )}
+          {/* Free Port Toggle, Decree & Single Primary Construction CTA */}
+          <div className="state-action-row">
+            {data.coastal && (
+              <button
+                type="button"
+                className={`btn btn-xs u-row u-gap-1 ${isFreePort ? 'btn-active' : ''}`}
+                disabled={!isOwned}
+                onClick={() => toggleFreePortLocal(data.stateId)}
+                title="Toggle zero-duty Free Port Zone to attract entrepôt trade"
+              >
+                <UiIcon name={isFreePort ? 'star' : 'trade'} size={11} />
+                <span>Free Port</span>
+              </button>
+            )}
+            <div className="state-decree-wrap">
+              <UiIcon name="decree" size={13} tone="brass" />
+              <select
+                className="atlas-select state-decree-select"
+                value={activeDecree}
+                disabled={!isOwned}
+                onChange={(e) => setStateDecreeLocal(data.stateId, e.target.value)}
+                aria-label="State decree"
+                title={
+                  DECREES.find((d) => d.id === activeDecree)?.chip ||
+                  'Funded from weekly treasury — no mana cost'
+                }
+              >
+                {DECREES.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {isOwned && !hasBottleneckCta && (
+              <button
+                type="button"
+                className="btn btn-xs btn-primary u-row u-gap-1"
+                onClick={() => setLens('build', 0)}
+                title={`Open Construction Lens in ${data.name}`}
+              >
+                <UiIcon name="build" size={11} />
+                <span>Construct</span>
+              </button>
+            )}
+          </div>
         </div>
-      </div>
       )}
 
       {/* TAB 2: EXISTING BUILDINGS ONLY (Construction delegated to bottom-right Build Dock!) */}
       {sectionTab === 'buildings' && (
-      <div className="card" style={{ padding: '8px 10px' }}>
-        <div className="card-title" style={{ marginBottom: 6 }}>
-          <span>Active Industries</span>
-          {isOwned && (
-            <button
-              type="button"
-              className="btn btn-xs btn-primary"
-              onClick={() => setLens('build', 0)}
-            >
-              Build Lens ↗
-            </button>
-          )}
-        </div>
-
-        <div className="subtabs" style={{ marginBottom: 6 }}>
-          {PILLARS.map((p) => {
-            const cnt = BUILDINGS.filter((b) => b.pillar === p.id && (slotMap.get(b.id)?.level ?? 0) > 0).length;
-            return (
+        <div className="card state-section-card">
+          <div className="card-title state-section-title">
+            <span className="econ-card-heading">
+              <UiIcon name="build" size={13} tone="brass" />
+              <span>Active Industries</span>
+            </span>
+            {isOwned && (
               <button
-                key={p.id}
                 type="button"
-                className={`subtab-btn ${activePillar === p.id ? 'active' : ''}`}
-                onClick={() => setActivePillar(p.id)}
-                style={{ fontSize: 9.5, padding: '3px 2px', opacity: cnt > 0 ? 1 : 0.55 }}
+                className="btn btn-xs btn-primary u-row u-gap-1"
+                onClick={() => setLens('build', 0)}
               >
-                {p.label.slice(0, 5)} {cnt > 0 ? `(${cnt})` : ''}
+                <UiIcon name="locate" size={11} />
+                <span>Build Lens</span>
               </button>
-            );
-          })}
-        </div>
+            )}
+          </div>
 
-        <div className="col-gap-sm">
-          {visibleBuildings.length === 0 && (
-            <div className="muted" style={{ fontSize: 11, padding: '10px 4px', textAlign: 'center' }}>
-              No built {activePillar} structures here. Use the bottom-right Build Lens to construct.
-            </div>
-          )}
-          {visibleBuildings.map((b) => {
-            const slot = slotMap.get(b.id);
-            const level = slot?.level ?? 0;
-            const activePm = slot?.activePm ?? 0;
-            const emp = slot?.employmentRatio ?? 0;
-            const profit = slot?.profitWeekly ?? 0;
-            const blockedCoastal = b.requiresCoastal && !data.coastal;
-            const blockedRiver = b.requiresRiver && !data.riverId;
+          <div className="subtabs state-pillar-tabs">
+            {PILLARS.map((p) => {
+              const cnt = BUILDINGS.filter((b) => b.pillar === p.id && (slotMap.get(b.id)?.level ?? 0) > 0).length;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={`subtab-btn state-pillar-btn ${activePillar === p.id ? 'active' : ''} ${cnt === 0 ? 'is-empty' : ''}`}
+                  onClick={() => setActivePillar(p.id)}
+                  title={`${p.label} (${cnt} built)`}
+                >
+                  <BuildingIcon buildingId={p.sampleBuildingId} size={11} />
+                  <span>
+                    {p.label.slice(0, 5)}
+                    {cnt > 0 ? ` (${cnt})` : ''}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
 
-            // Dynamic causal bottleneck hint
-            let hint: string | null = null;
-            if (level > 0 && data.marketAccess < 0.72) hint = 'Low Access → Roads/Rail';
-            else if (level > 0 && emp < 0.6 && data.literacy < 0.35 && clerksPop < 300)
-              hint = 'Need Clerks → Schools';
-            else if (b.id === 16 && level >= 3 && data.marketAccess < 0.85)
-              hint = 'Port Full → Expand Port';
-            else if (level > 0 && emp < 0.5) hint = 'Understaffed → Hire/SoL';
+          <div className="col-gap-sm">
+            {visibleBuildings.length === 0 && (
+              <EmptyActionState
+                icon="build"
+                title={`No ${activePillar} structures built`}
+                hint="Open the Construction Lens to evaluate profitability and build directly on the map."
+                actionLabel={isOwned ? 'Open Build Lens' : undefined}
+                onAction={isOwned ? () => setLens('build', pillarBuildings[0]?.id ?? 0) : undefined}
+              />
+            )}
+            {visibleBuildings.map((b) => {
+              const slot = slotMap.get(b.id);
+              const level = slot?.level ?? 0;
+              const activePm = slot?.activePm ?? 0;
+              const currentPm = b.pms[activePm] ?? b.pms[0];
+              const emp = slot?.employmentRatio ?? 0;
+              const profit = slot?.profitWeekly ?? 0;
+              const blockedCoastal = b.requiresCoastal && !data.coastal;
+              const blockedRiver = b.requiresRiver && !data.riverId;
 
-            return (
-              <div key={b.id} className="building-card">
-                <div className="building-head">
-                  <div>
-                    <div className="building-name">
-                      <button
-                        type="button"
-                        className="atlas-inline-link"
-                        style={{ fontWeight: 700 }}
-                        onClick={() =>
-                          openEntityRef({
-                            kind: 'building',
-                            buildingId: b.id,
-                            stateId: data.stateId,
-                          })
-                        }
-                        title={`Inspect ${b.name} production methods, inputs, workforce & ownership`}
-                      >
-                        {b.name}
-                      </button>{' '}
-                      <span className="num muted" style={{ fontWeight: 500 }}>
-                        Lv.{level}
-                      </span>
-                    </div>
-                    {level > 0 && (
-                      <div className="muted" style={{ fontSize: 9.5 }}>
-                        Staff {fmtPct(emp)} ·{' '}
-                        <span className={profit >= 0 ? 'pos' : 'neg'}>
-                          {fmtMoney(profit, true)}/wk
-                        </span>
+              // Dynamic causal bottleneck hint
+              let hint: string | null = null;
+              if (level > 0 && data.marketAccess < 0.72) hint = 'Low Access → Roads/Rail';
+              else if (level > 0 && emp < 0.6 && data.literacy < 0.35 && clerksPop < 300)
+                hint = 'Need Clerks → Schools';
+              else if (b.id === 16 && level >= 3 && data.marketAccess < 0.85)
+                hint = 'Port Full → Expand Port';
+              else if (level > 0 && emp < 0.5) hint = 'Understaffed → Hire/SoL';
+
+              return (
+                <div key={b.id} className="building-card">
+                  <div className="building-head">
+                    <div className="state-bld-head-left">
+                      <BuildingIcon buildingId={b.id} size={18} className="state-bld-icon" />
+                      <div>
+                        <div className="building-name">
+                          <button
+                            type="button"
+                            className="atlas-inline-link state-bld-link"
+                            onClick={() =>
+                              openEntityRef({
+                                kind: 'building',
+                                buildingId: b.id,
+                                stateId: data.stateId,
+                              })
+                            }
+                            title={`Inspect ${b.name} production methods, inputs, workforce & ownership`}
+                          >
+                            {b.name}
+                          </button>{' '}
+                          <span className="num muted state-bld-lv">Lv.{level}</span>
+                        </div>
+                        {level > 0 && (
+                          <div className="muted state-bld-meta">
+                            Staff {fmtPct(emp)} ·{' '}
+                            <span className={profit >= 0 ? 'pos' : 'neg'}>
+                              {fmtMoney(profit, true)}/wk
+                            </span>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
+                    </div>
 
-                  <div className="row-center" style={{ gap: 4 }}>
-                    {isOwned && level > 0 && (() => {
-                      const lockKey = `${data.stateId}:${b.id}`;
-                      const isLocked = !!lockedBuildings[lockKey];
-                      return (
+                    <div className="row-center state-bld-actions">
+                      {isOwned && level > 0 && (() => {
+                        const lockKey = `${data.stateId}:${b.id}`;
+                        const isLocked = !!lockedBuildings[lockKey];
+                        return (
+                          <button
+                            type="button"
+                            className={`btn btn-xs u-row u-gap-1 ${isLocked ? 'btn-active' : ''}`}
+                            title={isLocked ? 'Locked from AI Minister automation' : 'Lock building from AI Minister'}
+                            onClick={() => {
+                              const next = !isLocked;
+                              setLockedBuildings((prev) => ({ ...prev, [lockKey]: next }));
+                              sendCommand({
+                                op: 37 as CommandOpcode,
+                                countryId: playerCountryId,
+                                stateId: data.stateId,
+                                buildingId: b.id,
+                                locked: next,
+                              } as unknown as Parameters<typeof sendCommand>[0]);
+                            }}
+                          >
+                            <UiIcon name={isLocked ? 'lock' : 'unlock'} size={10} />
+                            <span>{isLocked ? 'Locked' : 'Lock'}</span>
+                          </button>
+                        );
+                      })()}
+                      {isOwned && level > 0 && (
                         <button
                           type="button"
-                          className={`btn btn-xs ${isLocked ? 'btn-active' : ''}`}
-                          title={isLocked ? 'Locked from AI Minister automation' : 'Lock building from AI Minister'}
-                          onClick={() => {
-                            const next = !isLocked;
-                            setLockedBuildings((prev) => ({ ...prev, [lockKey]: next }));
+                          className="btn btn-xs btn-danger"
+                          title="Downsize level"
+                          onClick={() =>
                             sendCommand({
-                              op: 37 as CommandOpcode,
+                              op: CommandOpcode.Demolish,
                               countryId: playerCountryId,
                               stateId: data.stateId,
                               buildingId: b.id,
-                              locked: next,
-                            } as unknown as Parameters<typeof sendCommand>[0]);
-                          }}
+                              levels: 1,
+                            })
+                          }
                         >
-                          {isLocked ? 'Locked' : 'Lock'}
+                          -1
                         </button>
-                      );
-                    })()}
-                    {isOwned && level > 0 && (
+                      )}
                       <button
                         type="button"
-                        className="btn btn-xs btn-danger"
-                        title="Downsize level"
+                        className="btn btn-xs btn-primary"
+                        disabled={!isOwned || blockedCoastal || blockedRiver}
+                        title={
+                          blockedCoastal
+                            ? 'Requires coastal state'
+                            : blockedRiver
+                              ? 'Requires navigable river'
+                              : `Queue ${b.name} (${b.constructionCost} pts)`
+                        }
                         onClick={() =>
                           sendCommand({
-                            op: CommandOpcode.Demolish,
+                            op: CommandOpcode.Build,
                             countryId: playerCountryId,
                             stateId: data.stateId,
                             buildingId: b.id,
@@ -717,92 +820,79 @@ export const StateInspector = memo(function StateInspector() {
                           })
                         }
                       >
-                        -1
+                        +1
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      className="btn btn-xs btn-primary"
-                      disabled={!isOwned || blockedCoastal || blockedRiver}
-                      title={
-                        blockedCoastal
-                          ? 'Requires coastal state'
-                          : blockedRiver
-                            ? 'Requires navigable river'
-                            : `Queue ${b.name} (${b.constructionCost} pts)`
-                      }
-                      onClick={() =>
-                        sendCommand({
-                          op: CommandOpcode.Build,
-                          countryId: playerCountryId,
-                          stateId: data.stateId,
-                          buildingId: b.id,
-                          levels: 1,
-                        })
-                      }
-                    >
-                      +1
-                    </button>
+                    </div>
                   </div>
-                </div>
 
-                {hint && (
-                  <span className="badge badge-ochre" style={{ alignSelf: 'flex-start', fontSize: 9 }}>
-                    ⚠ {hint}
-                  </span>
-                )}
+                  {/* Input -> Output Visual FlowStrip */}
+                  {(currentPm.inputs.length > 0 || currentPm.outputs.length > 0) && (
+                    <FlowStrip
+                      inputs={currentPm.inputs}
+                      outputs={currentPm.outputs}
+                      iconSize={13}
+                      onClickGood={openGoodDetail}
+                      className="state-bld-flow"
+                    />
+                  )}
 
-                <div className="pm-pills">
-                  {b.pms.map((pm) => {
-                    const locked = pm.techReq > techLevel;
+                  {hint && (
+                    <span className="badge badge-ochre state-bld-hint">
+                      <UiIcon name="warn" size={10} tone="warn" />
+                      <span>{hint}</span>
+                    </span>
+                  )}
+
+                  <div className="pm-pills">
+                    {b.pms.map((pm) => {
+                      const locked = pm.techReq > techLevel;
+                      return (
+                        <button
+                          key={pm.index}
+                          type="button"
+                          className={`pm-pill state-pm-btn ${activePm === pm.index ? 'active' : ''}`}
+                          disabled={!isOwned || level === 0 || locked}
+                          title={
+                            locked
+                              ? `Requires Era ${pm.techReq}`
+                              : `Era ${pm.era}: ${pm.name}`
+                          }
+                          onClick={() =>
+                            sendCommand({
+                              op: CommandOpcode.SetPM,
+                              countryId: playerCountryId,
+                              stateId: data.stateId,
+                              buildingId: b.id,
+                              pmIndex: pm.index,
+                            })
+                          }
+                        >
+                          <span>E{pm.era} {pm.name.split(' ')[0]}</span>
+                          {locked && <UiIcon name="lock" size={9} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Victoria 3 Building Ownership Composition & Nationalize / Privatize / Foreign Invest */}
+                  {(level > 0 || !isOwned) && (() => {
+                    const own = slot?.ownership ?? defaultOwnershipForPillar(b.pillar);
+                    const totalShare =
+                      own.aristocracy + own.merchants + own.capitalists + own.state + own.foreign;
+                    const norm = totalShare > 0.001 ? totalShare : 1;
+                    const aristoPct = Math.round((own.aristocracy / norm) * 100);
+                    const merchPct = Math.round((own.merchants / norm) * 100);
+                    const capPct = Math.round((own.capitalists / norm) * 100);
+                    const statePct = Math.round((own.state / norm) * 100);
+                    const foreignPct = Math.round((own.foreign / norm) * 100);
+                    const foreignOwner =
+                      own.foreignCountryId !== null ? countries[own.foreignCountryId] : null;
+                    const privateOrForeignShare =
+                      (own.aristocracy + own.merchants + own.capitalists + own.foreign) / norm;
+
                     return (
-                      <button
-                        key={pm.index}
-                        type="button"
-                        className={`pm-pill ${activePm === pm.index ? 'active' : ''}`}
-                        disabled={!isOwned || level === 0 || locked}
-                        title={
-                          locked
-                            ? `Requires Era ${pm.techReq}`
-                            : `Era ${pm.era}: ${pm.name}`
-                        }
-                        onClick={() =>
-                          sendCommand({
-                            op: CommandOpcode.SetPM,
-                            countryId: playerCountryId,
-                            stateId: data.stateId,
-                            buildingId: b.id,
-                            pmIndex: pm.index,
-                          })
-                        }
-                      >
-                        E{pm.era} {pm.name.split(' ')[0]}
-                        {locked ? ' 🔒' : ''}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Victoria 3 Building Ownership Composition & Nationalize / Privatize / Foreign Invest */}
-                {(level > 0 || !isOwned) && (() => {
-                  const own = slot?.ownership ?? defaultOwnershipForPillar(b.pillar);
-                  const totalShare =
-                    own.aristocracy + own.merchants + own.capitalists + own.state + own.foreign;
-                  const norm = totalShare > 0.001 ? totalShare : 1;
-                  const aristoPct = Math.round((own.aristocracy / norm) * 100);
-                  const merchPct = Math.round((own.merchants / norm) * 100);
-                  const capPct = Math.round((own.capitalists / norm) * 100);
-                  const statePct = Math.round((own.state / norm) * 100);
-                  const foreignPct = Math.round((own.foreign / norm) * 100);
-                  const foreignOwner =
-                    own.foreignCountryId !== null ? countries[own.foreignCountryId] : null;
-                  const privateOrForeignShare =
-                    (own.aristocracy + own.merchants + own.capitalists + own.foreign) / norm;
-
-                  return (
-                    <div className="ownership-block">
-                      {level > 0 && (
-                        <>
+                      <div className="ownership-block">
+                        {level > 0 && (
                           <NestedTooltip
                             content={{
                               title: `${b.name} · Ownership & Dividends`,
@@ -821,7 +911,7 @@ export const StateInspector = memo(function StateInspector() {
                               ],
                             }}
                           >
-                            <div style={{ width: '100%', cursor: 'help' }}>
+                            <div className="state-own-wrap">
                               <div className="ownership-bar">
                                 {aristoPct > 0 && <div className="own-seg-aristo" style={{ width: `${aristoPct}%` }} />}
                                 {merchPct > 0 && <div className="own-seg-merch" style={{ width: `${merchPct}%` }} />}
@@ -829,7 +919,7 @@ export const StateInspector = memo(function StateInspector() {
                                 {statePct > 0 && <div className="own-seg-state" style={{ width: `${statePct}%` }} />}
                                 {foreignPct > 0 && <div className="own-seg-foreign" style={{ width: `${foreignPct}%` }} />}
                               </div>
-                              <div className="ownership-chips" style={{ marginTop: 4 }}>
+                              <div className="ownership-chips state-own-chips">
                                 {aristoPct > 0 && (
                                   <button
                                     type="button"
@@ -900,167 +990,167 @@ export const StateInspector = memo(function StateInspector() {
                               </div>
                             </div>
                           </NestedTooltip>
-                        </>
-                      )}
+                        )}
 
-                      <div className="ownership-actions">
-                        {isOwned && level > 0 && privateOrForeignShare > 0.04 && (
-                          <NestedTooltip
-                            content={{
-                              title: `Nationalize ${b.name}`,
-                              category: 'economy',
-                              description:
-                                'Buy out private and foreign ownership into 100% State ownership so weekly profits flow straight into the Royal Treasury.',
-                              effects: [
-                                { label: 'State Share → 100%', tone: 'pos' },
-                                { label: 'Requires Treasury Compensation', tone: 'warn' },
-                              ],
-                            }}
-                          >
-                            <button
-                              type="button"
-                              className="btn btn-xs"
-                              style={{ gap: 4 }}
-                              onClick={() =>
-                                sendCommand({
-                                  op: CommandOpcode.NationalizeBuilding,
-                                  countryId: playerCountryId,
-                                  stateId: data.stateId,
-                                  buildingId: b.id,
-                                })
-                              }
+                        <div className="ownership-actions">
+                          {isOwned && level > 0 && privateOrForeignShare > 0.04 && (
+                            <NestedTooltip
+                              content={{
+                                title: `Nationalize ${b.name}`,
+                                category: 'economy',
+                                description:
+                                  'Buy out private and foreign ownership into 100% State ownership so weekly profits flow straight into the Royal Treasury.',
+                                effects: [
+                                  { label: 'State Share → 100%', tone: 'pos' },
+                                  { label: 'Requires Treasury Compensation', tone: 'warn' },
+                                ],
+                              }}
                             >
-                              <OwnershipIcon kind="nat" />
-                              <span>Nationalize</span>
-                            </button>
-                          </NestedTooltip>
-                        )}
-                        {isOwned && level > 0 && statePct > 4 && (
-                          <NestedTooltip
-                            content={{
-                              title: `Privatize ${b.name}`,
-                              category: 'economy',
-                              description:
-                                'Sell state-owned shares to domestic Capitalists & Merchants for an immediate Treasury windfall and higher private investment.',
-                              effects: [
-                                { label: 'Upfront Treasury Windfall', tone: 'pos' },
-                                { label: 'Transfers Dividends to Private Pool', tone: 'neutral' },
-                              ],
-                            }}
-                          >
-                            <button
-                              type="button"
-                              className="btn btn-xs"
-                              style={{ gap: 4 }}
-                              onClick={() =>
-                                sendCommand({
-                                  op: CommandOpcode.PrivatizeBuilding,
-                                  countryId: playerCountryId,
-                                  stateId: data.stateId,
-                                  buildingId: b.id,
-                                })
-                              }
+                              <button
+                                type="button"
+                                className="btn btn-xs state-own-action-btn"
+                                onClick={() =>
+                                  sendCommand({
+                                    op: CommandOpcode.NationalizeBuilding,
+                                    countryId: playerCountryId,
+                                    stateId: data.stateId,
+                                    buildingId: b.id,
+                                  })
+                                }
+                              >
+                                <UiIcon name="control" size={11} />
+                                <span>Nationalize</span>
+                              </button>
+                            </NestedTooltip>
+                          )}
+                          {isOwned && level > 0 && statePct > 4 && (
+                            <NestedTooltip
+                              content={{
+                                title: `Privatize ${b.name}`,
+                                category: 'economy',
+                                description:
+                                  'Sell state-owned shares to domestic Capitalists & Merchants for an immediate Treasury windfall and higher private investment.',
+                                effects: [
+                                  { label: 'Upfront Treasury Windfall', tone: 'pos' },
+                                  { label: 'Transfers Dividends to Private Pool', tone: 'neutral' },
+                                ],
+                              }}
                             >
-                              <OwnershipIcon kind="priv" />
-                              <span>Privatize</span>
-                            </button>
-                          </NestedTooltip>
-                        )}
-                        {!isOwned && !blockedCoastal && !blockedRiver && (
-                          <NestedTooltip
-                            content={{
-                              title: `Foreign Investment · ${b.name}`,
-                              category: 'economy',
-                              description: `Fund +1 level of ${b.name} inside ${data.name} (${data.ownerName}) from your Treasury — your realm owns the new equity and collects weekly repatriated dividends!`,
-                              effects: [
-                                { label: '+1 Foreign-Owned Level', tone: 'pos' },
-                                { label: 'Dividends Repatriate to Your Treasury', tone: 'pos' },
-                              ],
-                            }}
-                          >
-                            <button
-                              type="button"
-                              className="btn btn-xs btn-sage"
-                              style={{ gap: 4 }}
-                              onClick={() =>
-                                sendCommand({
-                                  op: CommandOpcode.ForeignInvestBuilding,
-                                  countryId: playerCountryId,
-                                  stateId: data.stateId,
-                                  buildingId: b.id,
-                                  levels: 1,
-                                })
-                              }
+                              <button
+                                type="button"
+                                className="btn btn-xs state-own-action-btn"
+                                onClick={() =>
+                                  sendCommand({
+                                    op: CommandOpcode.PrivatizeBuilding,
+                                    countryId: playerCountryId,
+                                    stateId: data.stateId,
+                                    buildingId: b.id,
+                                  })
+                                }
+                              >
+                                <UiIcon name="treasury" size={11} />
+                                <span>Privatize</span>
+                              </button>
+                            </NestedTooltip>
+                          )}
+                          {!isOwned && !blockedCoastal && !blockedRiver && (
+                            <NestedTooltip
+                              content={{
+                                title: `Foreign Investment · ${b.name}`,
+                                category: 'economy',
+                                description: `Fund +1 level of ${b.name} inside ${data.name} (${data.ownerName}) from your Treasury — your realm owns the new equity and collects weekly repatriated dividends!`,
+                                effects: [
+                                  { label: '+1 Foreign-Owned Level', tone: 'pos' },
+                                  { label: 'Dividends Repatriate to Your Treasury', tone: 'pos' },
+                                ],
+                              }}
                             >
-                              <OwnershipIcon kind="foreign" />
-                              <span>Foreign Invest</span>
-                            </button>
-                          </NestedTooltip>
-                        )}
+                              <button
+                                type="button"
+                                className="btn btn-xs btn-sage state-own-action-btn"
+                                onClick={() =>
+                                  sendCommand({
+                                    op: CommandOpcode.ForeignInvestBuilding,
+                                    countryId: playerCountryId,
+                                    stateId: data.stateId,
+                                    buildingId: b.id,
+                                    levels: 1,
+                                  })
+                                }
+                              >
+                                <UiIcon name="globe" size={11} />
+                                <span>Foreign Invest</span>
+                              </button>
+                            </NestedTooltip>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })()}
-              </div>
-            );
-          })}
+                    );
+                  })()}
+                </div>
+              );
+            })}
+          </div>
         </div>
-      </div>
       )}
 
       {/* TAB 3: POPULATION (Compact, fits cleanly without scrolling — every row opens full Stratum Dossier) */}
       {sectionTab === 'pops' && (
-      <div className="card" style={{ padding: '8px 10px' }}>
-        <div className="card-title" style={{ marginBottom: 4 }}>
-          <span>Population Strata</span>
-          <span className="num muted" style={{ fontSize: 10 }}>
-            {fmtCompact(data.population)} · click row for dossier
-          </span>
+        <div className="card state-section-card">
+          <div className="card-title state-pop-title">
+            <span className="econ-card-heading">
+              <UiIcon name="population" size={13} tone="brass" />
+              <span>Population Strata</span>
+            </span>
+            <span className="num muted econ-meta-xs">
+              {fmtCompact(data.population)} · click row for dossier
+            </span>
+          </div>
+          <table className="atlas-table state-pop-table">
+            <thead>
+              <tr>
+                <th>Profession</th>
+                <th>Pop</th>
+                <th>SoL</th>
+                <th>Lit</th>
+                <th>Unrest</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.pops.map((p) => {
+                const def = PROFESSIONS[p.professionId];
+                return (
+                  <tr
+                    key={p.professionId}
+                    className="atlas-row-clickable"
+                    onClick={() =>
+                      openEntityRef({
+                        kind: 'pop',
+                        professionId: p.professionId,
+                        stateId: data.stateId,
+                      })
+                    }
+                    title={`Open ${def?.name ?? `Prof ${p.professionId}`} dossier (stats, owned assets, political & cultural preferences, consumption)`}
+                  >
+                    <td className="state-pop-cell">
+                      <span className="atlas-ref-text state-pop-prof">
+                        <ProfessionIcon professionId={p.professionId} size={14} />
+                        <span>{def?.name ?? `Prof ${p.professionId}`}</span>
+                        <UiIcon name="chevron-right" size={10} className="atlas-ref-chev" />
+                      </span>
+                    </td>
+                    <td className="num state-pop-cell">{fmtCompact(p.population)}</td>
+                    <td className="num state-pop-cell">{p.sol.toFixed(1)}</td>
+                    <td className="num state-pop-cell">{fmtPct(p.literacy)}</td>
+                    <td className={`num state-pop-cell ${p.unrest > 0.3 ? 'neg' : 'muted'}`}>
+                      {fmtPct(p.unrest)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
-        <table className="atlas-table" style={{ fontSize: 10.5 }}>
-          <thead>
-            <tr>
-              <th>Profession</th>
-              <th>Pop</th>
-              <th>SoL</th>
-              <th>Lit</th>
-              <th>Unrest</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.pops.map((p) => {
-              const def = PROFESSIONS[p.professionId];
-              return (
-                <tr
-                  key={p.professionId}
-                  className="atlas-row-clickable"
-                  onClick={() =>
-                    openEntityRef({
-                      kind: 'pop',
-                      professionId: p.professionId,
-                      stateId: data.stateId,
-                    })
-                  }
-                  title={`Open ${def?.name ?? `Prof ${p.professionId}`} dossier (stats, owned assets, political & cultural preferences, consumption)`}
-                >
-                  <td style={{ padding: '3px 4px' }}>
-                    <span className="atlas-ref-text">
-                      {def?.name ?? `Prof ${p.professionId}`}
-                      <span className="atlas-ref-chev"> ›</span>
-                    </span>
-                  </td>
-                  <td className="num" style={{ padding: '3px 4px' }}>{fmtCompact(p.population)}</td>
-                  <td className="num" style={{ padding: '3px 4px' }}>{p.sol.toFixed(1)}</td>
-                  <td className="num" style={{ padding: '3px 4px' }}>{fmtPct(p.literacy)}</td>
-                  <td className={`num ${p.unrest > 0.3 ? 'neg' : 'muted'}`} style={{ padding: '3px 4px' }}>
-                    {fmtPct(p.unrest)}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
       )}
     </div>
   );

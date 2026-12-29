@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getCountryChronicle, type CountryChronicle } from '../data/countryChronicles.ts';
 import { getRegimeFlagSpec, type FlagSpec } from '../data/flags.ts';
 import { LAW_CATEGORIES } from '../data/politics.ts';
@@ -18,6 +18,7 @@ import {
 } from '../store/gameStore.ts';
 import { CountryFlag } from './CountryFlag.tsx';
 import { GLOSSARY } from './glossary.ts';
+import { UiIcon, type UiIconName } from './icons/index.tsx';
 import { NestedTooltip } from './NestedTooltip.tsx';
 import { realmTitleFor } from './realmTitle.ts';
 import { resolveAtlasSkin, resolveFlagForm } from './skinResolver.ts';
@@ -66,6 +67,14 @@ const ROLE_BRIEF: Record<string, string> = {
   admiral: 'Protects sea lanes, convoy lifelines, blockades, and overseas trade projection.',
 };
 
+const ROLE_ICON_MAP: Record<string, UiIconName> = {
+  ruler: 'cabinet',
+  chancellor: 'decree',
+  treasurer: 'treasury',
+  marshal: 'war',
+  admiral: 'trade',
+};
+
 const ROLE_PRIMARY_DOMAIN: Record<
   string,
   { key: 'admin' | 'econ' | 'diplo' | 'military'; label: string; color: string }
@@ -77,128 +86,32 @@ const ROLE_PRIMARY_DOMAIN: Record<
   admiral: { key: 'diplo', label: 'Maritime & Trade', color: '#256c75' },
 };
 
+const ROW_H = 50;
+const ROW_GAP = 4;
+const ROW_STEP = ROW_H + ROW_GAP;
+
 function MinisterOfficeEmblem({ role }: { role: string }) {
-  const palette: Record<string, { bg: string; ink: string }> = {
-    ruler: { bg: 'linear-gradient(145deg, #6e2024, #3d0f13)', ink: '#f7d87c' },
-    chancellor: { bg: 'linear-gradient(145deg, #274469, #152740)', ink: '#f4e0a3' },
-    treasurer: { bg: 'linear-gradient(145deg, #23593a, #123622)', ink: '#f3d478' },
-    marshal: { bg: 'linear-gradient(145deg, #75251c, #44120c)', ink: '#f2d084' },
-    admiral: { bg: 'linear-gradient(145deg, #1d5761, #0f343b)', ink: '#f2dba0' },
-  };
-  const pal = palette[role] ?? palette.chancellor;
+  const iconName = ROLE_ICON_MAP[role] ?? 'cabinet';
+  const roleCls = role in ROLE_ICON_MAP ? `role-${role}` : 'role-chancellor';
 
   return (
-    <span
-      className="council-emblem-medallion"
-      style={{ background: pal.bg, color: pal.ink }}
-      aria-hidden="true"
-    >
-      <svg
-        width={16}
-        height={16}
-        viewBox="0 0 20 20"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.65}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        {role === 'ruler' && (
-          <>
-            <path d="M3 14.5h14l1-7.5-4.2 3L10 4.5 6.2 10 2 7l1 7.5z" />
-            <path d="M3.5 17h13" />
-          </>
-        )}
-        {role === 'chancellor' && (
-          <>
-            <path d="M16.5 3.5c-4 .5-7.5 3.3-9 7.2l-1.3 3.6-2.2 2.2 2.2-1 3.6-1.3c3.9-1.5 6.7-5 7.2-9z" />
-            <path d="M7.5 12.5L13 7" />
-          </>
-        )}
-        {role === 'treasurer' && (
-          <>
-            <path d="M10 3v14M6 17h8M4 6.5h12" />
-            <path d="M4 6.5L2.5 11.5a2 2 0 0 0 3 0L4 6.5zM16 6.5l-1.5 5a2 2 0 0 0 3 0l-1.5-5z" />
-          </>
-        )}
-        {role === 'marshal' && (
-          <>
-            <path d="M4.5 15.5L15.5 4.5M12.5 4l3.5 3.5M4.5 4.5l11 11M4 7.5L7.5 4" />
-          </>
-        )}
-        {role === 'admiral' && (
-          <>
-            <circle cx={10} cy={5.5} r={2} />
-            <path d="M10 7.5V16.5M6.5 10h7M4.5 13a5.5 5.5 0 0 0 11 0" />
-          </>
-        )}
-        {!palette[role] && <circle cx={10} cy={10} r={5} />}
-      </svg>
+    <span className={`council-emblem-medallion ${roleCls}`} aria-hidden="true">
+      <UiIcon name={iconName} size={15} />
     </span>
   );
 }
 
-function StatFieldIcon({ kind }: { kind: 'pop' | 'output' | 'literacy' | 'treasury' }) {
-  return (
-    <svg
-      width={13}
-      height={13}
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.6}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      style={{ color: 'var(--brass-dark)', flexShrink: 0 }}
-      aria-hidden="true"
-    >
-      {kind === 'pop' && (
-        <>
-          <circle cx={8} cy={6.5} r={2.6} />
-          <path d="M3.5 16a4.5 4.5 0 0 1 9 0" />
-          <circle cx={14} cy={7.5} r={2} />
-          <path d="M12.5 15.5a3.5 3.5 0 0 1 4.5-2" />
-        </>
-      )}
-      {kind === 'output' && (
-        <>
-          <path d="M3 16.5h14M5 16.5V11M10 16.5V7.5M15 16.5V4.5" />
-          <path d="M4.5 9.5l5-4 5.5-2" />
-        </>
-      )}
-      {kind === 'literacy' && (
-        <path d="M2.5 4.5h5a2.5 2.5 0 0 1 2.5 2.5v9.5a2 2 0 0 0-2-2H2.5V4.5zM17.5 4.5h-5A2.5 2.5 0 0 0 10 7v9.5a2 2 0 0 1 2-2h5.5V4.5z" />
-      )}
-      {kind === 'treasury' && (
-        <>
-          <ellipse cx={10} cy={6.5} rx={5.8} ry={2.6} />
-          <path d="M4.2 6.5v4c0 1.4 2.6 2.6 5.8 2.6s5.8-1.2 5.8-2.6v-4" />
-          <path d="M4.2 10.5v3.5c0 1.4 2.6 2.6 5.8 2.6s5.8-1.2 5.8-2.6v-3.5" />
-        </>
-      )}
-    </svg>
-  );
-}
-
 function GildedStarPips({ score }: { score: number }) {
-  // Score 1..10 mapped cleanly onto 5 gilded pips
   const filled = Math.max(1, Math.min(5, Math.round(score / 2)));
   return (
     <span className="council-stars" aria-label={`${score} out of 10`}>
       {[0, 1, 2, 3, 4].map((i) => (
-        <svg
+        <UiIcon
           key={i}
-          width={10}
-          height={10}
-          viewBox="0 0 16 16"
-          aria-hidden="true"
+          name="star"
+          size={10}
           className={i < filled ? 'council-star-on' : 'council-star-off'}
-        >
-          <path
-            d="M8 1.5l2 4.2 4.6.6-3.4 3.2.8 4.6L8 11.9 4 14.1l.8-4.6L1.4 6.3 6 5.7z"
-            fill="currentColor"
-          />
-        </svg>
+        />
       ))}
     </span>
   );
@@ -291,7 +204,6 @@ function ChronicleProse({ chronicle }: { chronicle: CountryChronicle }) {
     return <p className="lobby-chronicle-prose">{prose}</p>;
   }
 
-  // Locate non-overlapping verbatim highlight spans in chronological order
   const spans: Array<{ start: number; end: number; phrase: string; termKey: string }> = [];
   for (const h of highlights) {
     const idx = prose.indexOf(h.phrase);
@@ -347,6 +259,9 @@ export const LobbyScreen = memo(function LobbyScreen() {
   const [peekingGlobe, setPeekingGlobe] = useState(false);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<RosterFilter>('all');
+  const [listScrollTop, setListScrollTop] = useState(0);
+  const [listViewportH, setListViewportH] = useState(420);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   const countries = useMemo(() => getBookmarkCountries(bookmark), [bookmark]);
   const selected = countries[playerCountryId] ?? countries[0];
@@ -397,6 +312,26 @@ export const LobbyScreen = memo(function LobbyScreen() {
     });
   }, [countries, filter, search]);
 
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el || peekingGlobe) return;
+    const measure = () => {
+      const h = el.clientHeight;
+      if (h > 0) setListViewportH(h);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [peekingGlobe]);
+
+  useEffect(() => {
+    if (listRef.current) {
+      listRef.current.scrollTop = 0;
+    }
+    setListScrollTop(0);
+  }, [filter, search, bookmark]);
+
   const handlePickNation = (id: number) => {
     switchPlayerCountry(id);
     const seed = countries[id];
@@ -415,29 +350,8 @@ export const LobbyScreen = memo(function LobbyScreen() {
   // Collapsed Live Globe Peek Mode: unobstructed 3D globe clicking with sleek bottom return bar
   if (peekingGlobe) {
     return (
-      <div
-        style={{
-          position: 'fixed',
-          left: '50%',
-          bottom: 18,
-          transform: 'translateX(-50%)',
-          zIndex: 26,
-          pointerEvents: 'auto',
-          maxWidth: 'calc(100vw - 32px)',
-        }}
-      >
-        <div
-          className="modal-card"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 14,
-            padding: '14px 20px',
-            width: 'min(760px, calc(100vw - 40px))',
-            maxWidth: 'calc(100vw - 40px)',
-            boxSizing: 'border-box',
-          }}
-        >
+      <div className="lobby-peek-dock">
+        <div className="modal-card lobby-peek-card">
           <CountryFlag
             countryId={selected.id}
             bookmark={bookmark}
@@ -449,158 +363,62 @@ export const LobbyScreen = memo(function LobbyScreen() {
             size="topbar"
             title={selectedRealmTitle.fullTitle}
           />
-          <div style={{ flex: 1, minWidth: 160, overflow: 'hidden' }}>
-            <div
-              style={{
-                fontSize: 10,
-                textTransform: 'uppercase',
-                letterSpacing: '0.09em',
-                color: 'var(--ink-muted)',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
-            >
+          <div className="lobby-peek-meta">
+            <div className="lobby-peek-kicker u-trunc">
               Showing Live 3D Globe · Click any European Realm
             </div>
-            <div
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontSize: 17,
-                fontWeight: 700,
-                color: 'var(--ink)',
-                lineHeight: 1.15,
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
-            >
+            <div className="lobby-peek-title u-trunc">
               {selectedRealmTitle.fullTitle}{' '}
-              <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-muted)' }}>
+              <span className="lobby-peek-sub">
                 · {activeBookmarkMeta.year} · {selected.capitalHubName}
               </span>
             </div>
           </div>
           <button
             type="button"
-            className="icon-btn"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              lineHeight: 1,
-              height: 36,
-              padding: '0 14px',
-              whiteSpace: 'nowrap',
-              flexShrink: 0,
-            }}
+            className="icon-btn lobby-footer-action"
             onClick={() => setPeekingGlobe(false)}
           >
-            Return to Setup Window
+            <UiIcon name="europe" size={14} />
+            <span>Return to Setup</span>
           </button>
           <button
             type="button"
-            className="lobby-start-btn"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              lineHeight: 1,
-              flex: 'none',
-              flexShrink: 0,
-              padding: '1px 18px 0 22px',
-              height: 36,
-              fontSize: 13.5,
-              whiteSpace: 'nowrap',
-            }}
+            className="lobby-start-btn lobby-peek-start"
             onClick={startCampaign}
           >
-            BEGIN CAMPAIGN →
+            <UiIcon name="play" size={13} />
+            <span>BEGIN CAMPAIGN →</span>
           </button>
         </div>
       </div>
     );
   }
 
+  // Strictly window polity list items inside the visible scroll viewport so scrolled rows NEVER overlap the footer bar
+  const totalListHeight = Math.max(0, filteredCountries.length * ROW_STEP - ROW_GAP);
+  const startIdx = Math.max(0, Math.ceil(listScrollTop / ROW_STEP));
+  const rawEndIdx = Math.floor((listScrollTop + listViewportH - ROW_H + 2) / ROW_STEP);
+  const endIdx = Math.min(filteredCountries.length - 1, Math.max(startIdx, rawEndIdx));
+  const visibleSlice =
+    filteredCountries.length > 0 ? filteredCountries.slice(startIdx, endIdx + 1) : [];
+
   return (
     <div
       role="dialog"
       aria-label="Sovereign Atlas Campaign Setup"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 26,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '20px 28px',
-        background:
-          'radial-gradient(circle at 50% 45%, rgba(16, 12, 9, 0.42) 0%, rgba(10, 7, 5, 0.72) 100%)',
-        pointerEvents: 'auto',
-      }}
+      className="lobby-backdrop"
     >
-      <div
-        className="modal-card"
-        style={{
-          width: 'min(1220px, calc(100vw - 48px))',
-          height: 'min(780px, calc(100vh - 44px))',
-          maxWidth: 'none',
-          maxHeight: 'none',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-        }}
-      >
+      <div className="modal-card lobby-modal-shell">
         {/* Full-Width Top Campaign Masthead */}
-        <header
-          className="modal-header"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 18,
-            padding: '16px 22px',
-            flexShrink: 0,
-          }}
-        >
-          <div style={{ minWidth: 250 }}>
-            <div
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontSize: 25,
-                fontWeight: 700,
-                letterSpacing: '0.07em',
-                textTransform: 'uppercase',
-                color: 'var(--cream)',
-                lineHeight: 1.05,
-              }}
-            >
-              Sovereign Atlas
-            </div>
-            <div
-              className="num"
-              style={{
-                fontSize: 11.5,
-                color: 'var(--brass-highlight)',
-                marginTop: 3,
-                letterSpacing: '0.16em',
-                fontWeight: 600,
-              }}
-            >
-              1667 — 1936
-            </div>
+        <header className="modal-header lobby-masthead">
+          <div className="lobby-brand-col">
+            <div className="lobby-brand-title">Sovereign Atlas</div>
+            <div className="num lobby-brand-years">1667 — 1936</div>
           </div>
 
-          {/* Side-by-Side Era Bookmark Cards (Clean Year + Era Name Only) */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: `repeat(${BOOKMARKS.length}, minmax(0, 1fr))`,
-              gap: 10,
-              flex: '0 1 560px',
-              minWidth: 0,
-            }}
-          >
+          {/* Side-by-Side Era Bookmark Cards */}
+          <div className="lobby-bookmarks-grid">
             {BOOKMARKS.map((bm) => {
               const active = bookmark === bm.id;
               const eraLabel = bm.title.replace(/^\d{4}\s*[·:—-]\s*/i, '').trim() || bm.title;
@@ -609,61 +427,12 @@ export const LobbyScreen = memo(function LobbyScreen() {
                   key={bm.id}
                   type="button"
                   onClick={() => setBookmark(bm.id)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                    padding: '10px 14px',
-                    borderRadius: 'var(--radius-sm)',
-                    border: active
-                      ? '1.5px solid var(--brass-highlight)'
-                      : '1px solid rgba(223, 193, 127, 0.28)',
-                    background: active
-                      ? 'linear-gradient(180deg, rgba(197, 155, 78, 0.26), rgba(117, 86, 34, 0.22))'
-                      : 'rgba(18, 12, 8, 0.34)',
-                    color: 'var(--cream)',
-                    cursor: 'pointer',
-                    boxShadow: active
-                      ? 'inset 0 1px 0 rgba(255, 244, 210, 0.28)'
-                      : 'none',
-                    transition: 'border-color 120ms ease, background 120ms ease',
-                  }}
+                  className={`lobby-bookmark-btn ${active ? 'is-active' : ''}`}
                 >
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 8,
-                      minWidth: 0,
-                    }}
-                  >
-                    <span
-                      className="num"
-                      style={{
-                        fontFamily: 'var(--font-display)',
-                        fontSize: 15,
-                        fontWeight: 700,
-                        color: active ? 'var(--brass-highlight)' : 'var(--cream)',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {bm.year}
-                    </span>
-                    <span style={{ opacity: 0.45, flexShrink: 0 }}>·</span>
-                    <span
-                      style={{
-                        fontFamily: 'var(--font-display)',
-                        fontSize: 13.5,
-                        fontWeight: 600,
-                        color: active ? 'var(--cream)' : 'var(--cream-muted)',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                      }}
-                    >
-                      {eraLabel}
-                    </span>
+                  <span className="lobby-bookmark-inner">
+                    <span className="num lobby-bookmark-year">{bm.year}</span>
+                    <span className="lobby-bookmark-sep">·</span>
+                    <span className="lobby-bookmark-label">{eraLabel}</span>
                   </span>
                 </button>
               );
@@ -672,72 +441,32 @@ export const LobbyScreen = memo(function LobbyScreen() {
         </header>
 
         {/* 3-Column Widescreen Desktop Setup Body */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '0.92fr 1.2fr 1.18fr',
-            gap: 14,
-            flex: 1,
-            minHeight: 0,
-            overflow: 'hidden',
-            padding: '14px 22px',
-          }}
-        >
+        <div className="lobby-columns">
           {/* Left Column: All 28 Playable European Polities Directory */}
-          <section
-            aria-label="Playable European Polities"
-            className="card"
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              minHeight: 0,
-              overflow: 'hidden',
-              margin: 0,
-              padding: 10,
-              gap: 8,
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 6,
-              }}
-            >
-              <span
-                style={{
-                  fontFamily: 'var(--font-display)',
-                  fontSize: 14,
-                  fontWeight: 700,
-                  color: 'var(--ink)',
-                }}
-              >
-                European Polities
+          <section aria-label="Playable European Polities" className="card lobby-polity-col">
+            <div className="lobby-col-head">
+              <span className="lobby-col-title">
+                <UiIcon name="europe" size={14} className="lobby-stat-icon" />
+                <span>European Polities</span>
               </span>
-              <span className="badge">{filteredCountries.length} / {countries.length}</span>
+              <span className="badge num">{filteredCountries.length} / {countries.length}</span>
             </div>
 
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search realm or capital…"
-              aria-label="Search European polities"
-              style={{
-                width: '100%',
-                height: 30,
-                padding: '0 9px',
-                borderRadius: 'var(--radius-xs)',
-                border: '1px solid var(--parchment-line)',
-                background: 'var(--parchment-well)',
-                color: 'var(--ink)',
-                fontSize: 12,
-                boxShadow: 'inset 0 1px 3px rgba(42, 31, 22, 0.16)',
-              }}
-            />
+            <div className="lobby-search-wrap">
+              <span className="lobby-search-icon" aria-hidden="true">
+                <UiIcon name="search" size={13} />
+              </span>
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search realm or capital…"
+                aria-label="Search European polities"
+                className="lobby-search-input"
+              />
+            </div>
 
-            <div className="subtabs" style={{ marginBottom: 0 }}>
+            <div className="subtabs lobby-filter-tabs">
               {(
                 [
                   ['all', `All (${countries.length})`],
@@ -749,17 +478,8 @@ export const LobbyScreen = memo(function LobbyScreen() {
                 <button
                   key={id}
                   type="button"
-                  className={`subtab-btn ${filter === id ? 'active' : ''}`}
+                  className={`subtab-btn lobby-filter-btn ${filter === id ? 'active' : ''}`}
                   onClick={() => setFilter(id)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    lineHeight: 1,
-                    fontSize: 10.5,
-                    height: 24,
-                    padding: '0 6px',
-                  }}
                 >
                   {label}
                 </button>
@@ -767,97 +487,52 @@ export const LobbyScreen = memo(function LobbyScreen() {
             </div>
 
             <div
-              style={{
-                flex: 1,
-                minHeight: 0,
-                overflowY: 'auto',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 4,
-                paddingRight: 2,
-              }}
+              ref={listRef}
+              className="lobby-country-viewport"
+              onScroll={(e) => setListScrollTop(e.currentTarget.scrollTop)}
             >
-              {filteredCountries.map((c) => {
-                const isSel = c.id === playerCountryId;
-                const reg = regimeShortLabel(c.key, c.laws[0]);
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    className={`lobby-country-row ${isSel ? 'is-selected' : ''}`}
-                    onClick={() => handlePickNation(c.id)}
-                  >
-                    <MiniRegimeFlag
-                      spec={getRegimeFlagSpec(c.key, c.laws[0], bookmark, c.laws[2])}
-                    />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div
-                        style={{
-                          fontFamily: 'var(--font-display)',
-                          fontSize: 13,
-                          fontWeight: 700,
-                          lineHeight: 1.15,
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                        }}
-                      >
-                        {c.name}
-                      </div>
-                      <div
-                        className="muted"
-                        style={{
-                          fontSize: 10.5,
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                        }}
-                      >
-                        {c.capitalHubName}
-                      </div>
-                    </div>
-                    <span
-                      className={`badge ${
-                        reg === 'City-State'
-                          ? 'badge-brass'
-                          : reg === 'Republic'
-                            ? 'badge-cobalt'
-                            : ''
-                      }`}
-                      style={{ fontSize: 9.5, flexShrink: 0 }}
+              <div className="lobby-country-spacer" style={{ height: totalListHeight }}>
+                {visibleSlice.map((c, offset) => {
+                  const idx = startIdx + offset;
+                  const isSel = c.id === playerCountryId;
+                  const reg = regimeShortLabel(c.key, c.laws[0]);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={`lobby-country-row ${isSel ? 'is-selected' : ''}`}
+                      style={{ top: idx * ROW_STEP, height: ROW_H }}
+                      onClick={() => handlePickNation(c.id)}
                     >
-                      {reg}
-                    </span>
-                  </button>
-                );
-              })}
+                      <MiniRegimeFlag
+                        spec={getRegimeFlagSpec(c.key, c.laws[0], bookmark, c.laws[2])}
+                      />
+                      <div className="lobby-country-info">
+                        <div className="lobby-country-name">{c.name}</div>
+                        <div className="lobby-country-cap">{c.capitalHubName}</div>
+                      </div>
+                      <span
+                        className={`badge lobby-regime-badge ${
+                          reg === 'City-State'
+                            ? 'badge-brass'
+                            : reg === 'Republic'
+                              ? 'badge-cobalt'
+                              : ''
+                        }`}
+                      >
+                        {reg}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </section>
 
           {/* Center Column: Selected Realm Grand Dossier */}
-          <section
-            aria-label="Selected Realm Dossier"
-            className="card card-brass"
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              minHeight: 0,
-              overflowY: 'auto',
-              margin: 0,
-              padding: 14,
-              gap: 11,
-            }}
-          >
+          <section aria-label="Selected Realm Dossier" className="card card-brass lobby-dossier-col">
             {/* Hero Banner Row with CountryFlag */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 14,
-                paddingBottom: 10,
-                borderBottom: '1px solid var(--parchment-line)',
-              }}
-            >
+            <div className="lobby-hero-banner">
               <CountryFlag
                 countryId={selected.id}
                 bookmark={bookmark}
@@ -869,34 +544,17 @@ export const LobbyScreen = memo(function LobbyScreen() {
                 size="card"
                 title={selectedRealmTitle.fullTitle}
               />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div
-                  style={{
-                    fontFamily: 'var(--font-display)',
-                    fontSize: 22,
-                    fontWeight: 700,
-                    lineHeight: 1.1,
-                    color: 'var(--ink)',
-                  }}
-                >
-                  {selectedRealmTitle.fullTitle}
-                </div>
-                <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+              <div className="u-flex-1 u-min-w-0">
+                <div className="lobby-hero-title">{selectedRealmTitle.fullTitle}</div>
+                <div className="lobby-hero-sub">
                   {selectedRealmTitle.governmentLabel} · Capital:{' '}
-                  <strong style={{ color: 'var(--ink)' }}>{selected.capitalHubName}</strong> ·{' '}
-                  {activeBookmarkMeta.year}
+                  <strong>{selected.capitalHubName}</strong> · {activeBookmarkMeta.year}
                 </div>
               </div>
             </div>
 
-            {/* 4-Metric Macro Stat Grid with Crisp Icons & Pinnable Tooltips (Zero Cryptic Acronyms) */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-                gap: 8,
-              }}
-            >
+            {/* 4-Metric Macro Stat Grid with Unified UiIcons & Pinnable Tooltips */}
+            <div className="lobby-kpi-grid">
               <NestedTooltip
                 content={{
                   title: 'National Population',
@@ -912,7 +570,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
               >
                 <div className="stat-box lobby-stat-interactive">
                   <div className="stat-box-label lobby-stat-head">
-                    <StatFieldIcon kind="pop" />
+                    <UiIcon name="population" size={13} className="lobby-stat-icon" />
                     <span>Population</span>
                   </div>
                   <div className="stat-box-val">
@@ -937,7 +595,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
               >
                 <div className="stat-box lobby-stat-interactive">
                   <div className="stat-box-label lobby-stat-head">
-                    <StatFieldIcon kind="output" />
+                    <UiIcon name="gdp" size={13} className="lobby-stat-icon" />
                     <span>Gross Output</span>
                   </div>
                   <div className="stat-box-val">{country ? fmtCompact(country.gdp) : '—'}</div>
@@ -960,7 +618,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
               >
                 <div className="stat-box lobby-stat-interactive">
                   <div className="stat-box-label lobby-stat-head">
-                    <StatFieldIcon kind="literacy" />
+                    <UiIcon name="literacy" size={13} className="lobby-stat-icon" />
                     <span>Literacy</span>
                   </div>
                   <div className="stat-box-val">
@@ -985,7 +643,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
               >
                 <div className="stat-box lobby-stat-interactive">
                   <div className="stat-box-label lobby-stat-head">
-                    <StatFieldIcon kind="treasury" />
+                    <UiIcon name="treasury" size={13} className="lobby-stat-icon" />
                     <span>Treasury</span>
                   </div>
                   <div className="stat-box-val">£{fmtMoney(selected.treasury)}</div>
@@ -1005,9 +663,9 @@ export const LobbyScreen = memo(function LobbyScreen() {
             <div className="lobby-charter-facts">
               {(
                 [
-                  { catId: 0, label: 'Governance', icon: 'crown' as const },
-                  { catId: 2, label: 'Economy', icon: 'scales' as const },
-                  { catId: 3, label: 'Trade', icon: 'ship' as const },
+                  { catId: 0, label: 'Governance', icon: 'cabinet' as UiIconName },
+                  { catId: 2, label: 'Economy', icon: 'legitimacy' as UiIconName },
+                  { catId: 3, label: 'Trade', icon: 'trade' as UiIconName },
                 ] as const
               ).map(({ catId, label, icon }) => {
                 const cat = LAW_CATEGORIES.find((c) => c.id === catId);
@@ -1030,33 +688,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
                     }}
                   >
                     <div className="lobby-charter-fact">
-                      <svg
-                        width={13}
-                        height={13}
-                        viewBox="0 0 20 20"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth={1.65}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="lobby-charter-fact-icon"
-                        aria-hidden="true"
-                      >
-                        {icon === 'crown' && (
-                          <path d="M3 14.5h14l1-7.5-4.2 3L10 4.5 6.2 10 2 7l1 7.5zM3.5 17h13" />
-                        )}
-                        {icon === 'scales' && (
-                          <>
-                            <path d="M10 3v14M6 17h8M4 6.5h12" />
-                            <path d="M4 6.5L2.5 11.5a2 2 0 0 0 3 0L4 6.5zM16 6.5l-1.5 5a2 2 0 0 0 3 0l-1.5-5z" />
-                          </>
-                        )}
-                        {icon === 'ship' && (
-                          <>
-                            <path d="M3 14.5h14l-1.5 3h-11l-1.5-3zM10 3.5v11M10 4.5l5.5 7.5H10" />
-                          </>
-                        )}
-                      </svg>
+                      <UiIcon name={icon} size={14} className="lobby-charter-fact-icon" />
                       <div className="lobby-charter-fact-body">
                         <span className="lobby-charter-fact-label">{label}</span>
                         <strong className="lobby-charter-fact-val">{opt?.name ?? '—'}</strong>
@@ -1080,21 +712,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
                 }}
               >
                 <div className="lobby-charter-fact">
-                  <svg
-                    width={13}
-                    height={13}
-                    viewBox="0 0 20 20"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth={1.65}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="lobby-charter-fact-icon"
-                    aria-hidden="true"
-                  >
-                    <ellipse cx={10} cy={6.5} rx={5.5} ry={2.4} />
-                    <path d="M4.5 6.5v4c0 1.3 2.5 2.4 5.5 2.4s5.5-1.1 5.5-2.4v-4M4.5 10.5v3.5c0 1.3 2.5 2.4 5.5 2.4s5.5-1.1 5.5-2.4v-3.5" />
-                  </svg>
+                  <UiIcon name="tax" size={14} className="lobby-charter-fact-icon" />
                   <div className="lobby-charter-fact-body">
                     <span className="lobby-charter-fact-label">Taxation</span>
                     <strong className="lobby-charter-fact-val num">
@@ -1107,46 +725,13 @@ export const LobbyScreen = memo(function LobbyScreen() {
             </div>
           </section>
 
-          {/* Right Column: Full 5-Ministry Starting Cabinet & Zero-Hardcoding Charter */}
-          <section
-            aria-label="Starting Cabinet and Simulation Overview"
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              minHeight: 0,
-              gap: 10,
-              overflow: 'hidden',
-            }}
-          >
-            <div
-              className="card council-chamber-card"
-              style={{
-                flex: 1,
-                minHeight: 0,
-                display: 'flex',
-                flexDirection: 'column',
-                margin: 0,
-                padding: 11,
-                gap: 8,
-                overflowY: 'auto',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                }}
-              >
-                <span
-                  style={{
-                    fontFamily: 'var(--font-display)',
-                    fontSize: 14.5,
-                    fontWeight: 700,
-                    color: 'var(--ink)',
-                  }}
-                >
-                  Royal Council Chamber
+          {/* Right Column: Full 5-Ministry Starting Cabinet */}
+          <section aria-label="Starting Cabinet and Simulation Overview" className="lobby-cabinet-col">
+            <div className="card council-chamber-card lobby-council-card">
+              <div className="lobby-col-head">
+                <span className="lobby-col-title">
+                  <UiIcon name="cabinet" size={14} className="lobby-stat-icon" />
+                  <span>Royal Council Chamber</span>
                 </span>
                 <span className="badge badge-brass">5 Offices</span>
               </div>
@@ -1230,93 +815,46 @@ export const LobbyScreen = memo(function LobbyScreen() {
         </div>
 
         {/* Full-Width PC Bottom Launch Bar */}
-        <footer
-          className="lobby-footer"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            padding: '16px 22px',
-            flexShrink: 0,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <footer className="lobby-footer lobby-footer-bar">
+          <div className="lobby-footer-left">
             <button
               type="button"
-              className="icon-btn"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                lineHeight: 1,
-                height: 38,
-                padding: '0 15px',
-                flexShrink: 0,
-              }}
+              className="icon-btn lobby-footer-action"
               onClick={selectRandomNation}
               title="Pick a random European polity"
             >
-              Random Nation
+              <UiIcon name="reset" size={14} />
+              <span>Random Nation</span>
             </button>
             <button
               type="button"
-              className="icon-btn"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                lineHeight: 1,
-                height: 38,
-                padding: '0 15px',
-                flexShrink: 0,
-              }}
+              className="icon-btn lobby-footer-action"
               onClick={() => setPeekingGlobe(true)}
               title="Minimize setup window to inspect and pick directly on the 3D globe"
             >
-              Pick on 3D Globe
+              <UiIcon name="globe" size={14} />
+              <span>Pick on 3D Globe</span>
             </button>
             {hasSavedCampaign && (
               <button
                 type="button"
-                className="icon-btn"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  lineHeight: 1,
-                  height: 38,
-                  padding: '0 15px',
-                  flexShrink: 0,
-                }}
+                className="icon-btn lobby-footer-action"
                 onClick={handleLoadSaved}
                 title="Resume your previously saved campaign from browser storage"
               >
-                Load Saved Campaign
+                <UiIcon name="play" size={14} />
+                <span>Load Saved Campaign</span>
               </button>
             )}
           </div>
 
           <button
             type="button"
-            className="lobby-start-btn"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              lineHeight: 1,
-              flex: 'none',
-              flexShrink: 0,
-              minWidth: 230,
-              height: 40,
-              padding: '1px 22px 0 26px',
-              fontSize: 14,
-              letterSpacing: '0.08em',
-              whiteSpace: 'nowrap',
-            }}
+            className="lobby-start-btn lobby-launch-btn"
             onClick={startCampaign}
           >
-            BEGIN CAMPAIGN →
+            <UiIcon name="play" size={14} />
+            <span>BEGIN CAMPAIGN →</span>
           </button>
         </footer>
       </div>

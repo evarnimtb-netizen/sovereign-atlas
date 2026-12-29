@@ -19,6 +19,8 @@ import {
   supportPlaySide,
   useStoreSlice,
 } from '../store/gameStore.ts';
+import { EnvoyTaskIcon, LawCategoryIcon, UiIcon } from './icons/index.tsx';
+import { EmptyActionState } from './primitives/index.ts';
 import { NestedTooltip } from './NestedTooltip.tsx';
 
 function MiniDiploFlag({ spec, width = 22, height = 15 }: { spec: FlagSpec; width?: number; height?: number }) {
@@ -28,7 +30,7 @@ function MiniDiploFlag({ spec, width = 22, height = 15 }: { spec: FlagSpec; widt
       width={width}
       height={height}
       viewBox="0 0 30 20"
-      style={{ display: 'block', flexShrink: 0, borderRadius: 1.5 }}
+      className="diplo-flag-svg"
       aria-hidden="true"
     >
       {spec.pattern === 'h-bicolor' ? (
@@ -91,60 +93,6 @@ function MiniDiploFlag({ spec, width = 22, height = 15 }: { spec: FlagSpec; widt
         <circle cx={15} cy={10} r={3.1} fill={spec.emblemColor} opacity={0.92} />
       ) : null}
       <rect x={0.5} y={0.5} width={29} height={19} fill="none" stroke="rgba(34,22,12,0.55)" strokeWidth={1} />
-    </svg>
-  );
-}
-
-function DiploIcon({
-  kind,
-}: {
-  kind: 'up' | 'down' | 'rival' | 'ally' | 'shield' | 'seal' | 'ship' | 'union' | 'ban' | 'war' | 'map' | 'pin';
-}) {
-  return (
-    <svg
-      width={12}
-      height={12}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.6}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      style={{ flexShrink: 0 }}
-      aria-hidden="true"
-    >
-      {kind === 'up' && <path d="M8 12.5V3.5M4.5 7L8 3.5 11.5 7" />}
-      {kind === 'down' && <path d="M8 3.5v9M4.5 9L8 12.5 11.5 9" />}
-      {kind === 'rival' && <path d="M3 13L12.5 3.5M10 3l3 3M3.5 3.5L13 13M3 6l3-3" />}
-      {kind === 'ally' && <path d="M8 13.5S3 10 3 6.5a2.8 2.8 0 0 1 5-1.7 2.8 2.8 0 0 1 5 1.7c0 3.5-5 7-5 7z" />}
-      {kind === 'shield' && <path d="M8 2L3 4v4c0 3 2.1 4.9 5 5.8 2.9-.9 5-2.8 5-5.8V4L8 2z" />}
-      {kind === 'seal' && (
-        <>
-          <circle cx={8} cy={8} r={4.5} />
-          <circle cx={8} cy={8} r={1.6} fill="currentColor" stroke="none" />
-        </>
-      )}
-      {kind === 'ship' && <path d="M2.5 11h11l-1 2.5h-9l-1-2.5zM8 3v8M8 3.5l4 5.5H8" />}
-      {kind === 'union' && (
-        <>
-          <circle cx={6} cy={8} r={3.5} />
-          <circle cx={10} cy={8} r={3.5} />
-        </>
-      )}
-      {kind === 'ban' && (
-        <>
-          <circle cx={8} cy={8} r={5.2} />
-          <path d="M4.5 4.5l7 7" />
-        </>
-      )}
-      {kind === 'war' && <path d="M3 13L12.5 3.5M10 3l3 3M3.5 3.5L13 13M3 6l3-3" />}
-      {kind === 'map' && <path d="M2 4l4-1.5L10 4l4-1.5v9.5L10 13.5 6 12l-4 1.5V4zM6 2.5v9.5M10 4v9.5" />}
-      {kind === 'pin' && (
-        <>
-          <path d="M8 14s4.5-4.1 4.5-7.5a4.5 4.5 0 1 0-9 0C3.5 9.9 8 14 8 14z" />
-          <circle cx={8} cy={6.5} r={1.5} />
-        </>
-      )}
     </svg>
   );
 }
@@ -256,7 +204,7 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
     return set;
   }, [graph, owners, playerCountryId]);
 
-  // Quick-switch ribbon: active ties + top neighbors/great powers (max 8 flags for 1-click EU4 browsing)
+  // Quick-switch ribbon: active ties + top neighbors/great powers (max 9 flags for 1-click browsing)
   const quickSwitchRealms = useMemo(() => {
     const priority: Array<(typeof countries)[number]> = [];
     const seen = new Set<number>([playerCountryId]);
@@ -318,7 +266,7 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
     [diplomacy],
   );
 
-  // Transparent EU4/EU5 Diplomatic Acceptance Formula
+  // Transparent Diplomatic Acceptance Formula
   const computeAcceptance = (
     title: string,
     baseReluctance: number,
@@ -364,7 +312,7 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
     return {
       total,
       willAccept,
-      badge: `${willAccept ? '✓' : '✗'} ${total >= 0 ? '+' : ''}${total}`,
+      scoreText: `${total >= 0 ? '+' : ''}${total}`,
       titleAttr: `${title} (${willAccept ? 'Will Accept' : 'Will Refuse'} ${total >= 0 ? '+' : ''}${total}) — ${summaryText}`,
       tooltip: {
         title,
@@ -423,11 +371,14 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
 
   // Normalized opinion gauge position (-100..+100 -> 0%..100%)
   const opinionPct = Math.max(0, Math.min(100, ((relVal + 100) / 200) * 100));
-  const estTroops = Math.round(((targetCompact as { militaryPower?: number } | undefined)?.militaryPower ?? Math.sqrt((targetStats?.population ?? 1500000) / 1400)) * 140);
+  const estTroops = Math.round(
+    ((targetCompact as { militaryPower?: number } | undefined)?.militaryPower ??
+      Math.sqrt((targetStats?.population ?? 1500000) / 1400)) * 140,
+  );
 
   return (
     <div className="eu-diplo-root">
-      {/* 1. EU4/EU5 Quick-Switch Realm Flag Strip (bounce between neighbors, allies & rivals in 1 click) */}
+      {/* 1. Quick-Switch Realm Flag Strip */}
       <div className="eu-diplo-strip" aria-label="Quick switch target realm">
         {quickSwitchRealms.map((c) => {
           const r = relByCountry.get(c.id);
@@ -450,13 +401,14 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
         })}
       </div>
 
-      {/* 1B. Automated Diplomatic Corps (Assign Envoys — zero mana!) */}
+      {/* 1B. Automated Diplomatic Corps with EnvoyTaskIcon badges & visual quick-mode selector */}
       <div className="card card-brass envoy-corps-card">
-        <div className="row-between" style={{ marginBottom: 5 }}>
-          <strong style={{ fontFamily: 'var(--font-display)', fontSize: 12.5 }}>
-            Automated Diplomatic Corps
+        <div className="pd-between pd-mb-1">
+          <strong className="pd-row pd-title-sm">
+            <UiIcon name="envoys" size={14} tone="brass" />
+            <span>Automated Diplomatic Corps</span>
           </strong>
-          <span className="badge badge-sage num" style={{ fontSize: 9.5 }}>
+          <span className="badge badge-sage num pd-badge-md">
             {activeEnvoyCount}/{envoys.length || 3} Active
           </span>
         </div>
@@ -474,13 +426,19 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
             const targetLabel =
               env.targetName ||
               (hasTarget ? countries[env.targetCountryId]?.shortName ?? `Realm ${env.targetCountryId}` : '');
+            const isHostileTask = env.taskMode === 5;
             return (
               <div key={env.slot} className="envoy-slot-row">
                 <div className="envoy-slot-top">
+                  <span
+                    className={`envoy-task-pill ${env.taskMode > 0 ? (isHostileTask ? 'is-hostile' : 'is-active') : ''}`}
+                    title={taskDef.label}
+                  >
+                    <EnvoyTaskIcon taskMode={env.taskMode} size={14} />
+                  </span>
                   <span className="envoy-slot-tag">Envoy {env.slot + 1}</span>
                   <select
-                    className="atlas-select"
-                    style={{ flex: 1, height: 22, fontSize: 10.5 }}
+                    className="atlas-select envoy-slot-select"
                     value={env.taskMode}
                     aria-label={`Envoy ${env.slot + 1} automatic task`}
                     onChange={(e) => setEnvoyTask(env.slot, Number(e.target.value))}
@@ -492,21 +450,39 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                     ))}
                   </select>
                 </div>
+                <div className="envoy-mode-quick" role="group" aria-label={`Quick task selector for Envoy ${env.slot + 1}`}>
+                  {ENVOY_TASKS.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      className={`envoy-mode-btn ${env.taskMode === t.id ? 'active' : ''} ${t.id === 5 ? 'is-hostile' : ''}`}
+                      onClick={() => setEnvoyTask(env.slot, t.id)}
+                      title={`${t.label} — ${t.effect}`}
+                      aria-label={t.label}
+                      aria-pressed={env.taskMode === t.id}
+                    >
+                      <EnvoyTaskIcon taskMode={t.id} size={12} />
+                    </button>
+                  ))}
+                </div>
                 <div className="envoy-slot-status">
                   {hasTarget ? (
                     <button
                       type="button"
-                      className={`badge num ${env.monthlyDelta >= 0 ? 'badge-sage' : 'badge-terracotta'}`}
-                      style={{ cursor: 'pointer', fontSize: 9.5, flexShrink: 0 }}
+                      className={`badge num pd-badge-md u-clickable u-shrink-0 ${env.monthlyDelta >= 0 ? 'badge-sage' : 'badge-terracotta'}`}
                       onClick={() => openDiplomacyWith(env.targetCountryId)}
                       title={`Jump to ${targetLabel}`}
                     >
-                      → {targetLabel} {env.monthlyDelta >= 0 ? '+' : ''}
-                      {env.monthlyDelta.toFixed(1)}/mo
+                      <EnvoyTaskIcon taskMode={env.taskMode} size={11} />
+                      <span>
+                        → {targetLabel} {env.monthlyDelta >= 0 ? '+' : ''}
+                        {env.monthlyDelta.toFixed(1)}/mo
+                      </span>
                     </button>
                   ) : (
-                    <span className="badge" style={{ fontSize: 9.5, flexShrink: 0 }}>
-                      {env.status || 'Idle'}
+                    <span className="badge pd-badge-md u-shrink-0">
+                      <EnvoyTaskIcon taskMode={env.taskMode} size={11} />
+                      <span>{env.status || 'Idle'}</span>
                     </span>
                   )}
                   <span className="envoy-slot-effect muted">{taskDef.effect}</span>
@@ -517,61 +493,55 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
         </div>
       </div>
 
-      {/* 2. EU4/EU5 Target Nation Dossier Banner */}
+      {/* 2. Target Nation Dossier Banner */}
       <div className="card card-brass eu-diplo-header-card">
-        <div className="row-between" style={{ gap: 8, alignItems: 'flex-start' }}>
-          <div className="row-center" style={{ gap: 9, minWidth: 0 }}>
+        <div className="pd-between-top">
+          <div className="pd-row-lg u-min-w-0">
             <MiniDiploFlag
               spec={getRegimeFlagSpec(targetSeed.key, targetSeed.laws[0], bookmark, targetSeed.laws[2])}
               width={40}
               height={27}
             />
-            <div style={{ minWidth: 0 }}>
+            <div className="u-min-w-0">
               <button
                 type="button"
-                className="entity-link"
-                style={{
-                  fontFamily: 'var(--font-display)',
-                  fontSize: 17,
-                  fontWeight: 700,
-                  lineHeight: 1.12,
-                }}
+                className="entity-link pd-title-lg"
                 onClick={() => openEntityRef({ kind: 'country', countryId: targetId })}
                 title={`Open full Sovereign Realm Dossier for ${targetSeed.name}`}
               >
                 {targetSeed.name}
               </button>
-              <div className="row-center" style={{ gap: 4, marginTop: 3, flexWrap: 'wrap' }}>
+              <div className="pd-row-tight pd-wrap pd-mt-1">
                 <span className={`badge ${att.cls}`}>{att.text}</span>
                 <button
                   type="button"
-                  className="entity-chip"
-                  style={{ fontSize: 9.5, padding: '1px 5px' }}
+                  className="entity-chip diplo-law-chip"
                   onClick={() => openEntityRef({ kind: 'law', categoryId: 0 })}
                 >
-                  {targetGovLaw}
+                  <LawCategoryIcon categoryId={0} size={11} />
+                  <span>{targetGovLaw}</span>
                 </button>
                 <button
                   type="button"
-                  className="entity-chip"
-                  style={{ fontSize: 9.5, padding: '1px 5px' }}
+                  className="entity-chip diplo-law-chip"
                   onClick={() => openEntityRef({ kind: 'law', categoryId: 2 })}
                 >
-                  {targetEconLaw}
+                  <LawCategoryIcon categoryId={2} size={11} />
+                  <span>{targetEconLaw}</span>
                 </button>
               </div>
             </div>
           </div>
 
-          <div className="row-center" style={{ gap: 4, flexShrink: 0 }}>
+          <div className="pd-row-tight u-shrink-0">
             <button
               type="button"
               className={`btn btn-xs ${globeMode === 'diplomatic' ? 'btn-active' : ''}`}
               onClick={() => setGlobeMapMode(globeMode === 'diplomatic' ? 'political' : 'diplomatic')}
-              title="Toggle EU4 Diplomatic Map Mode (Allies, Rivals & Enemies on the globe)"
-              style={{ gap: 3 }}
+              title="Toggle Diplomatic Map Mode (Allies, Rivals & Enemies on the globe)"
+              aria-label="Toggle Diplomatic Map Mode"
             >
-              <DiploIcon kind="map" />
+              <UiIcon name="globe" size={13} />
             </button>
             <button
               type="button"
@@ -581,18 +551,21 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                 if (targetCapital) locateStateOnGlobe(targetCapital.id);
               }}
               title="Center globe on capital"
-              style={{ gap: 3 }}
+              aria-label="Center globe on capital"
             >
-              <DiploIcon kind="pin" />
+              <UiIcon name="locate" size={13} />
             </button>
           </div>
         </div>
 
-        {/* EU4 Opinion Gauge (-100 .. +100) */}
+        {/* Opinion Gauge (-100 .. +100) */}
         <div className="eu-opinion-row">
-          <div className="row-between" style={{ fontSize: 10 }}>
-            <span className="muted" style={{ fontWeight: 600 }}>Opinion of Us</span>
-            <span className={`num ${relVal >= 15 ? 'pos' : relVal <= -15 ? 'neg' : ''}`} style={{ fontWeight: 700 }}>
+          <div className="pd-between pd-muted-sm">
+            <span className="muted pd-row-tight u-fw-bold">
+              <UiIcon name="loyalists" size={12} tone={relVal >= 15 ? 'pos' : relVal <= -15 ? 'neg' : 'muted'} />
+              <span>Opinion of Us</span>
+            </span>
+            <span className={`num u-fw-bold ${relVal >= 15 ? 'pos' : relVal <= -15 ? 'neg' : ''}`}>
               {relVal >= 0 ? '+' : ''}
               {Math.round(relVal)} / 100
             </span>
@@ -610,26 +583,38 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
           </div>
         </div>
 
-        {/* Compact 4-Metric EU4 Power Comparison Bar */}
+        {/* 4-Metric Power Comparison Bar with Unified Icons */}
         <div className="eu-power-strip">
           <div className="eu-power-cell">
-            <span className="eu-power-lbl">Rank / GDP</span>
+            <span className="eu-power-lbl eu-power-lbl-row">
+              <UiIcon name="gdp" size={11} tone="brass" />
+              <span>Rank / GDP</span>
+            </span>
             <span className="eu-power-val num">
               {targetStats && targetRank ? `#${targetRank} · ${fmtCompact(targetStats.gdp)}` : '—'}
             </span>
           </div>
           <div className="eu-power-cell">
-            <span className="eu-power-lbl">Army</span>
+            <span className="eu-power-lbl eu-power-lbl-row">
+              <UiIcon name="manpower" size={11} tone="neg" />
+              <span>Army</span>
+            </span>
             <span className="eu-power-val num">{fmtCompact(estTroops)}</span>
           </div>
           <div className="eu-power-cell">
-            <span className="eu-power-lbl">Pop</span>
+            <span className="eu-power-lbl eu-power-lbl-row">
+              <UiIcon name="population" size={11} tone="info" />
+              <span>Pop</span>
+            </span>
             <span className="eu-power-val num">
               {targetStats ? fmtCompact(targetStats.population) : '—'}
             </span>
           </div>
           <div className="eu-power-cell">
-            <span className="eu-power-lbl">Prestige</span>
+            <span className="eu-power-lbl eu-power-lbl-row">
+              <UiIcon name="prestige" size={11} tone="brass" />
+              <span>Prestige</span>
+            </span>
             <span className="eu-power-val num">
               {targetStats ? Math.round(targetStats.prestige) : '—'}
             </span>
@@ -644,14 +629,49 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
           relRow?.customsUnion ||
           relRow?.embargoed ||
           relRow?.rival) && (
-          <div className="badge-row" style={{ marginTop: 6, gap: 4 }}>
-            {relRow?.atWar && <span className="badge badge-terracotta">⚔ At War</span>}
-            {relRow?.allied && <span className="badge badge-sage">♥ Alliance</span>}
-            {relRow?.defensivePact && <span className="badge badge-cobalt">🛡 Def. Pact</span>}
-            {relRow?.tradePact && <span className="badge badge-brass">⛵ Trade Pact</span>}
-            {relRow?.customsUnion && <span className="badge badge-plum">◎ Customs Union</span>}
-            {relRow?.embargoed && <span className="badge badge-terracotta">⊘ Embargoed</span>}
-            {relRow?.rival && <span className="badge badge-terracotta">⚔ Rival</span>}
+          <div className="badge-row pd-mt-2">
+            {relRow?.atWar && (
+              <span className="badge badge-terracotta pd-badge-md">
+                <UiIcon name="war" size={11} />
+                <span>At War</span>
+              </span>
+            )}
+            {relRow?.allied && (
+              <span className="badge badge-sage pd-badge-md">
+                <UiIcon name="alliance" size={11} />
+                <span>Alliance</span>
+              </span>
+            )}
+            {relRow?.defensivePact && (
+              <span className="badge badge-cobalt pd-badge-md">
+                <UiIcon name="defensive-pact" size={11} />
+                <span>Def. Pact</span>
+              </span>
+            )}
+            {relRow?.tradePact && (
+              <span className="badge badge-brass pd-badge-md">
+                <UiIcon name="trade-pact" size={11} />
+                <span>Trade Pact</span>
+              </span>
+            )}
+            {relRow?.customsUnion && (
+              <span className="badge badge-plum pd-badge-md">
+                <UiIcon name="customs-union" size={11} />
+                <span>Customs Union</span>
+              </span>
+            )}
+            {relRow?.embargoed && (
+              <span className="badge badge-terracotta pd-badge-md">
+                <UiIcon name="embargo" size={11} />
+                <span>Embargoed</span>
+              </span>
+            )}
+            {relRow?.rival && (
+              <span className="badge badge-terracotta pd-badge-md">
+                <UiIcon name="rival" size={11} />
+                <span>Rival</span>
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -662,32 +682,35 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
           type="button"
           role="tab"
           aria-selected={mainTab === 'actions'}
-          className={`subtab-btn ${mainTab === 'actions' ? 'active' : ''}`}
+          className={`subtab-btn diplo-subtab-btn ${mainTab === 'actions' ? 'active' : ''}`}
           onClick={() => setMainTab('actions')}
         >
-          Diplomatic Actions
+          <UiIcon name="envoys" size={12} />
+          <span>Actions</span>
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={mainTab === 'plays'}
-          className={`subtab-btn ${mainTab === 'plays' ? 'active' : ''}`}
+          className={`subtab-btn diplo-subtab-btn ${mainTab === 'plays' ? 'active' : ''}`}
           onClick={() => setMainTab('plays')}
         >
-          Plays {activePlays.length > 0 ? `(${activePlays.length})` : ''}
+          <UiIcon name="war" size={12} />
+          <span>Plays {activePlays.length > 0 ? `(${activePlays.length})` : ''}</span>
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={mainTab === 'realms'}
-          className={`subtab-btn ${mainTab === 'realms' ? 'active' : ''}`}
+          className={`subtab-btn diplo-subtab-btn ${mainTab === 'realms' ? 'active' : ''}`}
           onClick={() => setMainTab('realms')}
         >
-          Realms ({countries.length - 1})
+          <UiIcon name="globe" size={12} />
+          <span>Realms ({countries.length - 1})</span>
         </button>
       </div>
 
-      {/* 4A. EU4/EU5 Collapsible Diplomatic Action Categories */}
+      {/* 4A. Collapsible Diplomatic Action Categories */}
       {mainTab === 'actions' && (
         <div className="eu-accordion-list">
           {/* Category 1: Alliance & Security */}
@@ -697,11 +720,13 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
               className={`eu-acc-head ${openGroups.alliance ? 'open' : ''}`}
               onClick={() => toggleGroup('alliance')}
             >
-              <span className="row-center" style={{ gap: 6 }}>
-                <DiploIcon kind="ally" />
+              <span className="pd-row">
+                <UiIcon name="alliance" size={13} />
                 <span>Alliance &amp; Security</span>
               </span>
-              <span className="eu-acc-caret">{openGroups.alliance ? '▾' : '▸'}</span>
+              <span className="eu-acc-caret" aria-hidden="true">
+                <UiIcon name={openGroups.alliance ? 'chevron-down' : 'chevron-right'} size={13} />
+              </span>
             </button>
             {openGroups.alliance && (
               <div className="eu-acc-body">
@@ -713,12 +738,22 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                     title={allyAcc.titleAttr}
                     onClick={() => doDiplomaticAction(targetId, 4)}
                   >
-                    <span className="row-center" style={{ gap: 6 }}>
-                      <DiploIcon kind="ally" />
+                    <span className="pd-row">
+                      <UiIcon name="alliance" size={13} />
                       <span>{relRow?.allied ? 'Dissolve Alliance' : 'Offer Alliance'}</span>
                     </span>
                     <span className={`eu-acc-score num ${relRow?.allied ? 'pos' : allyAcc.willAccept ? 'pos' : 'neg'}`}>
-                      {relRow?.allied ? 'Active' : allyAcc.badge}
+                      {relRow?.allied ? (
+                        <>
+                          <UiIcon name="check" size={11} />
+                          <span>Active</span>
+                        </>
+                      ) : (
+                        <>
+                          <UiIcon name={allyAcc.willAccept ? 'check' : 'cross'} size={11} />
+                          <span>{allyAcc.scoreText}</span>
+                        </>
+                      )}
                     </span>
                   </button>
                 </NestedTooltip>
@@ -731,12 +766,22 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                     title={defAcc.titleAttr}
                     onClick={() => doDiplomaticAction(targetId, 5)}
                   >
-                    <span className="row-center" style={{ gap: 6 }}>
-                      <DiploIcon kind="shield" />
+                    <span className="pd-row">
+                      <UiIcon name="defensive-pact" size={13} />
                       <span>{relRow?.defensivePact ? 'End Defensive Pact' : 'Offer Defensive Pact'}</span>
                     </span>
                     <span className={`eu-acc-score num ${relRow?.defensivePact ? 'pos' : defAcc.willAccept ? 'pos' : 'neg'}`}>
-                      {relRow?.defensivePact ? 'Active' : defAcc.badge}
+                      {relRow?.defensivePact ? (
+                        <>
+                          <UiIcon name="check" size={11} />
+                          <span>Active</span>
+                        </>
+                      ) : (
+                        <>
+                          <UiIcon name={defAcc.willAccept ? 'check' : 'cross'} size={11} />
+                          <span>{defAcc.scoreText}</span>
+                        </>
+                      )}
                     </span>
                   </button>
                 </NestedTooltip>
@@ -746,8 +791,8 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                   className="eu-action-row"
                   onClick={() => doDiplomaticAction(targetId, 6)}
                 >
-                  <span className="row-center" style={{ gap: 6 }}>
-                    <DiploIcon kind="seal" />
+                  <span className="pd-row">
+                    <UiIcon name="truce" size={13} />
                     <span>Proclaim Guarantee</span>
                   </span>
                   <span className="eu-acc-score muted">Unilateral</span>
@@ -763,11 +808,13 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
               className={`eu-acc-head ${openGroups.influence ? 'open' : ''}`}
               onClick={() => toggleGroup('influence')}
             >
-              <span className="row-center" style={{ gap: 6 }}>
-                <DiploIcon kind="up" />
+              <span className="pd-row">
+                <UiIcon name="spy" size={13} />
                 <span>Relations &amp; Envoys</span>
               </span>
-              <span className="eu-acc-caret">{openGroups.influence ? '▾' : '▸'}</span>
+              <span className="eu-acc-caret" aria-hidden="true">
+                <UiIcon name={openGroups.influence ? 'chevron-down' : 'chevron-right'} size={13} />
+              </span>
             </button>
             {openGroups.influence && (
               <div className="eu-acc-body">
@@ -776,8 +823,8 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                   className="eu-action-row"
                   onClick={() => doDiplomaticAction(targetId, 0)}
                 >
-                  <span className="row-center" style={{ gap: 6 }}>
-                    <DiploIcon kind="up" />
+                  <span className="pd-row">
+                    <UiIcon name="arrow-up" size={13} tone="pos" />
                     <span>Improve Relations</span>
                   </span>
                   <span className="eu-acc-score pos num">+15 Rel</span>
@@ -788,8 +835,8 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                   className="eu-action-row"
                   onClick={() => doDiplomaticAction(targetId, 1)}
                 >
-                  <span className="row-center" style={{ gap: 6 }}>
-                    <DiploIcon kind="down" />
+                  <span className="pd-row">
+                    <UiIcon name="arrow-down" size={13} tone="neg" />
                     <span>Send Diplomatic Insult</span>
                   </span>
                   <span className="eu-acc-score neg num">−20 Rel</span>
@@ -800,8 +847,8 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                   className={`eu-action-row ${relRow?.rival ? 'is-danger' : ''}`}
                   onClick={() => doDiplomaticAction(targetId, relRow?.rival ? 3 : 2)}
                 >
-                  <span className="row-center" style={{ gap: 6 }}>
-                    <DiploIcon kind="rival" />
+                  <span className="pd-row">
+                    <UiIcon name="rival" size={13} tone={relRow?.rival ? 'neg' : undefined} />
                     <span>{relRow?.rival ? 'End Rivalry' : 'Declare Rival'}</span>
                   </span>
                   <span className={`eu-acc-score ${relRow?.rival ? 'neg' : 'muted'}`}>
@@ -819,11 +866,13 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
               className={`eu-acc-head ${openGroups.economy ? 'open' : ''}`}
               onClick={() => toggleGroup('economy')}
             >
-              <span className="row-center" style={{ gap: 6 }}>
-                <DiploIcon kind="ship" />
+              <span className="pd-row">
+                <UiIcon name="trade-pact" size={13} />
                 <span>Economic &amp; Trade</span>
               </span>
-              <span className="eu-acc-caret">{openGroups.economy ? '▾' : '▸'}</span>
+              <span className="eu-acc-caret" aria-hidden="true">
+                <UiIcon name={openGroups.economy ? 'chevron-down' : 'chevron-right'} size={13} />
+              </span>
             </button>
             {openGroups.economy && (
               <div className="eu-acc-body">
@@ -834,12 +883,22 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                     title={tradeAcc.titleAttr}
                     onClick={() => toggleTreaty(DiplomaticKind.TradePact, !!relRow?.tradePact)}
                   >
-                    <span className="row-center" style={{ gap: 6 }}>
-                      <DiploIcon kind="ship" />
+                    <span className="pd-row">
+                      <UiIcon name="trade-pact" size={13} />
                       <span>{relRow?.tradePact ? 'Cancel Trade Pact' : 'Sign Trade Pact'}</span>
                     </span>
                     <span className={`eu-acc-score num ${relRow?.tradePact ? 'pos' : tradeAcc.willAccept ? 'pos' : 'neg'}`}>
-                      {relRow?.tradePact ? 'Active' : tradeAcc.badge}
+                      {relRow?.tradePact ? (
+                        <>
+                          <UiIcon name="check" size={11} />
+                          <span>Active</span>
+                        </>
+                      ) : (
+                        <>
+                          <UiIcon name={tradeAcc.willAccept ? 'check' : 'cross'} size={11} />
+                          <span>{tradeAcc.scoreText}</span>
+                        </>
+                      )}
                     </span>
                   </button>
                 </NestedTooltip>
@@ -851,12 +910,22 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                     title={unionAcc.titleAttr}
                     onClick={() => toggleTreaty(DiplomaticKind.CustomsUnion, !!relRow?.customsUnion)}
                   >
-                    <span className="row-center" style={{ gap: 6 }}>
-                      <DiploIcon kind="union" />
+                    <span className="pd-row">
+                      <UiIcon name="customs-union" size={13} />
                       <span>{relRow?.customsUnion ? 'Leave Customs Union' : 'Form Customs Union'}</span>
                     </span>
                     <span className={`eu-acc-score num ${relRow?.customsUnion ? 'pos' : unionAcc.willAccept ? 'pos' : 'neg'}`}>
-                      {relRow?.customsUnion ? 'Active' : unionAcc.badge}
+                      {relRow?.customsUnion ? (
+                        <>
+                          <UiIcon name="check" size={11} />
+                          <span>Active</span>
+                        </>
+                      ) : (
+                        <>
+                          <UiIcon name={unionAcc.willAccept ? 'check' : 'cross'} size={11} />
+                          <span>{unionAcc.scoreText}</span>
+                        </>
+                      )}
                     </span>
                   </button>
                 </NestedTooltip>
@@ -866,8 +935,8 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                   className={`eu-action-row ${relRow?.embargoed ? 'is-danger' : ''}`}
                   onClick={() => toggleTreaty(DiplomaticKind.Embargo, !!relRow?.embargoed)}
                 >
-                  <span className="row-center" style={{ gap: 6 }}>
-                    <DiploIcon kind="ban" />
+                  <span className="pd-row">
+                    <UiIcon name="embargo" size={13} />
                     <span>{relRow?.embargoed ? 'Lift Trade Embargo' : 'Issue Trade Embargo'}</span>
                   </span>
                   <span className={`eu-acc-score ${relRow?.embargoed ? 'neg' : 'muted'}`}>
@@ -880,8 +949,8 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                   className="eu-action-row"
                   onClick={() => setActiveDrawer('trade', true)}
                 >
-                  <span className="row-center" style={{ gap: 6 }}>
-                    <DiploIcon kind="ship" />
+                  <span className="pd-row">
+                    <UiIcon name="trade" size={13} />
                     <span>Manage Bilateral Trade Routes…</span>
                   </span>
                   <span className="eu-acc-score muted">Trade →</span>
@@ -897,18 +966,19 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
               className={`eu-acc-head ${openGroups.warfare ? 'open' : ''}`}
               onClick={() => toggleGroup('warfare')}
             >
-              <span className="row-center" style={{ gap: 6 }}>
-                <DiploIcon kind="war" />
+              <span className="pd-row">
+                <UiIcon name="war" size={13} />
                 <span>Warfare &amp; Demands</span>
               </span>
-              <span className="eu-acc-caret">{openGroups.warfare ? '▾' : '▸'}</span>
+              <span className="eu-acc-caret" aria-hidden="true">
+                <UiIcon name={openGroups.warfare ? 'chevron-down' : 'chevron-right'} size={13} />
+              </span>
             </button>
             {openGroups.warfare && (
-              <div className="eu-acc-body" style={{ padding: 7, gap: 6 }}>
-                <div className="row-between" style={{ gap: 5 }}>
+              <div className="eu-acc-body eu-acc-body-pad">
+                <div className="pd-between-tight">
                   <select
-                    className="atlas-select"
-                    style={{ flex: 1 }}
+                    className="atlas-select u-flex-1"
                     value={goalKind}
                     onChange={(e) => setGoalKind(Number(e.target.value))}
                     aria-label="War or play goal"
@@ -921,8 +991,7 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                   </select>
                   {goalKind === 4 && (
                     <select
-                      className="atlas-select"
-                      style={{ flex: 1 }}
+                      className="atlas-select u-flex-1"
                       value={goalStateId}
                       onChange={(e) => setGoalStateId(Number(e.target.value))}
                       aria-label="Target province"
@@ -935,11 +1004,10 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                     </select>
                   )}
                 </div>
-                <div className="row-between" style={{ gap: 5 }}>
+                <div className="pd-between-tight">
                   <button
                     type="button"
-                    className="btn btn-xs btn-primary"
-                    style={{ flex: 1 }}
+                    className="btn btn-xs btn-primary u-flex-1"
                     onClick={() => {
                       startDiplomaticPlay(
                         targetId,
@@ -949,12 +1017,12 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                       setMainTab('plays');
                     }}
                   >
-                    Open Diplomatic Play
+                    <UiIcon name="envoys" size={12} />
+                    <span>Open Diplomatic Play</span>
                   </button>
                   <button
                     type="button"
-                    className="btn btn-xs btn-danger"
-                    style={{ flex: 1 }}
+                    className="btn btn-xs btn-danger u-flex-1"
                     onClick={() => {
                       sendCommand({
                         op: CommandOpcode.DeclareWar,
@@ -966,7 +1034,8 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                       setActiveDrawer('war');
                     }}
                   >
-                    Declare War
+                    <UiIcon name="war" size={12} />
+                    <span>Declare War</span>
                   </button>
                 </div>
               </div>
@@ -979,11 +1048,16 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
       {mainTab === 'plays' && (
         <div className="col-gap-sm">
           {activePlays.length === 0 ? (
-            <div className="card">
-              <div className="empty-state" style={{ padding: 14 }}>
-                No active diplomatic plays across Europe. Open <strong>Warfare &amp; Demands</strong> in Diplomatic Actions to press a claim.
-              </div>
-            </div>
+            <EmptyActionState
+              icon="war"
+              title="No Active Diplomatic Plays"
+              hint="Press a commercial or territorial claim under Warfare & Demands to start a crisis."
+              actionLabel="Prepare Diplomatic Play →"
+              onAction={() => {
+                setMainTab('actions');
+                setOpenGroups((prev) => ({ ...prev, warfare: true }));
+              }}
+            />
           ) : (
             activePlays.map((pl) => {
               const initName = countries[pl.initiator]?.shortName ?? `C${pl.initiator}`;
@@ -992,8 +1066,8 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
               const goal = PLAY_GOALS[pl.goalKind]?.label ?? 'Demand';
               return (
                 <div key={pl.id} className="building-card">
-                  <div className="row-between">
-                    <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <div className="pd-between">
+                    <strong className="pd-row-tight">
                       <button
                         type="button"
                         className="entity-link"
@@ -1030,25 +1104,21 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                       </div>
                     ))}
                   </div>
-                  <div className="row-between muted num" style={{ fontSize: 9.5 }}>
+                  <div className="pd-between muted num pd-muted-xs">
                     <span>Escalation</span>
                     <span>{Math.round(pl.escalation)}%</span>
                   </div>
-                  <div className="meter" style={{ height: 5 }}>
+                  <div className="meter pd-meter-sm">
                     <div
-                      className="meter-fill"
-                      style={{
-                        width: `${Math.min(100, pl.escalation)}%`,
-                        background: pl.escalation > 70 ? '#8c241d' : '#9f6b1e',
-                      }}
+                      className={`meter-fill ${pl.escalation > 70 ? 'diplo-play-fill-high' : 'diplo-play-fill-mid'}`}
+                      style={{ width: `${Math.min(100, pl.escalation)}%` }}
                     />
                   </div>
-                  <div className="row-between" style={{ gap: 5, marginTop: 4 }}>
+                  <div className="pd-between-tight pd-mt-1">
                     {isParticipant ? (
                       <button
                         type="button"
-                        className="btn btn-xs"
-                        style={{ flex: 1 }}
+                        className="btn btn-xs u-flex-1"
                         onClick={() => backDownPlay(pl.id)}
                       >
                         Back Down (Concede &amp; Avoid War)
@@ -1057,16 +1127,14 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                       <>
                         <button
                           type="button"
-                          className="btn btn-xs btn-sage"
-                          style={{ flex: 1 }}
+                          className="btn btn-xs btn-sage u-flex-1"
                           onClick={() => supportPlaySide(pl.id, 1)}
                         >
                           Back {initName}
                         </button>
                         <button
                           type="button"
-                          className="btn btn-xs btn-primary"
-                          style={{ flex: 1 }}
+                          className="btn btn-xs btn-primary u-flex-1"
                           onClick={() => supportPlaySide(pl.id, 2)}
                         >
                           Back {targName}
@@ -1083,12 +1151,11 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
 
       {/* 4C. Searchable All-Realms Directory */}
       {mainTab === 'realms' && (
-        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div className="row-between" style={{ gap: 4 }}>
+        <div className="card diplo-roster-card">
+          <div className="pd-between-tight">
             <input
               type="text"
-              className="atlas-input"
-              style={{ flex: 1 }}
+              className="atlas-input u-flex-1"
               placeholder="Search any European realm…"
               value={rosterSearch}
               onChange={(e) => setRosterSearch(e.target.value)}
@@ -1121,9 +1188,8 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
               <button
                 key={f.id}
                 type="button"
-                className={`subtab-btn ${rosterFilter === f.id ? 'active' : ''}`}
+                className={`subtab-btn pd-muted-sm ${rosterFilter === f.id ? 'active' : ''}`}
                 onClick={() => setRosterFilter(f.id)}
-                style={{ fontSize: 10 }}
               >
                 {f.label}
               </button>
@@ -1131,7 +1197,7 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
           </div>
 
           {rosterRows.length === 0 ? (
-            <div className="empty-state" style={{ padding: 12 }}>
+            <div className="empty-state pol-card-compact">
               No realms match this filter.
             </div>
           ) : (
@@ -1151,13 +1217,12 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                       setMainTab('actions');
                     }}
                   >
-                    <div className="row-between" style={{ gap: 4 }}>
+                    <div className="pd-between-tight">
                       <MiniDiploFlag spec={spec} width={20} height={13} />
                       <span
-                        className={`badge num ${
+                        className={`badge num pd-badge-sm ${
                           val >= 15 ? 'badge-sage' : val <= -15 ? 'badge-terracotta' : ''
                         }`}
-                        style={{ fontSize: 9, padding: '0 4px' }}
                       >
                         {val >= 0 ? '+' : ''}
                         {val}

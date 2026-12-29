@@ -3343,11 +3343,7 @@ impl VarnWorld {
                 2 => RegimeMode::Constitutional,
                 _ => RegimeMode::Mass,
             };
-            let culture = match hash4(seed, i as u64, 0xC017, 0) % 3 {
-                0 => CulturePack::WesternCentral,
-                1 => CulturePack::EasternOrthodox,
-                _ => CulturePack::OttomanIslamic,
-            };
+            let culture = CulturePack::WesternCentral;
             countries.push(VarnCountry::new(seed, i as u32, tier, regime, culture));
         }
         VarnWorld { seed, week: 0, countries }
@@ -3356,12 +3352,21 @@ impl VarnWorld {
     pub fn set_regime(&mut self, country: usize, regime: RegimeMode) {
         if let Some(c) = self.countries.get_mut(country) {
             c.regime = regime;
+            for p in &mut c.parties {
+                p.name.regime = regime;
+            }
         }
     }
 
     pub fn set_culture(&mut self, country: usize, culture: CulturePack) {
         if let Some(c) = self.countries.get_mut(country) {
             c.culture = culture;
+            for p in &mut c.parties {
+                p.name.culture = culture;
+            }
+            for w in &mut c.wings {
+                w.name.culture = culture;
+            }
         }
     }
 

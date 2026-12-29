@@ -2,47 +2,62 @@ import { memo, useMemo, useState } from 'react';
 import { BUILDINGS } from '../data/buildings.ts';
 import { LAW_CATEGORIES } from '../data/politics.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
-import type { HistorySeriesPoint, LedgerCountryRow } from '../types/sim.ts';
-import { AtlasButton } from './AtlasButton.tsx';
 import {
   fmtCompact,
   fmtPct,
   locateStateOnGlobe,
   openDiplomacyWith,
   openEntityRef,
+  setActiveDrawer,
   useStoreSlice,
 } from '../store/gameStore.ts';
+import type { HistorySeriesPoint, LedgerCountryRow } from '../types/sim.ts';
+import { BuildingIcon, UiIcon, type UiIconName } from './icons/index.tsx';
+import { AtlasButton, EmptyActionState } from './primitives/index.ts';
 
 type SortKey = 'gdp' | 'gdpPerCapita' | 'population' | 'sol' | 'literacy' | 'prestige';
 type ChartMetric = 'gdp' | 'sol' | 'population' | 'treasury';
 
 const METRIC_META: Readonly<
-  Record<ChartMetric, { label: string; color: string; fill: string; fmt: (v: number) => string }>
+  Record<ChartMetric, { label: string; color: string; fill: string; icon: UiIconName; fmt: (v: number) => string }>
 > = {
   gdp: {
     label: 'Gross Domestic Product',
     color: 'var(--laurel)',
     fill: 'rgba(31, 89, 55, 0.14)',
+    icon: 'gdp',
     fmt: (v) => `£${fmtCompact(v)}`,
   },
   sol: {
     label: 'Standard of Living',
     color: 'var(--indigo)',
     fill: 'rgba(31, 76, 102, 0.14)',
+    icon: 'sol',
     fmt: (v) => v.toFixed(1),
   },
   population: {
     label: 'Total Population',
     color: 'var(--plum)',
     fill: 'rgba(91, 52, 92, 0.14)',
+    icon: 'population',
     fmt: (v) => fmtCompact(v),
   },
   treasury: {
     label: 'Crown Treasury',
-    color: 'var(--brass)',
+    color: 'var(--brass-text)',
     fill: 'rgba(157, 119, 56, 0.16)',
+    icon: 'treasury',
     fmt: (v) => `£${fmtCompact(v)}`,
   },
+};
+
+const SORT_ICONS: Readonly<Record<SortKey, UiIconName>> = {
+  gdp: 'gdp',
+  gdpPerCapita: 'treasury',
+  population: 'population',
+  sol: 'sol',
+  literacy: 'literacy',
+  prestige: 'prestige',
 };
 
 const HistoryChart = memo(function HistoryChart({
@@ -79,9 +94,12 @@ const HistoryChart = memo(function HistoryChart({
       }
       const maxVal = Math.max(1e-4, ...top6.map((r) => r[metric]));
       return (
-        <div className="col-gap-sm" style={{ padding: '4px 2px' }}>
-          <div className="row-between muted" style={{ fontSize: 10 }}>
-            <span>Top European Powers · {meta.label}</span>
+        <div className="col-gap-sm ledger-compare-wrap">
+          <div className="row-between muted u-fs-xs">
+            <span className="u-row u-gap-1">
+              <UiIcon name={meta.icon} size={11} />
+              <span>Top European Powers · {meta.label}</span>
+            </span>
             <span>Time series records as months pass</span>
           </div>
           {top6.map((r) => {
@@ -90,25 +108,22 @@ const HistoryChart = memo(function HistoryChart({
             return (
               <div
                 key={r.countryId}
-                className="fiscal-line"
-                style={{
-                  gridTemplateColumns: '98px 1fr 68px',
-                  fontWeight: isMe ? 700 : 500,
-                }}
+                className={`fiscal-line ledger-compare-row ${isMe ? 'is-me' : ''}`}
               >
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {isMe ? '★ ' : ''}{seed?.shortName ?? `C${r.countryId}`}
+                <span className="ledger-compare-name">
+                  {isMe ? <UiIcon name="star" size={11} tone="brass" /> : null}
+                  <span className="u-trunc">{seed?.shortName ?? `C${r.countryId}`}</span>
                 </span>
-                <span className="fiscal-line-bar" style={{ height: 9 }}>
+                <span className="fiscal-line-bar ledger-compare-bar">
                   <span
                     className="fiscal-line-fill"
                     style={{
                       width: `${Math.max(4, (r[metric] / maxVal) * 100)}%`,
-                      background: isMe ? '#9d7738' : (seed?.color ?? meta.color),
+                      background: isMe ? 'var(--brass-dark)' : (seed?.color ?? meta.color),
                     }}
                   />
                 </span>
-                <span className="num" style={{ textAlign: 'right' }}>{meta.fmt(r[metric])}</span>
+                <span className="num ledger-compare-val">{meta.fmt(r[metric])}</span>
               </div>
             );
           })}
@@ -116,9 +131,11 @@ const HistoryChart = memo(function HistoryChart({
       );
     }
     return (
-      <div className="empty-state" style={{ padding: 24 }}>
-        Run time to record history.
-      </div>
+      <EmptyActionState
+        icon="gdp"
+        title="History Series Pending"
+        hint="Unpause time to record monthly historical trajectories for your realm."
+      />
     );
   }
 
@@ -145,7 +162,7 @@ const HistoryChart = memo(function HistoryChart({
   const lastCoord = coords[coords.length - 1];
 
   return (
-    <svg width="100%" height={h} viewBox={`0 0 ${w} ${h}`} style={{ display: 'block' }}>
+    <svg width="100%" height={h} viewBox={`0 0 ${w} ${h}`} className="ledger-chart-svg">
       {gridFracs.map((f) => {
         const y = padT + plotH * (1 - f);
         const val = min + (max - min) * f;
@@ -156,7 +173,7 @@ const HistoryChart = memo(function HistoryChart({
               y1={y}
               x2={w - padR}
               y2={y}
-              stroke="rgba(74, 53, 36, 0.2)"
+              className="ledger-chart-grid-line"
               strokeDasharray={f === 0 ? undefined : '3 3'}
             />
             <text
@@ -164,8 +181,7 @@ const HistoryChart = memo(function HistoryChart({
               y={y + 3}
               textAnchor="end"
               fontSize={9.5}
-              fill="#574434"
-              fontFamily="monospace"
+              className="ledger-chart-axis-text"
             >
               {meta.fmt(val)}
             </text>
@@ -173,7 +189,7 @@ const HistoryChart = memo(function HistoryChart({
         );
       })}
 
-      <line x1={padL} y1={padT} x2={padL} y2={padT + plotH} stroke="rgba(74, 53, 36, 0.34)" />
+      <line x1={padL} y1={padT} x2={padL} y2={padT + plotH} className="ledger-chart-grid-line" />
 
       <polygon points={areaPts} fill={meta.fill} />
       <polyline
@@ -189,11 +205,11 @@ const HistoryChart = memo(function HistoryChart({
         cy={lastCoord.y}
         r={3.5}
         fill={meta.color}
-        stroke="#fbf6ea"
+        stroke="var(--parchment-bright)"
         strokeWidth={1.4}
       />
 
-      <text x={padL} y={h - 6} fontSize={10} fill="#574434" fontFamily="monospace">
+      <text x={padL} y={h - 6} fontSize={10} className="ledger-chart-axis-text">
         {series[0].year}
       </text>
       {midPoint && (
@@ -202,20 +218,12 @@ const HistoryChart = memo(function HistoryChart({
           y={h - 6}
           textAnchor="middle"
           fontSize={10}
-          fill="#574434"
-          fontFamily="monospace"
+          className="ledger-chart-axis-text"
         >
           {midPoint.year}
         </text>
       )}
-      <text
-        x={w - padR}
-        y={h - 6}
-        textAnchor="end"
-        fontSize={10}
-        fill="#574434"
-        fontFamily="monospace"
-      >
+      <text x={w - padR} y={h - 6} textAnchor="end" fontSize={10} className="ledger-chart-axis-text">
         {series[series.length - 1].year}
       </text>
     </svg>
@@ -262,23 +270,20 @@ const MiniSparkCard = memo(function MiniSparkCard({
   return (
     <button
       type="button"
-      className="building-card"
+      className={`building-card ledger-spark-card ${active ? 'is-active' : ''}`}
       onClick={onSelect}
-      style={{
-        textAlign: 'left',
-        cursor: 'pointer',
-        borderColor: active ? meta.color : undefined,
-        background: active ? 'var(--sovereign-bg)' : undefined,
-      }}
     >
-      <div className="row-between" style={{ width: '100%' }}>
-        <span className="stat-box-label">{metric.toUpperCase()}</span>
-        <span className="num" style={{ fontSize: 11.5, fontWeight: 700, color: meta.color }}>
+      <div className="row-between u-full-w">
+        <span className="stat-box-label u-row u-gap-1">
+          <UiIcon name={meta.icon} size={11} />
+          <span>{metric.toUpperCase()}</span>
+        </span>
+        <span className={`num ledger-spark-val metric-${metric}`}>
           {latest !== null ? meta.fmt(latest) : '—'}
         </span>
       </div>
       {pts ? (
-        <svg width="100%" height={36} viewBox="0 0 140 36" style={{ display: 'block' }}>
+        <svg width="100%" height={36} viewBox="0 0 140 36" className="ledger-chart-svg">
           <polyline
             fill="none"
             stroke={meta.color}
@@ -289,13 +294,13 @@ const MiniSparkCard = memo(function MiniSparkCard({
           />
         </svg>
       ) : (
-        <div className="muted num" style={{ fontSize: 10, padding: '6px 0' }}>
+        <div className="muted num ledger-spark-fallback">
           {fallbackRank && totalPowers
             ? `European Rank #${fallbackRank} of ${totalPowers}`
             : 'Opening baseline'}
         </div>
       )}
-      <div className="row-between" style={{ width: '100%', fontSize: 9.5 }}>
+      <div className="row-between ledger-spark-foot">
         <span className="muted">{pts ? 'Since start' : 'Click to compare'}</span>
         <span className={`num ${delta >= 0 ? 'pos' : 'neg'}`}>
           {pts
@@ -350,7 +355,13 @@ const OverviewTab = memo(function OverviewTab() {
   }, [ledger, playerCountryId]);
 
   if (!ledger) {
-    return <div className="empty-state">Waiting for Grand Ledger…</div>;
+    return (
+      <EmptyActionState
+        icon="gdp"
+        title="Waiting for Grand Ledger"
+        hint="European power rankings and economic indices are loading."
+      />
+    );
   }
 
   const q = search.trim().toLowerCase();
@@ -365,24 +376,23 @@ const OverviewTab = memo(function OverviewTab() {
     .sort((a, b) => (sortAsc ? a[sortBy] - b[sortBy] : b[sortBy] - a[sortBy]));
 
   const playerSeed = countries[playerCountryId];
-  const arrow = (k: SortKey) => (sortBy === k ? (sortAsc ? ' ▲' : ' ▼') : '');
+
+  const renderSortIcon = (k: SortKey) =>
+    sortBy === k ? <UiIcon name={sortAsc ? 'arrow-up' : 'arrow-down'} size={10} /> : null;
 
   return (
-    <div
-      className="folio-grid-2"
-      style={{ '--folio-cols': '1.45fr 1fr' } as React.CSSProperties}
-    >
+    <div className="folio-grid-2 ledger-overview-grid">
       {/* Column 1: 28-Power Sortable European Ledger */}
       <div className="folio-col">
         <div className="card">
-          <div className="row-between" style={{ marginBottom: 8, gap: 8 }}>
-            <div className="card-title" style={{ margin: 0, border: 'none', padding: 0 }}>
+          <div className="row-between ledger-head-row">
+            <div className="card-title ledger-head-title">
+              <UiIcon name="europe" size={14} tone="brass" />
               <span>European Powers Ledger ({ledger.year})</span>
             </div>
             <input
               type="text"
-              className="atlas-input"
-              style={{ width: 190 }}
+              className="atlas-input ledger-search-input"
               placeholder="Filter polity…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -396,25 +406,25 @@ const OverviewTab = memo(function OverviewTab() {
                 <th>#</th>
                 <th>Polity</th>
                 <th>Regime</th>
-                <th style={{ cursor: 'pointer' }} onClick={() => handleSort('gdp')}>
-                  GDP{arrow('gdp')}
-                </th>
-                <th style={{ cursor: 'pointer' }} onClick={() => handleSort('gdpPerCapita')}>
-                  £/cap{arrow('gdpPerCapita')}
-                </th>
-                <th style={{ cursor: 'pointer' }} onClick={() => handleSort('population')}>
-                  Pop{arrow('population')}
-                </th>
-                <th style={{ cursor: 'pointer' }} onClick={() => handleSort('sol')}>
-                  SoL{arrow('sol')}
-                </th>
-                <th style={{ cursor: 'pointer' }} onClick={() => handleSort('literacy')}>
-                  Lit{arrow('literacy')}
-                </th>
-                <th style={{ cursor: 'pointer' }} onClick={() => handleSort('prestige')}>
-                  Prestige{arrow('prestige')}
-                </th>
-                <th style={{ textAlign: 'right' }}>Actions</th>
+                {(
+                  [
+                    ['gdp', 'GDP'],
+                    ['gdpPerCapita', '£/cap'],
+                    ['population', 'Pop'],
+                    ['sol', 'SoL'],
+                    ['literacy', 'Lit'],
+                    ['prestige', 'Prestige'],
+                  ] as const
+                ).map(([k, label]) => (
+                  <th key={k} className="ledger-sort-th" onClick={() => handleSort(k)}>
+                    <span className="ledger-sort-th-inner">
+                      <UiIcon name={SORT_ICONS[k]} size={10} />
+                      <span>{label}</span>
+                      {renderSortIcon(k)}
+                    </span>
+                  </th>
+                ))}
+                <th className="ledger-actions-col">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -425,56 +435,44 @@ const OverviewTab = memo(function OverviewTab() {
                   LAW_CATEGORIES[0].options[seed?.laws[0] ?? 0]?.name.split(' ')[0] ?? 'Realm';
                 const cap = graph?.states.find((s) => s.name === seed?.capitalHubName);
                 return (
-                  <tr
-                    key={row.countryId}
-                    style={{
-                      background: isMe ? 'rgba(157, 119, 56, 0.22)' : undefined,
-                      fontWeight: isMe ? 700 : undefined,
-                    }}
-                  >
+                  <tr key={row.countryId} className={isMe ? 'ledger-row-me' : undefined}>
                     <td className="num muted">{idx + 1}</td>
                     <td>
-                      <div className="row-center" style={{ gap: 5 }}>
+                      <div className="row-center u-gap-1">
                         <span
-                          style={{
-                            width: 9,
-                            height: 9,
-                            borderRadius: 1,
-                            background: seed?.color ?? '#888',
-                            border: '1px solid rgba(0,0,0,0.4)',
-                            flexShrink: 0,
-                          }}
+                          className="ledger-swatch"
+                          style={{ background: seed?.color ?? '#888' }}
                         />
                         <span>{seed?.shortName ?? `C${row.countryId}`}</span>
                       </div>
                     </td>
-                    <td className="muted" style={{ fontSize: 10 }}>
-                      {govName}
-                    </td>
+                    <td className="muted u-fs-xs">{govName}</td>
                     <td className="num">£{fmtCompact(row.gdp)}</td>
                     <td className="num">£{row.gdpPerCapita.toFixed(1)}</td>
                     <td className="num">{fmtCompact(row.population)}</td>
                     <td className="num">{row.sol.toFixed(1)}</td>
                     <td className="num">{fmtPct(row.literacy)}</td>
                     <td className="num">{Math.round(row.prestige)}</td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <div className="row-center" style={{ justifyContent: 'flex-end', gap: 3 }}>
+                    <td className="ledger-actions-col">
+                      <div className="row-center ledger-actions-row">
                         {cap && (
                           <button
                             type="button"
-                            className="btn btn-xs"
+                            className="btn btn-xs u-row u-gap-1"
                             onClick={() => locateStateOnGlobe(cap.id)}
                           >
-                            Locate
+                            <UiIcon name="locate" size={10} />
+                            <span>Locate</span>
                           </button>
                         )}
                         {!isMe && (
                           <button
                             type="button"
-                            className="btn btn-xs"
+                            className="btn btn-xs u-row u-gap-1"
                             onClick={() => openDiplomacyWith(row.countryId)}
                           >
-                            Diplo
+                            <UiIcon name="envoys" size={10} />
+                            <span>Diplo</span>
                           </button>
                         )}
                       </div>
@@ -491,13 +489,13 @@ const OverviewTab = memo(function OverviewTab() {
       <div className="folio-col">
         {playerRanks && playerRanks.row && (
           <div className="card card-brass">
-            <div className="row-between" style={{ marginBottom: 7 }}>
-              <div className="row-center" style={{ gap: 7 }}>
+            <div className="row-between ledger-standing-head">
+              <div className="row-center u-gap-2">
                 <span
-                  className="nation-crest"
-                  style={{ background: playerSeed?.color ?? '#9d7738', width: 18, height: 18 }}
+                  className="nation-crest ledger-standing-crest"
+                  style={{ background: playerSeed?.color ?? '#9d7738' }}
                 />
-                <strong style={{ fontFamily: 'var(--font-display)', fontSize: 16 }}>
+                <strong className="ledger-standing-name">
                   {playerSeed?.name ?? 'Your Realm'} — Standing
                 </strong>
               </div>
@@ -508,37 +506,55 @@ const OverviewTab = memo(function OverviewTab() {
 
             <div className="stat-grid-3">
               <div className="stat-box">
-                <div className="stat-box-label">GDP Rank</div>
+                <div className="stat-box-label u-row u-gap-1">
+                  <UiIcon name="gdp" size={11} />
+                  <span>GDP Rank</span>
+                </div>
                 <div className="stat-box-val">
                   #{playerRanks.gdp} · {fmtCompact(playerRanks.row.gdp)}
                 </div>
               </div>
               <div className="stat-box">
-                <div className="stat-box-label">£/Capita Rank</div>
+                <div className="stat-box-label u-row u-gap-1">
+                  <UiIcon name="treasury" size={11} />
+                  <span>£/Capita Rank</span>
+                </div>
                 <div className="stat-box-val">
                   #{playerRanks.gdpPerCapita} · £{playerRanks.row.gdpPerCapita.toFixed(1)}
                 </div>
               </div>
               <div className="stat-box">
-                <div className="stat-box-label">Population Rank</div>
+                <div className="stat-box-label u-row u-gap-1">
+                  <UiIcon name="population" size={11} />
+                  <span>Population Rank</span>
+                </div>
                 <div className="stat-box-val">
                   #{playerRanks.population} · {fmtCompact(playerRanks.row.population)}
                 </div>
               </div>
               <div className="stat-box">
-                <div className="stat-box-label">SoL Rank</div>
+                <div className="stat-box-label u-row u-gap-1">
+                  <UiIcon name="sol" size={11} />
+                  <span>SoL Rank</span>
+                </div>
                 <div className="stat-box-val">
                   #{playerRanks.sol} · {playerRanks.row.sol.toFixed(1)}
                 </div>
               </div>
               <div className="stat-box">
-                <div className="stat-box-label">Literacy Rank</div>
+                <div className="stat-box-label u-row u-gap-1">
+                  <UiIcon name="literacy" size={11} />
+                  <span>Literacy Rank</span>
+                </div>
                 <div className="stat-box-val">
                   #{playerRanks.literacy} · {fmtPct(playerRanks.row.literacy)}
                 </div>
               </div>
               <div className="stat-box">
-                <div className="stat-box-label">Prestige Rank</div>
+                <div className="stat-box-label u-row u-gap-1">
+                  <UiIcon name="prestige" size={11} />
+                  <span>Prestige Rank</span>
+                </div>
                 <div className="stat-box-val">
                   #{playerRanks.prestige} · {Math.round(playerRanks.row.prestige)}
                 </div>
@@ -549,11 +565,14 @@ const OverviewTab = memo(function OverviewTab() {
 
         {/* Primary Historical Trajectory / Day-1 Great Powers Comparison Chart */}
         <div className="card">
-          <div className="row-between" style={{ marginBottom: 6, flexWrap: 'wrap', gap: 5 }}>
-            <div className="card-title" style={{ margin: 0, border: 'none', padding: 0 }}>
-              {ledger.playerHistory.length >= 2 ? 'Historical Trajectory' : 'Great Powers Comparison'}
+          <div className="row-between ledger-head-row u-wrap">
+            <div className="card-title ledger-head-title">
+              <UiIcon name={METRIC_META[chartMetric].icon} size={14} tone="brass" />
+              <span>
+                {ledger.playerHistory.length >= 2 ? 'Historical Trajectory' : 'Great Powers Comparison'}
+              </span>
             </div>
-            <div className="row-center" style={{ gap: 3 }}>
+            <div className="row-center u-gap-1">
               {(['gdp', 'sol', 'population', 'treasury'] as const).map((m) => (
                 <button
                   key={m}
@@ -579,7 +598,10 @@ const OverviewTab = memo(function OverviewTab() {
         {/* 2x2 Mini Trajectory Overview Grid */}
         <div className="card">
           <div className="card-title">
-            <span>Macro Series</span>
+            <span className="u-row u-gap-1">
+              <UiIcon name="gdp" size={13} tone="brass" />
+              <span>Macro Series</span>
+            </span>
           </div>
           <div className="stat-grid">
             {(['gdp', 'sol', 'population', 'treasury'] as const).map((m) => {
@@ -587,9 +609,10 @@ const OverviewTab = memo(function OverviewTab() {
                 gdp: playerRanks?.gdp,
                 sol: playerRanks?.sol,
                 population: playerRanks?.population,
-                treasury: [...ledger.countries]
-                  .sort((a, b) => b.treasury - a.treasury)
-                  .findIndex((r) => r.countryId === playerCountryId) + 1,
+                treasury:
+                  [...ledger.countries]
+                    .sort((a, b) => b.treasury - a.treasury)
+                    .findIndex((r) => r.countryId === playerCountryId) + 1,
               };
               return (
                 <MiniSparkCard
@@ -629,21 +652,22 @@ type ColKey =
 interface ColDef {
   key: ColKey;
   label: string;
+  icon: UiIconName;
   fmt: (v: number) => string;
 }
 
 const ALL_COLS: readonly ColDef[] = [
-  { key: 'gdp', label: 'GDP', fmt: (v) => fmtCompact(v) },
-  { key: 'gdpPerCapita', label: '£/cap', fmt: (v) => v.toFixed(1) },
-  { key: 'population', label: 'Population', fmt: (v) => fmtCompact(v) },
-  { key: 'sol', label: 'SoL', fmt: (v) => v.toFixed(1) },
-  { key: 'literacy', label: 'Literacy', fmt: (v) => fmtPct(v) },
-  { key: 'treasury', label: 'Treasury', fmt: (v) => fmtCompact(v) },
-  { key: 'debt', label: 'Debt', fmt: (v) => fmtCompact(v) },
-  { key: 'militaryPower', label: 'Military', fmt: (v) => fmtCompact(v) },
-  { key: 'prestige', label: 'Prestige', fmt: (v) => String(Math.round(v)) },
-  { key: 'techLevel', label: 'Tech Era', fmt: (v) => String(v) },
-  { key: 'stateCount', label: 'Provinces', fmt: (v) => String(v) },
+  { key: 'gdp', label: 'GDP', icon: 'gdp', fmt: (v) => fmtCompact(v) },
+  { key: 'gdpPerCapita', label: '£/cap', icon: 'treasury', fmt: (v) => v.toFixed(1) },
+  { key: 'population', label: 'Population', icon: 'population', fmt: (v) => fmtCompact(v) },
+  { key: 'sol', label: 'SoL', icon: 'sol', fmt: (v) => v.toFixed(1) },
+  { key: 'literacy', label: 'Literacy', icon: 'literacy', fmt: (v) => fmtPct(v) },
+  { key: 'treasury', label: 'Treasury', icon: 'treasury', fmt: (v) => fmtCompact(v) },
+  { key: 'debt', label: 'Debt', icon: 'debt', fmt: (v) => fmtCompact(v) },
+  { key: 'militaryPower', label: 'Military', icon: 'war', fmt: (v) => fmtCompact(v) },
+  { key: 'prestige', label: 'Prestige', icon: 'prestige', fmt: (v) => String(Math.round(v)) },
+  { key: 'techLevel', label: 'Tech Era', icon: 'literacy', fmt: (v) => String(v) },
+  { key: 'stateCount', label: 'Provinces', icon: 'europe', fmt: (v) => String(v) },
 ];
 
 type GroupBy = 'none' | 'regime' | 'tech';
@@ -664,7 +688,15 @@ const ExplorerTab = memo(function ExplorerTab() {
   const [groupBy, setGroupBy] = useState<GroupBy>('none');
   const [picked, setPicked] = useState<readonly number[]>([]);
 
-  if (!ledger) return <div className="empty-state">Waiting for Grand Ledger…</div>;
+  if (!ledger) {
+    return (
+      <EmptyActionState
+        icon="filter"
+        title="Waiting for Grand Ledger"
+        hint="Comparative power matrix will populate shortly."
+      />
+    );
+  }
 
   const cols = ALL_COLS.filter((c) => visible.has(c.key));
   const q = search.trim().toLowerCase();
@@ -707,17 +739,16 @@ const ExplorerTab = memo(function ExplorerTab() {
   return (
     <div className="col-gap-md">
       <div className="card">
-        <div className="row-between" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+        <div className="row-between ledger-explorer-bar">
           <input
             type="text"
-            className="atlas-input"
-            style={{ width: 190 }}
+            className="atlas-input ledger-search-input"
             placeholder="Search powers…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          <div className="row-center" style={{ gap: 4 }}>
-            <span className="muted" style={{ fontSize: 10.5 }}>Group</span>
+          <div className="row-center u-gap-1">
+            <span className="muted u-fs-sm">Group</span>
             {(['none', 'regime', 'tech'] as const).map((g) => (
               <AtlasButton key={g} size="sm" active={groupBy === g} onClick={() => setGroupBy(g)}>
                 {g === 'none' ? 'None' : g === 'regime' ? 'Regime' : 'Tech Era'}
@@ -730,7 +761,7 @@ const ExplorerTab = memo(function ExplorerTab() {
         </div>
 
         {pickerOpen && (
-          <div className="badge-row" style={{ marginBottom: 8 }}>
+          <div className="badge-row ledger-col-picker">
             {ALL_COLS.map((c) => (
               <AtlasButton key={c.key} size="sm" active={visible.has(c.key)} onClick={() => toggleCol(c.key)}>
                 {c.label}
@@ -742,12 +773,12 @@ const ExplorerTab = memo(function ExplorerTab() {
         <table className="atlas-table">
           <thead>
             <tr>
-              <th style={{ width: 22 }} aria-label="Compare" />
+              <th className="ledger-checkbox-th" aria-label="Compare" />
               <th>Polity</th>
               {cols.map((c) => (
                 <th
                   key={c.key}
-                  style={{ cursor: 'pointer' }}
+                  className="ledger-sort-th"
                   onClick={() => {
                     if (sortBy === c.key) setAsc((v) => !v);
                     else {
@@ -756,8 +787,11 @@ const ExplorerTab = memo(function ExplorerTab() {
                     }
                   }}
                 >
-                  {c.label}
-                  {sortBy === c.key ? (asc ? ' ▲' : ' ▼') : ''}
+                  <span className="ledger-sort-th-inner">
+                    <UiIcon name={c.icon} size={10} />
+                    <span>{c.label}</span>
+                    {sortBy === c.key ? <UiIcon name={asc ? 'arrow-up' : 'arrow-down'} size={10} /> : null}
+                  </span>
                 </th>
               ))}
             </tr>
@@ -782,7 +816,10 @@ const ExplorerTab = memo(function ExplorerTab() {
       {compareRows.length > 0 && (
         <div className="card card-brass">
           <div className="card-title">
-            <span>Comparison</span>
+            <span className="u-row u-gap-1">
+              <UiIcon name="gdp" size={14} tone="brass" />
+              <span>Comparison</span>
+            </span>
             <AtlasButton size="sm" variant="ghost" onClick={() => setPicked([])}>
               Clear
             </AtlasButton>
@@ -791,10 +828,10 @@ const ExplorerTab = memo(function ExplorerTab() {
             const max = Math.max(1e-6, ...compareRows.map((r) => r[m]));
             const col = ALL_COLS.find((c) => c.key === m)!;
             return (
-              <div key={m} style={{ marginBottom: 6 }}>
+              <div key={m} className="ledger-compare-section">
                 <div className="section-label">{col.label}</div>
                 {compareRows.map((r) => (
-                  <div key={r.countryId} className="fiscal-line" style={{ gridTemplateColumns: '90px 1fr 60px' }}>
+                  <div key={r.countryId} className="fiscal-line ledger-compare-matrix-row">
                     <span>{countries[r.countryId]?.shortName ?? r.countryId}</span>
                     <span className="fiscal-line-bar">
                       <span
@@ -853,7 +890,7 @@ function GroupRows({
         const seed = countries[r.countryId];
         const isMe = r.countryId === playerCountryId;
         return (
-          <tr key={r.countryId} style={{ background: isMe ? 'rgba(157, 119, 56, 0.22)' : undefined }}>
+          <tr key={r.countryId} className={isMe ? 'ledger-row-me' : undefined}>
             <td>
               <input
                 type="checkbox"
@@ -865,19 +902,13 @@ function GroupRows({
             <td>
               <button
                 type="button"
-                className="atlas-inline-link row-center"
-                style={{ gap: 5 }}
+                className="atlas-inline-link row-center u-gap-1"
                 onClick={() => openEntityRef({ kind: 'country', countryId: r.countryId })}
                 title={`Inspect ${seed?.name ?? `Realm ${r.countryId}`} dossier`}
               >
                 <span
-                  style={{
-                    width: 9,
-                    height: 9,
-                    borderRadius: 1,
-                    background: seed?.color ?? '#888',
-                    border: '1px solid rgba(0,0,0,0.4)',
-                  }}
+                  className="ledger-swatch"
+                  style={{ background: seed?.color ?? '#888' }}
                 />
                 <span>{seed?.shortName ?? `C${r.countryId}`}</span>
               </button>
@@ -914,7 +945,7 @@ const DrillTab = memo(function DrillTab() {
   return (
     <div className="col-gap-md">
       <div className="card">
-        <div className="row-between" style={{ gap: 8 }}>
+        <div className="row-between u-gap-2">
           <select
             className="atlas-select"
             value={countryId}
@@ -935,7 +966,10 @@ const DrillTab = memo(function DrillTab() {
 
       <div className="card">
         <div className="card-title">
-          <span>Provinces</span>
+          <span className="u-row u-gap-1">
+            <UiIcon name="europe" size={14} tone="brass" />
+            <span>Provinces</span>
+          </span>
         </div>
         <div className="col-gap-sm">
           {states.map((st) => (
@@ -948,8 +982,8 @@ const DrillTab = memo(function DrillTab() {
                 locateStateOnGlobe(st.id);
               }}
             >
-              <span style={{ fontWeight: 600 }}>{st.name}</span>
-              <span className="muted" style={{ fontSize: 10.5 }}>
+              <span className="u-fw-bold">{st.name}</span>
+              <span className="muted u-fs-sm">
                 {st.terrain.charAt(0).toUpperCase() + st.terrain.slice(1)}
                 {st.coastal ? ' · Coastal' : ''}
               </span>
@@ -961,22 +995,30 @@ const DrillTab = memo(function DrillTab() {
       {stateId !== null && (
         <div className="card card-brass">
           <div className="card-title">
-            <span>Buildings</span>
+            <span className="u-row u-gap-1">
+              <UiIcon name="construction" size={14} tone="brass" />
+              <span>Buildings</span>
+            </span>
           </div>
           {slotMap ? (
             <div className="col-gap-sm">
               {slotMap
                 .filter((b) => b.level > 0)
                 .map((b) => (
-                  <div key={b.buildingId} className="row-between" style={{ fontSize: 11.5 }}>
-                    <span>{BUILDINGS[b.buildingId]?.name ?? `Building ${b.buildingId}`}</span>
+                  <div key={b.buildingId} className="row-between ledger-drill-building-row">
+                    <span className="u-row u-gap-2">
+                      <BuildingIcon buildingId={b.buildingId} size={14} />
+                      <span>{BUILDINGS[b.buildingId]?.name ?? `Building ${b.buildingId}`}</span>
+                    </span>
                     <span className="num">Lv.{b.level}</span>
                   </div>
                 ))}
-              {slotMap.every((b) => b.level === 0) && <div className="muted">No buildings yet.</div>}
+              {slotMap.every((b) => b.level === 0) && (
+                <div className="muted">No buildings yet.</div>
+              )}
             </div>
           ) : (
-            <div className="muted" style={{ fontSize: 11 }}>
+            <div className="muted u-fs-sm">
               Province selected on the globe — building detail loads in the Province panel (F1).
             </div>
           )}
@@ -990,11 +1032,18 @@ const AiLogTab = memo(function AiLogTab() {
   return (
     <div className="card">
       <div className="card-title">
-        <span>AI Minister Log</span>
+        <span className="u-row u-gap-1">
+          <UiIcon name="cabinet" size={14} tone="brass" />
+          <span>AI Minister Log</span>
+        </span>
       </div>
-      <div className="empty-state" style={{ padding: 14 }}>
-        No automated actions recorded yet. Delegate domains with the Ministers button in the top bar.
-      </div>
+      <EmptyActionState
+        icon="cabinet"
+        title="No Automated Actions Recorded"
+        hint="Delegate economy, trade, diplomacy, or research domains to AI ministers via the Ministers control in the top bar."
+        actionLabel="Inspect Politics & Cabinet"
+        onAction={() => setActiveDrawer('politics', true)}
+      />
     </div>
   );
 });
@@ -1002,27 +1051,28 @@ const AiLogTab = memo(function AiLogTab() {
 export const LedgerPanel = memo(function LedgerPanel() {
   const [tab, setTab] = useState<'overview' | 'explorer' | 'drill' | 'ai'>('overview');
   return (
-    <div className="col-gap-md" style={{ minHeight: 0, height: '100%' }}>
+    <div className="col-gap-md ledger-root">
       <div className="subtabs">
         {(
           [
-            ['overview', 'Overview'],
-            ['explorer', 'Power Matrix'],
-            ['drill', 'Provinces & Buildings'],
-            ['ai', 'AI Minister Log'],
+            ['overview', 'Overview', 'gdp' as UiIconName],
+            ['explorer', 'Power Matrix', 'filter' as UiIconName],
+            ['drill', 'Provinces & Buildings', 'europe' as UiIconName],
+            ['ai', 'AI Minister Log', 'cabinet' as UiIconName],
           ] as const
-        ).map(([id, label]) => (
+        ).map(([id, label, icon]) => (
           <button
             key={id}
             type="button"
-            className={`subtab-btn ${tab === id ? 'active' : ''}`}
+            className={`subtab-btn ledger-tab-btn ${tab === id ? 'active' : ''}`}
             onClick={() => setTab(id)}
           >
-            {label}
+            <UiIcon name={icon} size={12} />
+            <span>{label}</span>
           </button>
         ))}
       </div>
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+      <div className="ledger-scroll-body">
         {tab === 'overview' && <OverviewTab />}
         {tab === 'explorer' && <ExplorerTab />}
         {tab === 'drill' && <DrillTab />}

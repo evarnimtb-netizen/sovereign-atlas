@@ -409,7 +409,7 @@ function refreshActivePanelViews() {
   if (state.selectedStateId !== null && state.activeDrawer === 'state') {
     post({ type: 'inspect_state', stateId: state.selectedStateId });
   }
-  if (state.activeDrawer === 'market') {
+  if (state.activeDrawer === 'market' || state.activeDrawer === 'trade') {
     post({ type: 'request_market', countryId: cid });
   } else if (state.activeDrawer === 'politics') {
     post({ type: 'request_politics', countryId: cid });
@@ -1048,7 +1048,8 @@ export function sendCommand(command: SimCommand) {
   if (
     command.op === CommandOpcode.Build ||
     command.op === CommandOpcode.AddTradeRoute ||
-    command.op === CommandOpcode.SetTariff
+    command.op === CommandOpcode.SetTariff ||
+    command.op === CommandOpcode.SetBulkTariff
   ) {
     playCoinClink();
   } else if (

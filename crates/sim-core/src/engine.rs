@@ -222,7 +222,19 @@ pub fn init_from_binary(bytes: &[u8]) -> Result<SimState, &'static str> {
         for i in 0..9 {
             st.country_laws[SimState::law_idx(c, LEGACY_LAW_CATEGORY_COUNT + i)] = ext[i];
         }
-        off += 2; // pad
+        let culture_code = read_u8(bytes, &mut off)?;
+        let _pad = read_u8(bytes, &mut off)?;
+        st.varn.set_culture(c, crate::varn::CulturePack::from_code(culture_code));
+        let init_regime = if legacy[1] >= 3 {
+            crate::varn::RegimeMode::Mass
+        } else if legacy[0] >= 2 || legacy[1] == 2 {
+            crate::varn::RegimeMode::Constitutional
+        } else if legacy[0] == 1 || legacy[1] == 1 {
+            crate::varn::RegimeMode::Oligarchic
+        } else {
+            crate::varn::RegimeMode::Court
+        };
+        st.varn.set_regime(c, init_regime);
         let treasury = read_f32(bytes, &mut off)?;
         let tax_rate = read_f32(bytes, &mut off)?.clamp(0.05, 0.55);
         let tariff = read_f32(bytes, &mut off)?.clamp(0.0, 0.75);
@@ -2432,6 +2444,30 @@ mod tests {
         assert_eq!(loaded.envoy_targets[0], st.envoy_targets[0]);
         assert!((loaded.envoy_monthly_delta[0][0] - st.envoy_monthly_delta[0][0]).abs() < 1e-5);
         assert_eq!(loaded.leaders[0].personal_ideology, 9);
+    }
+
+    #[test]
+    fn western_culture_pack_never_produces_ottoman_or_boyar_party_names() {
+        let mut st = build_synthetic_world(6, 3, 1667);
+        st.varn.set_culture(0, crate::varn::CulturePack::WesternCentral);
+        st.varn.set_regime(0, crate::varn::RegimeMode::Court);
+        st.varn.hydrate_to_full(0);
+        st.varn.set_culture(1, crate::varn::CulturePack::EasternOrthodox);
+        st.varn.set_regime(1, crate::varn::RegimeMode::Court);
+        st.varn.hydrate_to_full(1);
+        st.varn.set_culture(2, crate::varn::CulturePack::OttomanIslamic);
+        st.varn.set_regime(2, crate::varn::RegimeMode::Court);
+        st.varn.hydrate_to_full(2);
+
+        let vc0 = &st.varn.countries[0];
+        assert!(vc0.parties.iter().any(|p| p.alive));
+        for p in vc0.parties.iter().filter(|p| p.alive) {
+            let n = p.name.render(crate::varn::Register::SelfName, vc0.ws());
+            assert!(
+                !n.contains("Divan") && !n.contains("Ayan") && !n.contains("Boyar") && !n.contains("Duma"),
+                "WesternCentral country produced anachronistic party name: {n}"
+            );
+        }
     }
 
     fn build_synthetic_world(n_states: usize, n_countries: usize, seed: u64) -> SimState {

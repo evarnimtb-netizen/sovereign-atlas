@@ -1,4 +1,5 @@
 import { memo, useEffect, useId, useRef, useState } from 'react';
+import { BUILDINGS, type BuildingDef } from '../data/buildings.ts';
 import { GOODS } from '../data/goods.ts';
 import {
   fmtCompact,
@@ -11,14 +12,49 @@ import {
   useStoreSlice,
 } from '../store/gameStore.ts';
 import { NestedTooltip } from './NestedTooltip.tsx';
+import { GoodIcon, UiIcon } from './icons/index.tsx';
 
 type AlertSeverity = 'critical' | 'warning' | 'info';
 type AlertIconKind = 'shortage' | 'access' | 'waste' | 'debt' | 'politics' | 'war' | 'tech' | 'legitimacy';
+
+const SHORT_PRODUCER_NAMES: Readonly<Record<number, string>> = {
+  0: 'Farm',
+  1: 'Timber',
+  2: 'Coal Mine',
+  3: 'Iron Mine',
+  4: 'Fiber',
+  5: 'Oil Well',
+  6: 'Sawmill',
+  7: 'Textiles',
+  8: 'Furniture',
+  9: 'Tools',
+  10: 'Steel',
+  11: 'Paper',
+  12: 'Luxury',
+  13: 'Arms',
+  14: 'Power',
+};
+
+function findProducerBuilding(goodId: number, techLevel: number): BuildingDef | null {
+  const direct = BUILDINGS.find(
+    (b) => b.pms[0].techReq <= techLevel && b.pms[0].outputs.some((o) => o.goodId === goodId),
+  );
+  if (direct) return direct;
+  return (
+    BUILDINGS.find((b) =>
+      b.pms.some((pm) => pm.techReq <= techLevel && pm.outputs.some((o) => o.goodId === goodId)),
+    ) ?? null
+  );
+}
 
 interface AlertDetailLine {
   label: string;
   value: string;
   tone?: 'pos' | 'neg' | 'warn' | 'muted';
+  goodId?: number;
+  quickActionLabel?: string;
+  quickActionIsTrade?: boolean;
+  onQuickAction?: () => void;
   onClick?: () => void;
 }
 
@@ -159,26 +195,10 @@ function HangingPennant({
     >
       <button
         type="button"
+        className={`alert-pennant-btn ${isOpen ? 'is-open' : ''}`}
         onClick={onToggle}
         aria-expanded={isOpen}
         aria-label={`${alert.title}: ${alert.summary}`}
-        style={{
-          position: 'relative',
-          width: 36,
-          height: 46,
-          padding: 0,
-          border: 'none',
-          background: 'transparent',
-          cursor: 'pointer',
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          transform: isOpen ? 'translateY(3px)' : 'translateY(0)',
-          transition: 'transform 140ms ease, filter 140ms ease',
-          filter: isOpen
-            ? 'drop-shadow(0 5px 7px rgba(12, 8, 4, 0.65)) brightness(1.08)'
-            : 'drop-shadow(0 3px 4px rgba(12, 8, 4, 0.52))',
-        }}
       >
         <svg viewBox="0 0 38 48" width={36} height={46} aria-hidden="true">
           <defs>
@@ -227,28 +247,7 @@ function HangingPennant({
         </svg>
 
         {alert.count !== undefined && alert.count > 1 && (
-          <span
-            className="num"
-            style={{
-              position: 'absolute',
-              right: -2,
-              bottom: 5,
-              minWidth: 16,
-              height: 16,
-              padding: '0 3px',
-              borderRadius: 8,
-              background: '#241a12',
-              border: `1.2px solid ${pal.trim}`,
-              color: '#f8eed8',
-              fontSize: 9.5,
-              fontWeight: 700,
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              lineHeight: 1,
-              boxShadow: '0 1px 3px rgba(0,0,0,0.55)',
-            }}
-          >
+          <span className={`num alert-pennant-badge sev-${alert.severity}`}>
             {alert.count}
           </span>
         )}
@@ -348,19 +347,36 @@ const AlertBarInner = memo(function AlertBarInner({ hasSideDrawer }: { hasSideDr
         severity: isCritical ? 'critical' : 'warning',
         icon: 'shortage',
         count: shortGoods.length,
-        details: shortGoods.slice(0, 6).map((g) => ({
-          label: g.name,
-          value: `+${Math.round(g.pct * 100)}% (${fmtCompact(g.balance)})`,
-          tone: g.pct >= 0.45 ? 'neg' : 'warn',
-          onClick: () => {
-            setOpenKey(null);
-            openGoodDetail(g.goodId);
-          },
-        })),
-        actionLabel: 'Open Economy',
+        details: shortGoods.slice(0, 6).map((g) => {
+          const producer = findProducerBuilding(g.goodId, country.techLevel);
+          const buildShort = producer
+            ? SHORT_PRODUCER_NAMES[producer.id] ?? producer.name
+            : null;
+          return {
+            label: g.name,
+            value: `+${Math.round(g.pct * 100)}%`,
+            tone: g.pct >= 0.45 ? 'neg' : 'warn',
+            goodId: g.goodId,
+            quickActionLabel: buildShort ? `Build ${buildShort}` : 'Import',
+            quickActionIsTrade: !producer,
+            onQuickAction: () => {
+              setOpenKey(null);
+              if (producer) {
+                setLens('build', producer.id);
+              } else {
+                setActiveDrawer('trade', true);
+              }
+            },
+            onClick: () => {
+              setOpenKey(null);
+              openGoodDetail(g.goodId);
+            },
+          };
+        }),
+        actionLabel: 'Open Trade Market',
         onAction: () => {
           setOpenKey(null);
-          setActiveDrawer('market');
+          setActiveDrawer('trade', true);
         },
       });
     }
@@ -533,28 +549,11 @@ const AlertBarInner = memo(function AlertBarInner({ hasSideDrawer }: { hasSideDr
       ref={rootRef}
       role="status"
       aria-label="Realm Alerts"
-      style={{
-        position: 'fixed',
-        top: 52,
-        left: leftOffset,
-        zIndex: 24,
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'flex-start',
-        gap: 6,
-        pointerEvents: 'none',
-        transition: 'left 180ms ease',
-      }}
+      className="alert-bar-root"
+      style={{ left: leftOffset }}
     >
       {/* Hanging Pennant Flags Row */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'flex-start',
-          gap: 5,
-          pointerEvents: 'auto',
-        }}
-      >
+      <div className="alert-pennant-row">
         {visibleAlerts.map((a) => (
           <HangingPennant
             key={a.key}
@@ -567,116 +566,93 @@ const AlertBarInner = memo(function AlertBarInner({ hasSideDrawer }: { hasSideDr
 
       {/* Anchored Detail Popover Card (Click any hanging pennant to open) */}
       {activeAlert && activePal && (
-        <div
-          className="card card-brass"
-          style={{
-            pointerEvents: 'auto',
-            width: 288,
-            maxWidth: 'calc(100vw - 120px)',
-            padding: 0,
-            overflow: 'hidden',
-            border: '2px solid #3c2818',
-            boxShadow: '0 14px 32px rgba(10, 6, 3, 0.58)',
-          }}
-        >
-          <div
-            className="row-between"
-            style={{
-              padding: '7px 10px',
-              background: `linear-gradient(180deg, ${activePal.top}, ${activePal.bot})`,
-              borderBottom: `1.5px solid ${activePal.trim}`,
-              color: '#faf2e0',
-            }}
-          >
-            <div className="row-center" style={{ gap: 6, minWidth: 0 }}>
-              <svg width={15} height={15} viewBox="0 0 20 20" aria-hidden="true" style={{ flexShrink: 0 }}>
+        <div className="card card-brass alert-popover">
+          <div className={`row-between alert-popover-head sev-${activeAlert.severity}`}>
+            <div className="row-center alert-popover-head-left">
+              <svg width={15} height={15} viewBox="0 0 20 20" aria-hidden="true" className="alert-popover-glyph">
                 <AlertGlyph kind={activeAlert.icon} />
               </svg>
-              <strong
-                style={{
-                  fontFamily: 'var(--font-display)',
-                  fontSize: 14,
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
+              <strong className="alert-popover-title">
                 {activeAlert.title}
               </strong>
             </div>
             <button
               type="button"
+              className="alert-popover-close"
               onClick={() => setOpenKey(null)}
               aria-label="Close alert details"
-              style={{
-                width: 20,
-                height: 20,
-                padding: 0,
-                borderRadius: 2,
-                border: `1px solid ${activePal.trim}`,
-                background: 'rgba(18, 12, 8, 0.36)',
-                color: '#faf2e0',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: 12,
-                lineHeight: 1,
-                flexShrink: 0,
-              }}
             >
-              ✕
+              <UiIcon name="close" size={12} />
             </button>
           </div>
 
-          <div style={{ padding: '9px 11px', display: 'flex', flexDirection: 'column', gap: 7 }}>
-            <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--ink)' }}>
+          <div className="alert-popover-body">
+            <div className="alert-popover-summary">
               {activeAlert.summary}
             </div>
 
             {activeAlert.details.length > 0 && (
-              <div className="col-gap-sm" style={{ gap: 3 }}>
+              <div className="alert-popover-details">
                 {activeAlert.details.map((d, idx) => (
-                  <div
-                    key={`${d.label}-${idx}`}
-                    className="row-between"
-                    style={{
-                      fontSize: 11,
-                      padding: '2px 4px',
-                      borderRadius: 2,
-                      background: 'rgba(74, 53, 36, 0.06)',
-                      cursor: d.onClick ? 'pointer' : 'default',
-                    }}
-                    onClick={d.onClick}
-                  >
-                    <span className={d.onClick ? 'nt-term' : 'muted'}>{d.label}</span>
-                    <span
-                      className={`num ${
-                        d.tone === 'neg'
-                          ? 'neg'
-                          : d.tone === 'pos'
-                            ? 'pos'
-                            : d.tone === 'warn'
-                              ? 'warn-txt'
-                              : 'muted'
-                      }`}
-                    >
-                      {d.value}
+                  <div key={`${d.label}-${idx}`} className="alert-detail-row">
+                    {d.onClick ? (
+                      <button
+                        type="button"
+                        className="alert-detail-lead is-clickable"
+                        onClick={d.onClick}
+                      >
+                        {d.goodId !== undefined && <GoodIcon goodId={d.goodId} size={14} />}
+                        <span className="nt-term alert-detail-lead-text">{d.label}</span>
+                      </button>
+                    ) : (
+                      <span className="alert-detail-lead">
+                        {d.goodId !== undefined && <GoodIcon goodId={d.goodId} size={14} />}
+                        <span className="muted alert-detail-lead-text">{d.label}</span>
+                      </span>
+                    )}
+                    <span className="alert-detail-right">
+                      <span
+                        className={`num ${
+                          d.tone === 'neg'
+                            ? 'neg'
+                            : d.tone === 'pos'
+                              ? 'pos'
+                              : d.tone === 'warn'
+                                ? 'warn-txt'
+                                : 'muted'
+                        }`}
+                      >
+                        {d.value}
+                      </span>
+                      {d.onQuickAction && d.quickActionLabel && (
+                        <button
+                          type="button"
+                          className={`alert-build-chip ${d.quickActionIsTrade ? 'is-trade' : ''}`}
+                          onClick={d.onQuickAction}
+                          title={
+                            d.quickActionIsTrade
+                              ? `Open Trade Market to import ${d.label}`
+                              : `Open Build Lens for ${d.quickActionLabel.replace(/^Build /, '')}`
+                          }
+                        >
+                          <UiIcon name={d.quickActionIsTrade ? 'trade' : 'build'} size={10} />
+                          <span>{d.quickActionLabel}</span>
+                        </button>
+                      )}
                     </span>
                   </div>
                 ))}
               </div>
             )}
 
-            <div className="muted" style={{ fontSize: 10.5, lineHeight: 1.35 }}>
+            <div className="muted alert-popover-impact">
               {activeAlert.impact}
             </div>
 
-            <div className="row-between" style={{ gap: 6, marginTop: 2 }}>
+            <div className="row-between alert-popover-actions">
               <button
                 type="button"
-                className="btn btn-primary"
-                style={{ flex: 1 }}
+                className="btn btn-primary alert-popover-primary"
                 onClick={activeAlert.onAction}
               >
                 {activeAlert.actionLabel}

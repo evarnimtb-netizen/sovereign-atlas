@@ -176,7 +176,43 @@ fn write_envoys_json(out: &mut String, s: &SimState, c: usize) {
     out.push(']');
 }
 
-/// Maps a Varn party's strongest issue axis & sign to the closest Interest Group (`0..7`)
+fn write_construction_queue_json(out: &mut String, s: &SimState, c: usize) {
+    let mut total = 0usize;
+    for q in &s.construction_queue {
+        if q.country_id as usize == c {
+            total += 1;
+        }
+    }
+    let _ = write!(out, "\"constructionQueueLen\":{},\"constructionQueue\":[", total);
+    let mut written = 0usize;
+    for q in &s.construction_queue {
+        if q.country_id as usize != c {
+            continue;
+        }
+        if written >= 24 {
+            break;
+        }
+        if written > 0 {
+            out.push(',');
+        }
+        written += 1;
+        let cost = f(q.total_cost).max(1.0);
+        let prog = f(q.progress).clamp(0.0, cost);
+        let pct = (prog / cost).clamp(0.0, 1.0);
+        let _ = write!(
+            out,
+            "{{\"stateId\":{},\"buildingId\":{},\"targetLevels\":{},\"progress\":{:.2},\"totalCost\":{:.2},\"progressPct\":{:.4},\"fromPrivate\":{}}}",
+            q.state_id,
+            q.building_id,
+            q.target_levels,
+            prog,
+            cost,
+            pct,
+            if q.from_private { "true" } else { "false" }
+        );
+    }
+    out.push(']');
+}
 /// and Personal Ideology (`0..11`) so every Party always displays a real ideological leader.
 fn infer_party_ig_and_pidg(prog: &[f32; crate::varn::K], fallback_idx: usize) -> (usize, u8) {
     let mut best_ax = 0usize;
@@ -668,6 +704,8 @@ pub extern "C" fn sim_get_snapshot_json(country_id: u32) -> u32 {
     write_legitimacy_breakdown_json(&mut out, s, c);
     out.push(',');
     write_envoys_json(&mut out, s, c);
+    out.push(',');
+    write_construction_queue_json(&mut out, s, c);
     out.push_str("},\"countriesCompact\":[");
     for ci in 0..s.n_countries {
         if ci > 0 { out.push(','); }

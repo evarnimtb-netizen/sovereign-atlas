@@ -113,6 +113,17 @@ export interface EnvoySlotView {
   status: string;
 }
 
+export interface ConstructionQueueItemView {
+  stateId: number;
+  stateName?: string;
+  buildingId: number;
+  targetLevels: number;
+  progress: number;
+  totalCost: number;
+  progressPct: number;
+  fromPrivate: boolean;
+}
+
 export interface MarketBottleneck {
   primaryIssue: string;
   suggestedBuildingId: number;
@@ -232,6 +243,8 @@ export interface CountrySnapshot {
   legitimacyBreakdown?: LegitimacyFactor[];
   envoyCount?: number;
   envoys?: EnvoySlotView[];
+  constructionQueueLen?: number;
+  constructionQueue?: ConstructionQueueItemView[];
 }
 
 export interface MarketGoodRow {

@@ -1,0 +1,748 @@
+/* ============================================================================
+   Stage 4: Politics, Diplomacy & War Room Panel Styles
+   Exclusive ownership: ui-politics
+   WCAG 2.1 AA/AAA across Day, Dusk & Night + 1280x800 zero-truncation geometry
+   ============================================================================ */
+
+/* ---------- Shared Utility Extensions for Stage 4 Panels ---------- */
+
+.pd-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pd-row-tight {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.pd-row-md {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.pd-row-lg {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pd-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pd-between-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pd-between-tight {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.pd-wrap {
+  flex-wrap: wrap;
+}
+
+.pd-badge-sm {
+  font-size: 9px;
+  padding: 0 4px;
+  min-height: 14px;
+  gap: 3px;
+}
+
+.pd-badge-xs {
+  font-size: 8.5px;
+  padding: 0 4px;
+  min-height: 14px;
+  gap: 2px;
+}
+
+.pd-badge-md {
+  font-size: 9.5px;
+  gap: 3px;
+}
+
+.pd-title-display {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.pd-title-lg {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.12;
+}
+
+.pd-title-sm {
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.pd-muted-xs {
+  font-size: 9.5px;
+  line-height: 1.25;
+}
+
+.pd-muted-sm {
+  font-size: 10px;
+  line-height: 1.28;
+}
+
+.pd-muted-md {
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.pd-kicker {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-weight: 700;
+}
+
+.pd-mt-1 { margin-top: 3px; }
+.pd-mt-2 { margin-top: 5px; }
+.pd-mt-3 { margin-top: 6px; }
+.pd-mb-1 { margin-bottom: 4px; }
+.pd-mb-2 { margin-bottom: 6px; }
+.pd-mb-3 { margin-bottom: 8px; }
+
+.pd-meter-xs { height: 4px; }
+.pd-meter-sm { height: 5px; }
+
+/* ---------- Politics Panel Layout & Legitimacy ---------- */
+
+.pol-folio-grid {
+  --folio-cols: 1.08fr 1.24fr 0.96fr;
+}
+
+.pol-card-compact {
+  padding: 6px 10px;
+}
+
+.pol-leg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.pol-leg-head .card-title {
+  margin: 0;
+  border: none;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pol-leg-val {
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.pol-leg-val.tone-pos { color: var(--laurel); }
+.pol-leg-val.tone-warn { color: var(--ochre); }
+.pol-leg-val.tone-neg { color: var(--oxblood); }
+
+/* EnactmentRing — theme-aware tokens (fixes 1.10:1 Night invisibility!) */
+.pol-enact-ring {
+  flex-shrink: 0;
+}
+
+.pol-enact-track {
+  stroke: var(--parchment-line);
+}
+
+.pol-enact-arc {
+  stroke: var(--brass);
+}
+
+.pol-enact-pct {
+  fill: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.pol-enact-stage {
+  fill: var(--ink-muted);
+  font-size: 8px;
+  font-weight: 600;
+  font-family: var(--font-ui, system-ui, sans-serif);
+}
+
+.atlas-shell[data-atmo='night'] .pol-enact-track {
+  stroke: rgba(212, 182, 118, 0.25);
+}
+
+.atlas-shell[data-atmo='night'] .pol-enact-arc {
+  stroke: #e5be6b;
+}
+
+.atlas-shell[data-atmo='night'] .pol-enact-pct {
+  fill: #f6eedc;
+}
+
+.atlas-shell[data-atmo='night'] .pol-enact-stage {
+  fill: #d4c8b0;
+}
+
+/* Skill Bars (Cabinet, IG Leader, Talent Pool) */
+.pol-skill-row {
+  display: flex;
+  gap: 6px;
+}
+
+.pol-skill-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.pol-skill-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 9px;
+}
+
+.pol-skill-fill-adm { background: #1f4c66; }
+.pol-skill-fill-fin { background: #9d7738; }
+.pol-skill-fill-trd { background: #2b6b70; }
+.pol-skill-fill-mil { background: #8c241d; }
+
+.atlas-shell[data-atmo='night'] .pol-skill-fill-adm { background: #64a6d4; }
+.atlas-shell[data-atmo='night'] .pol-skill-fill-fin { background: #e3bc68; }
+.atlas-shell[data-atmo='night'] .pol-skill-fill-trd { background: #5bc2c7; }
+.atlas-shell[data-atmo='night'] .pol-skill-fill-mil { background: #e06b60; }
+
+/* Fix 1280x800 IG Leader Name Ellipsis Truncation:
+   Stack leader link above ideology pill so full name + age never clips at 1280x800! */
+.ig-tile .ig-leader-row {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 3px;
+}
+
+.ig-tile .ig-leader-link,
+.party-leader-row .ig-leader-link {
+  width: 100%;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.2;
+}
+
+.ig-leader-pill-lg {
+  font-size: 9.5px;
+  padding: 2px 6px;
+}
+
+/* Coalition Top-3 Miniature Crest Strip */
+.coalition-crest-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+
+.coalition-ig-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 9px;
+  padding: 1px 5px 1px 2px;
+}
+
+.coalition-pred-val {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.coalition-pred-val.tone-pos { color: var(--laurel); }
+.coalition-pred-val.tone-warn { color: var(--ochre); }
+.coalition-pred-val.tone-neg { color: var(--oxblood); }
+
+/* Party Leader Row */
+.party-name-lbl {
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+/* Law Domain Tabs & 16-Category Palettes */
+.pol-law-domain-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 9.5px;
+}
+
+.law-cat-emblem {
+  color: #fbf5e8;
+}
+
+.law-cat-pal-0  { background: linear-gradient(180deg, #6e2024, #461215); border-color: #461215; }
+.law-cat-pal-1  { background: linear-gradient(180deg, #264d78, #173252); border-color: #173252; }
+.law-cat-pal-2  { background: linear-gradient(180deg, #256140, #163d28); border-color: #163d28; }
+.law-cat-pal-3  { background: linear-gradient(180deg, #20636e, #123e46); border-color: #123e46; }
+.law-cat-pal-4  { background: linear-gradient(180deg, #8f6920, #5c4211); border-color: #5c4211; }
+.law-cat-pal-5  { background: linear-gradient(180deg, #3c4373, #24294a); border-color: #24294a; }
+.law-cat-pal-6  { background: linear-gradient(180deg, #8a4326, #572814); border-color: #572814; }
+.law-cat-pal-7  { background: linear-gradient(180deg, #5a6e2d, #38461a); border-color: #38461a; }
+.law-cat-pal-8  { background: linear-gradient(180deg, #6b3e6e, #442447); border-color: #442447; }
+.law-cat-pal-9  { background: linear-gradient(180deg, #7a2626, #4d1414); border-color: #4d1414; }
+.law-cat-pal-10 { background: linear-gradient(180deg, #2c5b6e, #1a3946); border-color: #1a3946; }
+.law-cat-pal-11 { background: linear-gradient(180deg, #735128, #4a3216); border-color: #4a3216; }
+.law-cat-pal-12 { background: linear-gradient(180deg, #2d5c4e, #1a3b31); border-color: #1a3b31; }
+.law-cat-pal-13 { background: linear-gradient(180deg, #265378, #15334d); border-color: #15334d; }
+.law-cat-pal-14 { background: linear-gradient(180deg, #825634, #52341d); border-color: #52341d; }
+.law-cat-pal-15 { background: linear-gradient(180deg, #8c6b24, #594213); border-color: #594213; }
+
+.pol-law-cat-name {
+  font-weight: 700;
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  line-height: 1.15;
+}
+
+.pol-law-opt-enacting {
+  border-color: var(--brass-dark);
+  background: #eee0be;
+  color: #4a320b;
+}
+
+.atlas-shell[data-atmo='night'] .pol-law-opt-enacting {
+  border-color: #dfb96e;
+  background: rgba(168, 126, 46, 0.34);
+  color: #fce7b2;
+}
+
+/* Guarantee active-disabled law chips hit >= 7:1 in Day, Dusk, and Night */
+.pm-pill.law-opt-chip.active:disabled {
+  opacity: 1;
+  background: linear-gradient(180deg, #23495a, #173442);
+  border-color: #10242e;
+  color: #f6fbfe;
+}
+
+.atlas-shell[data-atmo='night'] .pm-pill.law-opt-chip.active:disabled {
+  opacity: 1;
+  background: #234736;
+  border-color: #74cc92;
+  color: #f2fbf5;
+}
+
+.law-opt-stances {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 2px;
+}
+
+.law-stance-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+
+/* State Institution Tier Badges */
+.inst-tier-badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #fbf5e8;
+}
+
+.inst-stance-free         { background: linear-gradient(180deg, #2c6b4f, #1d4c37); border-color: #1d4c37; }
+.inst-stance-civic        { background: linear-gradient(180deg, #215670, #153a4d); border-color: #153a4d; }
+.inst-stance-structured   { background: linear-gradient(180deg, #916d2d, #664a1a); border-color: #664a1a; }
+.inst-stance-stern        { background: linear-gradient(180deg, #7d3b26, #522214); border-color: #522214; }
+.inst-stance-totalitarian { background: linear-gradient(180deg, #6e1919, #380b0b); border-color: #380b0b; }
+.inst-stance-neutral      { background: linear-gradient(180deg, #6a5d4e, #463d33); border-color: #463d33; }
+
+.inst-tier-title {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.inst-tier-title.is-stern {
+  color: var(--oxblood);
+}
+
+.pol-wing-slur {
+  font-size: 9.5px;
+  font-style: italic;
+}
+
+.pol-wing-fill-high { background: var(--oxblood); }
+.pol-wing-fill-mid  { background: var(--ochre); }
+
+/* ---------- Diplomacy Panel Refinements & WCAG Night Contrast ---------- */
+
+.diplo-flag-svg {
+  display: block;
+  flex-shrink: 0;
+  border-radius: 1.5px;
+}
+
+.envoy-slot-select {
+  flex: 1;
+  height: 22px;
+  font-size: 10.5px;
+  min-width: 0;
+}
+
+.envoy-task-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 3px;
+  border: 1px solid var(--parchment-line);
+  background: var(--parchment-well);
+  color: var(--ink);
+  flex-shrink: 0;
+}
+
+.envoy-task-pill.is-active {
+  border-color: var(--laurel-border);
+  background: var(--laurel-bg);
+  color: var(--laurel);
+}
+
+.envoy-task-pill.is-hostile {
+  border-color: var(--oxblood-border);
+  background: var(--oxblood-bg);
+  color: var(--oxblood);
+}
+
+.envoy-mode-quick {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+
+.envoy-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 19px;
+  padding: 0;
+  border-radius: 2px;
+  border: 1px solid var(--parchment-line-soft);
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  transition: background 100ms ease, border-color 100ms ease, color 100ms ease;
+}
+
+.envoy-mode-btn:hover {
+  border-color: var(--brass);
+  color: var(--ink);
+  background: var(--parchment-well);
+}
+
+.envoy-mode-btn.active {
+  border-color: var(--brass-dark);
+  background: var(--sovereign-bg);
+  color: var(--ink);
+}
+
+.envoy-mode-btn.active.is-hostile {
+  border-color: var(--oxblood-border);
+  background: var(--oxblood-bg);
+  color: var(--oxblood);
+}
+
+.atlas-shell[data-atmo='night'] .envoy-task-pill {
+  background: #141d2d;
+  border-color: rgba(212, 182, 118, 0.32);
+  color: #e9dfc9;
+}
+
+.atlas-shell[data-atmo='night'] .envoy-task-pill.is-active {
+  background: rgba(45, 116, 72, 0.32);
+  border-color: #62be82;
+  color: #a9f0c0;
+}
+
+.atlas-shell[data-atmo='night'] .envoy-task-pill.is-hostile {
+  background: rgba(146, 44, 38, 0.34);
+  border-color: #e0766c;
+  color: #ffc2bc;
+}
+
+.atlas-shell[data-atmo='night'] .envoy-mode-btn {
+  border-color: rgba(212, 182, 118, 0.22);
+  color: #d0c4ae;
+}
+
+.atlas-shell[data-atmo='night'] .envoy-mode-btn:hover {
+  background: rgba(45, 62, 92, 0.72);
+  color: #f6eedc;
+}
+
+.atlas-shell[data-atmo='night'] .envoy-mode-btn.active {
+  background: rgba(182, 142, 62, 0.32);
+  border-color: #e5be6b;
+  color: #fce7b2;
+}
+
+.atlas-shell[data-atmo='night'] .envoy-mode-btn.active.is-hostile {
+  background: rgba(154, 48, 42, 0.36);
+  border-color: #e0766c;
+  color: #ffc2bc;
+}
+
+/* Diplomacy 4-Metric Power Strip with Icons */
+.eu-power-lbl-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.atlas-shell[data-atmo='night'] .eu-power-lbl {
+  color: #cfc3ab;
+}
+
+/* Fix Night Diplomacy Accordion Caret & Header Contrast (3.42:1 -> > 10:1) */
+.eu-acc-caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink);
+}
+
+.atlas-shell[data-atmo='night'] .eu-acc-head {
+  color: #f4d88c;
+}
+
+.atlas-shell[data-atmo='night'] .eu-acc-caret,
+.atlas-shell[data-atmo='night'] .eu-acc-head.open > .eu-acc-caret {
+  color: #f4d88c;
+}
+
+.eu-acc-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.eu-acc-body-pad {
+  padding: 7px;
+  gap: 6px;
+}
+
+.diplo-law-chip {
+  font-size: 9.5px;
+  padding: 1px 5px;
+  gap: 3px;
+}
+
+.diplo-subtab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.diplo-roster-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.diplo-play-fill-high { background: var(--oxblood); }
+.diplo-play-fill-mid  { background: var(--ochre); }
+
+/* ---------- War Room Panel & Front Tug-of-War Visualization ---------- */
+
+.war-stat-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+.war-stat-val {
+  font-size: 12px;
+}
+
+.war-entity-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.war-doctrine-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.war-doctrine-hint {
+  font-size: 9.5px;
+  margin-bottom: 2px;
+  line-height: 1.25;
+}
+
+.war-select-wrap {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+
+.war-select-wrap-wide {
+  flex: 1.15;
+}
+
+.war-btn-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.war-support-a { background: #3b70a3; }
+.war-support-b { background: #c85a4a; }
+
+.atlas-shell[data-atmo='night'] .war-support-a { background: #64a6d4; }
+.atlas-shell[data-atmo='night'] .war-support-b { background: #e37164; }
+
+/* Front Tug-of-War Bar */
+.war-tug-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--parchment-line-soft);
+  background: var(--parchment-well);
+}
+
+.war-tug-sides {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 9.5px;
+}
+
+.war-tug-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.war-tug-side-right {
+  justify-content: flex-end;
+}
+
+.war-tug-track {
+  position: relative;
+  height: 10px;
+  border-radius: 3px;
+  overflow: hidden;
+  display: flex;
+  background: var(--parchment-bright);
+  border: 1px solid var(--parchment-line);
+}
+
+.war-tug-atk {
+  height: 100%;
+  background: linear-gradient(90deg, #285780, #4682b4);
+  transition: width 180ms ease;
+}
+
+.war-tug-def {
+  height: 100%;
+  flex: 1;
+  background: linear-gradient(90deg, #c85a4a, #8c241d);
+}
+
+.war-tug-mid {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: rgba(255, 250, 238, 0.85);
+  pointer-events: none;
+}
+
+.war-tug-marker {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--parchment-bright);
+  border: 1.5px solid var(--brass-dark);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.atlas-shell[data-atmo='night'] .war-tug-box {
+  background: #141d2d;
+  border-color: rgba(212, 182, 118, 0.25);
+}
+
+.atlas-shell[data-atmo='night'] .war-tug-marker {
+  background: #1d293e;
+  border-color: #e5be6b;
+  color: #fce7b2;
+}
+
+.war-posture-btn {
+  flex: 1;
+  font-size: 9.5px;
+  width: 100%;
+  gap: 4px;
+}
+
+.war-supply-val {
+  font-weight: 600;
+}
+
+.war-supply-val.tone-pos  { color: var(--laurel); }
+.war-supply-val.tone-warn { color: var(--ochre); }
+.war-supply-val.tone-neg  { color: var(--oxblood); }

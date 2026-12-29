@@ -54,6 +54,7 @@ import { StateInspector } from './ui/StateInspector.tsx';
 import { TechTreePanel } from './ui/TechTreePanel.tsx';
 import { TopBar } from './ui/TopBar.tsx';
 import { WarRoomPanel } from './ui/WarRoomPanel.tsx';
+import { UiIcon } from './ui/icons/index.tsx';
 import { resolveAtlasSkin, resolveFlagForm } from './ui/skinResolver.ts';
 
 const GlobeCanvasLayer = memo(function GlobeCanvasLayer({
@@ -93,21 +94,11 @@ type SideTab = 'state' | 'war' | 'journal' | 'diplomacy';
 type RealmTab = 'market' | 'trade' | 'politics' | 'tech' | 'ledger';
 type RailTab = SideTab | RealmTab;
 
-const TradeRailGlyph = () => (
-  <svg width={30} height={30} viewBox="0 0 32 32" fill="none" aria-hidden="true">
-    <circle cx={16} cy={16} r={14} fill="#3b2a1b" stroke="#c9a252" strokeWidth={1.6} />
-    <path d="M7 20h18l-2 4H9z" fill="#c79e51" stroke="#1f140a" strokeWidth={1} />
-    <path d="M16 6v14" stroke="#f3e6c4" strokeWidth={1.6} />
-    <path d="M16 7l7 9h-7z" fill="#f3e6c4" stroke="#1f140a" strokeWidth={0.8} />
-    <path d="M16 10L10 17h6z" fill="#dcc79a" stroke="#1f140a" strokeWidth={0.8} />
-  </svg>
-);
-
 const BASE_URL = import.meta.env.BASE_URL;
 
 const DRAWER_META: Record<
   RailTab,
-  { label: string; folioTab: string; short: string; hotkey: string; iconSrc: string | null; tier: 'side' | 'folio' }
+  { label: string; folioTab: string; short: string; hotkey: string; iconSrc: string; tier: 'side' | 'folio' }
 > = {
   state: {
     label: 'Province Inspector',
@@ -147,7 +138,7 @@ const DRAWER_META: Record<
     short: 'Trade',
     hotkey: 'F6',
     tier: 'folio',
-    iconSrc: null,
+    iconSrc: `${BASE_URL}assets/ui/icons/icon-trade.png`,
   },
   politics: {
     label: 'Politics & Cabinet',
@@ -266,18 +257,14 @@ const ActiveDrawerContainer = memo(function ActiveDrawerContainer() {
       <section className="fullscreen-folio" aria-label={meta.folioTab}>
         <header className="folio-header">
           <div className="folio-header-left">
-            {meta.iconSrc ? (
-              <img
-                className="folio-header-icon"
-                src={meta.iconSrc}
-                alt=""
-                width={24}
-                height={24}
-                draggable={false}
-              />
-            ) : (
-              <span className="folio-header-icon"><TradeRailGlyph /></span>
-            )}
+            <img
+              className="folio-header-icon"
+              src={meta.iconSrc}
+              alt=""
+              width={24}
+              height={24}
+              draggable={false}
+            />
             <h2 className="folio-title">{meta.folioTab}</h2>
           </div>
 
@@ -307,19 +294,7 @@ const ActiveDrawerContainer = memo(function ActiveDrawerContainer() {
             title="Close (Esc)"
             aria-label="Close"
           >
-            <svg
-              width={14}
-              height={14}
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2.2}
-              strokeLinecap="round"
-              style={{ display: 'block', overflow: 'visible' }}
-              aria-hidden="true"
-            >
-              <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
-            </svg>
+            <UiIcon name="close" size={14} />
           </button>
         </header>
 
@@ -352,19 +327,7 @@ const ActiveDrawerContainer = memo(function ActiveDrawerContainer() {
           title="Collapse side panel (Esc)"
           aria-label="Close"
         >
-          <svg
-            width={12}
-            height={12}
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={2.2}
-            strokeLinecap="round"
-            style={{ display: 'block', overflow: 'visible' }}
-            aria-hidden="true"
-          >
-            <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
-          </svg>
+          <UiIcon name="close" size={12} />
         </button>
       </div>
       <div className="drawer-body">{content}</div>
@@ -407,18 +370,14 @@ const LeftRail = memo(function LeftRail() {
       >
         {meta.tier === 'folio' && badge === 0 && <CornerExpandPip />}
         <span className="rail-icon-socket">
-          {meta.iconSrc ? (
-            <img
-              className="rail-icon-img"
-              src={meta.iconSrc}
-              alt=""
-              draggable={false}
-              width={34}
-              height={34}
-            />
-          ) : (
-            <TradeRailGlyph />
-          )}
+          <img
+            className="rail-icon-img"
+            src={meta.iconSrc}
+            alt=""
+            draggable={false}
+            width={34}
+            height={34}
+          />
         </span>
         <span>{meta.short}</span>
         {badge > 0 && <span className="rail-badge">{badge}</span>}
@@ -474,7 +433,7 @@ const LoadingOverlay = memo(function LoadingOverlay() {
     <div className="atlas-loading">
       <div className="atlas-loading-title">Sovereign Atlas</div>
       {error ? (
-        <div className="neg" style={{ maxWidth: 420, textAlign: 'center', fontSize: 12 }}>
+        <div className="neg atlas-loading-error">
           {error}
         </div>
       ) : (

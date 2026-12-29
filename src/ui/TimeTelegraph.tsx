@@ -8,6 +8,7 @@ import {
   useStoreSlice,
 } from '../store/gameStore.ts';
 import type { SimSpeed } from '../types/sim.ts';
+import { UiIcon } from './icons/index.tsx';
 import type { AtlasSkinId } from './skinResolver.ts';
 
 const SPEEDS: readonly SimSpeed[] = [1, 2, 3, 5];
@@ -310,7 +311,7 @@ export const TimeTelegraph = memo(function TimeTelegraph({
           aria-label={paused ? 'Resume simulation' : 'Pause simulation'}
         >
           <span className={paused ? 'play-glyph-optical' : 'pause-glyph-optical'}>
-            {paused ? '▶' : '❚❚'}
+            <UiIcon name={paused ? 'play' : 'pause'} size={13} />
           </span>
         </button>
       </div>
@@ -326,22 +327,10 @@ export const TimeTelegraph = memo(function TimeTelegraph({
             title={`Atmosphere: ${atmosphereMode === 'auto' ? `Auto (${resolvedAtmo})` : atmosphereMode} — click to cycle Day / Dusk / Night`}
             aria-label={`Cycle atmosphere lighting (current: ${atmosphereMode})`}
           >
-            {resolvedAtmo === 'night' ? (
-              <svg width={11} height={11} viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                <path d="M11.6 10.8A5.4 5.4 0 0 1 5.2 4.4a5.4 5.4 0 0 1 .7-2.6A6 6 0 1 0 14.2 10a5.4 5.4 0 0 1-2.6.8Z" />
-              </svg>
-            ) : resolvedAtmo === 'dusk' ? (
-              <svg width={11} height={11} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
-                <path d="M2 11.5h12" />
-                <path d="M4.5 11.5a3.5 3.5 0 0 1 7 0" fill="currentColor" />
-                <path d="M8 3v2M4 5.2l1.2 1.2M12 5.2l-1.2 1.2" strokeLinecap="round" />
-              </svg>
-            ) : (
-              <svg width={11} height={11} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
-                <circle cx={8} cy={8} r={2.8} fill="currentColor" />
-                <path d="M8 1.8v1.7M8 12.5v1.7M1.8 8h1.7M12.5 8h1.7M3.6 3.6l1.2 1.2M11.2 11.2l1.2 1.2M12.4 3.6l-1.2 1.2M4.8 11.2l-1.2 1.2" strokeLinecap="round" />
-              </svg>
-            )}
+            <UiIcon
+              name={resolvedAtmo === 'night' ? 'moon' : resolvedAtmo === 'dusk' ? 'dusk' : 'sun'}
+              size={11}
+            />
           </button>
           <span className="telegraph-era-num" aria-label={`Era ${eraLevel}`}>
             {eraRoman}

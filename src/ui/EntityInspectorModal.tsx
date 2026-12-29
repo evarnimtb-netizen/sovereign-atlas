@@ -21,8 +21,6 @@ import {
   stratumIndex,
 } from '../data/popReference.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
-import type { BuildingOwnership } from '../types/sim.ts';
-import type { VarnView } from '../types/simV9.ts';
 import {
   closeEntityRef,
   flyToState,
@@ -39,7 +37,19 @@ import {
   useStoreSlice,
   type EntityRef,
 } from '../store/gameStore.ts';
+import type { BuildingOwnership } from '../types/sim.ts';
+import type { VarnView } from '../types/simV9.ts';
 import { CountryFlag } from './CountryFlag.tsx';
+import {
+  BuildingIcon,
+  GoodIcon,
+  IgEmblem,
+  LawCategoryIcon,
+  MonumentIcon,
+  PersonalIdeologyIcon,
+  ProfessionIcon,
+  UiIcon,
+} from './icons/index.tsx';
 import { resolveAtlasSkin, resolveFlagForm } from './skinResolver.ts';
 
 function defaultOwnershipForPillar(pillar: BuildingPillar): BuildingOwnership {
@@ -163,15 +173,17 @@ const MonumentDossierModal = memo(function MonumentDossierModal({
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={closeMonumentDossier}>
-      <div className="goods-modal-card entity-modal-card" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
+      <div className="goods-modal-card entity-modal-card entity-modal-narrow" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <div className="row-between" style={{ gap: 10 }}>
-            <div style={{ minWidth: 0 }}>
+          <div className="row-between u-gap-3">
+            <div className="u-min-w-0">
               <div className="modal-kicker">
                 Historical Landmark · {MONUMENT_ARCHETYPE_LABELS[monument.archetype]} · {monument.eraBuilt}
               </div>
-              <h2 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                <span style={{ color: '#e5be63' }} aria-hidden="true">★</span>
+              <h2 className="modal-title entity-title-row">
+                <span className="entity-monument-star" aria-hidden="true">
+                  <MonumentIcon monumentId={monument.id} archetype={monument.archetype} size={20} />
+                </span>
                 <span>{monument.name}</span>
               </h2>
             </div>
@@ -181,31 +193,30 @@ const MonumentDossierModal = memo(function MonumentDossierModal({
               onClick={closeMonumentDossier}
               aria-label="Close"
             >
-              <svg width={12} height={12} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" aria-hidden="true">
-                <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
-              </svg>
+              <UiIcon name="close" size={13} />
             </button>
           </div>
         </div>
 
         <div className="modal-body col-gap-sm">
           <div className="card card-brass">
-            <p style={{ margin: 0, fontSize: 12, lineHeight: 1.45, fontStyle: 'italic' }}>
-              “{monument.lore}”
-            </p>
-            <div className="badge-row" style={{ marginTop: 8, gap: 5 }}>
-              <span className="badge badge-brass">{st?.name ?? monument.cityHint}</span>
+            <p className="entity-lore-quote">“{monument.lore}”</p>
+            <div className="badge-row u-gap-1 entity-monument-badges">
+              <span className="badge badge-brass u-row u-gap-1">
+                <UiIcon name="pin" size={10} />
+                <span>{st?.name ?? monument.cityHint}</span>
+              </span>
               {owner && (
                 <button
                   type="button"
-                  className="badge"
-                  style={{ cursor: 'pointer' }}
+                  className="badge u-clickable u-row u-gap-1"
                   onClick={() => {
                     closeMonumentDossier();
                     openEntityRef({ kind: 'country', countryId: owner.id });
                   }}
                 >
-                  Controlled by {owner.name} ›
+                  <UiIcon name="europe" size={10} />
+                  <span>Controlled by {owner.name} ›</span>
                 </button>
               )}
               <span className="badge num">
@@ -216,15 +227,18 @@ const MonumentDossierModal = memo(function MonumentDossierModal({
 
           <div className="card">
             <div className="card-title">
-              <span>Active Landmark Modifiers</span>
+              <span className="u-row u-gap-1">
+                <UiIcon name="prestige" size={13} tone="brass" />
+                <span>Active Landmark Modifiers</span>
+              </span>
               <span className="badge badge-sage num">{badges.length} active</span>
             </div>
-            <div className="col-gap-sm" style={{ gap: 4 }}>
+            <div className="col-gap-sm u-gap-1">
               {buffRows.map((row) => (
-                <div key={row.label} className="row-between" style={{ fontSize: 11.5 }}>
+                <div key={row.label} className="row-between u-fs-sm">
                   <span>
                     <strong>{row.label}</strong>{' '}
-                    <span className="muted" style={{ fontSize: 10 }}>({row.scope})</span>
+                    <span className="muted u-fs-xs">({row.scope})</span>
                   </span>
                   <span className="badge badge-sage num">{row.val}</span>
                 </div>
@@ -233,19 +247,20 @@ const MonumentDossierModal = memo(function MonumentDossierModal({
           </div>
 
           {st && (
-            <div className="row-between" style={{ gap: 6 }}>
+            <div className="row-between u-gap-2">
               <button
                 type="button"
-                className="btn btn-xs btn-primary"
+                className="btn btn-xs btn-primary u-row u-gap-1"
                 onClick={() => {
                   closeMonumentDossier();
                   flyToState(st.id, 18);
                   setSelectedState(st.id);
                 }}
               >
-                Locate on Map ↗
+                <UiIcon name="locate" size={11} />
+                <span>Locate on Map ↗</span>
               </button>
-              <span className="muted" style={{ fontSize: 10.5 }}>
+              <span className="muted u-fs-xs">
                 Buffs transfer automatically if {st.name} changes hands.
               </span>
             </div>
@@ -335,6 +350,8 @@ const LeaderDossierModal = memo(function LeaderDossierModal({
   const igDef = INTEREST_GROUPS[leader.igId];
   const supports = leader.supportsLaws && leader.supportsLaws.length > 0 ? leader.supportsLaws : ideo.supports;
   const opposes = leader.opposesLaws && leader.opposesLaws.length > 0 ? leader.opposesLaws : ideo.opposes;
+  // Guarantee WCAG >= 4.5:1 white-on-pill contrast even if Protectionist amber #d97706 is passed
+  const safeIdeoBg = ideo.color.toLowerCase() === '#d97706' ? '#9a4a00' : ideo.color;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -349,65 +366,61 @@ const LeaderDossierModal = memo(function LeaderDossierModal({
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={closeLeaderDossier}>
-      <div className="goods-modal-card entity-modal-card" style={{ maxWidth: 500 }} onClick={(e) => e.stopPropagation()}>
+      <div className="goods-modal-card entity-modal-card entity-modal-leader" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <div className="row-between" style={{ gap: 10 }}>
-            <div style={{ minWidth: 0 }}>
+          <div className="row-between u-gap-3">
+            <div className="u-min-w-0">
               <div className="modal-kicker">
                 Political Leader · {leader.partyName ?? igDef?.name ?? 'Faction'} · Age {leader.age}
               </div>
-              <h2 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <h2 className="modal-title entity-title-row">
+                {igDef ? <IgEmblem igId={igDef.id} size={22} /> : null}
                 <span>{leader.name}</span>
                 <span
-                  className="badge"
-                  style={{
-                    background: ideo.color,
-                    borderColor: ideo.color,
-                    color: '#fffaf0',
-                    fontSize: 10,
-                  }}
+                  className="badge entity-ideo-badge"
+                  style={{ background: safeIdeoBg, borderColor: safeIdeoBg }}
                 >
-                  {ideo.icon} {ideo.name}
+                  <PersonalIdeologyIcon ideologyId={leader.personalIdeologyId} size={12} />
+                  <span>{ideo.name}</span>
                 </span>
               </h2>
             </div>
             <button type="button" className="drawer-close" onClick={closeLeaderDossier} aria-label="Close">
-              <svg width={12} height={12} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" aria-hidden="true">
-                <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
-              </svg>
+              <UiIcon name="close" size={13} />
             </button>
           </div>
         </div>
 
         <div className="modal-body col-gap-sm">
           <div className="card card-brass">
-            <div className="row-between" style={{ marginBottom: 4 }}>
-              <strong style={{ fontSize: 12 }}>Personal Belief: {ideo.name}</strong>
+            <div className="row-between u-gap-2">
+              <strong className="u-fs-md u-row u-gap-1">
+                <PersonalIdeologyIcon ideologyId={leader.personalIdeologyId} size={14} />
+                <span>Personal Belief: {ideo.name}</span>
+              </strong>
               {igDef && (
                 <button
                   type="button"
-                  className="badge badge-brass"
-                  style={{ cursor: 'pointer' }}
+                  className="badge badge-brass u-clickable u-row u-gap-1"
                   onClick={() => {
                     closeLeaderDossier();
                     openEntityRef({ kind: 'ig', igId: igDef.id });
                   }}
                 >
-                  {igDef.name} ›
+                  <IgEmblem igId={igDef.id} size={12} bare />
+                  <span>{igDef.name} ›</span>
                 </button>
               )}
             </div>
-            <div style={{ fontSize: 12, lineHeight: 1.35, marginBottom: 6 }}>
-              {ideo.shortSummary}
-            </div>
-            <div className="badge-row" style={{ gap: 4 }}>
+            <div className="u-fs-sm">{ideo.shortSummary}</div>
+            <div className="badge-row u-gap-1">
               {ideo.effects.map((eff) => (
-                <span key={eff} className="badge" style={{ fontSize: 10 }}>
+                <span key={eff} className="badge u-fs-xs">
                   {eff}
                 </span>
               ))}
               {leader.traitName && (
-                <span className="badge badge-ochre" style={{ fontSize: 10 }}>
+                <span className="badge badge-ochre u-fs-xs">
                   Trait: {leader.traitName}{leader.traitEffect ? ` (${leader.traitEffect})` : ''}
                 </span>
               )}
@@ -416,41 +429,50 @@ const LeaderDossierModal = memo(function LeaderDossierModal({
 
           <div className="card">
             <div className="card-title">
-              <span>Law Stances (Click any law to inspect)</span>
+              <span className="u-row u-gap-1">
+                <UiIcon name="decree" size={13} tone="brass" />
+                <span>Law Stances (Click any law to inspect)</span>
+              </span>
             </div>
-            <div className="section-label">Pushes For (▲)</div>
-            <div className="badge-row" style={{ marginBottom: 7, gap: 4 }}>
+            <div className="section-label u-row u-gap-1">
+              <UiIcon name="arrow-up" size={11} tone="pos" />
+              <span>Pushes For</span>
+            </div>
+            <div className="badge-row u-gap-1">
               {supports.map((lawName) => (
                 <button
                   key={`sup-${lawName}`}
                   type="button"
-                  className="badge badge-sage"
-                  style={{ cursor: 'pointer' }}
+                  className="badge badge-sage u-clickable u-row u-gap-1"
                   onClick={() => {
                     const catId = findLawCategoryIdByName(lawName);
                     closeLeaderDossier();
                     openEntityRef({ kind: 'law', categoryId: catId });
                   }}
                 >
-                  ▲ {lawName} ›
+                  <UiIcon name="arrow-up" size={10} />
+                  <span>{lawName} ›</span>
                 </button>
               ))}
             </div>
-            <div className="section-label">Blocks / Opposes (▼)</div>
-            <div className="badge-row" style={{ gap: 4 }}>
+            <div className="section-label u-row u-gap-1">
+              <UiIcon name="arrow-down" size={11} tone="neg" />
+              <span>Blocks / Opposes</span>
+            </div>
+            <div className="badge-row u-gap-1">
               {opposes.map((lawName) => (
                 <button
                   key={`opp-${lawName}`}
                   type="button"
-                  className="badge badge-terracotta"
-                  style={{ cursor: 'pointer' }}
+                  className="badge badge-terracotta u-clickable u-row u-gap-1"
                   onClick={() => {
                     const catId = findLawCategoryIdByName(lawName);
                     closeLeaderDossier();
                     openEntityRef({ kind: 'law', categoryId: catId });
                   }}
                 >
-                  ▼ {lawName} ›
+                  <UiIcon name="arrow-down" size={10} />
+                  <span>{lawName} ›</span>
                 </button>
               ))}
             </div>
@@ -458,8 +480,13 @@ const LeaderDossierModal = memo(function LeaderDossierModal({
 
           {(leader.admin !== undefined || leader.econ !== undefined) && (
             <div className="card">
-              <div className="card-title"><span>Leadership Skills</span></div>
-              <div className="stat-grid-4" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
+              <div className="card-title">
+                <span className="u-row u-gap-1">
+                  <UiIcon name="cabinet" size={13} tone="brass" />
+                  <span>Leadership Skills</span>
+                </span>
+              </div>
+              <div className="entity-skills-grid">
                 <div className="stat-box"><div className="stat-box-label">Admin</div><div className="stat-box-val">{leader.admin ?? 5}/10</div></div>
                 <div className="stat-box"><div className="stat-box-label">Finance</div><div className="stat-box-val">{leader.econ ?? 5}/10</div></div>
                 <div className="stat-box"><div className="stat-box-label">Diplo</div><div className="stat-box-val">{leader.diplo ?? 5}/10</div></div>
@@ -547,7 +574,6 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
       stateNode?.lon ?? 10,
     );
 
-    // Backed Interest Groups & live political opinion
     const primaryIgDef = INTEREST_GROUPS[prof.primaryIg];
     const secondaryIgDef = INTEREST_GROUPS[prof.secondaryIg];
     const primaryIgLive = politics?.igs.find((g) => g.igId === prof.primaryIg) ?? null;
@@ -568,10 +594,8 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
             : opinionScore <= -2
               ? 'Dissatisfied'
               : 'Neutral';
-    const opinionTone =
-      opinionScore >= 4 ? 'pos' : opinionScore <= -4 ? 'neg' : 'muted';
+    const opinionTone = opinionScore >= 4 ? 'pos' : opinionScore <= -4 ? 'neg' : 'muted';
 
-    // Ideologies & preferred/opposed laws from backed IGs
     const ideologyIds = new Set<number>([
       ...(primaryIgDef?.defaultIdeologies ?? []),
       ...(secondaryIgDef?.defaultIdeologies ?? []).slice(0, 1),
@@ -618,7 +642,6 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
       });
     }
 
-    // Owned buildings in current state (for Aristocrats / Capitalists / Merchants)
     const ownedHoldings: Array<{
       buildingId: number;
       name: string;
@@ -671,7 +694,6 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
     }
     ownedHoldings.sort((a, b) => b.estDividend - a.estDividend || b.sharePct - a.sharePct);
 
-    // Fallback catalog buildings that employ this profession
     const catalogEmployers = BUILDINGS.filter((b) =>
       b.pms.some((pm) => pm.workforce.some((w) => w.professionId === professionId)),
     ).slice(0, 8);
@@ -688,38 +710,36 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                 Population Stratum · {prof.stratum.toUpperCase()} STRATA
                 {matchingState ? ` · ${matchingState.name}` : ''}
               </div>
-              <h2 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <h2 className="modal-title entity-title-row">
+                <ProfessionIcon professionId={professionId} size={22} />
                 <span>{prof.name}</span>
                 <span className={`badge ${opinionScore >= 4 ? 'badge-sage' : opinionScore <= -4 ? 'badge-terracotta' : 'badge-brass'}`}>
                   {opinionLabel} ({opinionScore >= 0 ? '+' : ''}{opinionScore})
                 </span>
               </h2>
             </div>
-            <div className="row-center" style={{ gap: 6 }}>
+            <div className="row-center u-gap-2">
               {stack.length > 1 && (
                 <button type="button" className="btn btn-xs" onClick={popEntityRef}>
                   ← Back
                 </button>
               )}
-              <button type="button" className="drawer-close" onClick={closeEntityRef}>
-                ×
+              <button type="button" className="drawer-close" onClick={closeEntityRef} aria-label="Close">
+                <UiIcon name="close" size={13} />
               </button>
             </div>
           </div>
-          <p className="muted" style={{ fontSize: 11, margin: '4px 0 0', lineHeight: 1.38 }}>
-            {profile.roleSummary}
-          </p>
+          <p className="muted entity-subtitle-prose">{profile.roleSummary}</p>
         </div>
 
-        <div className="modal-body" style={{ overflowY: 'auto' }}>
-          {/* Compact Top Statistics Grid */}
+        <div className="modal-body entity-body-scroll">
           <div className="entity-stat-strip">
             <div className="stat-box">
               <div className="stat-box-label">Population</div>
               <div className="stat-box-val">
                 {popRow ? fmtCompact(popRow.population) : '—'}
                 {popRow && (
-                  <span className="muted" style={{ fontSize: 10, marginLeft: 4 }}>
+                  <span className="muted entity-share-pct">
                     ({popSharePct.toFixed(1)}%)
                   </span>
                 )}
@@ -749,38 +769,41 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
             </div>
           </div>
 
-          {/* 3 Organized Tabs — Zero Walls of Text */}
           <div className="subtabs" role="tablist">
             <button
               type="button"
-              className={`subtab-btn ${popTab === 'politics' ? 'active' : ''}`}
+              className={`subtab-btn ledger-tab-btn ${popTab === 'politics' ? 'active' : ''}`}
               onClick={() => setPopTab('politics')}
             >
-              Opinion &amp; Politics
+              <UiIcon name="legitimacy" size={12} />
+              <span>Opinion &amp; Politics</span>
             </button>
             <button
               type="button"
-              className={`subtab-btn ${popTab === 'assets' ? 'active' : ''}`}
+              className={`subtab-btn ledger-tab-btn ${popTab === 'assets' ? 'active' : ''}`}
               onClick={() => setPopTab('assets')}
             >
-              {profile.ownershipKey !== 'none'
-                ? `Owned Assets (${ownedHoldings.length})`
-                : `Workplaces (${workplaceHoldings.length})`}
+              <UiIcon name="construction" size={12} />
+              <span>
+                {profile.ownershipKey !== 'none'
+                  ? `Owned Assets (${ownedHoldings.length})`
+                  : `Workplaces (${workplaceHoldings.length})`}
+              </span>
             </button>
             <button
               type="button"
-              className={`subtab-btn ${popTab === 'consume' ? 'active' : ''}`}
+              className={`subtab-btn ledger-tab-btn ${popTab === 'consume' ? 'active' : ''}`}
               onClick={() => setPopTab('consume')}
             >
-              Consumption &amp; Culture
+              <UiIcon name="trade" size={12} />
+              <span>Consumption &amp; Culture</span>
             </button>
           </div>
 
-          {/* TAB 1: OPINION & POLITICAL PREFERENCE */}
           {popTab === 'politics' && (
             <div className="col-gap-sm">
               <div className="card">
-                <div className="card-title" style={{ fontSize: 12.5 }}>
+                <div className="card-title entity-card-title">
                   <span>Political Allegiance &amp; Interest Groups</span>
                   <button
                     type="button"
@@ -804,14 +827,14 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                       className="entity-link-card"
                       onClick={() => openEntityRef({ kind: 'ig', igId: def.id })}
                     >
-                      <div className="row-between" style={{ marginBottom: 3 }}>
-                        <span className="row-center" style={{ gap: 6 }}>
-                          <span className="ownership-dot" style={{ background: def.color, width: 9, height: 9 }} />
+                      <div className="row-between u-gap-1">
+                        <span className="row-center u-gap-2">
+                          <IgEmblem igId={def.id} size={18} />
                           <strong>{def.name}</strong>
                         </span>
                         <span className="badge badge-brass">{share}% allegiance</span>
                       </div>
-                      <div className="row-between muted" style={{ fontSize: 10.5 }}>
+                      <div className="row-between muted u-fs-sm">
                         <span>{role}</span>
                         <span className="num">
                           {live
@@ -825,22 +848,22 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
               </div>
 
               <div className="card">
-                <div className="card-title" style={{ fontSize: 12.5 }}>
+                <div className="card-title entity-card-title">
                   <span>Constitutional Law Preferences</span>
-                  <span className="muted" style={{ fontSize: 10 }}>Click any law to inspect</span>
+                  <span className="muted u-fs-xs">Click any law to inspect</span>
                 </div>
-                <div className="col-gap-sm" style={{ gap: 4 }}>
+                <div className="col-gap-sm u-gap-1">
                   {lawStances.map((ls) => (
                     <button
                       key={ls.catId}
                       type="button"
-                      className="outliner-row"
-                      style={{ padding: '4px 7px' }}
+                      className="outliner-row entity-law-row"
                       onClick={() => openEntityRef({ kind: 'law', categoryId: ls.catId })}
                     >
-                      <span className="row-center" style={{ gap: 6 }}>
-                        <strong style={{ fontSize: 11 }}>{ls.catName}</strong>
-                        <span className="muted" style={{ fontSize: 10.5 }}>Now: {ls.enactedName}</span>
+                      <span className="row-center u-gap-2">
+                        <LawCategoryIcon categoryId={ls.catId} size={14} />
+                        <strong className="u-fs-sm">{ls.catName}</strong>
+                        <span className="muted u-fs-sm">Now: {ls.enactedName}</span>
                       </span>
                       <span
                         className={`badge ${ls.status === 'aligned' ? 'badge-sage' : ls.status === 'opposed' ? 'badge-terracotta' : 'badge-ochre'}`}
@@ -854,25 +877,24 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                     </button>
                   ))}
                 </div>
-                <div className="muted" style={{ fontSize: 10.5, marginTop: 6 }}>
-                  {profile.policySensitivity}
-                </div>
+                <div className="muted u-fs-sm">{profile.policySensitivity}</div>
               </div>
 
               {varn && varn.topFlashpoints.length > 0 && (
                 <div className="card">
-                  <div className="card-title" style={{ fontSize: 12.5 }}>
+                  <div className="card-title entity-card-title">
                     <span>Live Chamber Flashpoints ({varn.regimeLabel})</span>
                   </div>
-                  <div className="badge-row" style={{ gap: 5 }}>
+                  <div className="badge-row u-gap-1">
                     {varn.topFlashpoints.slice(0, 4).map((fp) => (
                       <button
                         key={fp.axis}
                         type="button"
-                        className="btn btn-xs"
+                        className="btn btn-xs u-row u-gap-1"
                         onClick={() => openEntityRef({ kind: 'law', categoryId: fp.lawCategory })}
                       >
-                        {fp.label} ({Math.round(fp.intensity * 100)}%) ›
+                        <LawCategoryIcon categoryId={fp.lawCategory} size={11} />
+                        <span>{fp.label} ({Math.round(fp.intensity * 100)}%) ›</span>
                       </button>
                     ))}
                   </div>
@@ -881,21 +903,20 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
             </div>
           )}
 
-          {/* TAB 2: THINGS THEY OWN & WORKPLACES */}
           {popTab === 'assets' && (
             <div className="col-gap-sm">
               {profile.ownershipKey !== 'none' && (
                 <div className="card card-brass">
-                  <div className="card-title" style={{ fontSize: 12.5 }}>
+                  <div className="card-title entity-card-title">
                     <span>
                       Things They Own{matchingState ? ` in ${matchingState.name}` : ''}
                     </span>
-                    <span className="num pos" style={{ fontSize: 11 }}>
+                    <span className="num pos u-fs-sm">
                       Est. Dividends +£{fmtMoney(totalWeeklyDiv)}/wk
                     </span>
                   </div>
                   {ownedHoldings.length > 0 ? (
-                    <table className="atlas-table" style={{ fontSize: 10.5 }}>
+                    <table className="atlas-table entity-table-compact">
                       <thead>
                         <tr>
                           <th>Asset / Building</th>
@@ -918,7 +939,10 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                             }
                           >
                             <td>
-                              <span className="atlas-ref-text">{h.name} ›</span>
+                              <span className="u-row u-gap-1">
+                                <BuildingIcon buildingId={h.buildingId} size={13} />
+                                <span className="atlas-ref-text">{h.name} ›</span>
+                              </span>
                             </td>
                             <td className="num">{h.level}</td>
                             <td className="num">{h.sharePct}%</td>
@@ -930,7 +954,7 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                       </tbody>
                     </table>
                   ) : (
-                    <div className="muted" style={{ fontSize: 11 }}>
+                    <div className="muted u-fs-sm">
                       No owned buildings recorded in {matchingState?.name ?? 'this province'} yet.
                     </div>
                   )}
@@ -938,12 +962,12 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
               )}
 
               <div className="card">
-                <div className="card-title" style={{ fontSize: 12.5 }}>
+                <div className="card-title entity-card-title">
                   <span>
                     Income &amp; Active Workplaces{matchingState ? ` in ${matchingState.name}` : ''}
                   </span>
                 </div>
-                <div className="badge-row" style={{ marginBottom: 6 }}>
+                <div className="badge-row">
                   {profile.incomeSources.map((src) => (
                     <span key={src} className="badge">
                       {src}
@@ -951,7 +975,7 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                   ))}
                 </div>
                 {workplaceHoldings.length > 0 ? (
-                  <div className="col-gap-sm" style={{ gap: 4 }}>
+                  <div className="col-gap-sm u-gap-1">
                     {workplaceHoldings.map((w) => (
                       <button
                         key={w.buildingId}
@@ -965,9 +989,10 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                           })
                         }
                       >
-                        <span>
-                          <strong className="atlas-ref-text">{w.name}</strong>{' '}
-                          <span className="muted" style={{ fontSize: 10 }}>
+                        <span className="u-row u-gap-2">
+                          <BuildingIcon buildingId={w.buildingId} size={14} />
+                          <strong className="atlas-ref-text">{w.name}</strong>
+                          <span className="muted u-fs-xs">
                             Lv.{w.level} · {w.pmName}
                           </span>
                         </span>
@@ -978,16 +1003,14 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                     ))}
                   </div>
                 ) : (
-                  <div className="col-gap-sm" style={{ gap: 4 }}>
-                    <div className="muted" style={{ fontSize: 10.5 }}>
-                      Buildings that employ {prof.name}:
-                    </div>
+                  <div className="col-gap-sm u-gap-1">
+                    <div className="muted u-fs-sm">Buildings that employ {prof.name}:</div>
                     <div className="badge-row">
                       {catalogEmployers.map((b) => (
                         <button
                           key={b.id}
                           type="button"
-                          className="btn btn-xs"
+                          className="btn btn-xs u-row u-gap-1"
                           onClick={() =>
                             openEntityRef({
                               kind: 'building',
@@ -996,7 +1019,8 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                             })
                           }
                         >
-                          {b.name} ›
+                          <BuildingIcon buildingId={b.id} size={12} />
+                          <span>{b.name} ›</span>
                         </button>
                       ))}
                     </div>
@@ -1006,15 +1030,14 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
             </div>
           )}
 
-          {/* TAB 3: CONSUMPTION BASKETS & CULTURAL PREFERENCES */}
           {popTab === 'consume' && (
             <div className="col-gap-sm">
               <div className="card">
-                <div className="card-title" style={{ fontSize: 12.5 }}>
+                <div className="card-title entity-card-title">
                   <span>Household Consumption Baskets ({prof.stratum} stratum)</span>
-                  <span className="muted" style={{ fontSize: 10 }}>Click any good for market ledger</span>
+                  <span className="muted u-fs-xs">Click any good for market ledger</span>
                 </div>
-                <div className="col-gap-sm" style={{ gap: 6 }}>
+                <div className="col-gap-sm u-gap-2">
                   {POP_NEED_BASKETS.map((basket) => {
                     const sharePct = Math.round(basket.shares[sIdx] * 100);
                     const unlockedMembers = basket.members.filter(
@@ -1022,17 +1045,17 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                     );
                     return (
                       <div key={basket.id} className="entity-basket-row">
-                        <div className="row-between" style={{ fontSize: 11, marginBottom: 3 }}>
+                        <div className="row-between u-fs-sm">
                           <strong>{basket.name}</strong>
                           <span className="num muted">{sharePct}% of household spend</span>
                         </div>
-                        <div className="meter" style={{ height: 4, marginBottom: 5 }}>
+                        <div className="meter entity-meter-thin">
                           <div
-                            className="meter-fill"
-                            style={{ width: `${Math.min(100, sharePct * 2)}%`, background: 'var(--brass)' }}
+                            className="meter-fill tech-meter-fill-brass"
+                            style={{ width: `${Math.min(100, sharePct * 2)}%` }}
                           />
                         </div>
-                        <div className="badge-row" style={{ gap: 4 }}>
+                        <div className="badge-row u-gap-1">
                           {unlockedMembers.map((m) => {
                             const g = GOODS[m.goodId];
                             const liveG = marketByGood.get(m.goodId);
@@ -1047,19 +1070,15 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                                 onClick={() => openGoodDetail(m.goodId)}
                                 title={`Open ${g.name} commodity ledger`}
                               >
-                                <span
-                                  className="ownership-dot"
-                                  style={{ background: g.color, width: 7, height: 7 }}
-                                />
+                                <GoodIcon goodId={m.goodId} size={13} />
                                 <span>{g.name}</span>
                                 <span
-                                  className={`num ${deltaPct > 12 ? 'neg' : deltaPct < -12 ? 'pos' : 'muted'}`}
-                                  style={{ fontSize: 9.5 }}
+                                  className={`num u-fs-xs ${deltaPct > 12 ? 'neg' : deltaPct < -12 ? 'pos' : 'muted'}`}
                                 >
                                   £{price.toFixed(0)}
                                   {deltaPct !== 0 ? ` (${deltaPct > 0 ? '+' : ''}${deltaPct}%)` : ''}
                                 </span>
-                                {taxed && <span className="badge badge-terracotta" style={{ padding: '0 3px', fontSize: 8.5 }}>Taxed</span>}
+                                {taxed && <span className="badge badge-terracotta entity-taxed-pill">Taxed</span>}
                               </button>
                             );
                           })}
@@ -1071,19 +1090,19 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
               </div>
 
               <div className="card">
-                <div className="card-title" style={{ fontSize: 12.5 }}>
+                <div className="card-title entity-card-title">
                   <span>Cultural Preferences &amp; Social Mobility</span>
                   <span className="badge badge-cobalt">{culture.name}</span>
                 </div>
-                <div className="col-gap-sm" style={{ gap: 5, fontSize: 11 }}>
+                <div className="col-gap-sm u-fs-sm">
                   <div>
                     <strong className="muted">Heritage:</strong> {culture.heritage} — {culture.civicTradition}
                   </div>
                   <div>
                     <strong className="muted">Estate Ethos:</strong> {profile.culturalEthos}
                   </div>
-                  <div className="row-center" style={{ flexWrap: 'wrap', gap: 4 }}>
-                    <strong className="muted" style={{ fontSize: 10.5 }}>Cultural Tastes:</strong>
+                  <div className="row-center u-wrap u-gap-1">
+                    <strong className="muted u-fs-sm">Cultural Tastes:</strong>
                     {Array.from(new Set([...profile.signatureGoods, ...culture.preferredGoods])).map((gid) => {
                       const g = GOODS[gid];
                       if (!g || g.unlockTech > techLevel) return null;
@@ -1094,45 +1113,47 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                           className="entity-good-chip"
                           onClick={() => openGoodDetail(gid)}
                         >
-                          <span className="ownership-dot" style={{ background: g.color, width: 7, height: 7 }} />
+                          <GoodIcon goodId={gid} size={13} />
                           <span>{g.name}</span>
                         </button>
                       );
                     })}
                   </div>
-                  <div className="row-between" style={{ flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
-                    <div className="row-center" style={{ flexWrap: 'wrap', gap: 4 }}>
-                      <span className="muted" style={{ fontSize: 10.5 }}>Promotes from:</span>
+                  <div className="row-between u-wrap u-gap-2">
+                    <div className="row-center u-wrap u-gap-1">
+                      <span className="muted u-fs-sm">Promotes from:</span>
                       {profile.promotesFrom.length > 0 ? (
                         profile.promotesFrom.map((pid) => (
                           <button
                             key={pid}
                             type="button"
-                            className="btn btn-xs"
+                            className="btn btn-xs u-row u-gap-1"
                             onClick={() => openEntityRef({ kind: 'pop', professionId: pid, stateId: matchingState?.stateId ?? null })}
                           >
-                            {PROFESSIONS[pid]?.name} ›
+                            <ProfessionIcon professionId={pid} size={12} />
+                            <span>{PROFESSIONS[pid]?.name} ›</span>
                           </button>
                         ))
                       ) : (
-                        <span className="muted" style={{ fontSize: 10.5 }}>Entry stratum</span>
+                        <span className="muted u-fs-sm">Entry stratum</span>
                       )}
                     </div>
-                    <div className="row-center" style={{ flexWrap: 'wrap', gap: 4 }}>
-                      <span className="muted" style={{ fontSize: 10.5 }}>Promotes to:</span>
+                    <div className="row-center u-wrap u-gap-1">
+                      <span className="muted u-fs-sm">Promotes to:</span>
                       {profile.promotesTo.length > 0 ? (
                         profile.promotesTo.map((pid) => (
                           <button
                             key={pid}
                             type="button"
-                            className="btn btn-xs"
+                            className="btn btn-xs u-row u-gap-1"
                             onClick={() => openEntityRef({ kind: 'pop', professionId: pid, stateId: matchingState?.stateId ?? null })}
                           >
-                            {PROFESSIONS[pid]?.name} ›
+                            <ProfessionIcon professionId={pid} size={12} />
+                            <span>{PROFESSIONS[pid]?.name} ›</span>
                           </button>
                         ))
                       ) : (
-                        <span className="muted" style={{ fontSize: 10.5 }}>Apex stratum</span>
+                        <span className="muted u-fs-sm">Apex stratum</span>
                       )}
                     </div>
                   </div>
@@ -1159,8 +1180,8 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
           <div className="row-between">
             <div>
               <div className="modal-kicker">Political Interest Group</div>
-              <h2 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span className="ownership-dot" style={{ background: def.color, width: 12, height: 12 }} />
+              <h2 className="modal-title entity-title-row">
+                <IgEmblem igId={igId} size={24} />
                 <span>{def.name}</span>
                 {live && (
                   <span className={`badge ${live.inGovernment ? 'badge-sage' : 'badge-ochre'}`}>
@@ -1169,21 +1190,21 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                 )}
               </h2>
             </div>
-            <div className="row-center" style={{ gap: 6 }}>
+            <div className="row-center u-gap-2">
               {stack.length > 1 && (
                 <button type="button" className="btn btn-xs" onClick={popEntityRef}>
                   ← Back
                 </button>
               )}
-              <button type="button" className="drawer-close" onClick={closeEntityRef}>
-                ×
+              <button type="button" className="drawer-close" onClick={closeEntityRef} aria-label="Close">
+                <UiIcon name="close" size={13} />
               </button>
             </div>
           </div>
-          <p className="muted" style={{ fontSize: 11, margin: '4px 0 0' }}>{def.description}</p>
+          <p className="muted entity-subtitle-prose">{def.description}</p>
         </div>
 
-        <div className="modal-body" style={{ overflowY: 'auto' }}>
+        <div className="modal-body entity-body-scroll">
           <div className="stat-grid-3">
             <div className="stat-box">
               <div className="stat-box-label">Political Clout</div>
@@ -1197,7 +1218,7 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
             </div>
             <div className="stat-box">
               <div className="stat-box-label">Faction Leader</div>
-              <div className="stat-box-val" style={{ fontSize: 12 }}>
+              <div className="stat-box-val entity-stat-val-sm">
                 {leader ? leader.name : 'Provincial Spokesman'}
               </div>
             </div>
@@ -1205,44 +1226,47 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
 
           <div className="stat-grid">
             <div className="card">
-              <div className="card-title" style={{ fontSize: 12 }}>
+              <div className="card-title entity-card-title-sm">
                 <span>Loyal Trait (+5 Approval)</span>
                 {approval >= 5 && <span className="badge badge-sage">Active</span>}
               </div>
-              <strong style={{ fontSize: 11.5 }}>{def.traits.loyal.name}</strong>
-              <div className="muted" style={{ fontSize: 10.5, marginTop: 2 }}>{def.traits.loyal.effect}</div>
+              <strong className="u-fs-sm">{def.traits.loyal.name}</strong>
+              <div className="muted u-fs-sm">{def.traits.loyal.effect}</div>
             </div>
             <div className="card">
-              <div className="card-title" style={{ fontSize: 12 }}>
+              <div className="card-title entity-card-title-sm">
                 <span>Angry Trait (-5 Approval)</span>
                 {approval <= -5 && <span className="badge badge-terracotta">Active</span>}
               </div>
-              <strong style={{ fontSize: 11.5 }}>{def.traits.angry.name}</strong>
-              <div className="muted" style={{ fontSize: 10.5, marginTop: 2 }}>{def.traits.angry.effect}</div>
+              <strong className="u-fs-sm">{def.traits.angry.name}</strong>
+              <div className="muted u-fs-sm">{def.traits.angry.effect}</div>
             </div>
           </div>
 
           <div className="card">
-            <div className="card-title" style={{ fontSize: 12.5 }}>
+            <div className="card-title entity-card-title">
               <span>Member Population Strata</span>
-              <span className="muted" style={{ fontSize: 10 }}>Click any stratum to inspect</span>
+              <span className="muted u-fs-xs">Click any stratum to inspect</span>
             </div>
-            <div className="badge-row" style={{ gap: 5 }}>
+            <div className="badge-row u-gap-1">
               {memberProfs.map((p) => (
                 <button
                   key={p.id}
                   type="button"
-                  className="btn btn-xs"
+                  className="btn btn-xs u-row u-gap-1"
                   onClick={() => openEntityRef({ kind: 'pop', professionId: p.id, stateId: stateInspector?.stateId ?? null })}
                 >
-                  {p.name} ({p.primaryIg === igId ? `${Math.round((1 - p.secondaryShare) * 100)}%` : `${Math.round(p.secondaryShare * 100)}%`}) ›
+                  <ProfessionIcon professionId={p.id} size={12} />
+                  <span>
+                    {p.name} ({p.primaryIg === igId ? `${Math.round((1 - p.secondaryShare) * 100)}%` : `${Math.round(p.secondaryShare * 100)}%`}) ›
+                  </span>
                 </button>
               ))}
             </div>
           </div>
 
           <div className="card">
-            <div className="card-title" style={{ fontSize: 12.5 }}>
+            <div className="card-title entity-card-title">
               <span>Ideologies &amp; Key Law Stances</span>
               <button
                 type="button"
@@ -1255,14 +1279,14 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                 Open Politics Folio →
               </button>
             </div>
-            <div className="badge-row" style={{ marginBottom: 6 }}>
+            <div className="badge-row">
               {def.defaultIdeologies.map((idId) => (
                 <span key={idId} className="badge badge-plum">
                   {IDEOLOGIES[idId]?.name}
                 </span>
               ))}
             </div>
-            <div className="col-gap-sm" style={{ gap: 4 }}>
+            <div className="col-gap-sm u-gap-1">
               {LAW_GROUPS_16.slice(0, 7).map((grp) => {
                 const ide = IDEOLOGIES[def.defaultIdeologies[0]];
                 const prefIdx = ide?.preferredLaws[grp.id] ?? -1;
@@ -1275,8 +1299,10 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                     className="outliner-row"
                     onClick={() => openEntityRef({ kind: 'law', categoryId: grp.id })}
                   >
-                    <span>
-                      <strong>{grp.name}</strong> · Prefers {grp.options[prefIdx]?.name}
+                    <span className="u-row u-gap-1">
+                      <LawCategoryIcon categoryId={grp.id} size={13} />
+                      <strong>{grp.name}</strong>
+                      <span>· Prefers {grp.options[prefIdx]?.name}</span>
                     </span>
                     <span className={`badge ${enactedIdx === prefIdx ? 'badge-sage' : 'badge-ochre'}`}>
                       Now: {grp.options[enactedIdx]?.name} ›
@@ -1310,27 +1336,28 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                 Building Dossier · {b.pillar.toUpperCase()}
                 {stateInspector ? ` · ${stateInspector.name}` : ''}
               </div>
-              <h2 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <h2 className="modal-title entity-title-row">
+                <BuildingIcon buildingId={buildingId} size={22} />
                 <span>{b.name}</span>
                 {slot && slot.level > 0 && (
                   <span className="badge badge-ochre">Level {slot.level}</span>
                 )}
               </h2>
             </div>
-            <div className="row-center" style={{ gap: 6 }}>
+            <div className="row-center u-gap-2">
               {stack.length > 1 && (
                 <button type="button" className="btn btn-xs" onClick={popEntityRef}>
                   ← Back
                 </button>
               )}
-              <button type="button" className="drawer-close" onClick={closeEntityRef}>
-                ×
+              <button type="button" className="drawer-close" onClick={closeEntityRef} aria-label="Close">
+                <UiIcon name="close" size={13} />
               </button>
             </div>
           </div>
         </div>
 
-        <div className="modal-body" style={{ overflowY: 'auto' }}>
+        <div className="modal-body entity-body-scroll">
           <div className="stat-grid-3">
             <div className="stat-box">
               <div className="stat-box-label">Construction Cost</div>
@@ -1338,16 +1365,18 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
             </div>
             <div className="stat-box">
               <div className="stat-box-label">Materials</div>
-              <div className="stat-box-val" style={{ fontSize: 11 }}>
+              <div className="stat-box-val entity-stat-val-sm u-row u-gap-1">
                 {b.constructionWood > 0 && (
-                  <button type="button" className="atlas-inline-link" onClick={() => openGoodDetail(1)}>
-                    {b.constructionWood} Timber
+                  <button type="button" className="atlas-inline-link u-gap-1" onClick={() => openGoodDetail(1)}>
+                    <GoodIcon goodId={1} size={13} />
+                    <span>{b.constructionWood} Timber</span>
                   </button>
                 )}
                 {b.constructionWood > 0 && b.constructionSteel > 0 ? ' · ' : ''}
                 {b.constructionSteel > 0 && (
-                  <button type="button" className="atlas-inline-link" onClick={() => openGoodDetail(7)}>
-                    {b.constructionSteel} Steel
+                  <button type="button" className="atlas-inline-link u-gap-1" onClick={() => openGoodDetail(7)}>
+                    <GoodIcon goodId={7} size={13} />
+                    <span>{b.constructionSteel} Steel</span>
                   </button>
                 )}
               </div>
@@ -1361,91 +1390,94 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
           </div>
 
           <div className="card">
-            <div className="card-title" style={{ fontSize: 12.5 }}>
+            <div className="card-title entity-card-title">
               <span>Ownership Structure (Click any owner to inspect)</span>
               <button
                 type="button"
-                className="btn btn-xs btn-sage"
+                className="btn btn-xs btn-sage u-row u-gap-1"
                 onClick={() => {
                   closeEntityRef();
                   setLens('build', b.id);
                 }}
               >
-                Open in Build Lens →
+                <UiIcon name="build" size={11} />
+                <span>Open in Build Lens →</span>
               </button>
             </div>
-            <div className="badge-row" style={{ gap: 6 }}>
+            <div className="badge-row u-gap-2">
               {own.aristocracy > 0.01 && (
                 <button
                   type="button"
-                  className="btn btn-xs"
+                  className="btn btn-xs u-row u-gap-1"
                   onClick={() => openEntityRef({ kind: 'pop', professionId: 0, stateId: stateInspector?.stateId ?? null })}
                 >
-                  <span className="ownership-dot own-seg-arist" /> Aristocrats {Math.round(own.aristocracy * 100)}% ›
+                  <ProfessionIcon professionId={0} size={12} />
+                  <span>Aristocrats {Math.round(own.aristocracy * 100)}% ›</span>
                 </button>
               )}
               {own.capitalists > 0.01 && (
                 <button
                   type="button"
-                  className="btn btn-xs"
+                  className="btn btn-xs u-row u-gap-1"
                   onClick={() => openEntityRef({ kind: 'pop', professionId: 1, stateId: stateInspector?.stateId ?? null })}
                 >
-                  <span className="ownership-dot own-seg-capit" /> Capitalists {Math.round(own.capitalists * 100)}% ›
+                  <ProfessionIcon professionId={1} size={12} />
+                  <span>Capitalists {Math.round(own.capitalists * 100)}% ›</span>
                 </button>
               )}
               {own.merchants > 0.01 && (
                 <button
                   type="button"
-                  className="btn btn-xs"
+                  className="btn btn-xs u-row u-gap-1"
                   onClick={() => openEntityRef({ kind: 'pop', professionId: 2, stateId: stateInspector?.stateId ?? null })}
                 >
-                  <span className="ownership-dot own-seg-merch" /> Merchants {Math.round(own.merchants * 100)}% ›
+                  <ProfessionIcon professionId={2} size={12} />
+                  <span>Merchants {Math.round(own.merchants * 100)}% ›</span>
                 </button>
               )}
               {own.state > 0.01 && (
-                <span className="badge badge-cobalt">State Treasury {Math.round(own.state * 100)}%</span>
+                <span className="badge badge-cobalt u-row u-gap-1">
+                  <UiIcon name="treasury" size={11} />
+                  <span>State Treasury {Math.round(own.state * 100)}%</span>
+                </span>
               )}
               {own.foreign > 0.01 && (
                 <button
                   type="button"
-                  className="btn btn-xs"
+                  className="btn btn-xs u-row u-gap-1"
                   onClick={() =>
                     own.foreignCountryId != null &&
                     openEntityRef({ kind: 'country', countryId: own.foreignCountryId })
                   }
                 >
-                  {foreignOwner?.shortName ?? 'Foreign'} {Math.round(own.foreign * 100)}% ›
+                  <UiIcon name="europe" size={12} />
+                  <span>{foreignOwner?.shortName ?? 'Foreign'} {Math.round(own.foreign * 100)}% ›</span>
                 </button>
               )}
             </div>
           </div>
 
           <div className="card">
-            <div className="card-title" style={{ fontSize: 12.5 }}>
+            <div className="card-title entity-card-title">
               <span>Production Methods, Goods &amp; Workforce</span>
             </div>
-            <div className="col-gap-sm" style={{ gap: 6 }}>
+            <div className="col-gap-sm u-gap-2">
               {b.pms.map((pm) => {
                 const isActive = slot && slot.level > 0 && slot.activePm === pm.index;
                 return (
                   <div
                     key={pm.key}
-                    style={{
-                      padding: '6px 8px',
-                      borderRadius: 3,
-                      border: `1px solid ${isActive ? 'var(--brass)' : 'var(--parchment-line)'}`,
-                      background: isActive ? 'rgba(197, 155, 78, 0.12)' : 'transparent',
-                    }}
+                    className={`entity-pm-card ${isActive ? 'is-active' : ''}`}
                   >
-                    <div className="row-between" style={{ marginBottom: 4 }}>
-                      <strong style={{ fontSize: 11.5 }}>
+                    <div className="row-between">
+                      <strong className="u-fs-sm">
                         PM {pm.index + 1}: {pm.name}
                       </strong>
                       <span className="badge">
                         {isActive ? 'Active' : pm.techReq > techLevel ? `Requires Era ${pm.techReq}` : `Era ${pm.era}`}
                       </span>
                     </div>
-                    <div className="badge-row" style={{ gap: 4, marginBottom: 4 }}>
+                    <div className="badge-row u-gap-1">
                       {pm.inputs.map((inp) => (
                         <button
                           key={`in-${inp.goodId}`}
@@ -1453,6 +1485,7 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                           className="entity-good-chip"
                           onClick={() => openGoodDetail(inp.goodId)}
                         >
+                          <GoodIcon goodId={inp.goodId} size={13} />
                           <span className="neg">-{inp.amount}</span> {GOODS[inp.goodId]?.name}
                         </button>
                       ))}
@@ -1463,17 +1496,18 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                           className="entity-good-chip"
                           onClick={() => openGoodDetail(out.goodId)}
                         >
+                          <GoodIcon goodId={out.goodId} size={13} />
                           <span className="pos">+{out.amount}</span> {GOODS[out.goodId]?.name}
                         </button>
                       ))}
                     </div>
-                    <div className="badge-row" style={{ gap: 4 }}>
-                      <span className="muted" style={{ fontSize: 10 }}>Workforce:</span>
+                    <div className="badge-row u-gap-1">
+                      <span className="muted u-fs-xs">Workforce:</span>
                       {pm.workforce.map((wf) => (
                         <button
                           key={wf.professionId}
                           type="button"
-                          className="btn btn-xs"
+                          className="btn btn-xs u-row u-gap-1"
                           onClick={() =>
                             openEntityRef({
                               kind: 'pop',
@@ -1482,7 +1516,8 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                             })
                           }
                         >
-                          {PROFESSIONS[wf.professionId]?.name} ({fmtCompact(wf.workers)}) ›
+                          <ProfessionIcon professionId={wf.professionId} size={12} />
+                          <span>{PROFESSIONS[wf.professionId]?.name} ({fmtCompact(wf.workers)}) ›</span>
                         </button>
                       ))}
                     </div>
@@ -1503,7 +1538,6 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
     const varnAxis = LAW_TO_VARN_AXIS[categoryId];
     const fp = varn?.topFlashpoints.find((f) => f.axis === varnAxis || f.lawCategory === categoryId) ?? null;
 
-    // Factions with an opinion on this law (categories 0..6)
     const igOpinions =
       categoryId < 7
         ? INTEREST_GROUPS.map((ig) => {
@@ -1522,34 +1556,37 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
           <div className="row-between">
             <div>
               <div className="modal-kicker">Constitutional Law &amp; Issue Dossier · {grp.domain.toUpperCase()}</div>
-              <h2 className="modal-title">{grp.name}</h2>
+              <h2 className="modal-title entity-title-row">
+                <LawCategoryIcon categoryId={categoryId} size={22} />
+                <span>{grp.name}</span>
+              </h2>
             </div>
-            <div className="row-center" style={{ gap: 6 }}>
+            <div className="row-center u-gap-2">
               {stack.length > 1 && (
                 <button type="button" className="btn btn-xs" onClick={popEntityRef}>
                   ← Back
                 </button>
               )}
-              <button type="button" className="drawer-close" onClick={closeEntityRef}>
-                ×
+              <button type="button" className="drawer-close" onClick={closeEntityRef} aria-label="Close">
+                <UiIcon name="close" size={13} />
               </button>
             </div>
           </div>
         </div>
 
-        <div className="modal-body" style={{ overflowY: 'auto' }}>
+        <div className="modal-body entity-body-scroll">
           {fp && (
             <div className="card card-brass">
-              <div className="card-title" style={{ fontSize: 12.5 }}>
+              <div className="card-title entity-card-title">
                 <span>Live Political Issue Pressure</span>
                 <span className="badge badge-ochre">Intensity {Math.round(fp.intensity * 100)}%</span>
               </div>
-              <div style={{ fontSize: 11 }}>{fp.causeText}</div>
+              <div className="u-fs-sm">{fp.causeText}</div>
             </div>
           )}
 
           <div className="card">
-            <div className="card-title" style={{ fontSize: 12.5 }}>
+            <div className="card-title entity-card-title">
               <span>Statute Options</span>
               <button
                 type="button"
@@ -1562,24 +1599,24 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                 Enact in Politics Folio →
               </button>
             </div>
-            <div className="col-gap-sm" style={{ gap: 5 }}>
+            <div className="col-gap-sm u-gap-1">
               {grp.options.map((opt) => {
                 const isEnacted = opt.index === enactedIdx;
                 return (
                   <div
                     key={opt.key}
-                    style={{
-                      padding: '6px 8px',
-                      borderRadius: 3,
-                      border: `1px solid ${isEnacted ? 'var(--laurel)' : 'var(--parchment-line)'}`,
-                      background: isEnacted ? 'rgba(31, 89, 55, 0.10)' : 'transparent',
-                    }}
+                    className={`entity-statute-card ${isEnacted ? 'is-enacted' : ''}`}
                   >
                     <div className="row-between">
-                      <strong style={{ fontSize: 11.5 }}>{opt.name}</strong>
-                      {isEnacted && <span className="badge badge-sage">Enacted</span>}
+                      <strong className="u-fs-sm">{opt.name}</strong>
+                      {isEnacted && (
+                        <span className="badge badge-sage u-row u-gap-1">
+                          <UiIcon name="check" size={10} />
+                          <span>Enacted</span>
+                        </span>
+                      )}
                     </div>
-                    <div className="muted" style={{ fontSize: 10.5, marginTop: 2 }}>{opt.summary}</div>
+                    <div className="muted u-fs-sm">{opt.summary}</div>
                   </div>
                 );
               })}
@@ -1588,10 +1625,10 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
 
           {igOpinions.length > 0 && (
             <div className="card">
-              <div className="card-title" style={{ fontSize: 12.5 }}>
+              <div className="card-title entity-card-title">
                 <span>Faction Stances (Click any faction)</span>
               </div>
-              <div className="col-gap-sm" style={{ gap: 4 }}>
+              <div className="col-gap-sm u-gap-1">
                 {igOpinions.map(({ ig, prefIdx, oppIdx }) => (
                   <button
                     key={ig.id}
@@ -1599,11 +1636,11 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                     className="outliner-row"
                     onClick={() => openEntityRef({ kind: 'ig', igId: ig.id })}
                   >
-                    <span className="row-center" style={{ gap: 6 }}>
-                      <span className="ownership-dot" style={{ background: ig.color, width: 8, height: 8 }} />
+                    <span className="row-center u-gap-2">
+                      <IgEmblem igId={ig.id} size={15} />
                       <strong>{ig.name}</strong>
                     </span>
-                    <span className="muted" style={{ fontSize: 10.5 }}>
+                    <span className="muted u-fs-sm">
                       {prefIdx >= 0 ? `Prefers ${grp.options[prefIdx]?.name}` : ''}
                       {prefIdx >= 0 && oppIdx >= 0 ? ' · ' : ''}
                       {oppIdx >= 0 ? `Opposes ${grp.options[oppIdx]?.name}` : ''} ›
@@ -1643,7 +1680,7 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
       <>
         <div className="modal-header">
           <div className="row-between">
-            <div className="row-center" style={{ gap: 10 }}>
+            <div className="row-center u-gap-3">
               {seed && (
                 <CountryFlag
                   countryId={countryId}
@@ -1660,31 +1697,40 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                 <h2 className="modal-title">{seed?.name ?? `Realm ${countryId}`}</h2>
               </div>
             </div>
-            <div className="row-center" style={{ gap: 6 }}>
+            <div className="row-center u-gap-2">
               {stack.length > 1 && (
                 <button type="button" className="btn btn-xs" onClick={popEntityRef}>
                   ← Back
                 </button>
               )}
-              <button type="button" className="drawer-close" onClick={closeEntityRef}>
-                ×
+              <button type="button" className="drawer-close" onClick={closeEntityRef} aria-label="Close">
+                <UiIcon name="close" size={13} />
               </button>
             </div>
           </div>
         </div>
 
-        <div className="modal-body" style={{ overflowY: 'auto' }}>
+        <div className="modal-body entity-body-scroll">
           <div className="stat-grid-3">
             <div className="stat-box">
-              <div className="stat-box-label">Population</div>
+              <div className="stat-box-label u-row u-gap-1">
+                <UiIcon name="population" size={11} />
+                <span>Population</span>
+              </div>
               <div className="stat-box-val">{compact ? fmtCompact(compact.population) : '—'}</div>
             </div>
             <div className="stat-box">
-              <div className="stat-box-label">Annual GDP</div>
+              <div className="stat-box-label u-row u-gap-1">
+                <UiIcon name="gdp" size={11} />
+                <span>Annual GDP</span>
+              </div>
               <div className="stat-box-val">{compact ? `£${fmtCompact(compact.gdp)}` : '—'}</div>
             </div>
             <div className="stat-box">
-              <div className="stat-box-label">{ledgerRow ? 'Standard of Living' : 'Prestige'}</div>
+              <div className="stat-box-label u-row u-gap-1">
+                <UiIcon name={ledgerRow ? 'sol' : 'prestige'} size={11} />
+                <span>{ledgerRow ? 'Standard of Living' : 'Prestige'}</span>
+              </div>
               <div className="stat-box-val">
                 {ledgerRow ? ledgerRow.sol.toFixed(1) : compact ? Math.round(compact.prestige) : '—'}
               </div>
@@ -1692,68 +1738,72 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
           </div>
 
           <div className="card">
-            <div className="card-title" style={{ fontSize: 12.5 }}>
+            <div className="card-title entity-card-title">
               <span>Cultural Sphere &amp; Governance</span>
               <span className="badge badge-cobalt">{culture.name}</span>
             </div>
-            <div style={{ fontSize: 11, marginBottom: 6 }}>
+            <div className="u-fs-sm col-gap-sm">
               <div><strong>Heritage:</strong> {culture.heritage}</div>
-              <div className="muted" style={{ marginTop: 2 }}>{culture.civicTradition}</div>
+              <div className="muted">{culture.civicTradition}</div>
             </div>
-            <div className="row-center" style={{ flexWrap: 'wrap', gap: 6 }}>
+            <div className="row-center u-wrap u-gap-2">
               {capitalState && (
                 <button
                   type="button"
-                  className="btn btn-xs"
+                  className="btn btn-xs u-row u-gap-1"
                   onClick={() => {
                     closeEntityRef();
                     flyToState(capitalState.id);
                     setSelectedState(capitalState.id);
                   }}
                 >
-                  Inspect Capital: {capitalState.name} →
+                  <UiIcon name="locate" size={11} />
+                  <span>Inspect Capital: {capitalState.name} →</span>
                 </button>
               )}
               {!isPlayer && (
                 <button
                   type="button"
-                  className="btn btn-xs btn-primary"
+                  className="btn btn-xs btn-primary u-row u-gap-1"
                   onClick={() => {
                     closeEntityRef();
                     openDiplomacyWith(countryId);
                   }}
                 >
-                  Open Diplomatic Chancery →
+                  <UiIcon name="envoys" size={11} />
+                  <span>Open Diplomatic Chancery →</span>
                 </button>
               )}
               {isPlayer && (
                 <button
                   type="button"
-                  className="btn btn-xs btn-primary"
+                  className="btn btn-xs btn-primary u-row u-gap-1"
                   onClick={() => {
                     closeEntityRef();
                     setActiveDrawer('politics');
                   }}
                 >
-                  Open Politics &amp; Cabinet →
+                  <UiIcon name="cabinet" size={11} />
+                  <span>Open Politics &amp; Cabinet →</span>
                 </button>
               )}
             </div>
           </div>
 
           <div className="card">
-            <div className="card-title" style={{ fontSize: 12.5 }}>
+            <div className="card-title entity-card-title">
               <span>Inspect Key Social Strata</span>
             </div>
-            <div className="badge-row" style={{ gap: 5 }}>
+            <div className="badge-row u-gap-1">
               {PROFESSIONS.slice(0, 6).map((p) => (
                 <button
                   key={p.id}
                   type="button"
-                  className="btn btn-xs"
+                  className="btn btn-xs u-row u-gap-1"
                   onClick={() => openEntityRef({ kind: 'pop', professionId: p.id })}
                 >
-                  {p.name} ›
+                  <ProfessionIcon professionId={p.id} size={12} />
+                  <span>{p.name} ›</span>
                 </button>
               ))}
             </div>
@@ -1771,7 +1821,7 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
             {stack.map((item, idx) => {
               const isLast = idx === stack.length - 1;
               return (
-                <span key={`${item.kind}-${idx}`} className="row-center" style={{ gap: 4 }}>
+                <span key={`${item.kind}-${idx}`} className="row-center u-gap-1">
                   {idx > 0 && <span className="muted">›</span>}
                   {isLast ? (
                     <strong>{refLabel(item, bookmark)}</strong>

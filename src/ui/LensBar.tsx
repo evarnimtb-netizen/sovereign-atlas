@@ -1,13 +1,20 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { BUILDINGS, type BuildingPillar } from '../data/buildings.ts';
 import { MAP_MODE_META, type GlobeMapMode } from '../map/index.ts';
-import type { LensKind } from '../types/sim.ts';
 import {
   clearLens,
   setGlobeMapMode,
   setLens,
   useStoreSlice,
 } from '../store/gameStore.ts';
+import {
+  BuildingIcon,
+  GoodIcon,
+  LensIcon,
+  MapModeIcon,
+  UiIcon,
+  type LensIconKey,
+} from './icons/index.tsx';
 
 const PRIMARY_MODES: readonly GlobeMapMode[] = [
   'political',
@@ -25,7 +32,7 @@ const EXTRA_MODES: readonly GlobeMapMode[] = [
   'resources',
 ];
 
-const QUICK_LENSES: readonly { id: Exclude<LensKind, 'none'>; label: string }[] = [
+const QUICK_LENSES: readonly { id: LensIconKey; label: string }[] = [
   { id: 'build', label: 'Build' },
   { id: 'trade', label: 'Trade' },
 ];
@@ -67,73 +74,6 @@ const SHORT_NAMES: Readonly<Record<number, string>> = {
   25: 'Barracks',
   26: 'Press/Hosp.',
 };
-
-function MapModeIcon({ mode }: { mode: GlobeMapMode }) {
-  switch (mode) {
-    case 'political':
-      return (
-        <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.55} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M2 12.5L3.5 5l3 2.5L8 3.5l1.5 4 3-2.5 1.5 7.5H2z" />
-        </svg>
-      );
-    case 'terrain':
-      return (
-        <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.55} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M1.5 13L6 4.5l3 4.8L11.5 6l3 7H1.5z" />
-        </svg>
-      );
-    case 'market':
-      return (
-        <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.55} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <circle cx={8} cy={8} r={5.5} />
-          <path d="M5.5 8h5M8 5.2v5.6" />
-        </svg>
-      );
-    case 'diplomatic':
-      return (
-        <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.55} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M3 13V3h9l-2 3 2 3H3" />
-        </svg>
-      );
-    case 'warfare':
-      return (
-        <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.55} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M3 13l9.5-9.5M10 3.5h2.5V6M13 13L3.5 3.5M6 3.5H3.5V6" />
-        </svg>
-      );
-    case 'control':
-      return (
-        <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.55} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M8 2l5 2v4c0 3.2-2.2 5.2-5 6-2.8-.8-5-2.8-5-6V4l5-2z" />
-        </svg>
-      );
-    case 'gdp':
-      return (
-        <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.55} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M2.5 13h11M4 11V8M8 11V5.5M12 11V3" />
-        </svg>
-      );
-    case 'sol':
-      return (
-        <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.55} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <circle cx={8} cy={8} r={3} />
-          <path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1" />
-        </svg>
-      );
-    case 'ideology':
-      return (
-        <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.55} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M8 2.5v11M3.5 5.5h9M2.5 10l2-4.5 2 4.5h-4zM9.5 10l2-4.5 2 4.5h-4z" />
-        </svg>
-      );
-    case 'resources':
-      return (
-        <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.55} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M4 12.5L10.5 6M8.5 3.5c2 0 3.8 1.4 4.5 3.5l-2.2 1.2C10 6.8 9 6 7.5 5.6L8.5 3.5z" />
-        </svg>
-      );
-  }
-}
 
 interface LensBarProps {
   onFocusEurope: () => void;
@@ -185,19 +125,8 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
   };
 
   return (
-    <div
-      ref={dockRef}
-      className="map-dock"
-      style={{
-        position: 'fixed',
-        right: 12,
-        bottom: 12,
-        left: 'auto',
-        transform: 'none',
-        alignItems: 'flex-end',
-      }}
-    >
-      {/* Zero-Scroll 5-Pillar Build Lens Sheet (ALL 27 Buildings Immediately Visible) */}
+    <div ref={dockRef} className="map-dock map-dock-br">
+      {/* Zero-Scroll 5-Pillar Build Lens Sheet (ALL 27 Buildings with [BuildingIcon] + [Output GoodIcon]) */}
       {activeLens === 'build' && (
         <div className="lens-palette">
           <div className="lens-palette-header">
@@ -206,11 +135,12 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
             </span>
             <button
               type="button"
-              className="btn btn-xs btn-danger"
+              className="btn btn-xs btn-danger lens-close-btn"
               onClick={clearLens}
               title="Exit Build Lens (Esc)"
             >
-              Close ×
+              <UiIcon name="close" size={11} />
+              <span>Close</span>
             </button>
           </div>
           <div className="lens-palette-grid">
@@ -225,17 +155,28 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
                     <span>{pillar.label}</span>
                   </div>
                   <div className="lens-pillar-list">
-                    {list.map((b) => (
-                      <button
-                        key={b.id}
-                        type="button"
-                        className={`lens-bld-btn ${lensBuildingId === b.id ? 'active' : ''}`}
-                        onClick={() => setLens('build', b.id)}
-                        title={`${b.name} (${b.constructionCost} pts) — highlight best provinces`}
-                      >
-                        {SHORT_NAMES[b.id] ?? b.name}
-                      </button>
-                    ))}
+                    {list.map((b) => {
+                      const outGoodId = b.pms[0].outputs[0]?.goodId;
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          className={`lens-bld-btn ${lensBuildingId === b.id ? 'active' : ''}`}
+                          onClick={() => setLens('build', b.id)}
+                          title={`${b.name} (${b.constructionCost} pts) — highlight best provinces`}
+                        >
+                          <BuildingIcon buildingId={b.id} size={13} />
+                          <span>{SHORT_NAMES[b.id] ?? b.name}</span>
+                          {outGoodId !== undefined && (
+                            <GoodIcon
+                              goodId={outGoodId}
+                              size={12}
+                              className="lens-bld-out-icon"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               );
@@ -247,10 +188,7 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
       {/* Compact Analytical Map Mode Color-Scale Legend (hidden in Political & Terrain modes!) */}
       {showAnalyticalLegend && legendItems.length > 0 && (
         <div className="map-legend-strip" title={currentMeta.description}>
-          <span
-            className="muted"
-            style={{ fontWeight: 700, fontSize: 10, textTransform: 'uppercase' }}
-          >
+          <span className="muted lens-legend-title">
             {currentMeta.label}:
           </span>
           {legendItems.map((st) => (
@@ -264,22 +202,7 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
 
       {/* Expandable Upward Popover for Analytical Map Modes (Control, GDP, SoL, Ideology, Resources) */}
       {moreOpen && (
-        <div
-          role="menu"
-          aria-label="Additional Map Modes"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr',
-            gap: 4,
-            minWidth: 184,
-            padding: 6,
-            borderRadius: 8,
-            background: 'var(--panel, rgba(28, 22, 17, 0.96))',
-            border: '1px solid var(--border, rgba(196, 160, 92, 0.45))',
-            boxShadow: '0 10px 26px rgba(0, 0, 0, 0.48)',
-            marginBottom: 4,
-          }}
-        >
+        <div role="menu" aria-label="Additional Map Modes" className="lens-more-popover">
           {EXTRA_MODES.map((id) => {
             const m = MAP_MODE_META.find((x) => x.id === id);
             if (!m) return null;
@@ -289,21 +212,15 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
                 key={id}
                 type="button"
                 role="menuitem"
-                className={`dock-btn ${isActive ? 'active' : ''}`}
+                className={`dock-btn lens-more-item ${isActive ? 'active' : ''}`}
                 onClick={() => selectMapMode(id)}
                 title={`${m.label} [${m.hotkey}] — ${m.description}`}
-                style={{
-                  justifyContent: 'space-between',
-                  width: '100%',
-                  padding: '5px 8px',
-                  gap: 8,
-                }}
               >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <MapModeIcon mode={id} />
+                <span className="lens-more-item-lead">
+                  <MapModeIcon mode={id} size={14} />
                   <span>{m.label}</span>
                 </span>
-                <span style={{ opacity: 0.55, fontSize: 10, fontWeight: 700 }}>{m.hotkey}</span>
+                <span className="lens-more-hotkey">{m.hotkey}</span>
               </button>
             );
           })}
@@ -311,29 +228,20 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
       )}
 
       {/* Compact Paradox-Style Bottom-Right Dock: Build/Trade | 5 Icon Map Modes + More | Europe/Globe */}
-      <div className="map-dock-bar" style={{ gap: 4, padding: '5px 7px' }}>
+      <div className="map-dock-bar map-dock-bar-compact">
         {QUICK_LENSES.map((l) => (
           <button
             key={l.id}
             type="button"
-            className={`lens-btn ${activeLens === l.id ? 'active' : ''}`}
+            className={`lens-btn lens-btn-compact ${activeLens === l.id ? 'active' : ''}`}
             onClick={() =>
               activeLens === l.id
                 ? clearLens()
                 : setLens(l.id, l.id === 'build' ? lensBuildingId : undefined)
             }
             title={l.id === 'build' ? 'Build Lens — place buildings on globe' : 'Trade Lens — view trade flows'}
-            style={{ gap: 4, padding: '4px 8px' }}
           >
-            {l.id === 'build' ? (
-              <svg width={12} height={12} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden="true">
-                <path d="M2.5 13.5L9 7M7.5 3.5l5 5-2 2-5-5 2-2z" />
-              </svg>
-            ) : (
-              <svg width={12} height={12} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden="true">
-                <path d="M2.5 5.5h9.5l-2.2-2.2M13.5 10.5H4l2.2 2.2" />
-              </svg>
-            )}
+            <LensIcon lens={l.id} size={13} />
             <span>{l.label}</span>
           </button>
         ))}
@@ -349,13 +257,12 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
             <button
               key={id}
               type="button"
-              className={`dock-btn ${isActive ? 'active' : ''}`}
+              className={`dock-btn dock-icon-btn ${isActive ? 'active' : ''}`}
               onClick={() => selectMapMode(id)}
               title={`${m.label} [${m.hotkey}] — ${m.description}`}
               aria-label={m.label}
-              style={{ width: 30, height: 28, padding: 0 }}
             >
-              <MapModeIcon mode={id} />
+              <MapModeIcon mode={id} size={14} />
             </button>
           );
         })}
@@ -363,19 +270,13 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
         {/* Expandable More Modes Button */}
         <button
           type="button"
-          className={`dock-btn ${moreOpen || isExtraActive ? 'active' : ''}`}
+          className={`dock-btn dock-icon-btn ${moreOpen || isExtraActive ? 'active' : ''}`}
           onClick={() => setMoreOpen((v) => !v)}
           title={isExtraActive ? `Map Mode: ${currentMeta.label} (More Modes)` : 'More Map Modes (Control, GDP, SoL, Ideology, Resources)'}
           aria-expanded={moreOpen}
           aria-label="More Map Modes"
-          style={{ width: 30, height: 28, padding: 0 }}
         >
-          <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.55} aria-hidden="true">
-            <rect x={2.5} y={2.5} width={4.5} height={4.5} rx={0.8} />
-            <rect x={9} y={2.5} width={4.5} height={4.5} rx={0.8} />
-            <rect x={2.5} y={9} width={4.5} height={4.5} rx={0.8} />
-            <rect x={9} y={9} width={4.5} height={4.5} rx={0.8} />
-          </svg>
+          <UiIcon name="filter" size={14} />
         </button>
 
         <div className="dock-sep" />
@@ -383,19 +284,17 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
         {/* Compact Europe / Whole Globe Camera Toggles */}
         <button
           type="button"
-          className="dock-cam-btn"
+          className="dock-cam-btn dock-cam-btn-compact"
           onClick={onFocusEurope}
           title="Frame Europe"
-          style={{ padding: '4px 7px' }}
         >
           Europe
         </button>
         <button
           type="button"
-          className="dock-cam-btn"
+          className="dock-cam-btn dock-cam-btn-compact"
           onClick={onFocusGlobe}
           title="Whole Globe"
-          style={{ padding: '4px 7px' }}
         >
           Globe
         </button>

@@ -10,9 +10,17 @@ import {
   fmtCompact,
   openEntityRef,
   sendCommand,
+  setLens,
   setSelectedState,
   useStoreSlice,
 } from '../store/gameStore.ts';
+import {
+  BuildingIcon,
+  GoodIcon,
+  ProfessionIcon,
+  UiIcon,
+} from './icons/index.tsx';
+import { FlowStrip, PriceHeatBar } from './primitives/index.ts';
 import { Sparkline } from './Sparkline.tsx';
 
 const EMPTY_PRICE_HIST: readonly number[] = [];
@@ -45,92 +53,175 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
     });
   };
 
+  const producingBuildings = BUILDINGS.filter((b) =>
+    b.pms.some((pm) => pm.outputs.some((o) => o.goodId === activeGoodId)),
+  );
+  const consumingBuildings = BUILDINGS.filter(
+    (b) =>
+      !producingBuildings.some((pb) => pb.id === b.id) &&
+      b.pms.some((pm) => pm.inputs.some((i) => i.goodId === activeGoodId)),
+  );
+
+  const matchingBaskets = POP_NEED_BASKETS.filter((bk) =>
+    bk.members.some((m) => m.goodId === activeGoodId),
+  );
+  const consumingProfs =
+    matchingBaskets.length > 0
+      ? PROFESSIONS.filter((p) => {
+          const si = stratumIndex(p.stratum);
+          return matchingBaskets.some((bk) => bk.shares[si] >= 0.06);
+        })
+      : [];
+
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={closeGoodDetail}>
       <div className="goods-modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div className="row-between">
             <div>
-              <div className="modal-kicker">Commodity Ledger · MAPI & Market Balance</div>
-              <h2 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span
-                  style={{
-                    width: 12,
-                    height: 12,
-                    borderRadius: 2,
-                    background: def.color,
-                    border: '1px solid #f4ebd6',
-                  }}
-                />
-                {def.name}
+              <div className="modal-kicker">Commodity Ledger · MAPI &amp; Market Balance</div>
+              <h2 className="modal-title goods-modal-title">
+                <GoodIcon goodId={activeGoodId} size={24} />
+                <span>{def.name}</span>
               </h2>
             </div>
             <button type="button" className="drawer-close" onClick={closeGoodDetail} aria-label="Close">
-              <svg
-                width={12}
-                height={12}
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2.2}
-                strokeLinecap="round"
-                style={{ display: 'block', overflow: 'visible' }}
-                aria-hidden="true"
-              >
-                <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
-              </svg>
+              <UiIcon name="close" size={14} />
             </button>
           </div>
         </div>
 
-        <div className="modal-body" style={{ overflowY: 'auto' }}>
+        <div className="modal-body goods-modal-body">
           <div className="stat-grid-3">
             <div className="stat-box">
-              <div className="stat-box-label">Market Price</div>
+              <div className="stat-box-label econ-kpi-head">
+                <UiIcon name="treasury" size={11} tone="brass" />
+                <span>Market Price</span>
+              </div>
               <div className="stat-box-val">
                 £{price.toFixed(1)}{' '}
-                <span className={delta > 0.15 ? 'neg' : delta < -0.15 ? 'pos' : 'muted'} style={{ fontSize: 10 }}>
+                <span className={`goods-modal-delta ${delta > 0.15 ? 'neg' : delta < -0.15 ? 'pos' : 'muted'}`}>
                   ({delta >= 0 ? '+' : ''}
                   {Math.round(delta * 100)}%)
                 </span>
               </div>
             </div>
             <div className="stat-box">
-              <div className="stat-box-label">Sell / Buy</div>
+              <div className="stat-box-label econ-kpi-head">
+                <UiIcon name="trade" size={11} tone="info" />
+                <span>Sell / Buy</span>
+              </div>
               <div className="stat-box-val">
                 {fmtCompact(data?.supply ?? 0)} / {fmtCompact(data?.demand ?? 0)}
               </div>
             </div>
             <div className="stat-box">
-              <div className="stat-box-label">Warehouse Stock</div>
+              <div className="stat-box-label econ-kpi-head">
+                <UiIcon name="supply" size={11} tone="muted" />
+                <span>Warehouse Stock</span>
+              </div>
               <div className="stat-box-val">{fmtCompact(data?.stockpile ?? 0)}</div>
             </div>
           </div>
 
           <div className="card">
-            <div className="row-between" style={{ marginBottom: 4 }}>
-              <span className="section-label" style={{ margin: 0 }}>
-                Price Trajectory (Base £{base})
+            <div className="goods-modal-heat-row">
+              <span className="section-label goods-modal-section-label">
+                Market Equilibrium (Base £{base})
               </span>
-              <div className="row-center" style={{ gap: 3 }}>
-                <button type="button" className="btn btn-xs" onClick={() => setTariff(0.25)}>
-                  Protect 25%
+              <PriceHeatBar deltaRatio={delta} showLabel className="goods-modal-heat" />
+            </div>
+            <div className="row-between goods-modal-traj-head">
+              <span className="muted econ-meta-xs">Tariff Policy</span>
+              <div className="row-center goods-modal-tariff-btns">
+                <button
+                  type="button"
+                  className="btn btn-xs goods-modal-tariff-btn"
+                  onClick={() => setTariff(0.25)}
+                >
+                  <UiIcon name="control" size={11} />
+                  <span>Protect 25%</span>
                 </button>
-                <button type="button" className="btn btn-xs" onClick={() => setTariff(0.1)}>
-                  Neutral 10%
+                <button
+                  type="button"
+                  className="btn btn-xs goods-modal-tariff-btn"
+                  onClick={() => setTariff(0.1)}
+                >
+                  <UiIcon name="legitimacy" size={11} />
+                  <span>Neutral 10%</span>
                 </button>
-                <button type="button" className="btn btn-xs btn-sage" onClick={() => setTariff(0)}>
-                  Free 0%
+                <button
+                  type="button"
+                  className="btn btn-xs btn-sage goods-modal-tariff-btn"
+                  onClick={() => setTariff(0)}
+                >
+                  <UiIcon name="trade" size={11} />
+                  <span>Free 0%</span>
                 </button>
               </div>
             </div>
             <Sparkline data={hist} baseline={base} width={470} height={54} />
           </div>
 
+          {/* Loop 1 Fix: Direct 1-click "Build on Map ->" for every producing building */}
+          {producingBuildings.length > 0 && (
+            <div className="card card-brass">
+              <div className="card-title goods-modal-card-title">
+                <span className="econ-card-heading">
+                  <UiIcon name="build" size={13} tone="brass" />
+                  <span>Expand Production · Producing Buildings</span>
+                </span>
+                <span className="muted econ-meta-xs">1-click Build Lens</span>
+              </div>
+              <div className="goods-producer-list">
+                {producingBuildings.map((b) => {
+                  const prodPm =
+                    b.pms.find((pm) => pm.outputs.some((o) => o.goodId === activeGoodId)) ?? b.pms[0];
+                  return (
+                    <div key={b.id} className="goods-producer-row">
+                      <div className="goods-producer-info">
+                        <div className="goods-producer-head">
+                          <BuildingIcon buildingId={b.id} size={17} tone="brass" />
+                          <button
+                            type="button"
+                            className="atlas-inline-link goods-producer-name"
+                            onClick={() => openEntityRef({ kind: 'building', buildingId: b.id })}
+                          >
+                            {b.name}
+                          </button>
+                        </div>
+                        <FlowStrip
+                          inputs={prodPm.inputs}
+                          outputs={prodPm.outputs}
+                          iconSize={13}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-xs btn-primary goods-build-cta"
+                        onClick={() => {
+                          setLens('build', b.id);
+                          closeGoodDetail();
+                        }}
+                        title={`Highlight profitable provinces and build ${b.name} directly on the map`}
+                      >
+                        <UiIcon name="build" size={11} />
+                        <span>Build on Map →</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="stat-grid">
             <div className="card">
-              <div className="card-title" style={{ fontSize: 13 }}>
-                <span>Top Producers</span>
+              <div className="card-title goods-modal-card-title">
+                <span className="econ-card-heading">
+                  <UiIcon name="arrow-up" size={12} tone="pos" />
+                  <span>Top Producers</span>
+                </span>
               </div>
               {data && data.topProducers.length > 0 ? (
                 <div className="col-gap-sm">
@@ -145,21 +236,27 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
                         setSelectedState(p.stateId);
                       }}
                     >
-                      <span>{graph?.states[p.stateId]?.name ?? `State ${p.stateId}`}</span>
+                      <span className="u-row u-gap-1">
+                        <UiIcon name="locate" size={11} tone="muted" />
+                        <span>{graph?.states[p.stateId]?.name ?? `State ${p.stateId}`}</span>
+                      </span>
                       <span className="num pos">+{fmtCompact(p.output)}</span>
                     </button>
                   ))}
                 </div>
               ) : (
-                <div className="muted" style={{ fontSize: 11 }}>
+                <div className="muted goods-modal-empty">
                   No domestic production recorded.
                 </div>
               )}
             </div>
 
             <div className="card">
-              <div className="card-title" style={{ fontSize: 13 }}>
-                <span>Top Consumers</span>
+              <div className="card-title goods-modal-card-title">
+                <span className="econ-card-heading">
+                  <UiIcon name="arrow-down" size={12} tone="neg" />
+                  <span>Top Consumers</span>
+                </span>
               </div>
               {data && data.topConsumers.length > 0 ? (
                 <div className="col-gap-sm">
@@ -174,81 +271,71 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
                         setSelectedState(c.stateId);
                       }}
                     >
-                      <span>{graph?.states[c.stateId]?.name ?? `State ${c.stateId}`}</span>
+                      <span className="u-row u-gap-1">
+                        <UiIcon name="locate" size={11} tone="muted" />
+                        <span>{graph?.states[c.stateId]?.name ?? `State ${c.stateId}`}</span>
+                      </span>
                       <span className="num neg">-{fmtCompact(c.input)}</span>
                     </button>
                   ))}
                 </div>
               ) : (
-                <div className="muted" style={{ fontSize: 11 }}>
+                <div className="muted goods-modal-empty">
                   No major domestic consumers yet.
                 </div>
               )}
             </div>
           </div>
 
-          {(() => {
-            const matchingBaskets = POP_NEED_BASKETS.filter((bk) =>
-              bk.members.some((m) => m.goodId === activeGoodId),
-            );
-            const consumingProfs =
-              matchingBaskets.length > 0
-                ? PROFESSIONS.filter((p) => {
-                    const si = stratumIndex(p.stratum);
-                    return matchingBaskets.some((bk) => bk.shares[si] >= 0.06);
-                  })
-                : [];
-            const relatedBuildings = BUILDINGS.filter((b) =>
-              b.pms.some(
-                (pm) =>
-                  pm.outputs.some((o) => o.goodId === activeGoodId) ||
-                  pm.inputs.some((i) => i.goodId === activeGoodId),
-              ),
-            );
-            if (consumingProfs.length === 0 && relatedBuildings.length === 0) return null;
-            return (
-              <div className="card">
-                <div className="card-title" style={{ fontSize: 13 }}>
-                  <span>Linked Strata &amp; Industries</span>
-                  <span className="muted" style={{ fontSize: 10 }}>Click to inspect</span>
-                </div>
-                {consumingProfs.length > 0 && (
-                  <div style={{ marginBottom: relatedBuildings.length > 0 ? 6 : 0 }}>
-                    <div className="section-label" style={{ marginBottom: 4 }}>Consumed by Population Strata</div>
-                    <div className="badge-row" style={{ gap: 4 }}>
-                      {consumingProfs.map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          className="btn btn-xs"
-                          onClick={() => openEntityRef({ kind: 'pop', professionId: p.id })}
-                        >
-                          {p.name} ›
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {relatedBuildings.length > 0 && (
-                  <div>
-                    <div className="section-label" style={{ marginBottom: 4 }}>Produced / Used by Buildings</div>
-                    <div className="badge-row" style={{ gap: 4 }}>
-                      {relatedBuildings.slice(0, 8).map((b) => (
-                        <button
-                          key={b.id}
-                          type="button"
-                          className="btn btn-xs"
-                          onClick={() => openEntityRef({ kind: 'building', buildingId: b.id })}
-                        >
-                          {b.name} ›
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
+          {(consumingProfs.length > 0 || consumingBuildings.length > 0) && (
+            <div className="card">
+              <div className="card-title goods-modal-card-title">
+                <span className="econ-card-heading">
+                  <UiIcon name="population" size={13} tone="brass" />
+                  <span>Linked Strata &amp; Consuming Industries</span>
+                </span>
+                <span className="muted econ-meta-xs">Click to inspect</span>
               </div>
-            );
-          })()}
+              {consumingProfs.length > 0 && (
+                <div className={consumingBuildings.length > 0 ? 'goods-modal-strata-block' : ''}>
+                  <div className="section-label goods-modal-sub-label">Consumed by Population Strata</div>
+                  <div className="badge-row goods-modal-chips">
+                    {consumingProfs.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className="btn btn-xs goods-modal-chip-btn"
+                        onClick={() => openEntityRef({ kind: 'pop', professionId: p.id })}
+                      >
+                        <ProfessionIcon professionId={p.id} size={13} />
+                        <span>{p.name}</span>
+                        <UiIcon name="chevron-right" size={10} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {consumingBuildings.length > 0 && (
+                <div>
+                  <div className="section-label goods-modal-sub-label">Used as Input by Buildings</div>
+                  <div className="badge-row goods-modal-chips">
+                    {consumingBuildings.slice(0, 8).map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        className="btn btn-xs goods-modal-chip-btn"
+                        onClick={() => openEntityRef({ kind: 'building', buildingId: b.id })}
+                      >
+                        <BuildingIcon buildingId={b.id} size={13} />
+                        <span>{b.name}</span>
+                        <UiIcon name="chevron-right" size={10} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>
