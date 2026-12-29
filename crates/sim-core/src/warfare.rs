@@ -771,16 +771,107 @@ pub fn country_army_troops(state: &SimState, country_id: usize) -> (u32, u32) {
     }
     let mp_scale = state.country_mil_manpower[country_id].clamp(0.4, 2.0);
     let (army_mp_mult, _) = army_law_modifiers(state.country_laws[SimState::law_idx(country_id, 9)]);
+    let mob_mult = 1.0 + 0.65 * state.country_mob_progress.get(country_id).copied().unwrap_or(0.0).clamp(0.0, 1.0);
     let mil_power = if state.country_military_power[country_id].is_finite() {
         state.country_military_power[country_id].max(0.0)
     } else {
         0.0
     };
-    let raw_troops = (barracks_troops + soldier_pops * 0.35) * mp_scale * army_mp_mult;
+    let raw_troops = (barracks_troops + soldier_pops * 0.35) * mp_scale * army_mp_mult * mob_mult;
     let floor_troops = mil_power * 220.0;
     let army_troops = raw_troops.max(floor_troops).max(500.0).round() as u32;
     let regiments = ((army_troops + 999) / 1000).max(1);
     (army_troops, regiments)
+}
+
+/// Returns true if `country_id` is currently engaged in any active war.
+#[inline]
+pub fn is_country_at_war(state: &SimState, country_id: u16) -> bool {
+    state
+        .wars
+        .iter()
+        .any(|w| w.active && (w.attacker_id == country_id || w.defender_id == country_id))
+}
+
+/// Toggles active army mobilization (`true` = call up reserves up to 1.65× strength over 6 weeks).
+pub fn set_mobilization(state: &mut SimState, country_id: usize, mobilized: bool) -> bool {
+    if country_id >= state.n_countries {
+        return false;
+    }
+    if state.country_mobilized.len() != state.n_countries {
+        state.country_mobilized.resize(state.n_countries, 0);
+    }
+    state.country_mobilized[country_id] = if mobilized { 1 } else { 0 };
+    true
+}
+
+/// Picks the next unoccupied enemy border state adjacent to `winner_id`'s own territory or already-occupied states
+/// (progressive frontline capture instead of teleporting straight to the capital!).
+fn next_occupiable_enemy_state(
+    state: &SimState,
+    winner_id: u16,
+    loser_id: u16,
+    goal_state_id: i16,
+) -> Option<usize> {
+    let w = winner_id as i32;
+    let l = loser_id as i32;
+    let ns = state.n_states;
+    if state.state_occupied_by.len() < ns {
+        return None;
+    }
+    let controlled_by_winner = |sid: usize| -> bool {
+        sid < ns && (state.state_owner[sid] == w || state.state_occupied_by[sid] == w)
+    };
+    // Priority 1: enemy border state adjacent to winner's territory or occupied bridgehead
+    let mut best_goal_adj: Option<usize> = None;
+    let mut best_border: Option<usize> = None;
+    for e in &state.edges {
+        let f = e.from as usize;
+        let t = e.to as usize;
+        if f >= ns || t >= ns {
+            continue;
+        }
+        let cand = if controlled_by_winner(f) && state.state_owner[t] == l && state.state_occupied_by[t] < 0 {
+            Some(t)
+        } else if controlled_by_winner(t) && state.state_owner[f] == l && state.state_occupied_by[f] < 0 {
+            Some(f)
+        } else {
+            None
+        };
+        if let Some(cs) = cand {
+            if cs as i16 == goal_state_id {
+                best_goal_adj = Some(cs);
+                break;
+            }
+            if best_border.is_none() {
+                best_border = Some(cs);
+            }
+        }
+    }
+    if best_goal_adj.is_some() {
+        return best_goal_adj;
+    }
+    if best_border.is_some() {
+        return best_border;
+    }
+    // Priority 2 (overseas / non-contiguous): coastal enemy state or war-goal state before capital
+    if goal_state_id >= 0 {
+        let gs = goal_state_id as usize;
+        if gs < ns && state.state_owner[gs] == l && state.state_occupied_by[gs] < 0 {
+            return Some(gs);
+        }
+    }
+    for sid in 0..ns {
+        if state.state_owner[sid] == l && state.state_occupied_by[sid] < 0 && state.state_coastal[sid] != 0 {
+            return Some(sid);
+        }
+    }
+    for sid in 0..ns {
+        if state.state_owner[sid] == l && state.state_occupied_by[sid] < 0 {
+            return Some(sid);
+        }
+    }
+    None
 }
 
 /// Computes commander skill multiplier (`0.88..=1.18`) for theater `general_idx` (`0` = Marshal, `1..=4` = cabinet slots).
@@ -1139,6 +1230,19 @@ pub fn offer_peace(
             th.active = false;
         }
     }
+    // Clear temporary war occupation stripes for states held between these two belligerents
+    let att_i = war.attacker_id as i32;
+    let def_i = war.defender_id as i32;
+    for sid in 0..state.state_occupied_by.len().min(state.n_states) {
+        let occ = state.state_occupied_by[sid];
+        if (occ == att_i && state.state_owner[sid] == def_i)
+            || (occ == def_i && state.state_owner[sid] == att_i)
+            || occ == att_i && !is_country_at_war(state, war.attacker_id)
+            || occ == def_i && !is_country_at_war(state, war.defender_id)
+        {
+            state.state_occupied_by[sid] = -1;
+        }
+    }
     push_chronicle(
         state,
         CHRON_PEACE_SIGNED,
@@ -1266,7 +1370,32 @@ pub fn tick_warfare_week(state: &mut SimState) {
         // Single O(leaders) pass for cabinet multipliers (replaces O(nc * 5 * leaders)).
         compute_all_cabinet_bonuses(state, &mut sc.cab_bonuses);
 
+        // Ensure mobilization & occupation vectors are properly sized
+        if state.country_mobilized.len() != nc {
+            state.country_mobilized.resize(nc, 0);
+        }
+        if state.country_mob_progress.len() != nc {
+            state.country_mob_progress.resize(nc, 0.0);
+        }
+        if state.state_occupied_by.len() != ns {
+            state.state_occupied_by.resize(ns, -1);
+        }
+
         for c in 0..nc {
+            let at_war = is_country_at_war(state, c as u16);
+            if c != state.player_country_id as usize {
+                // AI automatically mobilizes reserves during war and demobilizes in peacetime
+                state.country_mobilized[c] = if at_war { 1 } else { 0 };
+            } else if !at_war && state.country_mobilized[c] == 0 {
+                state.country_mob_progress[c] = (state.country_mob_progress[c] - 0.25).max(0.0);
+            }
+            if state.country_mobilized[c] != 0 {
+                state.country_mob_progress[c] = (state.country_mob_progress[c] + 1.0 / 6.0).min(1.0);
+            } else {
+                state.country_mob_progress[c] = (state.country_mob_progress[c] - 0.25).max(0.0);
+            }
+            let mob_mult = 1.0 + 0.65 * state.country_mob_progress[c];
+
             let mp_scale = state.country_mil_manpower[c].clamp(0.4, 2.0);
             let qual_scale = state.country_mil_quality[c].clamp(0.4, 2.0);
             let mil_scale = state.country_military_scale[c].clamp(0.3, 1.8);
@@ -1275,7 +1404,7 @@ pub fn tick_warfare_week(state: &mut SimState) {
 
             let pop_term = (sc.pop[c] / 450_000.0).sqrt().clamp(0.5, 14.0);
             let manpower_size =
-                ((10.0 + sc.barracks[c] * 8.0 + pop_term * 5.0) * mp_scale * army_mp_mult).max(4.0);
+                ((10.0 + sc.barracks[c] * 8.0 + pop_term * 5.0) * mp_scale * army_mp_mult * mob_mult).max(4.0);
 
             let tech_q = 1.0 + state.country_tech_level[c] as f32 * 0.22;
             let lit = state.country_literacy[c].clamp(0.05, 1.0);
@@ -1332,21 +1461,21 @@ pub fn tick_warfare_week(state: &mut SimState) {
             };
 
             if state.theaters[i].attacker_posture == POSTURE_RAID_BLOCKADE {
-                sup_d *= 0.80;
+                sup_d *= 0.76;
             }
             if state.theaters[i].defender_posture == POSTURE_RAID_BLOCKADE {
-                sup_a *= 0.80;
+                sup_a *= 0.76;
             }
 
-            let posture_mult_a = match state.theaters[i].attacker_posture {
-                POSTURE_ADVANCE => 1.15,
-                POSTURE_RAID_BLOCKADE => 0.90,
-                _ => 1.0,
+            let (posture_mult_a, cas_mult_a, swing_mult_a) = match state.theaters[i].attacker_posture {
+                POSTURE_ADVANCE => (1.22f32, 1.28f32, 1.35f32),
+                POSTURE_RAID_BLOCKADE => (0.88f32, 0.78f32, 0.75f32),
+                _ => (0.94f32, 0.68f32, 0.65f32), // Entrench & Hold
             };
-            let posture_mult_d = match state.theaters[i].defender_posture {
-                POSTURE_ADVANCE => 1.12,
-                POSTURE_RAID_BLOCKADE => 0.90,
-                _ => 1.05,
+            let (posture_mult_d, cas_mult_d, swing_mult_d) = match state.theaters[i].defender_posture {
+                POSTURE_ADVANCE => (1.18f32, 1.26f32, 1.30f32),
+                POSTURE_RAID_BLOCKADE => (0.88f32, 0.78f32, 0.75f32),
+                _ => (1.24f32, 0.68f32, 0.65f32), // Entrench & Hold (+24% defense, -32% casualties!)
             };
 
             let focus = state.theaters[i].focus_state_id as usize;
@@ -1366,12 +1495,13 @@ pub fn tick_warfare_week(state: &mut SimState) {
             let str_d = state.country_military_power[d] * sup_d * posture_mult_d * def_mon_mult * gen_mult_d;
 
             state.mkt_stockpile[SimState::mkt_idx(a, GOOD_ARMS)] =
-                (state.mkt_stockpile[SimState::mkt_idx(a, GOOD_ARMS)] - arms_draw_a).max(0.0);
+                (state.mkt_stockpile[SimState::mkt_idx(a, GOOD_ARMS)] - arms_draw_a * cas_mult_a).max(0.0);
             state.mkt_stockpile[SimState::mkt_idx(d, GOOD_ARMS)] =
-                (state.mkt_stockpile[SimState::mkt_idx(d, GOOD_ARMS)] - arms_draw_d).max(0.0);
+                (state.mkt_stockpile[SimState::mkt_idx(d, GOOD_ARMS)] - arms_draw_d * cas_mult_d).max(0.0);
 
             let ratio = (str_a - str_d) / (str_a + str_d).max(1.0);
-            let swing = ratio * 6.5;
+            let swing_mult = if ratio >= 0.0 { swing_mult_a } else { swing_mult_d };
+            let swing = ratio * 6.5 * swing_mult;
 
             let th = &mut state.theaters[i];
             th.attacker_supply = sup_a.clamp(0.0, 1.0);
@@ -1380,25 +1510,70 @@ pub fn tick_warfare_week(state: &mut SimState) {
             th.defender_strength = str_d;
             th.front_progress = (th.front_progress + swing).clamp(-100.0, 100.0);
 
-            let cas_a = (str_d * 18.0 / sup_a.max(0.3)).clamp(20.0, 3500.0);
-            let cas_b = (str_a * 18.0 / sup_d.max(0.3)).clamp(20.0, 3500.0);
+            let cas_a = (str_d * 18.0 * cas_mult_a / sup_a.max(0.3)).clamp(20.0, 3500.0);
+            let cas_b = (str_a * 18.0 * cas_mult_d / sup_d.max(0.3)).clamp(20.0, 3500.0);
             th.casualties_a += cas_a;
             th.casualties_b += cas_b;
 
-            let focus = th.focus_state_id as usize;
-            if focus < ns {
-                state.state_devastation[focus] = (state.state_devastation[focus] + 0.02).min(1.0);
-            }
-
             let wid = th.war_id;
             let prog = th.front_progress;
+            let att_u = th.attacker_id;
+            let def_u = th.defender_id;
+            let atk_raid = th.attacker_posture == POSTURE_RAID_BLOCKADE;
+            let def_raid = th.defender_posture == POSTURE_RAID_BLOCKADE;
+
+            let focus_u = th.focus_state_id as usize;
+            if focus_u < ns {
+                let extra_dev = if atk_raid || def_raid { 0.03 } else { 0.0 };
+                state.state_devastation[focus_u] = (state.state_devastation[focus_u] + 0.02 + extra_dev).min(1.0);
+            }
+
+            // Progressive border-first occupation: capture 1 enemy frontier state per +20 front progress tier!
+            let goal_st = state
+                .wars
+                .iter()
+                .find(|w| w.id == wid && w.active)
+                .map(|w| w.goal_state_id)
+                .unwrap_or(-1);
+            let mut occ_by_a = 0usize;
+            let mut occ_by_d = 0usize;
+            for sid in 0..ns {
+                if state.state_occupied_by[sid] == att_u as i32 && state.state_owner[sid] == def_u as i32 {
+                    occ_by_a += 1;
+                } else if state.state_occupied_by[sid] == def_u as i32 && state.state_owner[sid] == att_u as i32 {
+                    occ_by_d += 1;
+                }
+            }
+            let target_occ_a = if prog >= 18.0 { ((prog / 18.0).floor() as usize).min(6) } else { 0 };
+            let target_occ_d = if prog <= -18.0 { (((-prog) / 18.0).floor() as usize).min(6) } else { 0 };
+            if occ_by_a < target_occ_a {
+                if let Some(cap_sid) = next_occupiable_enemy_state(state, att_u, def_u, goal_st) {
+                    state.state_occupied_by[cap_sid] = att_u as i32;
+                    occ_by_a += 1;
+                    // Advance contested focus state along the frontline
+                    if let Some(next_front) = next_occupiable_enemy_state(state, att_u, def_u, goal_st) {
+                        state.theaters[i].focus_state_id = next_front as u16;
+                    }
+                }
+            } else if occ_by_d < target_occ_d {
+                if let Some(cap_sid) = next_occupiable_enemy_state(state, def_u, att_u, -1) {
+                    state.state_occupied_by[cap_sid] = def_u as i32;
+                    occ_by_d += 1;
+                    if let Some(next_front) = next_occupiable_enemy_state(state, def_u, att_u, -1) {
+                        state.theaters[i].focus_state_id = next_front as u16;
+                    }
+                }
+            }
+
             if let Some(w) = state.wars.iter_mut().find(|w| w.id == wid && w.active) {
                 let drain_a = 0.65
                     + (if prog < 0.0 { -prog * 0.04 } else { 0.0 })
-                    + (if sup_a < 0.5 { 1.2 } else { 0.0 });
+                    + (if sup_a < 0.5 { 1.2 } else { 0.0 })
+                    + (occ_by_d as f32) * 0.45;
                 let drain_b = 0.65
                     + (if prog > 0.0 { prog * 0.04 } else { 0.0 })
-                    + (if sup_d < 0.5 { 1.2 } else { 0.0 });
+                    + (if sup_d < 0.5 { 1.2 } else { 0.0 })
+                    + (occ_by_a as f32) * 0.45;
                 w.war_support_a = (w.war_support_a - drain_a).clamp(0.0, 100.0);
                 w.war_support_b = (w.war_support_b - drain_b).clamp(0.0, 100.0);
                 if w.war_support_a <= 0.0 {

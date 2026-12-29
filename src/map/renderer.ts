@@ -370,6 +370,8 @@ export class GlobeRenderer {
     { values: Float32Array; min: number; max: number }
   > = new Map();
   private paletteRgb: Uint8Array = new Uint8Array(0);
+  private paletteMeta: Uint8Array = new Uint8Array(0);
+  private occupiedStateSet: Set<number> = new Set();
 
   // Great-circle animated arcs & built railway tracks
   private activeArcs: PrecomputedArc[] = [];
@@ -1195,6 +1197,9 @@ export class GlobeRenderer {
     if (this.paletteRgb.length !== n * 3) {
       this.paletteRgb = new Uint8Array(n * 3);
     }
+    if (this.paletteMeta.length !== n) {
+      this.paletteMeta = new Uint8Array(n);
+    }
     const lensSpan = Math.max(1e-4, this.lensMax - this.lensMin);
 
     for (let i = 0; i < n; i++) {
@@ -1225,9 +1230,18 @@ export class GlobeRenderer {
       this.paletteRgb[o] = rgb[0];
       this.paletteRgb[o + 1] = rgb[1];
       this.paletteRgb[o + 2] = rgb[2];
+
+      const ownerCid = this.owners[i] ?? -1;
+      let govPat = 0;
+      if (ownerCid >= 0) {
+        const govLaw = this.countryGovernanceOverrides.get(ownerCid) ?? getCountryById(ownerCid)?.laws[0] ?? 0;
+        govPat = Math.min(15, Math.max(1, govLaw + 1));
+      }
+      const occBit = this.occupiedStateSet.has(i) ? 64 : 0;
+      this.paletteMeta[i] = (govPat & 0x3f) | occBit;
     }
 
-    this.glGlobe?.updateStatePalette(this.paletteRgb);
+    this.glGlobe?.updateStatePalette(this.paletteRgb, this.paletteMeta);
   }
 
   private updateArcs(arcs: Float32Array | null, arcCount?: number): void {
@@ -1756,12 +1770,27 @@ export class GlobeRenderer {
     this.requestRender();
   }
 
-  /** Updates a country's live governance law so fluttering on-map flags reflect regime changes. */
+  /** Updates a country's live governance law so fluttering flags & territory patterns reflect regime changes. */
   setCountryGovernance(countryId: number, governanceLaw: number): void {
     if (this.countryGovernanceOverrides.get(countryId) === governanceLaw) return;
     this.countryGovernanceOverrides.set(countryId, governanceLaw);
     this.armyRenderer?.setGovernanceOverrides(this.countryGovernanceOverrides);
     this.syncPoliticalFlags();
+    this.uploadPalette();
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  /** Marks war-occupied provinces with diagonal frontline occupation stripes on the 3D globe. */
+  setOccupiedStates(occupiedStateIds: readonly number[]): void {
+    if (
+      occupiedStateIds.length === this.occupiedStateSet.size &&
+      occupiedStateIds.every((id) => this.occupiedStateSet.has(id))
+    ) {
+      return;
+    }
+    this.occupiedStateSet = new Set(occupiedStateIds);
+    this.uploadPalette();
     this.sceneDirty = true;
     this.requestRender();
   }

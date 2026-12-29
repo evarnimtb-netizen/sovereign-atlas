@@ -50,6 +50,7 @@ export const enum CommandOpcode {
   SetFreePort = 49,
   SetInstitutionLevel = 50,
   SetTheaterMeta = 51,
+  SetMobilization = 52,
 }
 
 export const enum DiplomaticKind {
@@ -117,7 +118,8 @@ export type SimCommand =
   | { op: CommandOpcode.SetStateDecree; countryId: number; stateId: number; decreeId: number }
   | { op: CommandOpcode.SetFreePort; countryId: number; stateId: number; enabled: boolean }
   | { op: CommandOpcode.SetInstitutionLevel; countryId: number; instId: number; level: number }
-  | { op: CommandOpcode.SetTheaterMeta; theaterId: number; priority: number; generalIdx: number };
+  | { op: CommandOpcode.SetTheaterMeta; theaterId: number; priority: number; generalIdx: number }
+  | { op: CommandOpcode.SetMobilization; countryId: number; enabled: boolean };
 
 /** Binary command buffer layout: 16 bytes per command (Int32 + Int32 + Int32 + Float32). */
 export const CMD_STRIDE_BYTES = 16 as const;

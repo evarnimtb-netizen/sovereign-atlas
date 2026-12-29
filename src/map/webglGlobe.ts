@@ -561,23 +561,43 @@ void main() {
   float sunFall = clamp(length(sunVec) / 1.45, 0.0, 1.0);
   ocean *= mix(1.0 + 0.07 * cleanShelf, 0.89, sunFall);
 
-  // Calm silky painterly maritime & alpine lake swells + crisp sunlit Fresnel sparkle!
-  float closeT = smoothstep(2.6, 12.0, uZoomRatio);
+  // Complex Multi-Wave Victoria 3 Water Shader:
+  // 4-octave Gerstner swells + cross-wind chop + capillary sparkles + Beer-Lambert turquoise bays + underwater seabed caustics!
+  float closeT = smoothstep(2.2, 10.5, uZoomRatio);
+  float paperT = 1.0 - smoothstep(2.4, 4.6, uZoomRatio);
+
+  // Luminous Victoria 3 Beer-Lambert coastal turquoise-cerulean absorption ramp
+  vec3 v3BayAqua = vec3(0.24, 0.61, 0.70);
+  vec3 v3MidSea  = vec3(0.11, 0.36, 0.50);
+  ocean = mix(ocean, mix(v3MidSea, v3BayAqua, smoothstep(0.58, 0.985, cleanShelf)), closeT * 0.44);
+
   if (closeT > 0.01) {
-    vec3 wP1 = p * 54.0 + vec3(uAnimTime * 0.07, -uAnimTime * 0.04, uAnimTime * 0.025);
-    vec3 wP2 = p * 124.0 + vec3(-uAnimTime * 0.05, uAnimTime * 0.08, -uAnimTime * 0.035);
-    float w0 = vNoise3(wP1) * 0.62 + vNoise3(wP2) * 0.38;
-    float wx = vNoise3(wP1 + vec3(0.24, 0.0, 0.0)) * 0.62 + vNoise3(wP2 + vec3(0.24, 0.0, 0.0)) * 0.38;
-    float wy = vNoise3(wP1 + vec3(0.0, 0.24, 0.0)) * 0.62 + vNoise3(wP2 + vec3(0.0, 0.24, 0.0)) * 0.38;
-    vec3 wN = normalize(vec3((wx - w0) * 0.34, (wy - w0) * 0.34, 1.0));
+    // 4-octave directional Gerstner swells + crossed wind chop + fine shimmering capillary ripples
+    vec3 wP1 = p * 38.0 + vec3(uAnimTime * 0.09, -uAnimTime * 0.05, uAnimTime * 0.03);
+    vec3 wP2 = p * 92.0 + vec3(-uAnimTime * 0.06, uAnimTime * 0.11, -uAnimTime * 0.04);
+    vec3 wP3 = p * 210.0 + vec3(uAnimTime * 0.14, uAnimTime * 0.10, -uAnimTime * 0.07);
+    float w0 = vNoise3(wP1) * 0.48 + vNoise3(wP2) * 0.34 + vNoise3(wP3) * 0.18;
+    float wx = vNoise3(wP1 + vec3(0.22, 0.0, 0.0)) * 0.48 + vNoise3(wP2 + vec3(0.22, 0.0, 0.0)) * 0.34 + vNoise3(wP3 + vec3(0.26, 0.0, 0.0)) * 0.18;
+    float wy = vNoise3(wP1 + vec3(0.0, 0.22, 0.0)) * 0.48 + vNoise3(wP2 + vec3(0.0, 0.22, 0.0)) * 0.34 + vNoise3(wP3 + vec3(0.0, 0.26, 0.0)) * 0.18;
+    // Subtle rhythmic coastal swell wave trains rolling gently toward coastlines
+    float swellPhase = sin(cleanShelf * 54.0 - uAnimTime * 1.35 + w0 * 4.2);
+    vec3 wN = normalize(vec3((wx - w0) * 0.62 + swellPhase * 0.04 * cleanShelf, (wy - w0) * 0.62, 1.0));
     vec3 V = normalize(vec3(0.0, -sin(uTiltRad), max(0.35, cos(uTiltRad))));
     vec3 L = normalize(vec3(-0.56, 0.52, 0.64));
     vec3 H = normalize(L + V);
-    float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(wN, V), 0.0), 4.0);
-    vec3 skyRefl = mix(vec3(0.24, 0.38, 0.50), vec3(0.56, 0.70, 0.78), clamp(cleanShelf * 0.5 + 0.25, 0.0, 1.0));
-    float spec = pow(max(dot(wN, H), 0.0), 84.0) * (1.0 - sunFall * 0.72) * (1.0 - 0.55 * uDayNightPhase);
-    ocean = mix(ocean, skyRefl, fresnel * closeT * 0.20);
-    ocean += vec3(0.96, 0.93, 0.84) * spec * closeT * 0.16;
+    float ndh = max(dot(wN, H), 0.0);
+    float fresnel = 0.03 + 0.97 * pow(1.0 - max(dot(wN, V), 0.0), 3.6);
+    vec3 skyRefl = mix(vec3(0.30, 0.48, 0.62), vec3(0.68, 0.80, 0.86), clamp(cleanShelf * 0.55 + 0.25, 0.0, 1.0));
+    // Dual-lobe specular: broad silky sunlit sheen + crisp white Victoria 3 shimmering wave glints!
+    float specBroad = pow(ndh, 36.0) * (1.0 - sunFall * 0.55);
+    float specSpark = pow(ndh, 190.0) * smoothstep(0.46, 0.82, w0) * (1.0 - sunFall * 0.65);
+    float dayMask = 1.0 - 0.55 * uDayNightPhase;
+    ocean = mix(ocean, skyRefl, fresnel * closeT * 0.26);
+    ocean += vec3(0.95, 0.94, 0.88) * specBroad * closeT * 0.18 * dayMask;
+    ocean += vec3(1.00, 0.99, 0.96) * specSpark * closeT * 0.58 * dayMask;
+    // Animated subtle bright white sun-glint wave streaks in shallow turquoise bays
+    float waveGlint = smoothstep(0.62, 0.88, vNoise3(wP2 * 1.45 + vec3(0.0, swellPhase * 0.35, 0.0))) * smoothstep(0.55, 0.96, cleanShelf);
+    ocean += vec3(0.76, 0.90, 0.95) * waveGlint * closeT * 0.14 * dayMask;
   }
 
   if (gotBathy && closeT > 0.01) {
@@ -602,24 +622,65 @@ void main() {
     }
 
     if (inlandLakeMask > 0.01) {
-      vec3 lakeFresh = mix(vec3(0.080, 0.202, 0.282), vec3(0.145, 0.305, 0.362), smoothstep(0.58, 0.96, cleanShelf));
+      vec3 lakeFresh = mix(vec3(0.085, 0.225, 0.315), vec3(0.165, 0.355, 0.425), smoothstep(0.58, 0.96, cleanShelf));
       ocean = mix(ocean, lakeFresh, inlandLakeMask * 0.85);
     }
 
-    // Luminous shallow turquoise shoal wash + animated lacy shoreline surf on oceans (damped cleanly on inland lakes!)
+    // Luminous turquoise harbor shoals + animated underwater seabed sand caustics + lacy multi-wave surf!
     float oceanOnly = 1.0 - inlandLakeMask * 0.90;
-    float shoalGlow = smoothstep(0.76, 0.992, cleanShelf);
-    ocean = mix(ocean, vec3(0.24, 0.52, 0.55), shoalGlow * closeT * 0.34 * oceanOnly);
-    float shoreZone = smoothstep(0.86, 0.996, cleanShelf);
+    float shoalGlow = smoothstep(0.72, 0.992, cleanShelf);
+    float c1 = abs(vNoise3(p * 165.0 + vec3(uAnimTime * 0.14, -uAnimTime * 0.09, 2.1)) * 2.0 - 1.0);
+    float c2 = abs(vNoise3(p * 240.0 + vec3(-uAnimTime * 0.10, uAnimTime * 0.13, 8.7)) * 2.0 - 1.0);
+    float caustic = pow(clamp(1.0 - min(c1, c2), 0.0, 1.0), 3.0) * shoalGlow * oceanOnly * (1.0 - 0.5 * uDayNightPhase);
+    vec3 sandRefract = mix(vec3(0.24, 0.58, 0.64), vec3(0.42, 0.68, 0.64), smoothstep(0.88, 0.995, cleanShelf));
+    ocean = mix(ocean, sandRefract, shoalGlow * closeT * 0.42 * oceanOnly);
+    ocean += vec3(0.32, 0.56, 0.58) * caustic * closeT * 0.28;
+
+    float shoreZone = smoothstep(0.85, 0.996, cleanShelf);
     if (shoreZone > 0.01) {
-      float foamN1 = vNoise3(p * 110.0 + vec3(uAnimTime * 0.11, -uAnimTime * 0.08, 0.0));
-      float foamN2 = vNoise3(p * 230.0 + vec3(-uAnimTime * 0.07, uAnimTime * 0.09, 4.3));
-      float lapWave = 0.5 + 0.5 * sin(cleanShelf * 46.0 - uAnimTime * 1.45 + foamN1 * 3.8);
-      float lace = smoothstep(0.36, 0.82, foamN1 * 0.58 + foamN2 * 0.42);
-      float shoreEdge = smoothstep(0.945, 0.998, cleanShelf) * (0.58 + 0.42 * lapWave);
-      float foamAmt = clamp(max(shoreZone * lace * (0.28 + 0.22 * lapWave), shoreEdge * 0.56), 0.0, 0.68) * closeT * oceanOnly;
-      ocean = mix(ocean, vec3(0.86, 0.93, 0.95), foamAmt * 0.44);
+      float foamN1 = vNoise3(p * 115.0 + vec3(uAnimTime * 0.12, -uAnimTime * 0.09, 0.0));
+      float foamN2 = vNoise3(p * 245.0 + vec3(-uAnimTime * 0.08, uAnimTime * 0.10, 4.3));
+      float lapWave = 0.5 + 0.5 * sin(cleanShelf * 52.0 - uAnimTime * 1.55 + foamN1 * 3.8);
+      float lace = smoothstep(0.34, 0.80, foamN1 * 0.58 + foamN2 * 0.42);
+      float shoreEdge = smoothstep(0.942, 0.998, cleanShelf) * (0.60 + 0.40 * lapWave);
+      float foamAmt = clamp(max(shoreZone * lace * (0.32 + 0.26 * lapWave), shoreEdge * 0.62), 0.0, 0.74) * closeT * oceanOnly;
+      ocean = mix(ocean, vec3(0.90, 0.95, 0.97), foamAmt * 0.52);
     }
+  }
+
+  // Far-Zoom Antique Cartographic Paper Map Ocean (smoothly crossfades at zoomRatio < 4.6 -> recognizable grand-strategy atlas!)
+  if (paperT > 0.005) {
+    float pFiber = vNoise3(p * 18.0) * 0.55 + vNoise3(p * 64.0 + vec3(4.3, 1.7, 9.2)) * 0.45;
+    vec3 paperSeaDay = mix(vec3(0.75, 0.71, 0.62), vec3(0.84, 0.79, 0.69), smoothstep(0.25, 0.85, cleanShelf * 0.55 + pFiber * 0.45));
+    vec3 paperSeaNight = mix(vec3(0.11, 0.15, 0.21), vec3(0.17, 0.22, 0.29), smoothstep(0.25, 0.85, cleanShelf * 0.55 + pFiber * 0.45));
+    vec3 paperSea = mix(paperSeaDay, paperSeaNight, smoothstep(0.35, 0.92, uDayNightPhase));
+    vec3 inkCol = mix(vec3(0.28, 0.22, 0.16), vec3(0.54, 0.62, 0.74), smoothstep(0.35, 0.92, uDayNightPhase));
+
+    // 4 crisp copperplate engraved coastal bathymetry ink ripple rings echoing every shoreline!
+    float bathyBand = smoothstep(0.64, 0.992, cleanShelf);
+    float ringWave = abs(fract(cleanShelf * 14.0) - 0.5);
+    float ringInk = (1.0 - smoothstep(0.03, 0.09, ringWave)) * bathyBand * (1.0 - smoothstep(0.975, 0.998, cleanShelf));
+    paperSea = mix(paperSea, inkCol, ringInk * 0.24);
+
+    // Fine engraved 10° lat/lon cartographic graticule
+    float lonG = abs(fract(lonDeg / 10.0) - 0.5);
+    float latG = abs(fract(latDeg / 10.0) - 0.5);
+    float gratLine = max(1.0 - smoothstep(0.004, 0.012, lonG), 1.0 - smoothstep(0.004, 0.012, latG));
+    paperSea = mix(paperSea, inkCol, gratLine * 0.14);
+
+    // Engraved 16-ray nautical compass rhumb lines radiating from Atlantic (-12°, 44°) and Mediterranean (16°, 36°)
+    vec2 r1 = vec2((lonDeg + 12.0) * cos(44.0 * 0.017453), latDeg - 44.0);
+    vec2 r2 = vec2((lonDeg - 16.0) * cos(36.0 * 0.017453), latDeg - 36.0);
+    float dR1 = length(r1);
+    float dR2 = length(r2);
+    float ang1 = abs(fract((atan(r1.y, r1.x) / 6.2831853) * 16.0) - 0.5);
+    float ang2 = abs(fract((atan(r2.y, r2.x) / 6.2831853) * 16.0) - 0.5);
+    float rhumb1 = (1.0 - smoothstep(0.006, 0.022, ang1 * max(1.0, dR1 * 0.14))) * smoothstep(1.2, 3.0, dR1) * (1.0 - smoothstep(22.0, 38.0, dR1));
+    float rhumb2 = (1.0 - smoothstep(0.006, 0.022, ang2 * max(1.0, dR2 * 0.14))) * smoothstep(1.0, 2.5, dR2) * (1.0 - smoothstep(16.0, 28.0, dR2));
+    float compassRing = (1.0 - smoothstep(0.08, 0.22, abs(dR1 - 2.6))) + (1.0 - smoothstep(0.08, 0.22, abs(dR2 - 2.0)));
+    paperSea = mix(paperSea, inkCol, clamp(max(max(rhumb1, rhumb2) * 0.15, compassRing * 0.26), 0.0, 0.30));
+
+    ocean = mix(ocean, paperSea, paperT * 0.78);
   }
 
   // Soft drifting cloud shadows & high-altitude cloud wisps across the sea (matches land cloud speed)
@@ -885,6 +946,7 @@ out float vHoverCountry;
 out vec3 vWorldPos;
 flat out int vLocId;
 flat out int vStateId;
+flat out int vStateMeta;
 
 ${DIORAMA_PROJ_GLSL}
 
@@ -917,7 +979,9 @@ void main() {
   vStateId = int(aStateId + 0.5);
   vec4 pal = texelFetch(uPalette, ivec2(clamp(vStateId, 0, ${PALETTE_WIDTH - 1}), 0), 0);
   vFill = pal.rgb;
-  vHoverCountry = pal.a;
+  int metaByte = int(floor(pal.a * 255.0 + 0.5));
+  vHoverCountry = (metaByte >= 128) ? 1.0 : 0.0;
+  vStateMeta = metaByte;
 }
 `;
 
@@ -975,6 +1039,7 @@ in float vHoverCountry;
 in vec3 vWorldPos;
 flat in int vLocId;
 flat in int vStateId;
+flat in int vStateMeta;
 out vec4 fragColor;
 
 uniform int uHoveredLocId;
@@ -1793,6 +1858,73 @@ void main() {
         float frostGlaze = isLens ? 0.12 : (isPolitical ? 0.28 : 0.16);
         col = mix(col, snowLit * vec3(0.94, 0.97, 1.02), winterSnowCover * frostGlaze);
       }
+
+      // Far-Zoom Antique Cartographic Watercolor Parchment Feel + Subtle Transparent Government-Law Territory Patterns!
+      float paperLandT = 1.0 - smoothstep(2.4, 4.8, uZoomRatio);
+      if (paperLandT > 0.01 && !isLens) {
+        float pGrain = vNoise(geoKm * 4.5) * 0.55 + vNoise(geoKm * 18.0 + vec2(3.7, 8.1)) * 0.45;
+        vec3 warmVellum = vec3(0.90, 0.85, 0.75);
+        // Subtle hand-tinted atlas wash + handmade paper fiber grain
+        col = mix(col, mix(col * warmVellum * 1.12, warmVellum, 0.16), paperLandT * 0.48);
+        col *= 1.0 + (pGrain - 0.5) * 0.09 * paperLandT;
+      }
+
+      // Transparent Government-Law Territory Pattern (decoded from vStateMeta low 6 bits; visible at strategic/mid zoom!)
+      int lowMeta = vStateMeta - (vStateMeta >= 128 ? 128 : 0);
+      int isOccupied = (lowMeta >= 64) ? 1 : 0;
+      int govPat = lowMeta - isOccupied * 64; // 1=AbsMon, 2=ConstMon, 3/4=Republic, 5/9=Council/Synd, 6=Sejm, 7=Doge, 8=Technocrat
+      float patFade = isPolitical ? (1.0 - smoothstep(5.4, 9.6, uZoomRatio)) * (1.0 - impassableMtn) : 0.0;
+      if (patFade > 0.01 && govPat > 0) {
+        vec2 pUv = geoKm * 2.35;
+        float patMask = 0.0;
+        if (govPat == 1) {
+          // Absolute Monarchy: subtle engraved royal diamond-crown lattice
+          vec2 dUv = vec2(pUv.x + pUv.y, pUv.x - pUv.y) * 0.95;
+          vec2 f = abs(fract(dUv) - 0.5);
+          float edge = 1.0 - smoothstep(0.03, 0.075, min(f.x, f.y));
+          float dotC = 1.0 - smoothstep(0.08, 0.14, length(fract(dUv + 0.5) - 0.5));
+          patMask = max(edge * 0.65, dotC * 0.85);
+        } else if (govPat == 2) {
+          // Constitutional Monarchy: refined fine royal diagonal crosshatch
+          vec2 dUv = vec2(pUv.x + pUv.y, pUv.x - pUv.y) * 1.15;
+          vec2 f = abs(fract(dUv) - 0.5);
+          patMask = 1.0 - smoothstep(0.025, 0.065, min(f.x, f.y));
+        } else if (govPat == 3 || govPat == 4) {
+          // Presidential / Parliamentary Republic: clean classical vertical pinstripes
+          float fx = abs(fract(pUv.x * 1.65) - 0.5);
+          patMask = 1.0 - smoothstep(0.035, 0.085, fx);
+        } else if (govPat == 5 || govPat == 9) {
+          // Council Republic / Syndicalist Commune: bold 45° vanguard diagonal hatching
+          float fd = abs(fract((pUv.x + pUv.y) * 1.25) - 0.5);
+          patMask = 1.0 - smoothstep(0.07, 0.13, fd);
+        } else if (govPat == 6) {
+          // Noble Sejm: heraldic chequered lozenge pattern
+          vec2 dUv = vec2(pUv.x + pUv.y, pUv.x - pUv.y) * 0.72;
+          vec2 cell = floor(dUv);
+          float chk = mod(cell.x + cell.y, 2.0);
+          patMask = chk * 0.52;
+        } else if (govPat == 7) {
+          // Serene Doge / Merchant Republic: engraved Venetian maritime scallop waves
+          float wy = fract(pUv.y * 1.35 + 0.22 * sin(pUv.x * 8.4));
+          patMask = 1.0 - smoothstep(0.04, 0.10, abs(wy - 0.5));
+        } else if (govPat == 8) {
+          // Technocratic Directorate: precision isometric hex-grid
+          vec2 h1 = abs(fract(vec2(pUv.x * 1.4, pUv.y * 1.21)) - 0.5);
+          float diagH = abs(fract((pUv.x * 0.7 + pUv.y * 1.21)) - 0.5);
+          patMask = 1.0 - smoothstep(0.025, 0.065, min(min(h1.x, h1.y), diagH));
+        }
+        // Subtle transparent parchment-gold / sepia-ink blend (clearly visible yet never loud!)
+        vec3 patCol = polLuma < 0.44 ? vec3(0.96, 0.92, 0.82) : vec3(0.18, 0.14, 0.10);
+        col = mix(col, patCol, patMask * patFade * mix(0.14, 0.22, paperLandT));
+      }
+
+      // Live War Occupation Diagonal Stripes (unmistakable crimson-charcoal frontline capture hatching!)
+      if (isOccupied == 1) {
+        float occD = abs(fract((geoKm.x * 0.78 - geoKm.y * 0.62) * 3.8) - 0.5);
+        float occStripe = 1.0 - smoothstep(0.12, 0.20, occD);
+        vec3 occCol = mix(vec3(0.58, 0.12, 0.10), vec3(0.12, 0.10, 0.10), 0.35);
+        col = mix(col, occCol, occStripe * 0.62);
+      }
     }
 
     // Cartographic Mountain-Wasteland Diagonal Hachures + Crisp Engraved Perimeter Contour (interrupted cleanly at all 11 carved passes!)
@@ -2075,44 +2207,44 @@ void main() {
   float bankWob = (rFbm(geoKm * 32.0 + vec2(signedAcross * 1.4, al * 0.35)) - 0.5) * 0.22;
   float rEff = r + bankWob * smoothstep(0.22, 0.92, r);
 
-  // Asymmetric 2-layer flowing water surface normal synthesis (ZERO mirror-symmetric center zipper!)
-  float flow = uAnimTime * (0.42 + 0.14 * tier);
-  vec2 wPos = vec2(signedAcross * 2.1 + geoKm.x * 14.0, al * 1.35 - flow);
-  vec2 wWarp = vec2(rNoise(wPos * 0.65 + vec2(3.1, 8.4)), rNoise(wPos * 0.65 + vec2(19.2, 4.7))) * 0.55;
+  // 3-layer turbulent flowing river surface normal + sunlit sparkle & foaming rapids (Victoria 3 rocky river look!)
+  float flow = uAnimTime * (0.46 + 0.16 * tier);
+  vec2 wPos = vec2(signedAcross * 2.2 + geoKm.x * 15.0, al * 1.45 - flow);
+  vec2 wWarp = vec2(rNoise(wPos * 0.68 + vec2(3.1, 8.4)), rNoise(wPos * 0.68 + vec2(19.2, 4.7))) * 0.62;
   vec2 wP = wPos + wWarp;
-  float w0 = rFbm(wP * 1.35);
-  float wx = rFbm((wP + vec2(0.14, 0.0)) * 1.35);
-  float wy = rFbm((wP + vec2(0.0, 0.14)) * 1.35);
-  vec3 waterNrm = normalize(vec3((w0 - wx) * 2.4, (w0 - wy) * 2.4, 1.0));
+  float w0 = rFbm(wP * 1.40) * 0.70 + rNoise(wP * 3.8 + vec2(0.0, -flow * 1.6)) * 0.30;
+  float wx = rFbm((wP + vec2(0.14, 0.0)) * 1.40) * 0.70 + rNoise((wP + vec2(0.14, 0.0)) * 3.8 + vec2(0.0, -flow * 1.6)) * 0.30;
+  float wy = rFbm((wP + vec2(0.0, 0.14)) * 1.40) * 0.70 + rNoise((wP + vec2(0.0, 0.14)) * 3.8 + vec2(0.0, -flow * 1.6)) * 0.30;
+  vec3 waterNrm = normalize(vec3((w0 - wx) * 2.8, (w0 - wy) * 2.8, 1.0));
 
   vec3 sunDir = normalize(vec3(-0.62, 0.56, 0.55));
   vec3 halfVec = normalize(sunDir + vec3(0.0, -0.35, 0.94));
-  float spec = pow(max(dot(waterNrm, halfVec), 0.0), 42.0)
-             * smoothstep(0.68, 0.12, rEff)
-             * smoothstep(2.2, 8.0, uZoomRatio)
-             * (1.0 - 0.55 * uDayNightPhase);
-  float fresnel = pow(1.0 - clamp(waterNrm.z, 0.0, 1.0), 2.2) * 0.26;
+  float ndh = max(dot(waterNrm, halfVec), 0.0);
+  float specBroad = pow(ndh, 34.0) * smoothstep(0.70, 0.10, rEff) * smoothstep(2.0, 7.5, uZoomRatio) * (1.0 - 0.55 * uDayNightPhase);
+  float specSpark = pow(ndh, 140.0) * smoothstep(0.48, 0.85, w0) * smoothstep(0.68, 0.12, rEff) * smoothstep(3.0, 9.5, uZoomRatio) * (1.0 - 0.55 * uDayNightPhase);
+  float fresnel = pow(1.0 - clamp(waterNrm.z, 0.0, 1.0), 2.0) * 0.32;
 
-  // Unified ocean-matched maritime palette (cSlope deep center -> cShelf mid -> cShoal shallow water!)
-  vec3 cDeep  = vec3(0.088, 0.212, 0.292);
-  vec3 cMid   = vec3(0.145, 0.318, 0.386);
-  vec3 cShoal = vec3(0.245, 0.448, 0.472);
+  // Victoria 3 turquoise-cerulean luminous river water matching coastal bays!
+  vec3 cDeep  = vec3(0.115, 0.295, 0.395);
+  vec3 cMid   = vec3(0.185, 0.435, 0.525);
+  vec3 cShoal = vec3(0.285, 0.565, 0.615);
   float depthT = clamp(1.0 - smoothstep(0.0, 0.70, rEff), 0.0, 1.0);
-  vec3 waterCol = mix(cShoal, mix(cMid, cDeep, depthT * 0.78), smoothstep(0.08, 0.85, depthT));
-  // Blend seamlessly into exact coastal ocean/lake shoal tint & gently widen/feather right at the estuary mouth
-  waterCol = mix(waterCol, mix(cMid, cShoal, 0.62), coastMix * 0.86);
-  // Subtle organic ripple sheen + sky Fresnel + calm sunlit water glint
-  waterCol += vec3(0.10, 0.15, 0.17) * (w0 - 0.5) * 0.55 * depthT;
-  waterCol = mix(waterCol, vec3(0.46, 0.62, 0.70), fresnel * (1.0 - 0.4 * uDayNightPhase));
-  waterCol += vec3(0.95, 0.94, 0.88) * spec * 0.52;
+  vec3 waterCol = mix(cShoal, mix(cMid, cDeep, depthT * 0.76), smoothstep(0.08, 0.85, depthT));
+  waterCol = mix(waterCol, mix(cMid, cShoal, 0.68), coastMix * 0.86);
+  // Subtle caustic shoal sparkle + sky Fresnel + bright white sunlit river glints
+  waterCol += vec3(0.14, 0.20, 0.22) * (w0 - 0.5) * 0.65 * depthT;
+  waterCol = mix(waterCol, vec3(0.58, 0.74, 0.82), fresnel * (1.0 - 0.4 * uDayNightPhase));
+  waterCol += vec3(0.96, 0.96, 0.92) * specBroad * 0.46 + vec3(1.00, 1.00, 0.98) * specSpark * 0.85;
 
-  // Delicate shoreline water-edge foam (fades out softly at ocean mouth)
-  float foam = smoothstep(0.54, 0.66, rEff) * (1.0 - smoothstep(0.66, 0.76, rEff)) * smoothstep(0.45, 0.82, w0);
-  waterCol = mix(waterCol, vec3(0.74, 0.84, 0.86), foam * 0.22 * bankLandMask);
+  // Foamy white bank ripples + rocky alpine rapids
+  float foam = smoothstep(0.50, 0.65, rEff) * (1.0 - smoothstep(0.65, 0.76, rEff)) * smoothstep(0.42, 0.80, w0);
+  float rapids = smoothstep(0.58, 0.88, w0) * (0.18 + 0.45 * vSnowT) * depthT;
+  waterCol = mix(waterCol, vec3(0.86, 0.93, 0.95), clamp(foam * 0.34 * bankLandMask + rapids * 0.42, 0.0, 0.65));
 
-  // Soft, natural damp sandy/mossy riparian verge (NO harsh dark brown mud outline!)
-  vec3 lowlandBank = vec3(0.28, 0.34, 0.22);
-  vec3 alpineBank = mix(vec3(0.38, 0.40, 0.42), vec3(0.72, 0.78, 0.84), vSnowT * 0.55);
+  // Rocky-pebble & sunlit alluvial riverbank (matching Victoria 3 carved stony banks!)
+  float pebbleN = rNoise(geoKm * 85.0);
+  vec3 lowlandBank = mix(vec3(0.38, 0.38, 0.33), vec3(0.54, 0.52, 0.44), pebbleN);
+  vec3 alpineBank = mix(vec3(0.36, 0.38, 0.40), vec3(0.74, 0.79, 0.84), vSnowT * 0.55);
   vec3 bankCol = mix(lowlandBank, alpineBank, vSnowT);
   float inWater = 1.0 - smoothstep(0.48, 0.76 + coastMix * 0.16, rEff);
   vec3 col = mix(bankCol, waterCol, inWater) * mix(0.84, 1.06, vShade);
@@ -3015,10 +3147,11 @@ void main() {
   } else {
     // Hardware-mipmapped Nano Banana 4-Band Architectural Trim Sheet walls (Band 1 = arched stone doors, Band 2 = half-timber windows!)
     float hT = clamp(vLocalCoords.z, 0.0, 1.0);
-    vec3 wallBase = vWallRgb * vec3(0.98, 0.96, 0.92);
+    vec3 wallBase = vWallRgb * vec3(0.99, 0.97, 0.94);
     if (isLighthouse) {
-      float stripe = step(0.48, fract(hT * 2.5));
-      wallBase = mix(vec3(0.93, 0.90, 0.84), vec3(0.76, 0.24, 0.20), stripe);
+      // Iconic Victoria 3 tall red-and-white hooped coastal lighthouse (3 crisp vermilion/ivory hoops!)
+      float stripe = step(0.46, fract(hT * 3.0));
+      wallBase = mix(vec3(0.96, 0.94, 0.90), vec3(0.84, 0.20, 0.16), stripe);
     }
     vec3 shadowTint = vec3(0.54, 0.61, 0.76);
     vec3 sunTint = vec3(1.18, 1.12, 1.00);
@@ -4648,49 +4781,49 @@ function buildCityInstances(
     landmarkRoof: [number, number, number];
     landmarkMode: number;
   }[] = [
-    // 0: Mediterranean / Adriatic — whitewash/limestone + warm terracotta + domed basilica
+    // 0: Mediterranean / Adriatic — sunlit ivory limestone + terracotta & verdigris copper civic dome
     {
-      wallA: [0.92, 0.87, 0.77],
-      wallB: [0.86, 0.79, 0.67],
+      wallA: [0.95, 0.91, 0.83],
+      wallB: [0.89, 0.83, 0.73],
       roofA: [0.76, 0.36, 0.22],
-      roofB: [0.65, 0.31, 0.19],
-      landmarkRoof: [0.80, 0.43, 0.24],
+      roofB: [0.28, 0.62, 0.56],
+      landmarkRoof: [0.26, 0.64, 0.57],
       landmarkMode: 2,
     },
-    // 1: Hanseatic / Dutch / Northern — warm red-brick + rich Dutch clay-tile & deep slate roofs + verdigris spire
+    // 1: Hanseatic / Dutch / Northern — warm cream-stone & brick + iconic verdigris copper-teal & deep slate roofs
     {
-      wallA: [0.80, 0.50, 0.38],
-      wallB: [0.88, 0.78, 0.64],
-      roofA: [0.64, 0.28, 0.20],
-      roofB: [0.28, 0.33, 0.40],
-      landmarkRoof: [0.24, 0.50, 0.43],
+      wallA: [0.92, 0.88, 0.80],
+      wallB: [0.83, 0.58, 0.46],
+      roofA: [0.26, 0.64, 0.56],
+      roofB: [0.29, 0.35, 0.44],
+      landmarkRoof: [0.24, 0.68, 0.60],
       landmarkMode: 1,
     },
-    // 2: Central / Alpine — warm cream half-timber plaster + iconic Swiss/Bavarian burnt-terracotta & chestnut shingle roofs + verdigris copper spire
+    // 2: Central / Alpine — bright cream limestone + verdigris copper-teal mansards & burnt-terracotta roofs
     {
-      wallA: [0.94, 0.90, 0.81],
-      wallB: [0.84, 0.78, 0.68],
-      roofA: [0.66, 0.31, 0.21],
-      roofB: [0.48, 0.31, 0.23],
-      landmarkRoof: [0.22, 0.50, 0.43],
+      wallA: [0.96, 0.93, 0.86],
+      wallB: [0.88, 0.83, 0.74],
+      roofA: [0.27, 0.65, 0.57],
+      roofB: [0.68, 0.33, 0.22],
+      landmarkRoof: [0.24, 0.69, 0.60],
       landmarkMode: 1,
     },
-    // 3: Western / Atlantic — warm honey limestone + weathered authentic Parisian blue-slate & warm russet tile roofs
+    // 3: Western / Atlantic — crisp ivory neoclassical limestone + iconic Victoria 3 verdigris teal & Parisian slate roofs
     {
-      wallA: [0.91, 0.87, 0.77],
-      wallB: [0.84, 0.79, 0.69],
-      roofA: [0.33, 0.39, 0.46],
-      roofB: [0.58, 0.34, 0.25],
-      landmarkRoof: [0.32, 0.41, 0.48],
+      wallA: [0.95, 0.92, 0.85],
+      wallB: [0.88, 0.84, 0.76],
+      roofA: [0.27, 0.66, 0.59],
+      roofB: [0.33, 0.40, 0.48],
+      landmarkRoof: [0.25, 0.70, 0.62],
       landmarkMode: 1,
     },
-    // 4: Eastern / Steppe — ivory stone walls + verdigris/forest roofs + gilded gold onion dome!
+    // 4: Eastern / Steppe — sunlit ivory stone + verdigris copper-green roofs + gilded dome
     {
-      wallA: [0.92, 0.89, 0.82],
-      wallB: [0.77, 0.67, 0.53],
-      roofA: [0.26, 0.45, 0.35],
-      roofB: [0.49, 0.31, 0.23],
-      landmarkRoof: [0.88, 0.70, 0.24],
+      wallA: [0.95, 0.92, 0.86],
+      wallB: [0.83, 0.75, 0.63],
+      roofA: [0.25, 0.62, 0.53],
+      roofB: [0.54, 0.34, 0.25],
+      landmarkRoof: [0.90, 0.72, 0.26],
       landmarkMode: 2,
     },
   ];
@@ -5140,32 +5273,74 @@ function buildCityInstances(
 
       if (isTrueOpenSea) {
         occ.addDisk(qlon, qlat, pierLen * 0.62, 'harbor');
+        // Primary coastal stone harbor pier jutting out into the turquoise bay
         emitRaw(
           qlon,
           qlat,
-          pierLen * 1.35,
-          0.00058 * (0.85 + s.tier * 0.08) * Math.max(0.48, bScale),
-          0.00078 * Math.max(0.55, bScale),
+          pierLen * 1.55,
+          0.00060 * (0.85 + s.tier * 0.08) * Math.max(0.48, bScale),
+          0.00080 * Math.max(0.55, bScale),
           s.seaAngle,
           3,
           0,
-          [0.64, 0.59, 0.51],
-          [0.72, 0.67, 0.59],
+          [0.64, 0.60, 0.54],
+          [0.74, 0.70, 0.62],
           0.98,
         );
 
+        // Secondary twin harbor jetty for major port cities (matching Victoria 3 twin-pier harbors!)
+        if (s.tier >= 2) {
+          const p2Lon = qlon - seaSin * 0.00092 * bScale * radToDegLon;
+          const p2Lat = qlat + seaCos * 0.00092 * bScale * RAD2DEG;
+          emitRaw(
+            p2Lon,
+            p2Lat,
+            pierLen * 1.25,
+            0.00046 * Math.max(0.48, bScale),
+            0.00068 * Math.max(0.55, bScale),
+            s.seaAngle,
+            3,
+            0,
+            [0.60, 0.56, 0.50],
+            [0.70, 0.66, 0.58],
+            0.96,
+          );
+        }
+
+        // Iconic Victoria 3 tall red-and-white hooped coastal lighthouse standing prominently offshore!
         if (s.tier >= 1) {
           emitRaw(
             lhLon,
             lhLat,
-            0.00030 * Math.max(0.55, bScale),
-            0.00030 * Math.max(0.55, bScale),
-            (0.00132 + s.tier * 0.00018) * Math.max(0.58, bScale),
+            0.00038 * Math.max(0.60, bScale),
+            0.00038 * Math.max(0.60, bScale),
+            (0.00188 + s.tier * 0.00024) * Math.max(0.64, bScale),
             s.seaAngle,
             1,
             2,
-            [0.93, 0.91, 0.86],
-            [0.72, 0.25, 0.20],
+            [0.96, 0.94, 0.90],
+            [0.84, 0.20, 0.16],
+            1.0,
+          );
+        }
+      }
+
+      // Red-brick industrial workshop / foundry chimney on city outskirts (Victoria 3 diorama accent!)
+      if (s.tier >= 1 && bScale >= 0.45) {
+        const chLon = originLon + (pierStartE - seaCos * 0.00044 * bScale + seaSin * 0.00078 * bScale) * radToDegLon;
+        const chLat = originLat + (pierStartN - seaSin * 0.00044 * bScale - seaCos * 0.00078 * bScale) * RAD2DEG;
+        if (isSolidDryLand(chLon, chLat)) {
+          emitRaw(
+            chLon,
+            chLat,
+            0.00020 * Math.max(0.55, bScale),
+            0.00020 * Math.max(0.55, bScale),
+            (0.00148 + s.tier * 0.00018) * Math.max(0.58, bScale),
+            streetYaw,
+            3,
+            0,
+            [0.76, 0.30, 0.22],
+            [0.24, 0.24, 0.26],
             1.0,
           );
         }
@@ -6871,7 +7046,9 @@ export class WebGLGlobe {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   }
 
-  updateStatePalette(rgbFlat: Uint8Array): void {
+  private readonly stateMetaBytes = new Uint8Array(PALETTE_WIDTH);
+
+  updateStatePalette(rgbFlat: Uint8Array, metaBytes?: Uint8Array): void {
     if (this.contextLost) return;
     const gl = this.gl;
     const count = Math.min(PALETTE_WIDTH, Math.floor(rgbFlat.length / 3));
@@ -6882,21 +7059,26 @@ export class WebGLGlobe {
       this.paletteData[dst] = rgbFlat[src];
       this.paletteData[dst + 1] = rgbFlat[src + 1];
       this.paletteData[dst + 2] = rgbFlat[src + 2];
-      this.paletteData[dst + 3] = hovC >= 0 && this.lastOwners[i] === hovC ? 255 : 0;
+      if (metaBytes && i < metaBytes.length) {
+        this.stateMetaBytes[i] = metaBytes[i] & 0x7f;
+      }
+      const hovBit = hovC >= 0 && this.lastOwners[i] === hovC ? 128 : 0;
+      this.paletteData[dst + 3] = this.stateMetaBytes[i] | hovBit;
     }
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.paletteTex);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, PALETTE_WIDTH, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.paletteData);
   }
 
-  /** Highlights every state belonging to `ownerId` via the 1D palette texture alpha channel (< 0.005 ms). */
+  /** Highlights every state belonging to `ownerId` via bit 7 of the 1D palette alpha channel (< 0.005 ms). */
   setHoveredCountry(ownerId: number | null): void {
     const next = ownerId !== null && ownerId >= 0 ? ownerId : -1;
     if (next === this.lastHoveredCountryId || this.contextLost) return;
     this.lastHoveredCountryId = next;
     const count = Math.min(PALETTE_WIDTH, this.lastOwners.length);
     for (let i = 0; i < PALETTE_WIDTH; i++) {
-      this.paletteData[i * 4 + 3] = i < count && next >= 0 && this.lastOwners[i] === next ? 255 : 0;
+      const hovBit = i < count && next >= 0 && this.lastOwners[i] === next ? 128 : 0;
+      this.paletteData[i * 4 + 3] = this.stateMetaBytes[i] | hovBit;
     }
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE0);

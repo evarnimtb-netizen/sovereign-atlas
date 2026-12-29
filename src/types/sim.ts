@@ -384,6 +384,10 @@ export interface TheaterView {
   defenderStrength: number;
   attackerTroops?: number;
   defenderTroops?: number;
+  attackerPosture?: number;
+  defenderPosture?: number;
+  occupiedByAttacker?: number;
+  occupiedByDefender?: number;
   priority?: number;
   generalIdx?: number;
   casualtiesA: number;
@@ -406,6 +410,8 @@ export interface WarRoomView {
   theaters: TheaterView[];
   totalTroops?: number;
   totalRegiments?: number;
+  mobilized?: boolean;
+  mobProgress?: number;
   peaceBreakdown?: Record<
     number,
     { acceptance: number; willAccept: boolean; reasons: Array<{ label: string; delta: number }> }
@@ -466,6 +472,7 @@ export interface UiSnapshot {
     countryId: number;
     stateId: number;
   }>;
+  occupiedStateIds?: number[];
 }
 
 // ---- v5 Paradox Depth DTOs ----

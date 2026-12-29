@@ -894,6 +894,15 @@ pub extern "C" fn sim_get_snapshot_json(country_id: u32) -> u32 {
             n.id, n.week, sev, n.code, n.country_id, n.state_id
         );
     }
+    out.push_str("],\"occupiedStateIds\":[");
+    let mut first_occ = true;
+    for (sid, &occ) in s.state_occupied_by.iter().enumerate() {
+        if occ >= 0 {
+            if !first_occ { out.push(','); }
+            first_occ = false;
+            let _ = write!(out, "{}", sid);
+        }
+    }
     out.push_str("]}");
     store_json(out)
 }
@@ -1641,12 +1650,24 @@ pub extern "C" fn sim_get_war_room_json() -> u32 {
         first_t = false;
         let (atk_troops, _) = warfare::country_army_troops(s, t.attacker_id as usize);
         let (def_troops, _) = warfare::country_army_troops(s, t.defender_id as usize);
+        let mut occ_a = 0u32;
+        let mut occ_d = 0u32;
+        for (sid, &occ) in s.state_occupied_by.iter().enumerate() {
+            if sid < s.n_states {
+                if occ == t.attacker_id as i32 && s.state_owner[sid] == t.defender_id as i32 {
+                    occ_a += 1;
+                } else if occ == t.defender_id as i32 && s.state_owner[sid] == t.attacker_id as i32 {
+                    occ_d += 1;
+                }
+            }
+        }
         let _ = write!(
             out,
-            "{{\"theaterId\":{},\"warId\":{},\"attackerId\":{},\"defenderId\":{},\"frontProgress\":{:.2},\"attackerSupply\":{:.3},\"defenderSupply\":{:.3},\"attackerStrength\":{:.1},\"defenderStrength\":{:.1},\"attackerTroops\":{},\"defenderTroops\":{},\"priority\":{},\"generalIdx\":{},\"casualtiesA\":{:.0},\"casualtiesB\":{:.0},\"focusStateId\":{},\"active\":true}}",
+            "{{\"theaterId\":{},\"warId\":{},\"attackerId\":{},\"defenderId\":{},\"frontProgress\":{:.2},\"attackerSupply\":{:.3},\"defenderSupply\":{:.3},\"attackerStrength\":{:.1},\"defenderStrength\":{:.1},\"attackerTroops\":{},\"defenderTroops\":{},\"attackerPosture\":{},\"defenderPosture\":{},\"occupiedByAttacker\":{},\"occupiedByDefender\":{},\"priority\":{},\"generalIdx\":{},\"casualtiesA\":{:.0},\"casualtiesB\":{:.0},\"focusStateId\":{},\"active\":true}}",
             t.id, t.war_id, t.attacker_id, t.defender_id, f(t.front_progress),
             f(t.attacker_supply), f(t.defender_supply), f(t.attacker_strength),
-            f(t.defender_strength), atk_troops, def_troops, t.priority, t.general_idx,
+            f(t.defender_strength), atk_troops, def_troops, t.attacker_posture,
+            t.defender_posture, occ_a, occ_d, t.priority, t.general_idx,
             f(t.casualties_a), f(t.casualties_b), t.focus_state_id
         );
     }
@@ -1701,9 +1722,14 @@ pub extern "C" fn sim_get_war_room_json() -> u32 {
     } else {
         (0.0, 1.0, 0.65, 0.65)
     };
+    let pc = s.player_country_id as usize;
+    let mob_on = s.country_mobilized.get(pc).copied().unwrap_or(0) != 0;
+    let mob_prog = s.country_mob_progress.get(pc).copied().unwrap_or(0.0);
     let _ = write!(
         out,
-        "}},\"battleModifiers\":{{\"riverPenaltyPct\":{:.1},\"supplyRatio\":{:.3},\"weeklyDrainA\":{:.2},\"weeklyDrainB\":{:.2}}}}}",
+        "}},\"mobilized\":{},\"mobProgress\":{:.3},\"battleModifiers\":{{\"riverPenaltyPct\":{:.1},\"supplyRatio\":{:.3},\"weeklyDrainA\":{:.2},\"weeklyDrainB\":{:.2}}}}}",
+        if mob_on { "true" } else { "false" },
+        f(mob_prog),
         f(river_pen_pct), f(supply_ratio), f(drain_a), f(drain_b)
     );
     store_json(out)

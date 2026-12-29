@@ -32,6 +32,7 @@ pub const V9M_TRAILER_MAGIC: [u8; 4] = *b"V9M1";
 pub const V9C_TRAILER_MAGIC: [u8; 4] = *b"V9C1";
 pub const V9A_TRAILER_MAGIC: [u8; 4] = *b"V9A1";
 pub const V9D_TRAILER_MAGIC: [u8; 4] = *b"V9D1";
+pub const V9W_TRAILER_MAGIC: [u8; 4] = *b"V9W1";
 
 // Command opcodes strictly matching `src/types/commands.ts`
 pub const OP_BUILD: i32 = 1;
@@ -85,6 +86,7 @@ pub const OP_SET_STATE_DECREE: i32 = 48;
 pub const OP_SET_FREE_PORT: i32 = 49;
 pub const OP_SET_INSTITUTION_LEVEL: i32 = 50;
 pub const OP_SET_THEATER_META: i32 = 51;
+pub const OP_SET_MOBILIZATION: i32 = 52;
 
 #[inline]
 fn read_u8(buf: &[u8], off: &mut usize) -> Result<u8, &'static str> {
@@ -1130,6 +1132,14 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
             let general_idx = val.round().clamp(0.0, 4.0) as u8;
             warfare::set_theater_meta(state, tid, priority, general_idx);
         }
+        OP_SET_MOBILIZATION => {
+            let cid = if arg1 >= 0 && (arg1 as usize) < state.n_countries {
+                arg1 as usize
+            } else {
+                state.player_country_id as usize
+            };
+            warfare::set_mobilization(state, cid, val >= 0.5);
+        }
         _ => {}
     }
     state.export_version = state.export_version.wrapping_add(1);
@@ -1816,6 +1826,18 @@ pub fn save_full_bytes(state: &SimState) -> Vec<u8> {
         out.push(th.general_idx);
     }
 
+    // Optional Warfare sub-trailer ("V9W1"): Mobilization & Border-First Occupation
+    out.extend_from_slice(&V9W_TRAILER_MAGIC);
+    for &m in &state.country_mobilized {
+        out.push(m);
+    }
+    for &mp in &state.country_mob_progress {
+        out.extend_from_slice(&mp.to_le_bytes());
+    }
+    for &occ in &state.state_occupied_by {
+        out.extend_from_slice(&(occ as i16).to_le_bytes());
+    }
+
     out
 }
 
@@ -2299,6 +2321,29 @@ pub fn load_full_bytes(state: &mut SimState, bytes: &[u8]) -> Result<(), &'stati
                 state.theaters[i].priority = pr;
                 state.theaters[i].general_idx = gi;
             }
+        }
+    }
+
+    // Optional Warfare sub-trailer ("V9W1"): Mobilization & Border-First Occupation
+    if off + 4 <= bytes.len() && &bytes[off..off + 4] == &V9W_TRAILER_MAGIC {
+        off += 4;
+        if state.country_mobilized.len() != state.n_countries {
+            state.country_mobilized.resize(state.n_countries, 0);
+        }
+        for m in &mut state.country_mobilized {
+            *m = read_u8(bytes, &mut off)?.min(1);
+        }
+        if state.country_mob_progress.len() != state.n_countries {
+            state.country_mob_progress.resize(state.n_countries, 0.0);
+        }
+        for mp in &mut state.country_mob_progress {
+            *mp = read_f32(bytes, &mut off)?.clamp(0.0, 1.0);
+        }
+        if state.state_occupied_by.len() != state.n_states {
+            state.state_occupied_by.resize(state.n_states, -1);
+        }
+        for occ in &mut state.state_occupied_by {
+            *occ = read_i16(bytes, &mut off)? as i32;
         }
     }
 

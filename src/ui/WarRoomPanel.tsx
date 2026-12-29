@@ -578,54 +578,79 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
               </NestedTooltip>
 
               <div className="pd-between-tight">
-                {(
-                  [
-                    {
-                      id: 0 as const,
-                      label: 'Hold',
-                      icon: 'defensive-pact' as UiIconName,
-                      desc: 'Entrench along natural rivers and fortifications (+5% defense, lower casualties).',
-                    },
-                    {
-                      id: 1 as const,
-                      label: 'Advance',
-                      icon: 'war' as UiIconName,
-                      desc: 'Push the frontline forward (+15% attack projection, subject to river crossing debuffs).',
-                    },
-                    {
-                      id: 2 as const,
-                      label: 'Raid',
-                      icon: 'radicals' as UiIconName,
-                      desc: 'Disrupt enemy supply lines (-20% enemy supply health, -10% direct combat strength).',
-                    },
-                  ]
-                ).map((st) => (
-                  <NestedTooltip
-                    key={st.id}
-                    content={{
-                      title: `Posture: ${st.label}`,
-                      category: 'military',
-                      description: st.desc,
-                    }}
-                  >
-                    <button
-                      type="button"
-                      className={`btn btn-xs war-posture-btn ${localMeta.posture === st.id ? 'btn-active' : ''}`}
-                      onClick={() => {
-                        setTheaterMetaLocal(th.theaterId, { posture: st.id });
-                        sendCommand({
-                          op: CommandOpcode.SetTheaterPosture,
-                          theaterId: th.theaterId,
-                          countryId: playerCountryId,
-                          posture: st.id,
-                        });
-                      }}
-                    >
-                      <UiIcon name={st.icon} size={22} />
-                      <span>{st.label}</span>
-                    </button>
-                  </NestedTooltip>
-                ))}
+                {(() => {
+                  const livePosture =
+                    th.attackerId === playerCountryId
+                      ? (th.attackerPosture ?? localMeta.posture)
+                      : th.defenderId === playerCountryId
+                        ? (th.defenderPosture ?? localMeta.posture)
+                        : localMeta.posture;
+                  const occUs =
+                    th.attackerId === playerCountryId
+                      ? (th.occupiedByAttacker ?? 0)
+                      : (th.occupiedByDefender ?? 0);
+                  const occThem =
+                    th.attackerId === playerCountryId
+                      ? (th.occupiedByDefender ?? 0)
+                      : (th.occupiedByAttacker ?? 0);
+                  return (
+                    <>
+                      {(occUs > 0 || occThem > 0) && (
+                        <div className="pd-muted-xs u-w-full" style={{ flexBasis: '100%', marginBottom: 4 }}>
+                          Frontline Occupied: <strong className="pos">{occUs} enemy</strong> · <strong className="neg">{occThem} ours</strong>
+                        </div>
+                      )}
+                      {(
+                        [
+                          {
+                            id: 0 as const,
+                            label: 'Hold',
+                            icon: 'defensive-pact' as UiIconName,
+                            desc: 'Entrench along rivers & fortifications (+24% defense, -32% casualties, slows enemy advance).',
+                          },
+                          {
+                            id: 1 as const,
+                            label: 'Advance',
+                            icon: 'war' as UiIconName,
+                            desc: 'All-out offensive (+22% attack, +35% faster border capture, +28% casualties & supply draw).',
+                          },
+                          {
+                            id: 2 as const,
+                            label: 'Raid',
+                            icon: 'radicals' as UiIconName,
+                            desc: 'Harass enemy logistics (-24% enemy supply, +devastation, -22% own casualties).',
+                          },
+                        ]
+                      ).map((st) => (
+                        <NestedTooltip
+                          key={st.id}
+                          content={{
+                            title: `Order: ${st.label}`,
+                            category: 'military',
+                            description: st.desc,
+                          }}
+                        >
+                          <button
+                            type="button"
+                            className={`btn btn-xs war-posture-btn ${livePosture === st.id ? 'btn-active' : ''}`}
+                            onClick={() => {
+                              setTheaterMetaLocal(th.theaterId, { posture: st.id });
+                              sendCommand({
+                                op: CommandOpcode.SetTheaterPosture,
+                                theaterId: th.theaterId,
+                                countryId: playerCountryId,
+                                posture: st.id,
+                              });
+                            }}
+                          >
+                            <UiIcon name={st.icon} size={22} />
+                            <span>{st.label}</span>
+                          </button>
+                        </NestedTooltip>
+                      ))}
+                    </>
+                  );
+                })()}
               </div>
 
               <div className="war-select-wrap">
@@ -716,6 +741,48 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
             <span>Power {Math.round(country?.militaryPower ?? 0)}</span>
           </span>
         </div>
+
+        {/* Active Reserve Mobilization Control (ramping troops up to 1.65× over 6 weeks at +45% wartime upkeep) */}
+        <div className="pd-between-tight" style={{ marginBottom: 8 }}>
+          <NestedTooltip
+            content={{
+              title: warRoom?.mobilized ? 'Reserves Mobilized' : 'Peacetime Standing Army',
+              category: 'military',
+              description:
+                'Mobilizing reserves swells your army up to +65% strength over 6 weeks at +45% military upkeep. Demobilize in peacetime to save treasury.',
+              rows: [
+                { label: 'Mobilization', value: `${Math.round((warRoom?.mobProgress ?? 0) * 100)}%`, tone: warRoom?.mobilized ? 'pos' : 'muted' },
+                { label: 'Troop Surge', value: `×${(1 + 0.65 * (warRoom?.mobProgress ?? 0)).toFixed(2)}`, tone: 'pos' },
+                { label: 'Upkeep Cost', value: `+${Math.round(45 * (warRoom?.mobProgress ?? 0))}%`, tone: warRoom?.mobilized ? 'warn' : 'muted' },
+              ],
+            }}
+          >
+            <button
+              type="button"
+              className={`btn btn-sm u-w-full ${warRoom?.mobilized ? 'btn-crimson' : 'btn-primary'}`}
+              onClick={() => {
+                const nextMob = !(warRoom?.mobilized ?? false);
+                sendCommand({
+                  op: CommandOpcode.SetMobilization,
+                  countryId: playerCountryId,
+                  enabled: nextMob,
+                });
+                pushToast(
+                  nextMob ? 'Reserves Mobilized (+65% troops over 6w)' : 'Standing Down Reserves',
+                  nextMob ? 'warn' : 'info',
+                );
+              }}
+            >
+              <UiIcon name="war" size={16} />
+              <span>
+                {warRoom?.mobilized
+                  ? `Demobilize Reserves (${Math.round((warRoom?.mobProgress ?? 0) * 100)}% Ready)`
+                  : 'Mobilize Reserves (+65% Troops · +45% Upkeep)'}
+              </span>
+            </button>
+          </NestedTooltip>
+        </div>
+
         <div className="war-kpi-grid">
           <div className="stat-box war-kpi-box">
             <span className="pd-icon-badge">

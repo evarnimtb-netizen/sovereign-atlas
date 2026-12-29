@@ -487,12 +487,14 @@ pub fn fiscal_detail(state: &SimState, country_id: usize) -> FiscalDetail {
         + crate::politics::political_stance_expense(state, country_id)
         + country_decree_expense(state, country_id);
     let admin_expense = civic_log_upkeep * FISCAL_SCALE * 1.65 * admin_scale;
+    let mob_upkeep = 1.0 + 0.45 * state.country_mob_progress.get(country_id).copied().unwrap_or(0.0).clamp(0.0, 1.0);
     let military_expense = barracks_lvl
         * (10.0 + tech as f32 * 2.5)
         * FISCAL_SCALE
         * 5.5
         * mil_scale
         * mil_factor_cost
+        * mob_upkeep
         * army_law_upkeep_mult(laws[9]);
     let gdp_fiscal = state.country_gdp[country_id].max(100.0) * FISCAL_SCALE;
     let welfare_expense =
@@ -734,13 +736,15 @@ pub fn tick_budget_week(state: &mut SimState) {
                 + 0.35 * state.country_mil_quality[c]
                 + 0.30 * state.country_mil_supply[c])
                 .clamp(0.35, 1.85);
+            let mob_upkeep = 1.0 + 0.45 * state.country_mob_progress.get(c).copied().unwrap_or(0.0).clamp(0.0, 1.0);
             let military_expense = barracks_lvl
                 * (10.0 + tech as f32 * 2.5)
                 * FISCAL_SCALE
                 * 5.5
                 * state.country_military_scale[c].clamp(0.4, 1.8)
                 * mil_factor_cost
-                * army_law_upkeep_mult(laws[9]);
+                * army_law_upkeep_mult(laws[9])
+                * mob_upkeep;
             let welfare_expense =
                 gdp_fiscal * law_fx.welfare_cost * 0.45 + good_subsidy_expense(state, c);
 

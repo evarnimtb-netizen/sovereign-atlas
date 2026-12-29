@@ -200,9 +200,22 @@ const GlobeWarRoomSync = memo(function GlobeWarRoomSync({
 }) {
   const countriesCompact = useStoreSlice((s) => s.snapshot?.countriesCompact ?? null);
   const warRoomView = useStoreSlice((s) => s.warRoomView);
+  const occupiedStateIds = useStoreSlice((s) => s.snapshot?.occupiedStateIds ?? null);
+  const playerCountryId = useStoreSlice((s) => s.snapshot?.country.countryId ?? -1);
+  const playerGovLaw = useStoreSlice((s) => s.snapshot?.country.laws?.[0] ?? -1);
   useEffect(() => {
     globeRef.current?.setWarRoom(warRoomView, countriesCompact);
   }, [globeRef, warRoomView, countriesCompact]);
+  useEffect(() => {
+    if (occupiedStateIds) {
+      globeRef.current?.setOccupiedStates(occupiedStateIds);
+    }
+  }, [globeRef, occupiedStateIds]);
+  useEffect(() => {
+    if (playerCountryId >= 0 && playerGovLaw >= 0) {
+      globeRef.current?.setCountryGovernance(playerCountryId, playerGovLaw);
+    }
+  }, [globeRef, playerCountryId, playerGovLaw]);
   return null;
 });
 

@@ -84,6 +84,16 @@ export class GlobeController {
     this.renderer.setWarRoom(warRoom, countriesCompact);
   }
 
+  /** Updates a country's live governance law so fluttering flags & cartographic territory patterns update live. */
+  setCountryGovernance(countryId: number, governanceLaw: number): void {
+    this.renderer.setCountryGovernance(countryId, governanceLaw);
+  }
+
+  /** Marks enemy-occupied states with live diagonal war occupation stripes on the 3D globe. */
+  setOccupiedStates(occupiedStateIds: readonly number[]): void {
+    this.renderer.setOccupiedStates(occupiedStateIds);
+  }
+
   /** Switches active bookmark (`1667` / `1836`) country names, capitals & border ribbon colors live. */
   setBookmark(bookmark: BookmarkId): void {
     this.renderer.setBookmark(bookmark);

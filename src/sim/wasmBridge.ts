@@ -930,6 +930,10 @@ export class SimWasmBridge {
         arg2 = cmd.priority;
         val = cmd.generalIdx;
         break;
+      case CommandOpcode.SetMobilization:
+        arg1 = cmd.countryId;
+        val = cmd.enabled ? 1 : 0;
+        break;
     }
     this.exports.sim_apply_command(cmd.op, arg1, arg2, val);
   }

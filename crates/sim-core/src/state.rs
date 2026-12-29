@@ -339,6 +339,7 @@ pub struct SimState {
     pub state_devastation: Vec<f32>,
     /// Per-state active Decree (`0=None, 1=Road Maintenance, 2=Encourage Industry, 3=Martial Law, 4=Promote Literacy, 5=Tax Relief`).
     pub state_decree: Vec<u8>,
+    pub state_occupied_by: Vec<i32>,
     /// Per-state Free Port designation (`1` = coastal Free Port waiving port friction & boosting access).
     pub state_free_port: Vec<u8>,
     /// Per-state Historical Monument buffs (zero-initialized; dynamically follows state owner).
@@ -421,6 +422,8 @@ pub struct SimState {
     pub country_bankrupt_week: Vec<u32>,
     /// 3-factor military split (scales 0.25..2.0): manpower size, troop quality, supply & logistics.
     pub country_mil_manpower: Vec<f32>,
+    pub country_mobilized: Vec<u8>,
+    pub country_mob_progress: Vec<f32>,
     pub country_mil_quality: Vec<f32>,
     pub country_mil_supply: Vec<f32>,
     /// Delegated-AI domain bits 0..6 + guardrail bits 8 (no auto debt) / 9 (no auto war).
@@ -580,6 +583,7 @@ impl SimState {
             state_trade_vol: vec![0.0; n_states],
             state_devastation: vec![0.0; n_states],
             state_decree: vec![0; n_states],
+            state_occupied_by: vec![-1; n_states],
             state_free_port: vec![0; n_states],
             state_monuments: vec![StateMonumentBuffs::default(); n_states],
             has_any_monument: false,
@@ -649,6 +653,8 @@ impl SimState {
             country_consumption_income: vec![0.0; n_countries],
             country_bankrupt_week: vec![0; n_countries],
             country_mil_manpower: vec![1.0; n_countries],
+            country_mobilized: vec![0; n_countries],
+            country_mob_progress: vec![0.0; n_countries],
             country_mil_quality: vec![1.0; n_countries],
             country_mil_supply: vec![1.0; n_countries],
             country_auto_mask: vec![0; n_countries],
