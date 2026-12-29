@@ -12,7 +12,7 @@ import type { EventData } from '../types/sim.ts';
 import { UiIcon, type UiIconName } from './icons/index.tsx';
 import { NestedTooltip, type TooltipEffectChip } from './NestedTooltip.tsx';
 
-type EventTheme = 'court' | 'maritime' | 'foundry' | 'agrarian' | 'military' | 'observatory';
+type EventTheme = 'court' | 'maritime' | 'guildhall' | 'foundry' | 'agrarian' | 'military' | 'observatory';
 type PlaqueEmblem = 'seal' | 'coin' | 'scales' | 'sword' | 'anchor' | 'scroll' | 'wheat';
 
 interface ResolvedPlaque {
@@ -43,11 +43,15 @@ function prettifyTitle(key: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function pickEventTheme(event: EventData): EventTheme {
+function pickEventTheme(event: EventData, year: number): EventTheme {
   const k = event.titleKey.toLowerCase();
-  if (event.kind === 2 || /strike|labor|guild|factory/.test(k)) return 'foundry';
-  if (event.kind === 1 || /tax|revolt|harvest|bread|agrarian/.test(k)) return 'agrarian';
-  if (event.kind === 3 || /merchant|trade|port|charter|maritime/.test(k)) return 'maritime';
+  // Explicit event kinds take precedence so a 1667 merchant guild petition renders Maritime, never a 19th-c foundry!
+  if (event.kind === 3) return 'maritime';
+  if (event.kind === 1) return 'agrarian';
+  if (event.kind === 2) return year < 1789 ? 'guildhall' : 'foundry';
+  if (/merchant|trade|port|charter|maritime|bourse|exchange/.test(k)) return 'maritime';
+  if (/tax|revolt|harvest|bread|agrarian/.test(k)) return 'agrarian';
+  if (/strike|labor|guild|factory|workshop/.test(k)) return year < 1789 ? 'guildhall' : 'foundry';
   if (event.lawCategory === 4 || /army|military|garrison|war/.test(k)) return 'military';
   if (event.lawCategory === 5 || /school|university|science|press/.test(k)) return 'observatory';
   return 'court';
@@ -77,6 +81,13 @@ function PanoramicVignette({ theme }: { theme: EventTheme }) {
               <stop offset="0%" stopColor="#3c261d" />
               <stop offset="58%" stopColor="#6c452d" />
               <stop offset="100%" stopColor="#c79e61" />
+            </>
+          )}
+          {theme === 'guildhall' && (
+            <>
+              <stop offset="0%" stopColor="#2b3648" />
+              <stop offset="56%" stopColor="#6f5a4a" />
+              <stop offset="100%" stopColor="#d9b474" />
             </>
           )}
           {theme === 'foundry' && (
@@ -182,6 +193,53 @@ function PanoramicVignette({ theme }: { theme: EventTheme }) {
             <path d="M-18 2 Q-14 8 -10 2 Z" fill="#e2b963" />
             <path d="M10 2 Q14 8 18 2 Z" fill="#e2b963" />
           </g>
+        </>
+      )}
+
+      {theme === 'guildhall' && (
+        <>
+          {/* Early-modern Baroque belfry & stepped gabled guildhalls (pre-1789 urban workshop square) */}
+          <circle cx="408" cy="30" r="18" fill="rgba(255,236,184,0.28)" />
+          <g transform="translate(260, 86)">
+            <rect x="-18" y="-58" width="36" height="58" fill="#d8c8a8" stroke="#35261b" strokeWidth="1.1" />
+            <path d="M-20 -58 Q0 -76 20 -58 Z" fill="#465864" stroke="#221912" strokeWidth="1" />
+            <line x1="0" y1="-74" x2="0" y2="-84" stroke="#e4bc69" strokeWidth="1.6" />
+            <polygon points="0,-83 9,-80 0,-77" fill="#e4bc69" />
+            <circle cx="0" cy="-42" r="8" fill="#f7eed9" stroke="#5b4328" strokeWidth="1.2" />
+            <line x1="0" y1="-42" x2="0" y2="-47" stroke="#2a1d13" strokeWidth="1.2" />
+            <line x1="0" y1="-42" x2="4" y2="-40" stroke="#2a1d13" strokeWidth="1.1" />
+            <path d="M-10 0 L-10 -20 Q0 -29 10 -20 L10 0 Z" fill="#3a271b" stroke="#b99047" strokeWidth="1" />
+          </g>
+          <path
+            d="M42 86 L42 50 L54 50 L54 42 L68 42 L68 34 L94 34 L94 42 L108 42 L108 50 L122 50 L122 86 Z"
+            fill="#8b4b38"
+            stroke="#2a1a13"
+            strokeWidth="1.1"
+          />
+          <rect x="122" y="48" width="116" height="38" fill="#c9b492" stroke="#35261b" strokeWidth="1" />
+          <polygon points="118,48 180,32 242,48" fill="#5e3a2c" stroke="#2a1a13" strokeWidth="1" />
+          {[142, 168, 194, 220].map((x) => (
+            <path key={x} d={`M${x - 8} 86 L${x - 8} 68 Q${x} 60 ${x + 8} 68 L${x + 8} 86 Z`} fill="#3b281c" />
+          ))}
+          <rect x="282" y="48" width="114" height="38" fill="#c4ad89" stroke="#35261b" strokeWidth="1" />
+          <polygon points="278,48 339,32 400,48" fill="#58372a" stroke="#2a1a13" strokeWidth="1" />
+          {[300, 326, 352, 378].map((x) => (
+            <path key={x} d={`M${x - 8} 86 L${x - 8} 68 Q${x} 60 ${x + 8} 68 L${x + 8} 86 Z`} fill="#3b281c" />
+          ))}
+          <path
+            d="M396 86 L396 46 L412 46 L412 38 L434 38 L434 46 L450 46 L450 54 L478 54 L478 86 Z"
+            fill="#7b4232"
+            stroke="#2a1a13"
+            strokeWidth="1.1"
+          />
+          {[76, 180, 339, 434].map((x) => (
+            <g key={x}>
+              <line x1={x} y1="46" x2={x} y2="62" stroke="#e4bc69" strokeWidth="1.1" />
+              <polygon points={`${x - 4},48 ${x + 4},48 ${x + 4},61 ${x},58 ${x - 4},61`} fill="#9e2a22" stroke="#e4bc69" strokeWidth="0.6" />
+            </g>
+          ))}
+          <rect x="0" y="86" width="520" height="26" fill="#46382c" />
+          <line x1="0" y1="86" x2="520" y2="86" stroke="#c8a25a" strokeWidth="1" opacity="0.5" />
         </>
       )}
 
@@ -420,13 +478,13 @@ function buildEventFolio(
         quote: '“A purse well placed quiets louder voices than any decree.”',
         emblem: 'coin',
         effects: [
-          { label: '-£150 Treasury', tone: 'warn' },
+          { label: '-£3,000 Treasury', tone: 'warn' },
           { label: '+15% Progress', tone: 'pos' },
           { label: `${igName} +14%`, tone: 'pos' },
         ],
         tooltipTitle: 'Treasury Brokerage',
         tooltipDescription:
-          'Disburses £150 from the state treasury to secure committee votes, advancing the law while warming relations with the estate.',
+          'Disburses £3,000 from the state treasury to secure committee votes, advancing the law while warming relations with the estate.',
       },
       {
         id: 'law-2',
@@ -484,13 +542,13 @@ function buildEventFolio(
           quote: '“Spare the provinces today that they may prosper tomorrow.”',
           emblem: 'coin',
           effects: [
-            { label: '-£220 Treasury', tone: 'warn' },
+            { label: '-£4,400 Treasury', tone: 'warn' },
             { label: '-8% Provincial Unrest', tone: 'pos' },
             { label: `${igName} +24%`, tone: 'pos' },
           ],
           tooltipTitle: 'Treasury Remission',
           tooltipDescription:
-            'Pays £220 in direct tax rebates to cool provincial unrest across all owned states and restore faction loyalty.',
+            'Pays £4,400 in direct tax rebates to cool provincial unrest across all owned states and restore faction loyalty.',
         },
         {
           id: 'tax-1',
@@ -515,7 +573,7 @@ function buildEventFolio(
           emblem: 'wheat',
           effects: [
             { label: `Tax Rate → ${Math.round(loweredTax * 100)}%`, tone: 'pos' },
-            { label: '-£220 Rebate', tone: 'warn' },
+            { label: '-£4,400 Rebate', tone: 'warn' },
             { label: '-8% Unrest', tone: 'pos' },
           ],
           tooltipTitle: 'Permanent Fiscal Reform',
@@ -564,7 +622,7 @@ function buildEventFolio(
           quote: '“Keep the workshops humming by honoring the craftsmen’s bread.”',
           emblem: 'scales',
           effects: [
-            { label: '-£220 Treasury', tone: 'warn' },
+            { label: '-£4,400 Treasury', tone: 'warn' },
             { label: '-8% Unrest', tone: 'pos' },
             { label: `${igName} +24%`, tone: 'pos' },
           ],
@@ -595,7 +653,7 @@ function buildEventFolio(
           emblem: 'wheat',
           effects: [
             { label: 'Grain Tariff → Free (0%)', tone: 'pos' },
-            { label: '-£220 Relief', tone: 'warn' },
+            { label: '-£4,400 Relief', tone: 'warn' },
             { label: '-8% Unrest', tone: 'pos' },
           ],
           tooltipTitle: 'Open Grain Wharves',
@@ -621,7 +679,7 @@ function buildEventFolio(
           quote: '“May the fleets of the realm sail under fair winds and full ledgers.”',
           emblem: 'seal',
           effects: [
-            { label: '+£180 Investment Pool', tone: 'pos' },
+            { label: '+£3,600 Investment Pool', tone: 'pos' },
             { label: `${igName} +15% Approval`, tone: 'pos' },
           ],
           tooltipTitle: 'Chartered Investment Surge',
@@ -640,7 +698,7 @@ function buildEventFolio(
       quote: '“Empower private capital and the harbors will build themselves.”',
       emblem: 'anchor',
       effects: [
-        { label: '+£180 Investment Pool', tone: 'pos' },
+        { label: '+£3,600 Investment Pool', tone: 'pos' },
         { label: `${igName} +15%`, tone: 'pos' },
       ],
       tooltipTitle: 'Investment Charter',
@@ -654,12 +712,12 @@ function buildEventFolio(
       quote: '“Gold in the state vault today outweighs promises tomorrow.”',
       emblem: 'coin',
       effects: [
-        { label: '+£160 State Treasury', tone: 'pos' },
+        { label: '+£3,200 State Treasury', tone: 'pos' },
         { label: `${igName} -8%`, tone: 'neg' },
       ],
       tooltipTitle: 'Direct Customs Windfall',
       tooltipDescription:
-        'Collects £160 directly into the national treasury at a modest cost to merchant approval.',
+        'Collects £3,200 directly into the national treasury at a modest cost to merchant approval.',
     },
     {
       id: 'merch-2-free',
@@ -669,7 +727,7 @@ function buildEventFolio(
       emblem: 'scroll',
       effects: [
         { label: 'Timber Tariff → Free (0%)', tone: 'pos' },
-        { label: '+£180 Investment Pool', tone: 'pos' },
+        { label: '+£3,600 Investment Pool', tone: 'pos' },
       ],
       tooltipTitle: 'Free Trade Concession',
       tooltipDescription:
@@ -687,7 +745,7 @@ function buildEventFolio(
       emblem: 'scales',
       effects: [
         { label: 'Clothes Tariff → Protect (25%)', tone: 'warn' },
-        { label: '+£160 Treasury', tone: 'pos' },
+        { label: '+£3,200 Treasury', tone: 'pos' },
         { label: `${igName} -8%`, tone: 'neg' },
       ],
       tooltipTitle: 'Mercantilist Tariff Shield',
@@ -737,7 +795,7 @@ export const EventModal = memo(function EventModal() {
   const lawCat = LAW_CATEGORIES[event.lawCategory];
   const targetLaw = lawCat?.options[event.targetLaw];
   const igLabel = eraAuthenticIgName(event.igId, clock.year);
-  const theme = pickEventTheme(event);
+  const theme = pickEventTheme(event, clock.year);
 
   const folio = buildEventFolio(
     event,

@@ -179,7 +179,7 @@ pub fn ig_stance_unit_cost(state: &SimState, country_id: usize, stance: i8) -> f
     if country_id >= state.n_countries || stance == 0 {
         return 0.0;
     }
-    let base = (state.country_gdp[country_id].max(200.0) * FISCAL_SCALE * 0.012).clamp(2.5, 42.0);
+    let base = (state.country_gdp[country_id].max(200.0) * FISCAL_SCALE * 0.012).clamp(50.0, 840.0);
     if stance < 0 {
         base * 1.15
     } else {
@@ -193,7 +193,7 @@ pub fn activist_stance_unit_cost(state: &SimState, country_id: usize, stance: i8
     if country_id >= state.n_countries || stance == 0 {
         return 0.0;
     }
-    let base = (state.country_gdp[country_id].max(200.0) * FISCAL_SCALE * 0.009).clamp(2.0, 32.0);
+    let base = (state.country_gdp[country_id].max(200.0) * FISCAL_SCALE * 0.009).clamp(40.0, 640.0);
     if stance < 0 {
         base * 1.20
     } else {
@@ -208,7 +208,7 @@ pub fn political_stance_expense(state: &SimState, country_id: usize) -> f32 {
     }
     let credit_lim = state.country_credit_limit[country_id];
     let headroom = state.country_treasury[country_id] + credit_lim - state.country_debt[country_id];
-    if credit_lim > 0.0 && headroom <= 10.0 {
+    if credit_lim > 0.0 && headroom <= 200.0 {
         return 0.0;
     }
     let mut total = 0.0f32;
@@ -1410,7 +1410,7 @@ pub fn tick_politics_week(state: &mut SimState) {
             let ig_base = c * IG_COUNT;
             let credit_lim = state.country_credit_limit[c];
             let can_fund_stance = credit_lim <= 0.0
-                || (state.country_treasury[c] + credit_lim - state.country_debt[c]) > 10.0;
+                || (state.country_treasury[c] + credit_lim - state.country_debt[c]) > 200.0;
 
             // Apply IG Bolster (+22%) / Suppress (-24%) & esoteric law clout multipliers before normalizing.
             let gov_law_c = state.country_laws[SimState::law_idx(c, 0)];
@@ -1777,16 +1777,16 @@ pub fn tick_journal_month(state: &mut SimState) {
 fn apply_journal_completion_reward(state: &mut SimState, c: usize, template_id: u8) {
     match template_id {
         0 => {
-            state.country_investment_pool[c] += 350.0;
+            state.country_investment_pool[c] += 7_000.0;
             state.country_prestige[c] += 15.0;
         }
         1 => {
-            state.country_investment_pool[c] += 300.0;
+            state.country_investment_pool[c] += 6_000.0;
             state.country_tech_pts[c] += 120.0;
             state.country_prestige[c] += 15.0;
         }
         2 => {
-            state.country_investment_pool[c] += 250.0;
+            state.country_investment_pool[c] += 5_000.0;
             state.country_prestige[c] += 12.0;
             state.logistics_dirty = true;
         }
@@ -1838,32 +1838,32 @@ pub fn trigger_journal_decision(
 
     match template_id {
         0 => {
-            state.country_treasury[country_id] -= 150.0;
-            state.country_investment_pool[country_id] += 220.0;
+            state.country_treasury[country_id] -= 3_000.0;
+            state.country_investment_pool[country_id] += 4_400.0;
             state.journal_entries[pos].progress =
                 (state.journal_entries[pos].progress + 35.0).min(100.0);
         }
         1 => {
-            state.country_treasury[country_id] -= 160.0;
+            state.country_treasury[country_id] -= 3_200.0;
             state.country_tech_pts[country_id] += 90.0;
             state.journal_entries[pos].progress =
                 (state.journal_entries[pos].progress + 35.0).min(100.0);
         }
         2 => {
-            state.country_treasury[country_id] -= 180.0;
-            state.country_investment_pool[country_id] += 260.0;
+            state.country_treasury[country_id] -= 3_600.0;
+            state.country_investment_pool[country_id] += 5_200.0;
             state.journal_entries[pos].progress =
                 (state.journal_entries[pos].progress + 40.0).min(100.0);
         }
         3 => {
             if choice_idx == 0 {
                 // Austerity
-                state.country_treasury[country_id] += 250.0;
+                state.country_treasury[country_id] += 5_000.0;
                 state.country_legitimacy[country_id] =
                     (state.country_legitimacy[country_id] - 0.08).max(0.05);
             } else if choice_idx == 1 {
                 // Central Bank Charter
-                state.country_treasury[country_id] -= 120.0;
+                state.country_treasury[country_id] -= 2_400.0;
                 state.country_debt[country_id] *= 0.85;
             } else {
                 // Debt Restructuring
@@ -1896,16 +1896,16 @@ pub fn trigger_journal_decision(
         }
         6 => {
             if choice_idx == 0 {
-                state.country_treasury[country_id] -= 200.0;
+                state.country_treasury[country_id] -= 4_000.0;
                 state.mkt_stockpile[SimState::mkt_idx(country_id, GOOD_GRAIN)] += 45.0;
             } else {
-                state.country_investment_pool[country_id] += 120.0;
+                state.country_investment_pool[country_id] += 2_400.0;
             }
             state.journal_entries[pos].progress =
                 (state.journal_entries[pos].progress + 45.0).min(100.0);
         }
         _ => {
-            state.country_treasury[country_id] -= 140.0;
+            state.country_treasury[country_id] -= 2_800.0;
             state.country_prestige[country_id] += 15.0;
             state.journal_entries[pos].progress =
                 (state.journal_entries[pos].progress + 40.0).min(100.0);
@@ -2106,7 +2106,7 @@ pub fn resolve_event(
                 }
                 state.ig_approval[ig_idx] = (state.ig_approval[ig_idx] - 0.18).max(-1.0);
             } else if choice_index == 1 {
-                state.country_treasury[country_id] -= 150.0;
+                state.country_treasury[country_id] -= 3_000.0;
                 if state.country_enactments[country_id].active {
                     state.country_enactments[country_id].progress =
                         (state.country_enactments[country_id].progress + 0.15).min(1.0);
@@ -2122,7 +2122,7 @@ pub fn resolve_event(
         }
         EVENT_TAX_REVOLT | EVENT_LABOR_STRIKE => {
             if choice_index == 0 {
-                state.country_treasury[country_id] -= 220.0;
+                state.country_treasury[country_id] -= 4_400.0;
                 state.ig_approval[ig_idx] = (state.ig_approval[ig_idx] + 0.24).min(1.0);
                 for s in 0..state.n_states {
                     if state.state_owner[s] == country_id as i32 {
@@ -2142,10 +2142,10 @@ pub fn resolve_event(
         }
         _ => {
             if choice_index == 0 {
-                state.country_investment_pool[country_id] += 180.0;
+                state.country_investment_pool[country_id] += 3_600.0;
                 state.ig_approval[ig_idx] = (state.ig_approval[ig_idx] + 0.15).min(1.0);
             } else {
-                state.country_treasury[country_id] += 160.0;
+                state.country_treasury[country_id] += 3_200.0;
                 state.ig_approval[ig_idx] = (state.ig_approval[ig_idx] - 0.08).max(-1.0);
             }
         }

@@ -418,11 +418,15 @@ pub fn init_from_binary(bytes: &[u8]) -> Result<SimState, &'static str> {
     politics::tick_varn_week(&mut st);
     warfare::tick_warfare_week(&mut st);
     warfare::refresh_envoy_targets_no_tick(&mut st);
-    // Re-evaluate steady-state weekly income/expense once bureaucracy & trade are live, preserving exact Day-1 treasury.
+    // Re-evaluate steady-state weekly income/expense once bureaucracy & trade are live,
+    // and seed GDP-proportional starting treasuries (~8 weeks of fiscal base: 1667 France ~£35k-55k, 1-state duchies ~£2k-5k).
+    let _ = init_treasury;
     economy::recompute_aggregates(&mut st);
     budget::tick_budget_week(&mut st);
     for c in 0..n_countries {
-        st.country_treasury[c] = init_treasury[c];
+        let gdp_fiscal = st.country_gdp[c].max(100.0) * economy::FISCAL_SCALE;
+        st.country_treasury[c] = (gdp_fiscal * 1.4).clamp(2_000.0, 65_000.0);
+        st.country_investment_pool[c] = (gdp_fiscal * 0.35).clamp(800.0, 18_000.0);
         st.country_debt[c] = 0.0;
         st.country_legitimacy[c] = politics::compute_legitimacy_breakdown(&st, c).0;
     }
@@ -817,7 +821,11 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
                 let lvl = state.bld_level[bi];
                 let non_state = (1.0 - state.bld_own_state[bi]).clamp(0.0, 1.0);
                 if lvl > 0.01 && non_state > 0.01 {
-                    let comp_cost = BUILDINGS[bid].construction_cost * lvl * non_state * 0.55;
+                    let comp_cost = BUILDINGS[bid].construction_cost
+                        * economy::CASH_PER_CONST_PT
+                        * lvl
+                        * non_state
+                        * 0.55;
                     let headroom = (state.country_treasury[cid]
                         + state.country_credit_limit[cid]
                         - state.country_debt[cid])
@@ -853,7 +861,11 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
                 let lvl = state.bld_level[bi];
                 let sh_state = state.bld_own_state[bi].clamp(0.0, 1.0);
                 if lvl > 0.01 && sh_state > 0.01 {
-                    let proceeds = BUILDINGS[bid].construction_cost * lvl * sh_state * 0.45;
+                    let proceeds = BUILDINGS[bid].construction_cost
+                        * economy::CASH_PER_CONST_PT
+                        * lvl
+                        * sh_state
+                        * 0.45;
                     state.country_treasury[cid] += proceeds;
                     let (da, dm, dc) = match bid {
                         0 | 1 | 4 => (0.55f32, 0.25f32, 0.20f32),
@@ -902,7 +914,10 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
                         && cap_ok;
 
                     if !hostile && phys_ok {
-                        let invest_cost = def.construction_cost * add_levels * 1.10;
+                        let invest_cost = def.construction_cost
+                            * economy::CASH_PER_CONST_PT
+                            * add_levels
+                            * 1.10;
                         let headroom = (state.country_treasury[cid]
                             + state.country_credit_limit[cid]
                             - state.country_debt[cid])
@@ -999,7 +1014,8 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
             if cid < state.n_countries {
                 if let Some(vc) = state.varn.countries.get_mut(cid) {
                     if let crate::varn::VerbResult::Ok { cost } = vc.fund_rival_wing(wid, amt) {
-                        state.country_treasury[cid] = (state.country_treasury[cid] - cost).max(0.0);
+                        state.country_treasury[cid] =
+                            (state.country_treasury[cid] - cost * 20.0).max(0.0);
                     }
                 }
             }
@@ -1011,7 +1027,8 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
             if cid < state.n_countries {
                 if let Some(vc) = state.varn.countries.get_mut(cid) {
                     if let crate::varn::VerbResult::Ok { cost } = vc.sponsor_press(axis, pole, 26) {
-                        state.country_treasury[cid] = (state.country_treasury[cid] - cost).max(0.0);
+                        state.country_treasury[cid] =
+                            (state.country_treasury[cid] - cost * 20.0).max(0.0);
                     }
                 }
             }
@@ -1023,7 +1040,7 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
                 if let Some(vc) = state.varn.countries.get_mut(cid) {
                     if let crate::varn::VerbResult::Ok { cost } = vc.call_early_assembly(pid) {
                         // Zero-mana: realistic administrative treasury expense instead of authority mana.
-                        let fee = (cost * 2.5).clamp(15.0, 140.0);
+                        let fee = (cost * 50.0).clamp(300.0, 2_800.0);
                         state.country_treasury[cid] = (state.country_treasury[cid] - fee).max(0.0);
                     }
                 }
@@ -1041,7 +1058,7 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
                     };
                     if let crate::varn::VerbResult::Ok { cost } = vc.enforce_discipline(party_id) {
                         // Zero-mana: realistic organizational/treasury expense instead of authority mana.
-                        let fee = (cost * 2.0).clamp(12.0, 110.0);
+                        let fee = (cost * 40.0).clamp(240.0, 2_200.0);
                         state.country_treasury[cid] = (state.country_treasury[cid] - fee).max(0.0);
                     }
                 }
@@ -2319,7 +2336,7 @@ mod tests {
         let mut st = SimState::new(4, 2, 1836);
         st.state_owner = vec![0, 0, 1, 1];
         st.country_capital_state = vec![0, 2];
-        st.country_treasury = vec![4000.0, 4000.0];
+        st.country_treasury = vec![80_000.0, 80_000.0];
         st.country_laws[SimState::law_idx(0, 2)] = 0; // Traditionalism
         st.country_laws[SimState::law_idx(1, 2)] = 2; // Interventionism
 
@@ -3113,7 +3130,7 @@ mod tests {
         assert!(st.state_market_access[2] > base_access_2, "Road decree + Free Port must raise market access");
         assert!(st.state_control[1] > base_ctrl_1, "Martial Law must raise control");
         let after_decree_exp = budget::fiscal_detail(&st, 0).inst_expense;
-        assert!(after_decree_exp >= base_inst_exp + 21.9, "Active decrees must charge real weekly upkeep");
+        assert!(after_decree_exp >= base_inst_exp + 439.9, "Active decrees must charge real weekly upkeep");
 
         // 2. Institution levels alter real weekly upkeep & control
         apply_command(&mut st, OP_SET_INSTITUTION_LEVEL, 0, 0, 4.0); // Education 4

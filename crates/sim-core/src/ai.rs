@@ -142,8 +142,9 @@ fn ai_queue_building(
         }
     }
     let cost = def.construction_cost;
-    let use_private = state.country_investment_pool[c] >= cost * 0.9;
-    let min_treasury = if no_debt_guard { cost * 2.5 } else { cost * 1.6 };
+    let cash_cost = cost * crate::economy::CASH_PER_CONST_PT;
+    let use_private = state.country_investment_pool[c] >= cash_cost * 0.9;
+    let min_treasury = if no_debt_guard { cash_cost * 2.5 } else { cash_cost * 1.6 };
     if !use_private && state.country_treasury[c] < min_treasury {
         return false;
     }
@@ -199,10 +200,10 @@ fn step_ai_country_indexed(
             0.0
         };
         let old_tax = state.country_tax_rate[c];
-        if debt_ratio > 0.55 || (net < -40.0 && state.country_treasury[c] < 300.0) {
+        if debt_ratio > 0.55 || (net < -800.0 && state.country_treasury[c] < 6_000.0) {
             state.country_tax_rate[c] = (state.country_tax_rate[c] + 0.02).min(0.42);
-        } else if state.country_treasury[c] > 4000.0
-            && net > 80.0
+        } else if state.country_treasury[c] > 80_000.0
+            && net > 1_600.0
             && state.country_tax_rate[c] > 0.16
         {
             state.country_tax_rate[c] = (state.country_tax_rate[c] - 0.01).max(0.14);
@@ -432,7 +433,7 @@ fn step_ai_country_indexed(
 
         let appt_law = state.country_laws[SimState::law_idx(c, 5)];
         if appt_law >= 2
-            && state.country_treasury[c] > 1800.0
+            && state.country_treasury[c] > 36_000.0
             && state.rng.next_f32() < 0.08
         {
             let best_pool = state

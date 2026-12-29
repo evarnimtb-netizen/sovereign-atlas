@@ -288,6 +288,8 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
             const peaceBadgeText = pb
               ? `${pb.willAccept ? 'Accept' : 'Refuse'} ${pb.acceptance >= 0 ? '+' : ''}${Math.round(pb.acceptance)}`
               : null;
+            const peaceWillAccept = pb ? pb.willAccept && pb.acceptance >= 0 : false;
+            const peaceWillRefuse = pb ? !pb.willAccept || pb.acceptance < 0 : false;
 
             return (
               <div key={w.warId} className="building-card">
@@ -343,7 +345,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
                     >
                       <button
                         type="button"
-                        className="btn btn-xs u-flex-1"
+                        className={`btn btn-xs u-flex-1 ${peaceWillAccept ? 'btn-sage' : ''}`}
                         onClick={() =>
                           sendCommand({
                             op: CommandOpcode.OfferPeace,
@@ -353,7 +355,11 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
                           })
                         }
                       >
-                        <UiIcon name="truce" size={14} />
+                        <UiIcon
+                          name={peaceWillRefuse ? 'cross' : 'truce'}
+                          size={14}
+                          tone={peaceWillRefuse ? 'neg' : undefined}
+                        />
                         <span>White Peace</span>
                       </button>
                     </NestedTooltip>
@@ -369,7 +375,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
                     >
                       <button
                         type="button"
-                        className="btn btn-xs btn-sage u-flex-1"
+                        className={`btn btn-xs u-flex-1 ${peaceWillAccept ? 'btn-sage' : ''}`}
                         onClick={() =>
                           sendCommand({
                             op: CommandOpcode.OfferPeace,
@@ -379,7 +385,11 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
                           })
                         }
                       >
-                        <UiIcon name="check" size={14} />
+                        <UiIcon
+                          name={peaceWillAccept ? 'check' : 'cross'}
+                          size={14}
+                          tone={peaceWillAccept ? undefined : 'neg'}
+                        />
                         <span>{peaceBadgeText ? `Enforce (${peaceBadgeText})` : 'Enforce Goal'}</span>
                       </button>
                     </NestedTooltip>

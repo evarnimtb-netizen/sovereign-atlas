@@ -204,7 +204,7 @@ fn effective_country_tariff(state: &SimState, country_id: usize, good_id: usize)
         let credit_lim = state.country_credit_limit[country_id];
         let headroom =
             state.country_treasury[country_id] + credit_lim - state.country_debt[country_id];
-        if credit_lim <= 0.0 || headroom > 10.0 {
+        if credit_lim <= 0.0 || headroom > 200.0 {
             return good_tariff.clamp(MIN_TARIFF_RATE, 0.0);
         }
         return 0.0;
@@ -492,14 +492,15 @@ pub fn tick_trade_week(state: &mut SimState) {
             let cap_t = state.country_capital_state[tc] as usize;
             if profit > 0.0 {
                 let broker_cash = profit * 0.35 * FISCAL_SCALE;
+                let broker_pop = profit * 0.35 * 0.025;
                 state.country_investment_pool[fc] += broker_cash * 0.55;
                 state.country_investment_pool[tc] += broker_cash * 0.45;
                 if cap_f < ns {
-                    state.pop_wealth[SimState::pop_idx(cap_f, 2)] += broker_cash * 0.15;
-                    state.pop_wealth[SimState::pop_idx(cap_f, 8)] += broker_cash * 0.05;
+                    state.pop_wealth[SimState::pop_idx(cap_f, 2)] += broker_pop * 0.15;
+                    state.pop_wealth[SimState::pop_idx(cap_f, 8)] += broker_pop * 0.05;
                 }
                 if cap_t < ns {
-                    state.pop_wealth[SimState::pop_idx(cap_t, 2)] += broker_cash * 0.10;
+                    state.pop_wealth[SimState::pop_idx(cap_t, 2)] += broker_pop * 0.10;
                 }
             }
             if cap_f < ns {

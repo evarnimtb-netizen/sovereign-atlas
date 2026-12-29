@@ -62,11 +62,11 @@ const KEY_LAW_IDS: readonly number[] = [0, 1, 2, 3, 4, 5, 7, 10];
 
 const DECREES: readonly { id: number; label: string; upkeep: number; chip: string }[] = [
   { id: 0, label: 'No Decree (£0/wk)', upkeep: 0, chip: '' },
-  { id: 1, label: 'Road Maintenance (+15% Access · £10/wk)', upkeep: 10, chip: '+15% Access · -£10/wk' },
-  { id: 2, label: 'Encourage Industry (+12% Output · £12/wk)', upkeep: 12, chip: '+12% Output · -£12/wk' },
-  { id: 3, label: 'Martial Law (-25% Unrest · £12/wk)', upkeep: 12, chip: '-25% Unrest · -£12/wk' },
-  { id: 4, label: 'Promote Literacy (+25% Literacy · £10/wk)', upkeep: 10, chip: '+25% Literacy · -£10/wk' },
-  { id: 5, label: 'Tax Relief (+1.2 Living Std · £15/wk)', upkeep: 15, chip: '+1.2 Living Std · -£15/wk' },
+  { id: 1, label: 'Road Maintenance (+15% Access · £200/wk)', upkeep: 200, chip: '+15% Access · -£200/wk' },
+  { id: 2, label: 'Encourage Industry (+12% Output · £300/wk)', upkeep: 300, chip: '+12% Output · -£300/wk' },
+  { id: 3, label: 'Martial Law (-25% Unrest · £240/wk)', upkeep: 240, chip: '-25% Unrest · -£240/wk' },
+  { id: 4, label: 'Promote Literacy (+25% Literacy · £200/wk)', upkeep: 200, chip: '+25% Literacy · -£200/wk' },
+  { id: 5, label: 'Tax Relief (+1.2 Living Std · £240/wk)', upkeep: 240, chip: '+1.2 Living Std · -£240/wk' },
 ];
 
 const BOTTLENECK_LABELS: Readonly<Record<string, string>> = {
@@ -1469,7 +1469,11 @@ export const StateInspector = memo(function StateInspector() {
               <div className="country-kpi-val num">£{fmtMoney(cTreasury)}</div>
               <div className={`country-kpi-sub num ${cWeeklyNet >= 0 ? 'pos' : 'neg'}`}>
                 {cWeeklyNet >= 0 ? '+' : ''}£{fmtMoney(cWeeklyNet)}/wk
-                {cDebt > 1 ? ` · Debt £${fmtCompact(cDebt)}` : ''}
+                {cDebt > 1
+                  ? ` · Debt £${fmtCompact(cDebt)}`
+                  : countryProfile?.goldReserveCap
+                    ? ` · Cap £${fmtMoney(countryProfile.goldReserveCap)}`
+                    : ''}
               </div>
             </div>
 

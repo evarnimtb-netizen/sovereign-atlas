@@ -249,7 +249,7 @@ pub fn good_subsidy_expense(state: &SimState, country_id: usize) -> f32 {
     }
     let credit_lim = state.country_credit_limit[country_id];
     let headroom = state.country_treasury[country_id] + credit_lim - state.country_debt[country_id];
-    if credit_lim > 0.0 && headroom <= 10.0 {
+    if credit_lim > 0.0 && headroom <= 200.0 {
         return 0.0;
     }
     let mut total = 0.0f32;
@@ -302,9 +302,9 @@ pub fn credit_breakdown(state: &SimState, country_id: usize) -> (f32, f32, f32, 
         * bank_pen
         * assignat_mult;
     let credit_limit = if credit_limit.is_finite() {
-        credit_limit.max(500.0)
+        credit_limit.max(10_000.0)
     } else {
-        500.0
+        10_000.0
     };
     let debt_ratio = (state.country_debt[country_id].max(0.0) / credit_limit).clamp(0.0, 2.5);
     let base_rate = 0.03f32;
@@ -339,15 +339,31 @@ pub struct FiscalDetail {
     pub can_declare_bankruptcy: bool,
 }
 
-/// Weekly treasury upkeep for a single active State Decree (`0..=5`).
+/// Victoria 3 Gold Reserves Soft Cap: `20%` of Annual Fiscal GDP (`gdp_fiscal * 52 * 0.20`).
+/// Above this cap, surplus treasury inflows suffer `-75%` diminishing returns.
+#[inline]
+pub fn gold_reserve_cap(state: &SimState, country_id: usize) -> f32 {
+    if country_id >= state.n_countries {
+        return 5_000.0;
+    }
+    let gdp_fiscal = state.country_gdp[country_id].max(100.0) * FISCAL_SCALE;
+    let cap = gdp_fiscal * 52.0 * 0.20;
+    if cap.is_finite() {
+        cap.max(5_000.0)
+    } else {
+        5_000.0
+    }
+}
+
+/// Weekly treasury upkeep for a single active State Decree (`0..=5`), scaled `20x` to match Victoria 3 fiscal units.
 #[inline]
 pub fn decree_weekly_cost(decree_id: u8) -> f32 {
     match decree_id {
-        1 => 10.0, // Road Maintenance
-        2 => 15.0, // Encourage Industry
-        3 => 12.0, // Martial Law
-        4 => 10.0, // Promote Literacy
-        5 => 12.0, // Tax Relief
+        1 => 200.0, // Road Maintenance
+        2 => 300.0, // Encourage Industry
+        3 => 240.0, // Martial Law
+        4 => 200.0, // Promote Literacy
+        5 => 240.0, // Tax Relief
         _ => 0.0,
     }
 }
@@ -467,7 +483,7 @@ pub fn fiscal_detail(state: &SimState, country_id: usize) -> FiscalDetail {
         + admin_inst_lvl * 0.65)
         * (pop_sum / 100_000.0).max(0.5)
         * (0.6 + 0.4 * admin_scale)
-        * 0.16
+        * 3.20
         + crate::politics::political_stance_expense(state, country_id)
         + country_decree_expense(state, country_id);
     let admin_expense = civic_log_upkeep * FISCAL_SCALE * 1.65 * admin_scale;
@@ -706,7 +722,7 @@ pub fn tick_budget_week(state: &mut SimState) {
                 + admin_inst_lvl * 0.65)
                 * (pop_sum / 100_000.0).max(0.5)
                 * (0.6 + 0.4 * state.country_admin_scale[c].clamp(0.4, 1.8))
-                * 0.16
+                * 3.20
                 + crate::politics::political_stance_expense(state, c)
                 + country_decree_expense(state, c);
 
@@ -744,9 +760,9 @@ pub fn tick_budget_week(state: &mut SimState) {
                 * bank_pen
                 * assignat_mult;
             let credit_limit = if credit_limit.is_finite() {
-                credit_limit.max(500.0)
+                credit_limit.max(10_000.0)
             } else {
-                500.0
+                10_000.0
             };
             state.country_credit_limit[c] = credit_limit;
 
@@ -775,12 +791,24 @@ pub fn tick_budget_week(state: &mut SimState) {
 
             let net = state.country_income[c] - state.country_expense[c];
             if net >= 0.0 {
-                if state.country_debt[c] > 0.0 {
-                    let repay = (net * 0.35).min(state.country_debt[c]);
-                    state.country_debt[c] -= repay;
-                    state.country_treasury[c] += net - repay;
+                let repay = if state.country_debt[c] > 0.0 {
+                    let r = (net * 0.35).min(state.country_debt[c]);
+                    state.country_debt[c] -= r;
+                    r
                 } else {
-                    state.country_treasury[c] += net;
+                    0.0
+                };
+                let surplus = (net - repay).max(0.0);
+                // Victoria 3 Gold Reserve Soft Cap (20% of Annual Fiscal GDP): surplus above cap enters at 25% efficiency.
+                let reserve_cap = gold_reserve_cap(state, c);
+                let cur_t = state.country_treasury[c];
+                if cur_t >= reserve_cap {
+                    state.country_treasury[c] = cur_t + surplus * 0.25;
+                } else if cur_t + surplus > reserve_cap {
+                    let room = reserve_cap - cur_t;
+                    state.country_treasury[c] = reserve_cap + (surplus - room) * 0.25;
+                } else {
+                    state.country_treasury[c] = cur_t + surplus;
                 }
             } else {
                 state.country_treasury[c] += net;
@@ -1161,5 +1189,34 @@ mod tests {
         record_history_snapshot(&mut st);
         assert_eq!(st.history_len, 1);
         assert_eq!(st.history_year[0], st.calendar_ymd().0);
+    }
+
+    #[test]
+    fn gold_reserve_soft_cap_applies_diminishing_returns() {
+        let mut st = make_budget_state();
+        let cap = gold_reserve_cap(&st, 0);
+        assert!(cap >= 5_000.0);
+
+        // Below cap: full net surplus enters treasury
+        st.country_treasury[0] = cap * 0.25;
+        st.country_debt[0] = 0.0;
+        let t_before_low = st.country_treasury[0];
+        tick_budget_week(&mut st);
+        let net = st.country_income[0] - st.country_expense[0];
+        assert!(net > 0.0, "expected positive net surplus, got {net}");
+        let gained_low = st.country_treasury[0] - t_before_low;
+        assert!((gained_low - net).abs() < 1e-2, "below cap should keep 100% surplus: {gained_low} vs {net}");
+
+        // Above cap: only 25% of net surplus enters treasury
+        st.country_treasury[0] = cap + 5_000.0;
+        let t_before_high = st.country_treasury[0];
+        tick_budget_week(&mut st);
+        let net2 = st.country_income[0] - st.country_expense[0];
+        let gained_high = st.country_treasury[0] - t_before_high;
+        assert!(
+            (gained_high - net2 * 0.25).abs() < 1e-2,
+            "above cap should keep 25% surplus: {gained_high} vs {}",
+            net2 * 0.25
+        );
     }
 }

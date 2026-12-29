@@ -218,8 +218,12 @@ export const TopBar = memo(function TopBar({
   const litSeries = hist?.literacy ?? [(country?.literacy ?? 0.2) * 100, (country?.literacy ?? 0.2) * 100];
 
   const debtPct = country ? Math.min(1, country.debt / Math.max(1, country.creditLimit)) : 0;
-  const reserveCap = Math.max(600, (country?.creditLimit ?? 1000) * 0.6);
+  const reserveCap = Math.max(
+    5_000,
+    country?.goldReserveCap ?? (country?.creditLimit ?? 10_000) * 0.45,
+  );
   const reservePct = country ? Math.min(1, Math.max(0, country.treasury) / reserveCap) : 0;
+  const reserveOverflow = country ? country.treasury >= reserveCap * 0.999 : false;
   const techEra = TECH_ERAS[country?.techLevel ?? 0] ?? TECH_ERAS[0];
   const dateLabel = `${String(clock.day).padStart(2, '0')} ${MONTHS[(clock.month - 1) % 12] ?? 'Jan'} ${clock.year}`;
 
@@ -287,8 +291,9 @@ export const TopBar = memo(function TopBar({
                   title: 'Royal Treasury & Weekly Balance',
                   value: `£${fmtMoney(country.treasury)}`,
                   category: 'economy',
-                  description:
-                    'Liquid sovereign bullion reserve. Surpluses build gold reserves; deficits draw credit against national GDP.',
+                  description: reserveOverflow
+                    ? 'Gold reserves are full! Above the 20% annual-GDP reserve cap, 75% of weekly surplus is lost to hoarding inefficiency. Cut taxes, subsidize goods, or fund construction.'
+                    : 'Liquid sovereign bullion reserve. Surpluses build gold reserves up to 20% of annual GDP; deficits draw credit against national GDP.',
                   chart: {
                     label: 'Treasury Reserve Trend',
                     values: treasurySeries,
@@ -302,7 +307,9 @@ export const TopBar = memo(function TopBar({
                         <span>
                           {country.debt > 0
                             ? `Sovereign Debt (${Math.round(debtPct * 100)}% of limit)`
-                            : `Gold Reserve (${Math.round(reservePct * 100)}% full)`}
+                            : reserveOverflow
+                              ? 'Gold Reserve Full (-75% surplus)'
+                              : `Gold Reserve (${Math.round(reservePct * 100)}% of £${fmtMoney(reserveCap)})`}
                         </span>
                         <strong className="num">
                           {(country.interestRate * 100).toFixed(1)}% Interest/yr
@@ -326,6 +333,20 @@ export const TopBar = memo(function TopBar({
                       value: `${country.weeklyBalance >= 0 ? '+' : ''}£${fmtMoney(country.weeklyBalance)}/w`,
                       tone: country.weeklyBalance >= 0 ? 'pos' : 'neg',
                     },
+                    {
+                      label: 'Gold Reserve Cap',
+                      value: `£${fmtMoney(country.treasury)} / £${fmtMoney(reserveCap)}`,
+                      tone: reserveOverflow ? 'warn' : 'muted',
+                    },
+                    ...(reserveOverflow && country.weeklyBalance > 0
+                      ? [
+                          {
+                            label: 'Reserve Overflow',
+                            value: '-75% surplus efficiency',
+                            tone: 'warn' as const,
+                          },
+                        ]
+                      : []),
                     { label: 'Taxes Collected', value: `+£${fmtMoney(effectiveTax)}`, tone: 'pos' },
                     { label: 'Customs Tariffs', value: `+£${fmtMoney(tariffInc)}`, tone: 'pos' },
                     ...(otherInc > 0.5

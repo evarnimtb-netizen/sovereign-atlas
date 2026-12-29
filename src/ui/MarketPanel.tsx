@@ -175,7 +175,7 @@ function resolveTariffStance(tariffLvl: number): TariffStanceDef {
 function estimateSubsidyWeeklyCost(basePrice: number, balance: number, lvl: number): number {
   if (lvl >= 0) return 0;
   const estVol = Math.max(18, Math.abs(balance) * 1.4 + 24);
-  return Math.max(1, Math.round(estVol * basePrice * Math.abs(lvl) * 0.028));
+  return Math.max(20, Math.round(estVol * basePrice * Math.abs(lvl) * 0.56));
 }
 
 const GOOD_CATEGORIES: readonly { id: number; label: string; icon: UiIconName }[] = [
@@ -674,7 +674,7 @@ export const TradePanel = memo(function TradePanel() {
                                         <span className="row-center u-gap-1">
                                           {st.isSubsidy && (
                                             <span className="num warn-txt market-option-cost">
-                                              ~−£{subCost}/w
+                                              ~−£{fmtMoney(subCost)}/w
                                             </span>
                                           )}
                                           {active && <span className="badge badge-brass market-badge-xs">Active</span>}

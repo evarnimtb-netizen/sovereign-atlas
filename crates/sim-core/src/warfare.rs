@@ -479,7 +479,7 @@ pub fn execute_war_goal(
             }
         }
         GOAL_REPARATIONS => {
-            let rep = (state.country_gdp[lose_u] * 0.25).clamp(150.0, 2000.0);
+            let rep = (state.country_gdp[lose_u] * 5.0).clamp(3_000.0, 40_000.0);
             state.country_treasury[lose_u] -= rep;
             state.country_treasury[win_u] += rep;
         }

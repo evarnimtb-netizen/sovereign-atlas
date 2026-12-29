@@ -67,9 +67,11 @@ struct ActiveBld {
     fam_inv_wsum: f32,
 }
 
-/// Converts weekly trade-currency units (goods prices × flow) into sovereign treasury scale.
+/// Converts weekly trade-currency units (goods prices × flow) into Victoria 3-aligned sovereign treasury scale (`20x` unified scale).
 /// Shared across economy, trade, and budget so all fiscal numbers stay coherent.
-pub(crate) const FISCAL_SCALE: f32 = 0.025;
+pub(crate) const FISCAL_SCALE: f32 = 0.50;
+/// Sovereign currency (`£`) spent per construction work point so build durations stay unchanged.
+pub(crate) const CASH_PER_CONST_PT: f32 = 20.0;
 
 /// Converts weekly state_gdp / total_pop into annualized display £/cap
 /// (52 weeks/yr × 10 to align 1k-worker building output with headcount pop scale).
@@ -562,7 +564,7 @@ pub fn tick_economy_week(state: &mut SimState) {
             let can_sub_goods = state.country_credit_limit[owner] <= 0.0
                 || (state.country_treasury[owner] + state.country_credit_limit[owner]
                     - state.country_debt[owner])
-                    > 10.0;
+                    > 200.0;
 
             let urban_lvl = state.bld_level[b_base + BLD_URBAN_MARKET].max(0.0);
             let eos_cap = (0.15 + 0.03 * urban_lvl + 0.05 * tech as f32).min(0.50);
@@ -1702,15 +1704,17 @@ pub fn tick_construction_week(state: &mut SimState) {
                 let mut spend = avail_pts.min(needed).min(30.0);
 
                 if item.from_private {
-                    let avail_pool = state.country_investment_pool[c].max(0.0);
-                    spend = spend.min(avail_pool);
-                    state.country_investment_pool[c] -= spend;
+                    let avail_pool_pts =
+                        (state.country_investment_pool[c].max(0.0)) / CASH_PER_CONST_PT;
+                    spend = spend.min(avail_pool_pts);
+                    state.country_investment_pool[c] -= spend * CASH_PER_CONST_PT;
                 } else {
-                    let headroom = (state.country_treasury[c] + state.country_credit_limit[c]
+                    let headroom_pts = (state.country_treasury[c] + state.country_credit_limit[c]
                         - state.country_debt[c])
-                        .max(0.0);
-                    spend = spend.min(headroom);
-                    state.country_treasury[c] -= spend;
+                        .max(0.0)
+                        / CASH_PER_CONST_PT;
+                    spend = spend.min(headroom_pts);
+                    state.country_treasury[c] -= spend * CASH_PER_CONST_PT;
                     if state.country_treasury[c] < 0.0 {
                         state.country_debt[c] += -state.country_treasury[c];
                         state.country_treasury[c] = 0.0;

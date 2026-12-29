@@ -607,8 +607,36 @@ const AlertBarInner = memo(function AlertBarInner({
     });
   }
 
-  // 10. Idle Construction Queue with Positive Surplus (0–60s Player Guidance)
-  if ((country.constructionQueue?.length ?? 0) === 0 && country.weeklyBalance > 15 && country.treasury > 300) {
+  // 10. Gold Reserves Full (Victoria 3 Soft Cap Warning)
+  const reserveCap = Math.max(5_000, country.goldReserveCap ?? country.creditLimit * 0.45);
+  if (country.treasury >= reserveCap * 0.98 && country.weeklyBalance > 0) {
+    alerts.push({
+      key: 'reserves_full',
+      title: 'Gold Reserves Full',
+      summary: `Treasury (£${fmtMoney(country.treasury)}) hit the £${fmtMoney(reserveCap)} reserve cap — 75% of extra surplus is lost.`,
+      impact: 'Lower taxes to boost living standards, subsidize scarce goods, or fund new construction.',
+      severity: 'warning',
+      icon: 'waste',
+      details: [
+        { label: 'Treasury / Cap', value: `£${fmtMoney(country.treasury)} / £${fmtMoney(reserveCap)}`, tone: 'warn' },
+        { label: 'Weekly Surplus', value: `+£${fmtMoney(country.weeklyBalance)}/wk`, tone: 'pos' },
+        { label: 'Overflow Penalty', value: '-75% surplus kept', tone: 'warn' },
+      ],
+      actionLabel: 'Open Economy',
+      onAction: () => {
+        setActiveAlertPopover(null);
+        setActiveDrawer('market', true);
+      },
+    });
+  }
+
+  // 11. Idle Construction Queue with Positive Surplus (0–60s Player Guidance)
+  const surplusThreshold = Math.max(300, country.weeklyIncome * 0.05);
+  if (
+    (country.constructionQueue?.length ?? 0) === 0 &&
+    country.weeklyBalance > surplusThreshold &&
+    country.treasury > Math.max(2_000, reserveCap * 0.08)
+  ) {
     alerts.push({
       key: 'construction',
       title: 'Construction Capacity Idle',

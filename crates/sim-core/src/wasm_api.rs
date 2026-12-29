@@ -278,13 +278,13 @@ fn write_event_json(out: &mut String, s: &SimState, e: &crate::state::PendingEve
                 "Force Through",
                 "+30% progress, -18 IG approval",
                 "Offer Compromise",
-                "+15% progress, -150 treasury, +14 approval",
+                "+15% progress, -£3,000 treasury, +14 approval",
             )
         }
         1 => (
             "Tax Protest in the Provinces",
             "Grant Relief",
-            "-220 treasury, -8% unrest",
+            "-£4,400 treasury, -8% unrest",
             "Enforce Collection",
             "+5% unrest, -5 legitimacy",
         ),
@@ -293,7 +293,7 @@ fn write_event_json(out: &mut String, s: &SimState, e: &crate::state::PendingEve
                 (
                     "Artisan Guild Dispute",
                     "Mediate & Grant Stipends",
-                    "-220 treasury, -8% unrest",
+                    "-£4,400 treasury, -8% unrest",
                     "Enforce Guild Order",
                     "-20 IG approval, +5% unrest",
                 )
@@ -301,7 +301,7 @@ fn write_event_json(out: &mut String, s: &SimState, e: &crate::state::PendingEve
                 (
                     "Industrial Labor Strike",
                     "Mediate & Pay Stipends",
-                    "-220 treasury, -8% unrest",
+                    "-£4,400 treasury, -8% unrest",
                     "Break the Picket",
                     "-20 IG approval, +5% unrest",
                 )
@@ -310,9 +310,9 @@ fn write_event_json(out: &mut String, s: &SimState, e: &crate::state::PendingEve
         _ => (
             "Merchant Guild Petition",
             "Grant Charter Privileges",
-            "+180 investment pool, +15 approval",
+            "+£3,600 investment pool, +15 approval",
             "Levy Extraordinary Fee",
-            "+160 treasury, -8 approval",
+            "+£3,200 treasury, -8 approval",
         ),
     };
     let _ = write!(
@@ -826,11 +826,12 @@ pub extern "C" fn sim_get_snapshot_json(country_id: u32) -> u32 {
 
     let income = f(s.country_income[c]);
     let expense = f(s.country_expense[c]);
+    let reserve_cap = f(crate::budget::gold_reserve_cap(s, c));
     let _ = write!(
         out,
-        "{{\"clock\":{{\"totalWeeks\":{},\"year\":{},\"month\":{},\"day\":{},\"paused\":false,\"speed\":1}},\"playerCountryId\":{},\"country\":{{\"countryId\":{},\"treasury\":{:.2},\"debt\":{:.2},\"creditLimit\":{:.2},\"interestRate\":{:.4},\"weeklyIncome\":{:.2},\"weeklyExpense\":{:.2},\"weeklyBalance\":{:.2},\"gdp\":{:.2},\"population\":{:.0},\"sol\":{:.2},\"literacy\":{:.4},\"avgMarketAccess\":{:.4},\"legitimacy\":{:.4},\"authority\":{:.1},\"bureaucracy\":{:.1},\"innovation\":{:.2},\"techLevel\":{},\"techProgress\":{:.2},\"prestige\":{:.1},\"inflation\":{:.4},\"investmentPool\":{:.2},\"constructionPoints\":{:.2},\"militaryPower\":{:.2},\"taxRate\":{:.3},\"tariffLevel\":{:.3},\"laws\":[",
+        "{{\"clock\":{{\"totalWeeks\":{},\"year\":{},\"month\":{},\"day\":{},\"paused\":false,\"speed\":1}},\"playerCountryId\":{},\"country\":{{\"countryId\":{},\"treasury\":{:.2},\"goldReserveCap\":{:.2},\"debt\":{:.2},\"creditLimit\":{:.2},\"interestRate\":{:.4},\"weeklyIncome\":{:.2},\"weeklyExpense\":{:.2},\"weeklyBalance\":{:.2},\"gdp\":{:.2},\"population\":{:.0},\"sol\":{:.2},\"literacy\":{:.4},\"avgMarketAccess\":{:.4},\"legitimacy\":{:.4},\"authority\":{:.1},\"bureaucracy\":{:.1},\"innovation\":{:.2},\"techLevel\":{},\"techProgress\":{:.2},\"prestige\":{:.1},\"inflation\":{:.4},\"investmentPool\":{:.2},\"constructionPoints\":{:.2},\"militaryPower\":{:.2},\"taxRate\":{:.3},\"tariffLevel\":{:.3},\"laws\":[",
         s.total_weeks, year, month, day, s.player_country_id, c,
-        f(s.country_treasury[c]), f(s.country_debt[c]), f(s.country_credit_limit[c]),
+        f(s.country_treasury[c]), reserve_cap, f(s.country_debt[c]), f(s.country_credit_limit[c]),
         f(s.country_interest_rate[c]), income, expense, income - expense,
         f(s.country_gdp[c]), f(s.country_pop[c]), f(s.country_sol[c]),
         f(s.country_literacy[c]), f(s.country_avg_access[c]),
@@ -977,12 +978,14 @@ pub extern "C" fn sim_get_country_profile_json(country_id: u32) -> u32 {
         f(warfare::get_relation(s, c, s.player_country_id as usize))
     };
 
+    let reserve_cap = f(crate::budget::gold_reserve_cap(s, c));
     let mut out = String::with_capacity(2048);
     let _ = write!(
         out,
-        "{{\"countryId\":{},\"treasury\":{:.2},\"debt\":{:.2},\"weeklyIncome\":{:.2},\"weeklyExpense\":{:.2},\"gdp\":{:.2},\"gdpPerCapita\":{:.3},\"population\":{:.0},\"avgSol\":{:.2},\"literacy\":{:.4},\"prestige\":{:.1},\"rank\":{},\"militaryPower\":{:.2},\"armyTroops\":{},\"regiments\":{},\"stateCount\":{},\"legitimacy\":{:.4},\"techLevel\":{},\"rulerName\":",
+        "{{\"countryId\":{},\"treasury\":{:.2},\"goldReserveCap\":{:.2},\"debt\":{:.2},\"weeklyIncome\":{:.2},\"weeklyExpense\":{:.2},\"gdp\":{:.2},\"gdpPerCapita\":{:.3},\"population\":{:.0},\"avgSol\":{:.2},\"literacy\":{:.4},\"prestige\":{:.1},\"rank\":{},\"militaryPower\":{:.2},\"armyTroops\":{},\"regiments\":{},\"stateCount\":{},\"legitimacy\":{:.4},\"techLevel\":{},\"rulerName\":",
         c,
         f(s.country_treasury[c]),
+        reserve_cap,
         f(s.country_debt[c]),
         f(s.country_income[c]),
         f(s.country_expense[c]),
@@ -1543,7 +1546,7 @@ pub extern "C" fn sim_get_politics_json(country_id: u32) -> u32 {
     let total_stance_cost = politics::political_stance_expense(s, c);
     let _ = write!(
         out,
-        "],\"earlyCouncilCost\":62.5,\"sponsorPressCost\":39.0,\"enforceDisciplineCost\":80.0,\"totalPoliticalStanceCost\":{:.2},\"activeEnactment\":",
+        "],\"earlyCouncilCost\":1250.0,\"sponsorPressCost\":780.0,\"enforceDisciplineCost\":1600.0,\"totalPoliticalStanceCost\":{:.2},\"activeEnactment\":",
         f(total_stance_cost)
     );
     let en = s.country_enactments[c];

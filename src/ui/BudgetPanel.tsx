@@ -94,6 +94,9 @@ export const BudgetPanel = memo(function BudgetPanel({
   };
 
   const debtRatio = country.creditLimit > 0 ? Math.min(1, country.debt / country.creditLimit) : 0;
+  const reserveCap = country.goldReserveCap ?? Math.max(5_000, country.creditLimit * 0.45);
+  const reservePct = reserveCap > 0 ? Math.min(100, Math.max(0, (country.treasury / reserveCap) * 100)) : 0;
+  const isReserveOverflow = country.treasury > reserveCap;
   const currentEra = TECH_ERAS[Math.min(TECH_ERAS.length - 1, Math.max(0, country.techLevel))];
   const nextEra = TECH_ERAS[Math.min(TECH_ERAS.length - 1, country.techLevel + 1)];
   const techPct =
@@ -159,6 +162,25 @@ export const BudgetPanel = memo(function BudgetPanel({
               </div>
               <div className="stat-box-val">{fmtPct(country.inflation, 1)}</div>
             </div>
+          </div>
+          <div className="econ-section-mt">
+            <div className="row-between budget-credit-head">
+              <span className="muted u-row u-gap-1">
+                <span>Gold Reserve Cap</span>
+                {isReserveOverflow && (
+                  <span className="badge badge-ochre">Overflow (−75% surplus efficiency)</span>
+                )}
+              </span>
+              <span className={`num ${isReserveOverflow ? 'warn-txt' : ''}`}>
+                £{fmtMoney(country.treasury)} / £{fmtMoney(reserveCap)}
+              </span>
+            </div>
+            <ThresholdBar
+              value={reservePct}
+              tone={isReserveOverflow ? 'warn' : 'brass'}
+              height={6}
+              ariaLabel="Gold reserves relative to soft cap"
+            />
           </div>
         </div>
       )}
@@ -394,7 +416,7 @@ export const BudgetPanel = memo(function BudgetPanel({
             const g = GOODS[gid];
             const active = !!prefs.consumptionTaxes[gid];
             const estYield = Math.max(
-              3,
+              60,
               Math.round(country.weeklyIncome * (gid === 0 ? 0.14 : gid === 12 ? 0.11 : 0.08)),
             );
             return (
@@ -402,7 +424,7 @@ export const BudgetPanel = memo(function BudgetPanel({
                 key={gid}
                 type="button"
                 className={`btn btn-xs budget-excise-btn ${active ? 'btn-active' : ''}`}
-                title={`${active ? 'Repeal' : 'Levy'} 15% consumption excise on ${g.name} (est. +£${estYield}/wk · Right-click to inspect ${g.name})`}
+                title={`${active ? 'Repeal' : 'Levy'} 15% consumption excise on ${g.name} (est. +£${fmtMoney(estYield)}/wk · Right-click to inspect ${g.name})`}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   openGoodDetail(gid);
@@ -422,7 +444,7 @@ export const BudgetPanel = memo(function BudgetPanel({
                 {active && <UiIcon name="check" size={14} />}
                 <span>{g.name}</span>
                 <span className={`num budget-excise-yield ${active ? '' : 'pos'}`}>
-                  +£{estYield}/w
+                  +£{fmtMoney(estYield)}/w
                 </span>
               </button>
             );

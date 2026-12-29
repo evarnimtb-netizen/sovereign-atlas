@@ -234,6 +234,7 @@ export interface CountrySnapshot {
   name: string;
   color: string;
   treasury: number;
+  goldReserveCap?: number;
   debt: number;
   creditLimit: number;
   interestRate: number;
@@ -582,6 +583,7 @@ export interface LedgerCountryRow {
   sol: number;
   literacy: number;
   treasury: number;
+  goldReserveCap?: number;
   debt: number;
   militaryPower: number;
   prestige: number;
@@ -602,6 +604,7 @@ export interface CountryProfileView {
   name?: string;
   color?: string;
   treasury: number;
+  goldReserveCap?: number;
   debt: number;
   weeklyIncome: number;
   weeklyExpense: number;

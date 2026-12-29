@@ -359,7 +359,7 @@ pub fn hire_pool_leader(state: &mut SimState, country_id: usize, leader_id: u32)
         + state.leaders[pos].diplo as f32
         + state.leaders[pos].military as f32)
         * 0.25;
-    let fee = 40.0 + avg_stat * 25.0;
+    let fee = 800.0 + avg_stat * 500.0;
     if state.country_treasury[country_id] < fee * 0.5 && state.country_debt[country_id] > state.country_credit_limit[country_id] {
         return false;
     }
