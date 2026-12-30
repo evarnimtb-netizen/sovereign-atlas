@@ -833,6 +833,79 @@ pub fn current_coalition_mask(state: &SimState, country_id: usize) -> u8 {
     mask
 }
 
+/// Fast zero-scan legitimacy calculation reusing precomputed `law_fx`, `laws`, and leader pidg array.
+#[inline]
+fn compute_legitimacy_total_fast(
+    state: &SimState,
+    country_id: usize,
+    coalition_mask: u8,
+    eff: &crate::catalog::LawEffects,
+    laws: &[u8],
+    ig_pidg_slice: &[i8],
+) -> f32 {
+    let base_mandate = (0.31 + eff.legitimacy_bonus * 0.48).clamp(0.25, 0.45);
+    let ig_base = country_id * IG_COUNT;
+    let mut gov_clout = 0.0f32;
+    let mut gov_app_weighted = 0.0f32;
+    let mut gov_igs: [(usize, Option<u8>); IG_COUNT] = [(0, None); IG_COUNT];
+    let mut gov_cnt = 0usize;
+
+    for ig in 0..IG_COUNT {
+        if (coalition_mask & (1u8 << ig)) != 0 {
+            let idx = ig_base + ig;
+            let cl = state.ig_clout[idx].max(0.0);
+            gov_clout += cl;
+            gov_app_weighted += cl * state.ig_approval[idx];
+            let p_raw = ig_pidg_slice[ig];
+            let pidg = if p_raw >= 0 { Some(p_raw as u8) } else { None };
+            gov_igs[gov_cnt] = (state.ig_ideology[idx] as usize, pidg);
+            gov_cnt += 1;
+        }
+    }
+
+    let clout_bonus = (gov_clout * 0.62).clamp(0.0, 0.48);
+    let avg_app = if gov_clout > 0.02 {
+        (gov_app_weighted / gov_clout).clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+    let approval_delta = (avg_app * 0.15).clamp(-0.15, 0.15);
+
+    let mut clash_acc = 0.0f32;
+    let mut pairs = 0u32;
+    if gov_cnt >= 2 {
+        for a in 0..gov_cnt {
+            for b in (a + 1)..gov_cnt {
+                let mut diff = 0.0f32;
+                for &cat in &[0usize, 1, 2, 3, 6, 8] {
+                    let sa = effective_ig_law_stance(gov_igs[a].0, gov_igs[a].1, cat, laws[cat]);
+                    let sb = effective_ig_law_stance(gov_igs[b].0, gov_igs[b].1, cat, laws[cat]);
+                    if sa * sb < -0.15 {
+                        diff += (sa - sb).abs() * 0.5;
+                    }
+                }
+                clash_acc += (diff / 6.0).min(1.0);
+                pairs += 1;
+            }
+        }
+    }
+    let avg_clash = if pairs > 0 { clash_acc / pairs as f32 } else { 0.0 };
+    let size_drag = if gov_cnt > 3 { (gov_cnt - 3) as f32 * 0.025 } else { 0.0 };
+    let sortition_mult = if laws[1] == 5 { 0.50 } else { 1.0 };
+    let clash_penalty = -(((avg_clash * 0.16 + size_drag) * sortition_mult).clamp(0.0, 0.20));
+
+    let tax = state.country_tax_rate[country_id].clamp(0.0, 0.70);
+    let tax_penalty = if tax > 0.28 {
+        -((tax - 0.28) * 0.68).clamp(0.0, 0.18)
+    } else if tax < 0.22 {
+        ((0.22 - tax) * 0.45).clamp(0.0, 0.06)
+    } else {
+        0.0
+    };
+
+    (base_mandate + clout_bonus + approval_delta + clash_penalty + tax_penalty).clamp(0.12, 0.98)
+}
+
 /// Computes the exact, transparent 5-factor Government Legitimacy breakdown (`(total, [5 factors])`).
 /// Achievable 65–95% for a coherent coalition with reasonable taxes; never locks near 0%.
 pub fn compute_legitimacy_breakdown(state: &SimState, country_id: usize) -> (f32, [LegitimacyFactor; 5]) {
@@ -1596,7 +1669,14 @@ pub fn tick_politics_week(state: &mut SimState) {
             }
 
             // Use the single transparent legitimacy breakdown formula (responsive 55/45 smoothing).
-            let (target_leg, _) = compute_legitimacy_breakdown(state, c);
+            let target_leg = compute_legitimacy_total_fast(
+                state,
+                c,
+                current_coalition_mask(state, c),
+                &eff,
+                laws_slice,
+                &sc.ig_leader_pidg[ig_base..ig_base + IG_COUNT],
+            );
             state.country_legitimacy[c] =
                 (state.country_legitimacy[c] * 0.55 + target_leg * 0.45).clamp(0.12, 0.98);
             let base_auth = (100.0 + eff.authority_mod * 2.0).clamp(20.0, 260.0);

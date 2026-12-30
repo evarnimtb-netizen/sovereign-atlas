@@ -28,6 +28,7 @@ struct BudgetScratch {
     unrest_weighted: Vec<f32>,
     control_weighted: Vec<f32>,
     pop_sum: Vec<f32>,
+    decree_expense: Vec<f32>,
     neighbor_tech_mask: Vec<u32>,
     cab_bonuses: Vec<[f32; 4]>,
 }
@@ -46,6 +47,7 @@ impl BudgetScratch {
             unrest_weighted: Vec::new(),
             control_weighted: Vec::new(),
             pop_sum: Vec::new(),
+            decree_expense: Vec::new(),
             neighbor_tech_mask: Vec::new(),
             cab_bonuses: Vec::new(),
         }
@@ -63,6 +65,7 @@ impl BudgetScratch {
             self.unrest_weighted.resize(nc, 0.0);
             self.control_weighted.resize(nc, 0.0);
             self.pop_sum.resize(nc, 0.0);
+            self.decree_expense.resize(nc, 0.0);
             self.neighbor_tech_mask.resize(nc, 0);
             self.cab_bonuses.resize(nc, [1.0; 4]);
             self.n_countries = nc;
@@ -77,6 +80,7 @@ impl BudgetScratch {
         self.unrest_weighted.fill(0.0);
         self.control_weighted.fill(0.0);
         self.pop_sum.fill(0.0);
+        self.decree_expense.fill(0.0);
         self.neighbor_tech_mask.fill(0);
     }
 }
@@ -584,6 +588,10 @@ pub fn tick_budget_week(state: &mut SimState) {
             sc.pop_sum[c] += spop;
             sc.unrest_weighted[c] += state.state_unrest[s].clamp(0.0, 1.0) * spop;
             sc.control_weighted[c] += state.state_control[s].clamp(0.0, 1.0) * spop;
+            let dec = state.state_decree[s];
+            if dec != 0 {
+                sc.decree_expense[c] += decree_weekly_cost(dec);
+            }
 
             let b_base = s * BUILDINGS.len();
             let b_lvls = &state.bld_level[b_base..b_base + BUILDINGS.len()];
@@ -726,7 +734,7 @@ pub fn tick_budget_week(state: &mut SimState) {
                 * (0.6 + 0.4 * state.country_admin_scale[c].clamp(0.4, 1.8))
                 * 3.20
                 + crate::politics::political_stance_expense(state, c)
-                + country_decree_expense(state, c);
+                + sc.decree_expense[c];
 
             let admin_expense = sc.civic_log_upkeep[c]
                 * FISCAL_SCALE

@@ -925,6 +925,10 @@ pub fn tick_economy_week(state: &mut SimState) {
                 let dem = &state_demand[s_off..s_off + GOOD_COUNT];
                 let nat = &state.mkt_price[o_off..o_off + GOOD_COUNT];
                 let loc = &mut state_local_price[s_off..s_off + GOOD_COUNT];
+                if access >= 0.9999 {
+                    loc.copy_from_slice(nat);
+                    continue;
+                }
                 for g in 0..GOOD_COUNT {
                     let nat_p = nat[g];
                     if (gmask & (1u64 << g)) == 0 {

@@ -35,26 +35,26 @@ import {
 } from './store/gameStore.ts';
 import { AlertBar } from './ui/AlertBar.tsx';
 import { DebugOverlay } from './ui/DebugOverlay.tsx';
-import { EntityInspectorModal } from './ui/EntityInspectorModal.tsx';
-import { EventModal } from './ui/EventModal.tsx';
-import { GameMenuModal } from './ui/GameMenuModal.tsx';
-import { GoodsModal } from './ui/GoodsModal.tsx';
 import { LensBar } from './ui/LensBar.tsx';
 import { LobbyScreen } from './ui/LobbyScreen.tsx';
 import { MapHoverTooltip } from './ui/MapHoverTooltip.tsx';
-import { MinisterDelegationModal } from './ui/MinisterDelegationModal.tsx';
 import { Outliner } from './ui/Outliner.tsx';
-import { StateInspector } from './ui/StateInspector.tsx';
 import { TopBar } from './ui/TopBar.tsx';
 import { UiIcon } from './ui/icons/index.tsx';
 import { resolveAtlasSkin, resolveFlagForm } from './ui/skinResolver.ts';
 
 const DiplomacyPanel = lazy(() => import('./ui/DiplomacyPanel.tsx').then((m) => ({ default: m.DiplomacyPanel })));
 const EconomyPanel = lazy(() => import('./ui/EconomyPanel.tsx').then((m) => ({ default: m.EconomyPanel })));
+const EntityInspectorModal = lazy(() => import('./ui/EntityInspectorModal.tsx').then((m) => ({ default: m.EntityInspectorModal })));
+const EventModal = lazy(() => import('./ui/EventModal.tsx').then((m) => ({ default: m.EventModal })));
+const GameMenuModal = lazy(() => import('./ui/GameMenuModal.tsx').then((m) => ({ default: m.GameMenuModal })));
+const GoodsModal = lazy(() => import('./ui/GoodsModal.tsx').then((m) => ({ default: m.GoodsModal })));
 const JournalPanel = lazy(() => import('./ui/JournalPanel.tsx').then((m) => ({ default: m.JournalPanel })));
 const LedgerPanel = lazy(() => import('./ui/LedgerPanel.tsx').then((m) => ({ default: m.LedgerPanel })));
+const MinisterDelegationModal = lazy(() => import('./ui/MinisterDelegationModal.tsx').then((m) => ({ default: m.MinisterDelegationModal })));
 const TradePanel = lazy(() => import('./ui/MarketPanel.tsx').then((m) => ({ default: m.TradePanel })));
 const PoliticsPanel = lazy(() => import('./ui/PoliticsPanel.tsx').then((m) => ({ default: m.PoliticsPanel })));
+const StateInspector = lazy(() => import('./ui/StateInspector.tsx').then((m) => ({ default: m.StateInspector })));
 const TechTreePanel = lazy(() => import('./ui/TechTreePanel.tsx').then((m) => ({ default: m.TechTreePanel })));
 const WarRoomPanel = lazy(() => import('./ui/WarRoomPanel.tsx').then((m) => ({ default: m.WarRoomPanel })));
 
@@ -781,15 +781,17 @@ export function App() {
             onFocusEurope={handleFocusEurope}
             onFocusGlobe={handleFocusGlobe}
           />
-          <EventModal />
-          <EntityInspectorModal />
-          <GoodsModal />
-          <GameMenuModal open={menuOpen} onClose={closeGameMenu} activeSkin={activeSkin} />
-          <MinisterDelegationModal
-            open={ministersOpen}
-            onClose={closeMinisters}
-            onMaskChange={handleMinistersMaskChange}
-          />
+          <Suspense fallback={null}>
+            <EventModal />
+            <EntityInspectorModal />
+            <GoodsModal />
+            <GameMenuModal open={menuOpen} onClose={closeGameMenu} activeSkin={activeSkin} />
+            <MinisterDelegationModal
+              open={ministersOpen}
+              onClose={closeMinisters}
+              onMaskChange={handleMinistersMaskChange}
+            />
+          </Suspense>
         </>
       )}
       <MapHoverTooltip />

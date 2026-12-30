@@ -4073,8 +4073,8 @@ void main() {
   float farHorizonBlur = smoothstep(0.68, 1.0, vUv.y);
   float nearEdgeBlur = smoothstep(0.22, 0.0, vUv.y) * 0.52;
   float dofMask = clamp(max(farHorizonBlur, nearEdgeBlur), 0.0, 1.0);
-  // Gently softens distant mountain horizons when tilted, minimal unobtrusive blur on flat views
-  float dofAmt = dofMask * (0.28 + 0.72 * tiltT) * closeZoomT * fxEnable;
+  // Tighter optical focus band on flat views (zero blurry ports/cities at top edge!) and real tilt-shift DoF when tilted
+  float dofAmt = dofMask * tiltT * closeZoomT * fxEnable;
 
   vec3 col;
   if (dofAmt > 0.01) {
@@ -7556,6 +7556,8 @@ export class WebGLGlobe {
   private forestInstanceCount: number;
   private forestChunks: ForestChunk[] = [];
   private lastForestVisibleInstances = 0;
+  private readonly forestVisSpans: { offset: number; count: number }[] = [];
+  private forestVisSpanLen = 0;
   private readonly coastBorderQuadVertCount: number;
   private stateInternalQuadVertCount = 0;
   private countryBorderQuadVertCount = 0;
@@ -9473,14 +9475,14 @@ export class WebGLGlobe {
       horizontalOnlyWrap?: boolean;
       lumaBoost?: number;
     }[] = [
-      { layer: 0, url: `${baseUrl}textures/terrain_meadow.jpg`, normalStrength: 2.6, baseRough: 0.86, roughSpread: 0.14, lumaBoost: 1.18 },
-      { layer: 1, url: `${baseUrl}textures/terrain_woodland.jpg`, normalStrength: 2.8, baseRough: 0.90, roughSpread: 0.14, lumaBoost: 1.24 },
-      { layer: 2, url: `${baseUrl}textures/terrain_cobble_plaza.jpg`, normalStrength: 3.2, baseRough: 0.80, roughSpread: 0.18, lumaBoost: 1.06 },
-      { layer: 3, url: `${baseUrl}textures/terrain_mediterranean.jpg`, normalStrength: 2.8, baseRough: 0.85, roughSpread: 0.16, lumaBoost: 1.06 },
-      { layer: 4, url: `${baseUrl}textures/terrain_alpine_rock.jpg`, normalStrength: 5.4, baseRough: 0.72, roughSpread: 0.24, lumaBoost: 1.05 },
-      { layer: 5, url: `${baseUrl}textures/terrain_snow.jpg`, normalStrength: 2.2, baseRough: 0.62, roughSpread: 0.20, lumaBoost: 1.06 },
-      { layer: 6, url: `${baseUrl}textures/terrain_coast_sand.jpg`, normalStrength: 2.4, baseRough: 0.84, roughSpread: 0.14, lumaBoost: 1.04 },
-      { layer: 7, url: `${baseUrl}textures/terrain_moor.jpg`, normalStrength: 3.4, baseRough: 0.88, roughSpread: 0.16, lumaBoost: 1.12 },
+      { layer: 0, url: `${baseUrl}textures/terrain_meadow.webp`, normalStrength: 2.6, baseRough: 0.86, roughSpread: 0.14, lumaBoost: 1.18 },
+      { layer: 1, url: `${baseUrl}textures/terrain_woodland.webp`, normalStrength: 2.8, baseRough: 0.90, roughSpread: 0.14, lumaBoost: 1.24 },
+      { layer: 2, url: `${baseUrl}textures/terrain_cobble_plaza.webp`, normalStrength: 3.2, baseRough: 0.80, roughSpread: 0.18, lumaBoost: 1.06 },
+      { layer: 3, url: `${baseUrl}textures/terrain_mediterranean.webp`, normalStrength: 2.8, baseRough: 0.85, roughSpread: 0.16, lumaBoost: 1.06 },
+      { layer: 4, url: `${baseUrl}textures/terrain_alpine_rock.webp`, normalStrength: 5.4, baseRough: 0.72, roughSpread: 0.24, lumaBoost: 1.05 },
+      { layer: 5, url: `${baseUrl}textures/terrain_snow.webp`, normalStrength: 2.2, baseRough: 0.62, roughSpread: 0.20, lumaBoost: 1.06 },
+      { layer: 6, url: `${baseUrl}textures/terrain_coast_sand.webp`, normalStrength: 2.4, baseRough: 0.84, roughSpread: 0.14, lumaBoost: 1.04 },
+      { layer: 7, url: `${baseUrl}textures/terrain_moor.webp`, normalStrength: 3.4, baseRough: 0.88, roughSpread: 0.16, lumaBoost: 1.12 },
     ];
 
     const loadImgAsync = (url: string): Promise<HTMLImageElement | null> =>
@@ -9580,8 +9582,8 @@ export class WebGLGlobe {
       if (this.lastRenderParams) this.render(this.lastRenderParams);
     });
 
-    // Upgrade Road PBR Atlas Strip 2 (Cobble Highway & Suburban City Gate Approaches) with Nano Banana road_cobble.jpg!
-    loadImg(`${baseUrl}textures/road_cobble.jpg`, (img) => {
+    // Upgrade Road PBR Atlas Strip 2 (Cobble Highway & Suburban City Gate Approaches) with Nano Banana road_cobble.webp!
+    loadImg(`${baseUrl}textures/road_cobble.webp`, (img) => {
       const stripW = 128;
       const baked = bakeSeamlessPbrLayerFromImage(img, stripW, {
         normalStrength: 3.0,
@@ -9606,7 +9608,7 @@ export class WebGLGlobe {
       gl.generateMipmap(gl.TEXTURE_2D);
     });
 
-    loadImg(`${baseUrl}textures/city_trim_sheet.jpg`, (img) => {
+    loadImg(`${baseUrl}textures/city_trim_sheet.webp`, (img) => {
       const trimSize = this.terrainMatSize;
       const trimData = bakeCityTrimSheetFromImage(img, trimSize);
       if (!trimData) return;
@@ -9918,8 +9920,9 @@ export class WebGLGlobe {
       const viewPad = tilt > 0.02 ? 1.55 : 1.15;
       const halfSpanX = ((p.width * 0.5) / Math.max(1, p.scale)) * viewPad;
       const halfSpanY = ((p.height * 0.5) / Math.max(1, p.scale)) * viewPad;
-      // Merge contiguous visible chunks into spans so overview Europe renders in ~8 calls instead of 116+!
-      const visSpans: { offset: number; count: number }[] = [];
+      // Merge contiguous visible chunks into reusable scratch spans (zero per-frame GC allocations!)
+      const visSpans = this.forestVisSpans;
+      let visSpanLen = 0;
       let visInst = 0;
       for (let ci = 0; ci < this.forestChunks.length; ci++) {
         const ch = this.forestChunks[ci];
@@ -9928,17 +9931,27 @@ export class WebGLGlobe {
         const rx = ch.cx * this.camR[0] + ch.cy * this.camR[1] + ch.cz * this.camR[2];
         const uy = ch.cx * this.camU[0] + ch.cy * this.camU[1] + ch.cz * this.camU[2];
         if (Math.abs(rx) > halfSpanX + ch.radiusRad || Math.abs(uy) > halfSpanY + ch.radiusRad) continue;
-        const prev = visSpans[visSpans.length - 1];
-        if (prev && prev.offset + prev.count === ch.offset) {
-          prev.count += ch.count;
+        if (visSpanLen > 0) {
+          const prev = visSpans[visSpanLen - 1];
+          if (prev.offset + prev.count === ch.offset) {
+            prev.count += ch.count;
+            visInst += ch.count;
+            continue;
+          }
+        }
+        if (visSpanLen < visSpans.length) {
+          visSpans[visSpanLen].offset = ch.offset;
+          visSpans[visSpanLen].count = ch.count;
         } else {
           visSpans.push({ offset: ch.offset, count: ch.count });
         }
+        visSpanLen++;
         visInst += ch.count;
       }
+      this.forestVisSpanLen = visSpanLen;
       this.lastForestVisibleInstances = visInst;
 
-      if (visSpans.length > 0) {
+      if (visSpanLen > 0) {
         gl.useProgram(this.forestProg.program);
         this.bindCameraUniforms(this.forestProg, p);
         this.bindEuropeTerrainUniforms(this.forestProg);
@@ -9968,7 +9981,7 @@ export class WebGLGlobe {
           gl.enable(gl.BLEND);
           gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
           gl.uniform1i(this.forestProg.uniforms.uForestPass, 0);
-          for (let si = 0; si < visSpans.length; si++) {
+          for (let si = 0; si < this.forestVisSpanLen; si++) {
             const sp = visSpans[si];
             bindChunkInst(this.forestShadowVao, sp.offset);
             gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestShadowVertCount, sp.count);
@@ -9981,7 +9994,7 @@ export class WebGLGlobe {
         gl.disable(gl.BLEND);
         gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
         gl.uniform1i(this.forestProg.uniforms.uForestPass, 1);
-        for (let si = 0; si < visSpans.length; si++) {
+        for (let si = 0; si < this.forestVisSpanLen; si++) {
           const sp = visSpans[si];
           bindChunkInst(this.forestCanopyVao, sp.offset);
           gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestCanopyVertCount, sp.count);
@@ -10008,7 +10021,7 @@ export class WebGLGlobe {
           for (let ti = 0; ti < this.tree3dBatches.length; ti++) {
             const tb = this.tree3dBatches[ti];
             gl.uniform1i(this.tree3dProg.uniforms.uTreeMeshSpecies, tb.speciesGroup);
-            for (let si = 0; si < visSpans.length; si++) {
+            for (let si = 0; si < this.forestVisSpanLen; si++) {
               const sp = visSpans[si];
               bindChunkInst(tb.vao, sp.offset);
               gl.drawArraysInstanced(gl.TRIANGLES, 0, tb.unitVertCount, sp.count);
