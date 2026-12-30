@@ -1,7 +1,7 @@
 # Meridian 1667 — Complete Project Handoff
 
 > Formerly **Sovereign Atlas (1667–1936)**. Rebranded to **Meridian 1667** on 2026-12-29 (`6c51015`).
-> Snapshot taken at `HEAD = 6c51015` (with 4 in-flight uncommitted files noted in §7).
+> Snapshot taken at `HEAD = 42a5b12` (`main`, 40 commits total, clean working tree).
 
 ---
 
@@ -43,41 +43,50 @@ Map Game/
 │   ├── sim/                     # wasmBridge.ts, worker.ts (no SharedArrayBuffer required)
 │   ├── store/                   # gameStore.ts (reactive store slices)
 │   ├── map/
-│   │   ├── webglGlobe.ts        # Main WebGL2 renderer (~8.9k lines): shaders, 3D cities, forests, borders, picking, shadow map
-│   │   ├── renderer.ts          # GlobeRenderer controller, single-rAF loop, overlays, DPR, hover sync
+│   │   ├── webglGlobe.ts        # Main WebGL2 renderer (~10.9k lines): PBR arrays, IBL, SSAO, GLB LODs, 3D cities/trees, shadow map
+│   │   ├── renderer.ts          # GlobeRenderer controller, single-rAF loop, prebaked SDF/parcel PNG load, overlays, DPR, hover sync
 │   │   ├── globeCamera.ts       # Orthographic/tilted-perspective camera + orbit spring-back
+│   │   ├── cdlodTerrain.ts      # Optional CDLOD .rg16 tile streaming hook (VITE_CDLOD_TILE_URL)
+│   │   ├── glbLoader.ts         # Indexed uint16 GLB parser & LOD0/1/2 loader (9 hero kits)
+│   │   ├── iblEnv.ts            # Poly Haven HDRI / procedural IBL cubemap prefilter
+│   │   ├── ktx2Loader.ts        # Optional Basis/KTX2 compressed texture loader
 │   │   ├── foliageAtlas.ts      # 8-species botanical atlas + buildSplitFoliageMeshes()
-│   │   ├── parcelSdfBuilder.ts  # 4-ch Euclidean SDF + wrap-safe irregular farmland ParcelMap
+│   │   ├── trees3d.ts           # Sculpted 3D branching trees (Pine / Oak / Cypress)
+│   │   ├── parcelSdfBuilder.ts  # 4-ch Euclidean SDF + wrap-safe irregular farmland ParcelMap (runtime fallback)
 │   │   ├── bridgeDockMeshes.ts  # 3D river bridges, wooden wharves, mine cranes
 │   │   ├── dioramaMeshes.ts     # 3D buildings, roofs, lighthouses, chimneys, windmills
 │   │   ├── monumentMeshes.ts    # 3D landmark monuments
 │   │   ├── cityBlockPlanner.ts  # Organic non-overlapping city block layouts
 │   │   ├── cityRenderer.ts      # Labels, settlement tiers, city overlays
-│   │   ├── riverRenderer.ts     # Rivers & inland lake polygons
+│   │   ├── riverRenderer.ts     # Rivers (downhill relaxation) & inland lake polygons
 │   │   ├── transportRenderer.ts # Roads, rails, trains, wagons
 │   │   ├── armyRenderer.ts      # Regiments, fleets, battle FX, fluttering regime flags
 │   │   ├── terrainMaterials.ts  # 8-layer PBR terrain texture arrays
-│   │   ├── mapProps3d.ts        # Windmills, watchtowers, boulders, abbeys
+│   │   ├── mapProps3d.ts        # Windmills, watchtowers, boulders, abbeys, alpine crags
 │   │   ├── mapModes.ts          # Political, Terrain, Data choropleths, Lenses
 │   │   ├── curvedLabels.ts      # Curved country & river labels
 │   │   ├── pickBuffer.ts        # CPU/GPU pick helpers
 │   │   └── realCityCoords.ts    # Real-world European city coordinates
-│   ├── ui/                      # 36 React UI files (TopBar, Outliner, StateInspector, PoliticsPanel, WarRoomPanel,
-│   │                            # DiplomacyPanel, EconomyPanel, MarketPanel, BudgetPanel, TechTreePanel, LedgerPanel,
-│   │                            # JournalPanel, EventModal, LobbyScreen, MapHoverTooltip, NestedTooltip, etc.)
+│   ├── ui/                      # 36 React UI files (8 lazy panels + 6 lazy modals/inspectors behind Suspense)
 │   ├── styles/                  # atlas.css, game-chrome.css, hud-chrome.css, econ-panels.css,
 │   │                            # politics-diplo.css, folios-modals.css
-│   └── tests/                   # 12 Vitest suites (84 tests total)
+│   └── tests/                   # 13 Vitest suites (90 tests total)
 ├── scripts/
+│   ├── bake-parcel-sdf.ts       # Pure node:zlib offline baker -> europe-{world-sdf,parcel-map}.png
+│   ├── build-cdlod-tiles.py     # Copernicus GLO-90 COG + river-carved .rg16 CDLOD tile builder
 │   ├── build-map.ts             # Generates world/Europe meshes, ETM1/WTM1 terrain, graphs, locations
 │   ├── build-roads.ts           # A* historical road network (passes, near-perpendicular bridges)
+│   ├── build_glb_lods.py        # Hard-surface volume-ranked LOD1/LOD2 generator for hero .glb kits
+│   ├── encode-ktx2.sh           # toktx UASTC + Zstd .ktx2 encoder
 │   ├── historicalRegions.ts     # 286 historical states & natural barrier walls (1667 & 1836)
-│   └── gazetteer.ts             # Real historical names & city placements
+│   ├── gazetteer.ts             # Real historical names & city placements
+│   └── colab/                   # Colab offload notebooks (01..09_*.ipynb) + build_opt_notebooks.py
 ├── public/
-│   ├── assets/ui/               # 125+ painted Nano Banana UI icons/banners, era frames, meridian-emblem.png
-│   ├── maps/                    # Prebuilt EGM3, WCM3, ETM1, WTM1, europe-graph.json, locations, roads
-│   ├── textures/                # Terrain PBR, city trim sheet, road atlas
-│   ├── wasm/sim_core.wasm       # Precompiled release WASM (tracked in git for fast CI)
+│   ├── assets/models/           # 9 hero Blender .glb kits + 18 LOD1/LOD2 files (1.0M total)
+│   ├── assets/ui/               # 141 WebP UI icons/banners, era frames, meridian-emblem.webp (1.1M total)
+│   ├── maps/                    # Prebuilt EGM3, WCM3, ETM1, WTM1, offline SDF/parcel PNGs, JSONs (11M total <= 12 MB)
+│   ├── textures/                # 10× 1024px WebP albedo/trim/road + 8× NRAO WebP + env/europe.hdr (4.9M total)
+│   ├── wasm/sim_core.wasm       # Precompiled fat-LTO + panic=abort + wasm-opt -O4 WASM (719,336 B, 57 exports)
 │   ├── favicon.png              # 64x64 transparent Meridian 1667 icon
 │   └── icon-192.png             # 192x192 web/touch icon
 ├── src-tauri/                   # Tauri v2 standalone desktop crate (not a root Cargo workspace)
@@ -94,7 +103,7 @@ Map Game/
 
 ---
 
-## 3. Complete Chronological History (All 33 Commits)
+## 3. Complete Chronological History (All 40 Commits)
 
 ### Phase 1 — Initial Engine & 3D Diorama Foundation
 - `6deed1c` — Initial release: Sovereign Atlas (1667–1936) Rust/WASM + WebGL2 + React.
@@ -153,20 +162,73 @@ Map Game/
 - `f4c0bdf` — **Tauri v2 Desktop Launcher Scaffold:** `src-tauri/`, `package.json` scripts (`build:desktop`, `tauri`, `tauri:dev`, `tauri:build`), `.github/workflows/release-desktop.yml`. Verified `cargo check --manifest-path src-tauri/Cargo.toml` passes cleanly (`0` errors).
 - `6c51015` — **Meridian 1667 Rebrand & Icons:** Painted oiled-walnut/brass-armillary/compass-star icon stripped to anti-aliased transparent `1024×1024` PNG → regenerated all Tauri `.icns`/`.ico`/`.png`/Appx icons + `public/favicon.png`, `public/icon-192.png`, `public/assets/ui/meridian-emblem.png` (wired into `index.html`, `App.tsx`, `LobbyScreen.tsx`).
 
+### Phase 5 — Victoria 3 Parity, Colab Offload, Deep Optimization & Visual Polish (`2026-12-29` – `2026-12-30`)
+- `5b4c6fe` — Fixed border/shadow `reliefAmp` offset, dark espresso ink tooltip contrast in Night/Dark skins, 2-pass smoothed province mesh, continuous `fwidth` country lines, close-up relief & auto-DPR scaling.
+- `08f4d87` — Covered mountains seamlessly with political map wash & gov-law lines at far zoom.
+- `885d978` — *(current `origin/main`)* Added 1667 copperplate ocean folklore engravings, removed hollow compass rings, polished Victoria 3 close-up water/farmland/town plazas.
+- `2e2e1f4` — **Real Copernicus GLO-90 + Hero GLB LODs + WebP UI + Lazy Panels + `wasm-opt -O4`:**
+  - Real Copernicus GLO-90 `public/maps/europe-terrain.bin` (`4.0M`, lake shore-rim tapers, road pass carving).
+  - Upgraded terrain/road/trim textures to `1024×1024`, added 8× `Depth-Anything-V2` NRAO WebP maps + `public/textures/env/europe.hdr` (`1.4M`) prefiltered IBL cubemap + half-res SSAO.
+  - Added 9 hero Blender 4.2.5 `.glb` kits + 18 indexed `uint16` hard-surface `LOD1/LOD2` meshes (`scripts/build_glb_lods.py`; `8,820t → 2,226t → 1,358t`).
+  - Replaced `64 MB` startup CPU terrain bake with `4×4×8` placeholder + batched `Promise.all()` `TEXTURE_2D_ARRAY` upload (`2` mipgens total).
+  - Converted all `141` `public/assets/ui/` images to WebP (`-77.0%`: `3,689 KB → 849 KB`; `1.1M` on disk).
+  - Lazy-loaded 8 drawers/panels in `App.tsx`; raised Bavarian winter snowline thresholds; added `scripts/colab/01..09_*.ipynb`.
+- `d5b5ad2` — **Logistics Deadband + Era-Masked Econ + Offline SDF/Parcel PNGs:**
+  - `logistics.rs`: `O(theaters + states)` blockade scan reusing `war_pair` diagonal bit `2`; relative edge-cost deadband `max(0.02, 2% * old_w)`.
+  - `economy.rs`: skipped `v3_price()` on era-masked goods in national clearing & local blending.
+  - Added `scripts/bake-parcel-sdf.ts` (pure `node:zlib`) → `public/maps/europe-world-sdf.png` (`275K`) & `europe-parcel-map.png` (`44K`), skipping `~86 ms` synchronous CPU EDT/Voronoi on map boot (runtime fallback kept).
+- `e0a5643` — **Deep `sim-core` + WebGL2 + Asset Optimization Pass (Headless `google-colab` MCP):**
+  - `politics.rs`: `compute_legitimacy_total_fast()` reusing cached `sc.law_fx`, `laws_slice`, `sc.ig_leader_pidg` (`1,760` linear `state.leaders` scans/wk eliminated → `pol` **`-79.9%`**, `956.4 → 192.2 us` on World-220c).
+  - `budget.rs`: accumulated `decree_expense` in the `O(ns)` state loop instead of `O(nc × ns)` (`bud` **`-72.3%`**, `196.2 → 54.4 us` on World-220c).
+  - `logistics.rs`: cached per-state `[road, rail, canal, port]` (`state_infra_fx`), exact Ramalingam–Reps `spt_parent` subtree invalidation, FNV-1a `rail_sig` skip, `prev_d_cap → prev_prox` `.exp()` cache, and 4-cohort deterministic staggering (`nc > 40`) for pure `decrease_only` road/port construction (`log` **`-44.5%`**, `1,958.2 → 1,086.3 us` on World-220c).
+  - `economy.rs`: short-circuited Pass 5 local price blending when `access >= 0.9999`.
+  - Rebuilt `public/wasm/sim_core.wasm` via headless `google-colab` MCP (`VARIANT_CPU`/`SHAPE_STANDARD`) with `CARGO_PROFILE_RELEASE_LTO=fat`, `opt-level=3`, `codegen-units=1`, `panic=abort`, and Binaryen `wasm-opt -O4 --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --strip-debug --vacuum` (`779,492 B → 719,336 B`, `gz 267,190 B`, `57` exports).
+  - Converted 10 active `1024×1024` `public/textures/*.jpg` to WebP (`cwebp -q 82`: `4.23 MB → 2.03 MB`, `-52%`) and deleted unused `terrain_farmland.jpg` (`public/textures/`: `7.2M → 4.9M`).
+  - Replaced per-frame `forestChunks` `visSpans` allocations with reusable `forestVisSpans`; gated tilt-shift DoF in `POST_FX_FS` strictly to tilted views (`dofAmt = dofMask * tiltT * closeZoomT * fxEnable`).
+  - Lazy-loaded 6 more UI modals/inspectors (`StateInspector`, `EntityInspectorModal`, `EventModal`, `GoodsModal`, `GameMenuModal`, `MinisterDelegationModal`) behind `<Suspense fallback={null}>` (`index-*.js`: `1.42 MB → 1.29 MB`, `382 kB` gz; `dist/`: `26M → 23M`).
+- `42a5b12` — **Close-Up Visual Artifact Fixes (`webglGlobe.ts`):**
+  - Replaced hard `bio > 0.56` meadow→woodland PBR ternary snap with smooth height-lerp cross-blend across `smoothstep(0.36, 0.72, bio)` (eliminated sharp diagonal seam in `03_closeup_flat.png` & `02_mid_zoom.png`).
+  - Added elevation-aware snow/granite base blending and snow-cap dusting on both `uCityMeshKind == 8` (crags) and `6` (boulders) (`rockElevSnow = smoothstep(0.24, 0.40, vTerrainMeta.x)`).
+  - Added `alpineRiverFade` in `RIVER_FS` (zero extra texture fetches) so rivers crossing high snowy ridges dissolve cleanly.
+  - Warped/feathered farmland `eCell` estate edges, tightened Political `regionalToStreet` fade to `smoothstep(3.0, 5.2, uZoomRatio)`, and faded `vHoverCountry` between `3.8x` and `6.2x`.
+
 ---
 
-## 4. Measured Performance (Before vs After `d795228`)
+## 4. Measured Performance (Latest at `42a5b12`, Apple Silicon + Brave Nightly CDP)
 
-Measured in headless Brave Nightly (`--use-gl=angle --use-angle=metal --force-device-scale-factor=2`, `1440×900` window) during active CDP mouse dragging:
-
-| Zoom | Before | After | Speedup |
+### `sim-core` Benchmarks (Release)
+| Benchmark | Before `e0a5643` (`d5b5ad2`) | After `e0a5643` | Change |
 |---|---:|---:|---:|
-| Overview (all Europe) | `150.0 ms` (`6.7 FPS`) | `31.6 ms` (`31.7 FPS`) | `4.7×` |
-| Mid zoom | `123.3 ms` (`8.1 FPS`) | **`16.7 ms` (`60.0 FPS` locked)** | `7.4×` |
-| Close-up | `75.0 ms` (`13.3 FPS`) | **`16.7 ms` (`60.0 FPS` locked)** | `4.5×` |
-| Ultra close-up | `68.5 ms` (`14.6 FPS`) | **`16.7 ms` (`60.0 FPS` locked)** | `4.1×` |
+| **World-220c total** (`104w, 1540s, 220c`) | `4.3139 ms/wk` | **`2.5501 ms/wk`** | **`-40.9%` (1.69×)** |
+| World-220c `log` | `1,958.2 us` | **`1,086.3 us`** | **`-44.5%` (1.80×)** |
+| World-220c `pol` | `956.4 us` | **`192.2 us`** | **`-79.9%` (4.98×)** |
+| World-220c `bud` | `196.2 us` | **`54.4 us`** | **`-72.3%` (3.61×)** |
+| World-220c `econ` | `879.0 us` | `885.9 us` | flat |
+| **Europe 270y** (`1667→1936, 14,040w`) | `4,898.3 ms` (`0.3489 ms/wk`) | **`4,324.7 ms` (`0.3080 ms/wk`)** | **`-11.7%`** (`ratio=0.63x`) |
+| **Europe-scale total** (`520w, 291s, 28c`) | `0.3355 ms/wk` | **`0.3224 ms/wk`** | **`-3.9%`** |
 
-- Note: `gl.finish()` is a no-op under ANGLE/Metal; for per-pass GPU timings use `EXT_disjoint_timer_query_webgl2` or A/B skip tests measuring real `rAF` deltas during `Input.dispatchMouseEvent` dragging.
+### WebGL2 Frame Times (Brave Nightly CDP, `shots_v16`, `consoleErrors: 0 []`)
+| View | `avgFrameMs` | Notes |
+|---|---:|---|
+| Overview (`01_overview.png`) | **`12.57 ms`** (`60 FPS`) | `36` draw calls (was `33.26 ms` / `47` draws in `v8`) |
+| Mid zoom (`02_mid_zoom.png`) | `2.70 ms` | `112` draw calls, `7,736` forest instances |
+| Close-up flat (`03_closeup_flat.png`) | **`1.62 ms`** (`60 FPS`) | `47` draw calls, flat-view DoF skipped |
+| Close-up tilted (`04_closeup_tilted.png`) | `1.32 ms` | `47` draw calls |
+| Ultra close-up (`05_ultra_closeup.png`) | `1.29 ms` (`60 FPS`) | `47` draw calls |
+| Panned close-up (`06_panned_closeup.png`) | `1.25 ms` | `47` draw calls |
+| Terrain close-up (`07_terrain_closeup.png`) | `1.40 ms` (`60 FPS`) | `47` draw calls |
+| Alps south (`08_alps_south.png`) | `1.19 ms` | `47` draw calls |
+| Alps/ridge (`09_venice_coast.png`) | `1.32 ms` | `47` draw calls, snow-blended crags & faded high-ridge rivers |
+
+### On-Disk Footprint
+- `public/maps`: **`11M`** (`<= 12 MB` budget)
+- `public/textures`: **`4.9M`** (10× WebP + 8× NRAO WebP + `1.4M` `europe.hdr`)
+- `public/assets/ui`: **`1.1M`** (141 WebP files)
+- `public/assets/models`: **`1.0M`** (9 hero `.glb` + 18 `LOD1/LOD2` `.glb`)
+- `public/wasm`: **`704K`** (`sim_core.wasm` = `719,336 B`)
+- `dist/`: **`23M`** (`index-*.js` = `1,287.15 kB` / `382.35 kB` gz + 16 lazy/shared chunks)
+
+- Note: `gl.finish()` is a no-op under ANGLE/Metal; for per-pass GPU timings use `EXT_disjoint_timer_query_webgl2` or A/B skip tests measuring real `rAF` deltas.
 - `SAMPLE_ALPHA_TO_COVERAGE` requires `antialias: true` in WebGL2 (keep it on).
 
 ---
@@ -196,13 +258,18 @@ Measured in headless Brave Nightly (`--use-gl=angle --use-angle=metal --force-de
 # Dev server
 npm run dev -- --port 5173 --strictPort
 
-# Typecheck + Vitest (12 files, 84 tests) + GitHub Pages build
+# Typecheck + Vitest (13 files, 90 tests) + GitHub Pages build
 npx tsc --noEmit && npm test && VITE_BASE=/sovereign-atlas/ npx vite build
 
-# Rust/WASM sim tests (single-threaded for benchmark stability)
-npm run test:rust -- -- --test-threads=1
+# Rust/WASM sim tests & subsystem profiler (disable sccache inside sandbox)
+DEVELOPER_DIR=/Library/Developer/CommandLineTools cargo --config 'build.rustc-wrapper=""' test --manifest-path crates/sim-core/Cargo.toml --release --lib logistics::tests
+DEVELOPER_DIR=/Library/Developer/CommandLineTools cargo --config 'build.rustc-wrapper=""' test --manifest-path crates/sim-core/Cargo.toml --release --lib deterministic_runs_are_bit_identical
+DEVELOPER_DIR=/Library/Developer/CommandLineTools cargo --config 'build.rustc-wrapper=""' test --manifest-path crates/sim-core/Cargo.toml --release --lib perf_profile_subsystems_europe_and_world -- --ignored --nocapture
 
-# Full WASM rebuild (updates public/wasm/sim_core.wasm)
+# Offline SDF + ParcelMap rebake (updates public/maps/europe-{world-sdf,parcel-map}.png)
+npx tsx scripts/bake-parcel-sdf.ts
+
+# WASM rebuild (prefer headless google-colab MCP with CARGO_PROFILE_RELEASE_LTO=fat + panic=abort + wasm-opt -O4)
 npm run build:wasm
 
 # Map regeneration (~10-20s, budget <= 12 MB total in public/maps/)
@@ -221,23 +288,22 @@ git tag v0.1.0 && git push origin v0.1.0
 
 ---
 
-## 7. Uncommitted In-Flight Work (Snapshot at Time of Writing)
+## 7. Git & Unpushed State
 
-Check `git status` and `git diff` first in any new chat! These 4 files currently have active edits from the previous turn (fixing Eva's 2026-12-29 21:12 & 21:16 requests):
-
-- `src/styles/hud-chrome.css` — Explicit dark espresso ink (`#1f140d` / `#4a3423` / `#7c4610`) on `.map-hover-lobby` so Night/Dark skins never render white-on-white.
-- `src/map/webglGlobe.ts` — Fixed mismatched `reliefAmp` (`0.0055 → 0.0036`) in `CITY_SHADOW_VS` and `THICK_BORDER_VS`; lowered runtime `smoothBorderSegmentChains` passes (`3/2 → 1`); gated `uHoveredLocId` / `uSelectedLocId` to `uZoomRatio >= 10.0`; active edits to government-law territory patterns (`govPat` around lines 1850–1905) to replace noisy dotted/short shapes with clean, continuous tiling lines spanning the whole country.
-- `scripts/build-map.ts` — Finer subdivision (`0.10°`, max 6) + `2` pinned Chaikin passes in `smoothOrganicCartographicArcs`.
-- `public/maps/europe-globe-mesh.bin` — Rebuilt (`3.14 MB → 5.53 MB`; `europe-terrain.bin`, `europe-graph.json`, `europe-locations.json`, `world-*.bin` also refreshed locally — verify total `public/maps/` size stays under `12 MB` budget and `npm test` passes!).
+- **`HEAD`:** `42a5b12` on `main` (**clean working tree** prior to updating this doc and `DATA_LOG.md`).
+- **Unpushed commits on `main` (4 ahead of `origin/main` = `885d978`):** `2e2e1f4`, `d5b5ad2`, `e0a5643`, `42a5b12`. Push to `origin/main` to trigger GitHub Pages deploy (`.github/workflows/deploy.yml`).
+- **Colab runtimes:** None active (`list_runtimes` verified `{}`).
+- **Local dev server:** Running at `http://localhost:5173/` (`npm run dev -- --port 5173 --strictPort`).
 
 ---
 
-## 8. Open Requests, Known Issues & Roadmap Backlog
+## 8. Open Items & Roadmap Backlog
 
-### Immediate (Verify & Finish First)
-1. **Verify & commit the 4 uncommitted files** from §7 (screenshot Lobby hover tooltip in Day & Night, close-up `Lyonnais` border alignment, and far-zoom continuous tiling government-law line patterns).
-2. **Government-Law Territory Patterns (`LOCATIONS_FS`):** Eva specifically asked (`2026-12-29 21:16`): *"The repeating pattern on countries looks like a noise, Make it tiling and continious! Maybe lines that go through the entire country."* — Use clean anti-aliased (`fwidth`) continuous lines/stripes/crosshatch scaled lower in frequency so patterns read as intentional cartographic engraving, never high-frequency stipple/noise.
-3. **Classic Recognizable Country Silhouettes:** Smooth province shapes while preserving recognizable historical country outlines (avoiding weird distorted shapes without turning 1667 into 2027 borders). Audit `scripts/historicalRegions.ts` visually from far zoom if specific realms still look off.
+### Immediate Next Steps
+1. **Push `main` to `origin`** (4 commits ahead of `885d978`) so GitHub Pages updates to `42a5b12`.
+2. **Spot-check secondary regions visually** (Lincolnshire `-0.5, 52.8`, Western Thrace / Lake Ohrid `22.8, 41.6`, and actual Venice lagoon coast — note `capture_closeup.mjs`'s `09_venice_coast.png` lands on the Alpine massif south of Bavaria rather than Venice).
+3. **Optional `sim-core` further optimization (if scaling beyond Europe):** `World-220c` is already `2.55 ms/wk` (`log`: `1,086 us`, `econ`: `886 us`). Next lever if needed is profiling `economy.rs` Pass 1/2/6 (`158 us` on Europe = ~49% of tick) or skipping `country_to_country` matrix writes for non-trading pairs.
+4. **Pre-existing tight Rust test:** `varn::tests::worldwide_220_country_stress_benchmark` can slightly exceed `0.15 ms/wk` under dev-server load (`~0.159 ms/wk` locally).
 
 ### Desktop Launcher & Brand Follow-Ups
 - Push tag `v0.1.0` when ready to publish downloadable installers on GitHub Releases.
@@ -245,9 +311,10 @@ Check `git status` and `git diff` first in any new chat! These 4 files currently
 - Unsigned macOS/Windows builds show Gatekeeper / SmartScreen warnings until code-signed.
 
 ### Future Feature Backlog (Not Yet Built)
-- Further close-up Victoria 3 urban props: drifting chimney smoke particles, 3D stone/iron truss river bridges, railway crossties, seaside gulls/ships.
+- Further close-up urban/coastal polish: adjust `capture_closeup.mjs` pan distance to actually frame Venice lagoon; audit hillside `farmstead`/`huntingShack` plinth heights; optional spatial chunk frustum culling for `cityBatches` if city density increases.
 - Deeper warfare: naval blockades / amphibious invasions, regiments visibly marching along roads/frontlines, battle skirmish log, multi-province peace deal builder.
 - Empty / colonizable frontier provinces system (Africa/frontier colonization limit modifiers).
+- Multi-seed 270-year balance sweeps via `google-colab` MCP (`VARIANT_CPU`).
 - Evaluate WKWebView (macOS) & WebKitGTK (Linux) WebGL2 FPS once the first Tauri `.dmg`/`.AppImage` build is produced.
 
 ---
@@ -255,7 +322,8 @@ Check `git status` and `git diff` first in any new chat! These 4 files currently
 ## 9. Working Preferences & Design Constraints
 
 - **Savings Mode:** Active — work **solo (single agent)** unless Eva explicitly turns multi-agent swarm back on.
-- **Compute Offload (Google Colab):** Eva confirmed (2026-12-29) that **Google Colab** is available for heavy computational and external-tool tasks not installed locally (e.g., Copernicus GLO-90 DEM GeoTIFF processing with `rasterio`/`shapely`, `toktx`/KTX2 encoding, headless Blender `.glb` asset baking, ML/image processing pipelines).
+- **Compute Offload (`google-colab` MCP):** Live and authenticated (`SUBSCRIPTION_TIER_PRO_PLUS`, `https://colaboratory.googleapis.com/mcp`). Prefer headless MCP (`create_runtime` → HTTP `PUT`/`GET` with `X-Colab-Runtime-Proxy-Token` → `execute_code` → `delete_runtime`) over browser UI automation. Verified for `wasm-opt -O4` + fat-LTO WASM builds and multi-seed sweeps; judge absolute `ms/wk` locally on Apple Silicon (shared Colab VM clocks are noisier). Always delete runtimes and verify `list_runtimes` is `{}` when finished.
+- **Direct Tools First:** When a simpler direct tool, API, CLI, or MCP server exists instead of driving a browser UI or fragile workaround, search for it first and ask Eva about connecting/using it.
 - **Live Data Log:** Update [DATA_LOG.md](file:///Users/evarnimtb/Documents/Antigravity/Map%20Game/DATA_LOG.md) before a chat export or handoff (summary of the whole chat and current on-disk state), not after every answer.
 - **Priority:** Actual live gameplay feel & rendered pixels > bloated test suites. Keep tests lean guardrails.
 - **Outliner Behavior:** Stays open independently alongside the single left sidebar (`StateInspector` splits `[ Province ] | [ Country ]` internally; never spawn two sidebars at once).
@@ -269,7 +337,9 @@ Check `git status` and `git diff` first in any new chat! These 4 files currently
 Copy-paste this into a fresh chat to resume with minimal context overhead:
 
 ```text
-Read PROJECT_HANDOFF.md and run `git status` and `git diff --stat`.
-We are working solo (Savings Mode) on Meridian 1667.
-Start by inspecting and verifying the current uncommitted changes (hover tooltip contrast, reliefAmp border/shadow alignment, 2-pass smoothed province mesh, and continuous tiling government-law line patterns in LOCATIONS_FS), then run `npx tsc --noEmit && npm test && VITE_BASE=/sovereign-atlas/ npx vite build` and verify visually in headless Brave CDP.
+Read PROJECT_HANDOFF.md and DATA_LOG.md, then run `git status` and `git log -n 6 --oneline`.
+We are working solo (Savings Mode) on Meridian 1667 at commit 42a5b12 (4 commits ahead of origin/main).
+Key state: real GLO-90 ETM1, 1024px WebP PBR + 8 NRAO WebP + europe.hdr IBL, 9 hero GLB kits + LOD1/2, 141 WebP UI assets, offline-baked SDF/parcel PNGs, lazy panels/modals (index-*.js 1.29 MB / 382 kB gz), World-220c 2.55 ms/wk, Europe 270y 4.32 s, fat-LTO + panic=abort + wasm-opt -O4 sim_core.wasm (719 KB), overview 12.57 ms / close-up 1.19–1.62 ms, 0 console errors.
+Google Colab MCP (`google-colab`, Pro+) is live — always delete runtimes when finished.
+Start with: [describe next task — e.g. push main, visual audit of Lincolnshire/Balkans/Venice coast, economy.rs optimization, or gameplay polish].
 ```
