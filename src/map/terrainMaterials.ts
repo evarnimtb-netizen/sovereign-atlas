@@ -23,7 +23,7 @@
  *   Band 3 (U 0.75..1.00): Ashlar stone arch bridge deck & parapet masonry
  */
 
-export const TERRAIN_MAT_SIZE = 512;
+export const TERRAIN_MAT_SIZE = 1024;
 export const TERRAIN_MAT_FALLBACK_SIZE = 256;
 export const TERRAIN_MAT_LAYERS = 8;
 
@@ -120,12 +120,12 @@ export interface TerrainMaterialArrayPack {
 
 /**
  * Generates all 8 seamless tileable Warhammer III PBR terrain materials in pure typed arrays
- * (runs fast at 256x256 and upsamples cleanly to 512x512 so Nano Banana 512x512 PBR layers
- * can hot-swap directly via gl.texSubImage3D with zero startup delay!).
+ * (runs fast at 256x256 and bilinearly upsamples to `outSize` — default 1024x1024, or 512x512 on
+ * constrained GPUs — so native 1024x1024 PBR textures hot-swap directly via gl.texSubImage3D!).
  */
-export function buildTerrainMaterialArrays(): TerrainMaterialArrayPack {
+export function buildTerrainMaterialArrays(outSize: number = TERRAIN_MAT_SIZE): TerrainMaterialArrayPack {
   const S = TERRAIN_MAT_FALLBACK_SIZE;
-  const OUT_S = TERRAIN_MAT_SIZE;
+  const OUT_S = Math.max(S, outSize);
   const L = TERRAIN_MAT_LAYERS;
   const layerBytes = S * S * 4;
   const albedoHeightSmall = new Uint8Array(layerBytes * L);
@@ -344,21 +344,24 @@ export function buildTerrainMaterialArrays(): TerrainMaterialArrayPack {
     }
   }
 
-  // Fast 2x bilinear upsample (256 -> 512) so native 512x512 Nano Banana textures hot-swap directly into the array!
+  // Fast toroidal bilinear upsample (256 -> 512/1024/2048) so native PBR textures hot-swap directly into the array!
   const upsampleLayers = (src: Uint8Array, isNormalPack: boolean): Uint8Array => {
     const outLayerBytes = OUT_S * OUT_S * 4;
     const dst = new Uint8Array(outLayerBytes * L);
+    const scale = S / OUT_S;
     for (let layer = 0; layer < L; layer++) {
       const sOff = layer * layerBytes;
       const dOff = layer * outLayerBytes;
       for (let y = 0; y < OUT_S; y++) {
-        const sy = y >> 1;
+        const syf = y * scale;
+        const sy = Math.floor(syf) % S;
         const sy1 = (sy + 1) % S;
-        const fy = (y & 1) * 0.5;
+        const fy = syf - Math.floor(syf);
         for (let x = 0; x < OUT_S; x++) {
-          const sx = x >> 1;
+          const sxf = x * scale;
+          const sx = Math.floor(sxf) % S;
           const sx1 = (sx + 1) % S;
-          const fx = (x & 1) * 0.5;
+          const fx = sxf - Math.floor(sxf);
           const i00 = sOff + (sy * S + sx) * 4;
           const i10 = sOff + (sy * S + sx1) * 4;
           const i01 = sOff + (sy1 * S + sx) * 4;
@@ -598,7 +601,7 @@ export function bakeCityTrimSheetFromImage(img: HTMLImageElement | ImageBitmap, 
 
   for (let y = 0; y < size; y++) {
     const v = y / size;
-    const inWindowBand = (v > 0.30 && v < 0.44) || (v > 0.56 && v < 0.70);
+    const inWindowBand = v > 0.28 && v < 0.48;
     for (let x = 0; x < size; x++) {
       const i = (y * size + x) * 4;
       if (inWindowBand) {

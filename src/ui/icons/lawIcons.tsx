@@ -215,7 +215,7 @@ export const LawCategoryIcon = memo(function LawCategoryIcon({
   return (
     <img
       className={cls}
-      src={`${BASE_URL}assets/ui/laws/law_${resolvedKey}.png`}
+      src={`${BASE_URL}assets/ui/laws/law_${resolvedKey}.webp`}
       width={size}
       height={size}
       alt=""

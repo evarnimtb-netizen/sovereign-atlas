@@ -195,7 +195,7 @@ export const IgEmblem = memo(function IgEmblem({
   return (
     <img
       className={cls}
-      src={`${BASE_URL}assets/ui/igs/ig_${key}.png`}
+      src={`${BASE_URL}assets/ui/igs/ig_${key}.webp`}
       width={size}
       height={size}
       alt=""
@@ -339,7 +339,7 @@ export const ProfessionIcon = memo(function ProfessionIcon({
   return (
     <img
       className={cls}
-      src={`${BASE_URL}assets/ui/pops/pop_${key}.png`}
+      src={`${BASE_URL}assets/ui/pops/pop_${key}.webp`}
       width={size}
       height={size}
       alt=""
@@ -540,7 +540,7 @@ export const ActivistIcon = memo(function ActivistIcon({
   return (
     <img
       className={cls}
-      src={`${BASE_URL}assets/ui/activists/act_${key}.png`}
+      src={`${BASE_URL}assets/ui/activists/act_${key}.webp`}
       width={size}
       height={size}
       alt=""
@@ -563,7 +563,7 @@ export const StanceSealIcon = memo(function StanceSealIcon({
   return (
     <img
       className={cls}
-      src={`${BASE_URL}assets/ui/activists/act_${kind}.png`}
+      src={`${BASE_URL}assets/ui/activists/act_${kind}.webp`}
       width={size}
       height={size}
       alt=""

@@ -1101,8 +1101,9 @@ const EXTRA_EUROPEAN_RIVERS: readonly RawRiverDef[] = [
     id: 'Struma',
     tier: 1,
     mouth: 'sea',
+    // Flows cleanly down the Struma valley trough (avoids Pirin/Rila summit ridge!)
     coords: [
-      [23.28, 42.58], [23.08, 42.02], [23.22, 41.52], [23.56, 41.12], [23.90, 40.68],
+      [23.22, 42.58], [22.86, 42.26], [22.74, 41.78], [22.86, 41.32], [23.38, 41.00], [23.88, 40.72],
     ],
   },
 ];
@@ -1760,11 +1761,91 @@ export class RiverRenderer {
    * Supplies an exact terrain ocean probe (e.g. from `ETM1` heightmap) so every coastal river
    * mouth marches cleanly into true sea water with a flared fading estuary.
    */
-  setOceanProbe(isOcean: (lon: number, lat: number) => boolean): void {
-    this.rebakeRivers(isOcean);
+  setOceanProbe(
+    isOcean: (lon: number, lat: number) => boolean,
+    elevProbe?: ((lon: number, lat: number) => number | null) | null,
+  ): void {
+    this.rebakeRivers(isOcean, elevProbe ?? null);
   }
 
-  private rebakeRivers(isOcean: ((lon: number, lat: number) => boolean) | null): void {
+  private relaxRiverIntoValley(
+    coords: readonly [number, number][],
+    elevProbe: (lon: number, lat: number) => number | null,
+    isOcean: ((lon: number, lat: number) => boolean) | null,
+  ): Array<[number, number]> {
+    if (coords.length < 3) return coords.map((p) => [p[0], p[1]]);
+    const pts: Array<[number, number]> = coords.map((p) => [p[0], p[1]]);
+    const n = pts.length;
+    const sampleE = (lon: number, lat: number): number | null => elevProbe(lon, lat);
+
+    // 5 downhill valley-seeking relaxation passes (slides interior ridge crossings smoothly off mountain summits!)
+    const offsets = [-0.46, -0.34, -0.22, -0.12, -0.05, 0, 0.05, 0.12, 0.22, 0.34, 0.46];
+    for (let pass = 0; pass < 5; pass++) {
+      for (let i = 1; i < n - 1; i++) {
+        const prev = pts[i - 1];
+        const cur = pts[i];
+        const next = pts[i + 1];
+        const eCur = sampleE(cur[0], cur[1]);
+        const ePrev = sampleE(prev[0], prev[1]);
+        const eNext = sampleE(next[0], next[1]);
+        if (eCur === null) continue;
+
+        // Only redirect points that sit above the previous upstream sample (flowing uphill!) or protrude as a local mountain crest
+        const uphill = ePrev !== null && eCur > ePrev + 4;
+        const crest = ePrev !== null && eNext !== null && eCur > (ePrev + eNext) * 0.5 + 8;
+        if (!uphill && !crest) continue;
+
+        const cosL = Math.max(0.28, Math.cos(cur[1] * DEG2RAD));
+        const dx = (next[0] - prev[0]) * cosL;
+        const dy = next[1] - prev[1];
+        const len = Math.hypot(dx, dy);
+        if (len < 1e-4) continue;
+        const px = -dy / len;
+        const py = dx / len;
+
+        let bestLon = cur[0];
+        let bestLat = cur[1];
+        let bestCost = eCur;
+        for (let oi = 0; oi < offsets.length; oi++) {
+          const d = offsets[oi];
+          if (d === 0) continue;
+          const tLon = cur[0] + (px * d) / cosL;
+          const tLat = cur[1] + py * d;
+          if (isOcean && isOcean(tLon, tLat)) continue;
+          const te = sampleE(tLon, tLat);
+          if (te === null) continue;
+          // Mild lateral distance penalty keeps real geographic river corridors intact while escaping peaks!
+          const cost = te + Math.abs(d) * 28.0;
+          if (cost < bestCost - 1.5) {
+            bestCost = cost;
+            bestLon = tLon;
+            bestLat = tLat;
+          }
+        }
+        pts[i] = [cur[0] + (bestLon - cur[0]) * 0.72, cur[1] + (bestLat - cur[1]) * 0.72];
+      }
+
+      // Gentle curve smoothing so redirected valley rivers stay sinuous (never jagged)
+      for (let i = 1; i < n - 1; i++) {
+        const mx = (pts[i - 1][0] + pts[i + 1][0]) * 0.5;
+        const my = (pts[i - 1][1] + pts[i + 1][1]) * 0.5;
+        const candLon = pts[i][0] + (mx - pts[i][0]) * 0.16;
+        const candLat = pts[i][1] + (my - pts[i][1]) * 0.16;
+        const eOld = sampleE(pts[i][0], pts[i][1]);
+        const eNew = sampleE(candLon, candLat);
+        if (eOld === null || eNew === null || eNew <= eOld + 3) {
+          pts[i] = [candLon, candLat];
+        }
+      }
+    }
+
+    return pts;
+  }
+
+  private rebakeRivers(
+    isOcean: ((lon: number, lat: number) => boolean) | null,
+    elevProbe: ((lon: number, lat: number) => number | null) | null = null,
+  ): void {
     this.rivers = [];
     this.braids = [];
     let maxPts = 256;
@@ -1778,6 +1859,10 @@ export class RiverRenderer {
     for (let i = 0; i < sorted.length; i++) {
       const def = sorted[i];
       let coords = def.coords;
+
+      if (elevProbe && coords.length >= 3) {
+        coords = this.relaxRiverIntoValley(coords, elevProbe, isOcean);
+      }
 
       if (def.mouth === 'sea' && isOcean) {
         coords = extendRiverToSea(coords, def.tier, isOcean);

@@ -3174,7 +3174,7 @@ body,
 .atlas-shell[data-skin='baroque-wood'] .lobby-banner,
 .atlas-shell[data-skin='baroque-wood'] .lobby-footer {
   background-image: linear-gradient(180deg, rgba(42, 27, 17, 0.72), rgba(26, 17, 11, 0.84)),
-    url('/assets/ui/tex-baroque-walnut.jpg');
+    url('/assets/ui/tex-baroque-walnut.webp');
   background-size: auto, 256px 256px;
   border-color: #9d7738;
 }
@@ -3198,13 +3198,13 @@ body,
 .atlas-shell[data-skin='baroque-wood'] .lobby-sidebar::after,
 .atlas-shell[data-skin='baroque-wood'] .lens-palette::after {
   border-width: 11px;
-  border-image: url('/assets/ui/frame-baroque-iron.png') 54 round;
+  border-image: url('/assets/ui/frame-baroque-iron.webp') 54 round;
 }
 
 .atlas-shell[data-skin='baroque-wood'] .rail-pod::after,
 .atlas-shell[data-skin='baroque-wood'] .map-dock-bar::after {
   border-width: 7px;
-  border-image: url('/assets/ui/frame-baroque-iron.png') 54 round;
+  border-image: url('/assets/ui/frame-baroque-iron.webp') 54 round;
 }
 
 /* Baroque notched 3px beveled wood/iron buttons */
@@ -3235,7 +3235,7 @@ body,
 .atlas-shell[data-skin='merchant-republic'] .lobby-banner,
 .atlas-shell[data-skin='merchant-republic'] .lobby-footer {
   background-image: linear-gradient(180deg, rgba(96, 20, 26, 0.78), rgba(58, 12, 16, 0.88)),
-    url('/assets/ui/tex-merchant-velvet.jpg');
+    url('/assets/ui/tex-merchant-velvet.webp');
   background-size: auto, 256px 256px;
   border-color: #dfb454;
 }
@@ -3254,7 +3254,7 @@ body,
 .atlas-shell[data-skin='merchant-republic'] .lobby-sidebar,
 .atlas-shell[data-skin='merchant-republic'] .lens-palette {
   background-image: linear-gradient(180deg, rgba(248, 243, 232, 0.82), rgba(238, 229, 212, 0.86)),
-    url('/assets/ui/tex-merchant-marble-gold.jpg');
+    url('/assets/ui/tex-merchant-marble-gold.webp');
   background-size: auto, 384px 384px;
   border-color: #7c5818;
 }
@@ -3267,13 +3267,13 @@ body,
 .atlas-shell[data-skin='merchant-republic'] .lobby-sidebar::after,
 .atlas-shell[data-skin='merchant-republic'] .lens-palette::after {
   border-width: 11px;
-  border-image: url('/assets/ui/frame-merchant-gold.png') 50 round;
+  border-image: url('/assets/ui/frame-merchant-gold.webp') 50 round;
 }
 
 .atlas-shell[data-skin='merchant-republic'] .rail-pod::after,
 .atlas-shell[data-skin='merchant-republic'] .map-dock-bar::after {
   border-width: 7px;
-  border-image: url('/assets/ui/frame-merchant-gold.png') 50 round;
+  border-image: url('/assets/ui/frame-merchant-gold.webp') 50 round;
 }
 
 /* Gilded cartouche buttons with inner gold fillet & crimson velvet active */
@@ -3311,7 +3311,7 @@ body,
 .atlas-shell[data-skin='victorian-monarchy'] .lobby-banner,
 .atlas-shell[data-skin='victorian-monarchy'] .lobby-footer {
   background-image: linear-gradient(180deg, rgba(16, 76, 72, 0.78), rgba(9, 48, 47, 0.88)),
-    url('/assets/ui/tex-victorian-enamel.jpg');
+    url('/assets/ui/tex-victorian-enamel.webp');
   background-size: auto, 256px 256px;
   border-color: #ecc469;
 }
@@ -3340,13 +3340,13 @@ body,
 .atlas-shell[data-skin='victorian-monarchy'] .lobby-sidebar::after,
 .atlas-shell[data-skin='victorian-monarchy'] .lens-palette::after {
   border-width: 11px;
-  border-image: url('/assets/ui/frame-victorian-brass.png') 44 round;
+  border-image: url('/assets/ui/frame-victorian-brass.webp') 44 round;
 }
 
 .atlas-shell[data-skin='victorian-monarchy'] .rail-pod::after,
 .atlas-shell[data-skin='victorian-monarchy'] .map-dock-bar::after {
   border-width: 7px;
-  border-image: url('/assets/ui/frame-victorian-brass.png') 44 round;
+  border-image: url('/assets/ui/frame-victorian-brass.webp') 44 round;
 }
 
 /* Arched Victorian brass-bezeled enamel buttons */
@@ -3390,7 +3390,7 @@ body,
 .atlas-shell[data-skin='vanguard-steel'] .lobby-banner,
 .atlas-shell[data-skin='vanguard-steel'] .lobby-footer {
   background-image: linear-gradient(180deg, rgba(28, 30, 34, 0.8), rgba(14, 15, 18, 0.9)),
-    url('/assets/ui/tex-vanguard-steel.jpg');
+    url('/assets/ui/tex-vanguard-steel.webp');
   background-size: auto, 256px 256px;
   border-color: #b82e24;
   border-radius: 0;
@@ -3429,13 +3429,13 @@ body,
 .atlas-shell[data-skin='vanguard-steel'] .lobby-sidebar::after,
 .atlas-shell[data-skin='vanguard-steel'] .lens-palette::after {
   border-width: 11px;
-  border-image: url('/assets/ui/frame-vanguard-rivets.png') 56 round;
+  border-image: url('/assets/ui/frame-vanguard-rivets.webp') 56 round;
 }
 
 .atlas-shell[data-skin='vanguard-steel'] .rail-pod::after,
 .atlas-shell[data-skin='vanguard-steel'] .map-dock-bar::after {
   border-width: 7px;
-  border-image: url('/assets/ui/frame-vanguard-rivets.png') 56 round;
+  border-image: url('/assets/ui/frame-vanguard-rivets.webp') 56 round;
 }
 
 /* Zero-radius brutalist forged steel plates with hard offset shadow & vermilion active bar */
@@ -3486,7 +3486,7 @@ body,
 .atlas-shell[data-skin='modern-bakelite'] .lobby-banner,
 .atlas-shell[data-skin='modern-bakelite'] .lobby-footer {
   background-image: linear-gradient(180deg, rgba(64, 34, 20, 0.72), rgba(34, 18, 12, 0.88)),
-    url('/assets/ui/tex-modern-bakelite.jpg');
+    url('/assets/ui/tex-modern-bakelite.webp');
   background-size: auto, 256px 256px;
   border-color: #c7cdd4;
 }
@@ -3523,13 +3523,13 @@ body,
 .atlas-shell[data-skin='modern-bakelite'] .lobby-sidebar::after,
 .atlas-shell[data-skin='modern-bakelite'] .lens-palette::after {
   border-width: 11px;
-  border-image: url('/assets/ui/frame-modern-bakelite.png') 54 round;
+  border-image: url('/assets/ui/frame-modern-bakelite.webp') 54 round;
 }
 
 .atlas-shell[data-skin='modern-bakelite'] .rail-pod::after,
 .atlas-shell[data-skin='modern-bakelite'] .map-dock-bar::after {
   border-width: 7px;
-  border-image: url('/assets/ui/frame-modern-bakelite.png') 54 round;
+  border-image: url('/assets/ui/frame-modern-bakelite.webp') 54 round;
 }
 
 /* Glossy molded cast-plastic Bakelite rocker switch buttons + brushed chrome collar */

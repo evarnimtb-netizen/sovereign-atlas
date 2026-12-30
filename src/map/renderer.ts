@@ -563,7 +563,16 @@ export class GlobeRenderer {
           }
         : null;
     if (oceanProbe) {
-      this.riverRenderer.setOceanProbe(oceanProbe);
+      const elevProbe = europeTerrain
+        ? (lon: number, lat: number): number | null => {
+            const { width, height, minLon, maxLon, minLat, maxLat, rgba } = europeTerrain;
+            if (lon < minLon || lon > maxLon || lat < minLat || lat > maxLat) return null;
+            const px = Math.min(width - 1, Math.max(0, Math.floor(((lon - minLon) / (maxLon - minLon)) * width)));
+            const py = Math.min(height - 1, Math.max(0, Math.floor(((maxLat - lat) / (maxLat - minLat)) * height)));
+            return rgba[(py * width + px) * 4];
+          }
+        : null;
+      this.riverRenderer.setOceanProbe(oceanProbe, elevProbe);
     }
 
     this.countrysideRenderer = new CountrysideRenderer(
@@ -1771,6 +1780,12 @@ export class GlobeRenderer {
           pt.drawCalls = st.drawCalls;
           pt.forestInstances = st.forestInstances;
           pt.cityInstances = st.cityInstances;
+          Object.assign(pt, {
+            terrainMatSize: st.terrainMatSize,
+            iblSource: st.iblSource,
+            glbLoadedCount: st.glbLoadedCount,
+            neuralNraoCount: st.neuralNraoCount,
+          });
         }
         (window as unknown as { __SA_PERF__?: typeof pt & { seasonPhase?: number } }).__SA_PERF__ = Object.assign(
           pt,

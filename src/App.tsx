@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BUILDINGS } from './data/buildings.ts';
 import { GlobeController } from './map/index.ts';
 import { CommandOpcode } from './types/commands.ts';
@@ -35,27 +35,28 @@ import {
 } from './store/gameStore.ts';
 import { AlertBar } from './ui/AlertBar.tsx';
 import { DebugOverlay } from './ui/DebugOverlay.tsx';
-import { DiplomacyPanel } from './ui/DiplomacyPanel.tsx';
-import { EconomyPanel } from './ui/EconomyPanel.tsx';
 import { EntityInspectorModal } from './ui/EntityInspectorModal.tsx';
 import { EventModal } from './ui/EventModal.tsx';
 import { GameMenuModal } from './ui/GameMenuModal.tsx';
 import { GoodsModal } from './ui/GoodsModal.tsx';
-import { JournalPanel } from './ui/JournalPanel.tsx';
-import { LedgerPanel } from './ui/LedgerPanel.tsx';
 import { LensBar } from './ui/LensBar.tsx';
 import { LobbyScreen } from './ui/LobbyScreen.tsx';
 import { MapHoverTooltip } from './ui/MapHoverTooltip.tsx';
 import { MinisterDelegationModal } from './ui/MinisterDelegationModal.tsx';
-import { TradePanel } from './ui/MarketPanel.tsx';
 import { Outliner } from './ui/Outliner.tsx';
-import { PoliticsPanel } from './ui/PoliticsPanel.tsx';
 import { StateInspector } from './ui/StateInspector.tsx';
-import { TechTreePanel } from './ui/TechTreePanel.tsx';
 import { TopBar } from './ui/TopBar.tsx';
-import { WarRoomPanel } from './ui/WarRoomPanel.tsx';
 import { UiIcon } from './ui/icons/index.tsx';
 import { resolveAtlasSkin, resolveFlagForm } from './ui/skinResolver.ts';
+
+const DiplomacyPanel = lazy(() => import('./ui/DiplomacyPanel.tsx').then((m) => ({ default: m.DiplomacyPanel })));
+const EconomyPanel = lazy(() => import('./ui/EconomyPanel.tsx').then((m) => ({ default: m.EconomyPanel })));
+const JournalPanel = lazy(() => import('./ui/JournalPanel.tsx').then((m) => ({ default: m.JournalPanel })));
+const LedgerPanel = lazy(() => import('./ui/LedgerPanel.tsx').then((m) => ({ default: m.LedgerPanel })));
+const TradePanel = lazy(() => import('./ui/MarketPanel.tsx').then((m) => ({ default: m.TradePanel })));
+const PoliticsPanel = lazy(() => import('./ui/PoliticsPanel.tsx').then((m) => ({ default: m.PoliticsPanel })));
+const TechTreePanel = lazy(() => import('./ui/TechTreePanel.tsx').then((m) => ({ default: m.TechTreePanel })));
+const WarRoomPanel = lazy(() => import('./ui/WarRoomPanel.tsx').then((m) => ({ default: m.WarRoomPanel })));
 
 const GlobeCanvasLayer = memo(function GlobeCanvasLayer({
   canvasRef,
@@ -106,7 +107,7 @@ const DRAWER_META: Record<
     short: 'Prov.',
     hotkey: 'F1',
     tier: 'side',
-    iconSrc: `${BASE_URL}assets/ui/icons/icon-state.png`,
+    iconSrc: `${BASE_URL}assets/ui/icons/icon-state.webp`,
   },
   war: {
     label: 'War Room & Theaters',
@@ -114,7 +115,7 @@ const DRAWER_META: Record<
     short: 'War',
     hotkey: 'F2',
     tier: 'side',
-    iconSrc: `${BASE_URL}assets/ui/icons/icon-war.png`,
+    iconSrc: `${BASE_URL}assets/ui/icons/icon-war.webp`,
   },
   journal: {
     label: 'Journal & Chronicle',
@@ -122,7 +123,7 @@ const DRAWER_META: Record<
     short: 'Jrn',
     hotkey: 'F3',
     tier: 'side',
-    iconSrc: `${BASE_URL}assets/ui/icons/icon-journal.png`,
+    iconSrc: `${BASE_URL}assets/ui/icons/icon-journal.webp`,
   },
   market: {
     label: 'Economy & Treasury',
@@ -130,7 +131,7 @@ const DRAWER_META: Record<
     short: 'Econ',
     hotkey: 'F5',
     tier: 'folio',
-    iconSrc: `${BASE_URL}assets/ui/icons/icon-econ.png`,
+    iconSrc: `${BASE_URL}assets/ui/icons/icon-econ.webp`,
   },
   trade: {
     label: 'Trade & Markets',
@@ -138,7 +139,7 @@ const DRAWER_META: Record<
     short: 'Trade',
     hotkey: 'F6',
     tier: 'folio',
-    iconSrc: `${BASE_URL}assets/ui/icons/icon-trade.png`,
+    iconSrc: `${BASE_URL}assets/ui/icons/icon-trade.webp`,
   },
   politics: {
     label: 'Politics & Cabinet',
@@ -146,7 +147,7 @@ const DRAWER_META: Record<
     short: 'Pol',
     hotkey: 'F7',
     tier: 'folio',
-    iconSrc: `${BASE_URL}assets/ui/icons/icon-pol.png`,
+    iconSrc: `${BASE_URL}assets/ui/icons/icon-pol.webp`,
   },
   diplomacy: {
     label: 'Diplomatic Chancery',
@@ -154,7 +155,7 @@ const DRAWER_META: Record<
     short: 'Diplo',
     hotkey: 'F4',
     tier: 'side',
-    iconSrc: `${BASE_URL}assets/ui/icons/icon-diplo.png`,
+    iconSrc: `${BASE_URL}assets/ui/icons/icon-diplo.webp`,
   },
   tech: {
     label: 'Technology Tree',
@@ -162,7 +163,7 @@ const DRAWER_META: Record<
     short: 'Tech',
     hotkey: 'F8',
     tier: 'folio',
-    iconSrc: `${BASE_URL}assets/ui/icons/icon-tech.png`,
+    iconSrc: `${BASE_URL}assets/ui/icons/icon-tech.webp`,
   },
   ledger: {
     label: 'Grand Atlas Ledger',
@@ -170,7 +171,7 @@ const DRAWER_META: Record<
     short: 'Ldgr',
     hotkey: 'F9',
     tier: 'folio',
-    iconSrc: `${BASE_URL}assets/ui/icons/icon-ledger.png`,
+    iconSrc: `${BASE_URL}assets/ui/icons/icon-ledger.webp`,
   },
 };
 
@@ -311,7 +312,7 @@ const ActiveDrawerContainer = memo(function ActiveDrawerContainer() {
           </button>
         </header>
 
-        <div className="folio-body">{content}</div>
+        <div className="folio-body"><Suspense fallback={null}>{content}</Suspense></div>
       </section>
     );
   }
@@ -343,7 +344,7 @@ const ActiveDrawerContainer = memo(function ActiveDrawerContainer() {
           <UiIcon name="close" size={12} />
         </button>
       </div>
-      <div className="drawer-body">{content}</div>
+      <div className="drawer-body"><Suspense fallback={null}>{content}</Suspense></div>
     </aside>
   );
 });
@@ -445,7 +446,7 @@ const LoadingOverlay = memo(function LoadingOverlay() {
   return (
     <div className="atlas-loading">
       <img
-        src={`${import.meta.env.BASE_URL}assets/ui/meridian-emblem.png`}
+        src={`${import.meta.env.BASE_URL}assets/ui/meridian-emblem.webp`}
         alt=""
         width={64}
         height={64}

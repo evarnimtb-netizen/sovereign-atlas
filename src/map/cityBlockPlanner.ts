@@ -715,16 +715,16 @@ export function planEuropeanCityBlocks(input: CityBlockPlanInput): CityBlockPlan
     }
   }
 
-  // 4) Irregular Radial-Wedge + Recursive OBB Street-Block Subdivision
+  // 4) Irregular Radial-Wedge + Recursive OBB Street-Block Subdivision (tighter urban fill around cathedral plaza!)
   const blocks: PlannedCityBlock[] = [];
-  const innerStartR = cathHalfDiag + houseBaseD * 0.42 + minHouseGap * 1.4;
+  const innerStartR = cathHalfDiag + houseBaseD * 0.30 + minHouseGap * 0.95;
   const outerEndR = hasWalls
-    ? Math.max(innerStartR + houseBaseD * 0.95, wallInnerRad - wallBuffer - houseBaseD * 0.08)
-    : innerStartR + (tier === 0 ? houseBaseD * 1.55 : tier === 1 ? houseBaseD * 2.35 : houseBaseD * 2.95);
+    ? Math.max(innerStartR + houseBaseD * 1.10, wallInnerRad - wallBuffer * 0.78)
+    : innerStartR + (tier === 0 ? houseBaseD * 1.65 : tier === 1 ? houseBaseD * 2.45 : houseBaseD * 3.05);
 
   const availSpan = outerEndR - innerStartR;
-  const ringCount = tier === 0 ? 1 : (availSpan >= houseBaseD * 1.85 ? 2 : 1);
-  const ringGap = Math.max(0.000036, houseBaseD * 0.16);
+  const ringCount = tier === 0 ? 1 : (availSpan >= houseBaseD * 1.45 ? 2 : 1);
+  const ringGap = Math.max(0.000024, houseBaseD * 0.10);
   const sectorCount = corridorLocalAngles.length;
   let nextBlockId = 0;
 

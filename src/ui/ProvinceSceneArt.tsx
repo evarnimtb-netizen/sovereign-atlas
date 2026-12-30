@@ -227,7 +227,7 @@ export const ProvinceSceneArt: React.FC<ProvinceSceneArtProps> = memo(function P
     lat,
     stateName,
   });
-  const bannerSrc = `${import.meta.env.BASE_URL}assets/ui/provinces/prov_${bannerKey}.jpg`;
+  const bannerSrc = `${import.meta.env.BASE_URL}assets/ui/provinces/prov_${bannerKey}.webp`;
 
   return (
     <div

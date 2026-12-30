@@ -414,7 +414,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
         <header className="modal-header lobby-masthead">
           <div className="lobby-brand-col" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <img
-              src={`${import.meta.env.BASE_URL}assets/ui/meridian-emblem.png`}
+              src={`${import.meta.env.BASE_URL}assets/ui/meridian-emblem.webp`}
               alt=""
               width={48}
               height={48}

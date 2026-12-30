@@ -102,22 +102,22 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
   it('covers 100% of Trade Goods (36) with medallion PNGs on disk + unique SVG fallbacks', async () => {
     expect(GOODS.length).toBe(GOOD_COUNT);
     const fs = await getNodeFs();
-    const tradeRailUrl = new URL('../../public/assets/ui/icons/icon-trade.png', import.meta.url);
-    expect(fs.existsSync(tradeRailUrl), 'public/assets/ui/icons/icon-trade.png must exist').toBe(true);
+    const tradeRailUrl = new URL('../../public/assets/ui/icons/icon-trade.webp', import.meta.url);
+    expect(fs.existsSync(tradeRailUrl), 'public/assets/ui/icons/icon-trade.webp must exist').toBe(true);
 
     const seenSvg = new Set<string>();
     const seenPng = new Set<string>();
     for (const g of GOODS) {
-      const pngUrl = new URL(`../../public/assets/ui/goods/good_${g.key}.png`, import.meta.url);
+      const pngUrl = new URL(`../../public/assets/ui/goods/good_${g.key}.webp`, import.meta.url);
       expect(
         fs.existsSync(pngUrl),
-        `public/assets/ui/goods/good_${g.key}.png must exist on disk`,
+        `public/assets/ui/goods/good_${g.key}.webp must exist on disk`,
       ).toBe(true);
 
       const pngHtml = renderToStaticMarkup(<GoodIcon goodId={g.id} size={18} />);
       expect(pngHtml, `Good ${g.id} (${g.name}) default must render <img>`).toContain('<img');
-      expect(pngHtml, `Good ${g.id} (${g.name}) must point to good_${g.key}.png`).toContain(
-        `assets/ui/goods/good_${g.key}.png`,
+      expect(pngHtml, `Good ${g.id} (${g.name}) must point to good_${g.key}.webp`).toContain(
+        `assets/ui/goods/good_${g.key}.webp`,
       );
       seenPng.add(pngHtml);
 
@@ -138,16 +138,16 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
     const seenPng = new Set<string>();
     const seenSvg = new Set<string>();
     for (const b of BUILDINGS) {
-      const pngUrl = new URL(`../../public/assets/ui/buildings/bld_${b.key}.png`, import.meta.url);
+      const pngUrl = new URL(`../../public/assets/ui/buildings/bld_${b.key}.webp`, import.meta.url);
       expect(
         fs.existsSync(pngUrl),
-        `public/assets/ui/buildings/bld_${b.key}.png must exist on disk`,
+        `public/assets/ui/buildings/bld_${b.key}.webp must exist on disk`,
       ).toBe(true);
 
       const pngHtml = renderToStaticMarkup(<BuildingIcon buildingId={b.id} size={24} />);
       expect(pngHtml, `Building ${b.id} (${b.name}) default must render <img>`).toContain('<img');
-      expect(pngHtml, `Building ${b.id} (${b.name}) must point to bld_${b.key}.png`).toContain(
-        `assets/ui/buildings/bld_${b.key}.png`,
+      expect(pngHtml, `Building ${b.id} (${b.name}) must point to bld_${b.key}.webp`).toContain(
+        `assets/ui/buildings/bld_${b.key}.webp`,
       );
       seenPng.add(pngHtml);
 
@@ -170,12 +170,12 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
     const profPngSeen = new Set<string>();
     const profSvgSeen = new Set<string>();
     for (const p of PROFESSIONS) {
-      const pngUrl = new URL(`../../public/assets/ui/pops/pop_${p.key}.png`, import.meta.url);
-      expect(fs.existsSync(pngUrl), `public/assets/ui/pops/pop_${p.key}.png must exist`).toBe(true);
+      const pngUrl = new URL(`../../public/assets/ui/pops/pop_${p.key}.webp`, import.meta.url);
+      expect(fs.existsSync(pngUrl), `public/assets/ui/pops/pop_${p.key}.webp must exist`).toBe(true);
 
       const pngHtml = renderToStaticMarkup(<ProfessionIcon professionId={p.id} size={24} />);
       expect(pngHtml, `Profession ${p.id} default must render <img>`).toContain('<img');
-      expect(pngHtml).toContain(`assets/ui/pops/pop_${p.key}.png`);
+      expect(pngHtml).toContain(`assets/ui/pops/pop_${p.key}.webp`);
       profPngSeen.add(pngHtml);
 
       const svgHtml = renderToStaticMarkup(
@@ -194,12 +194,12 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
     const igPngSeen = new Set<string>();
     const igSvgSeen = new Set<string>();
     for (const ig of INTEREST_GROUPS) {
-      const pngUrl = new URL(`../../public/assets/ui/igs/ig_${ig.key}.png`, import.meta.url);
-      expect(fs.existsSync(pngUrl), `public/assets/ui/igs/ig_${ig.key}.png must exist`).toBe(true);
+      const pngUrl = new URL(`../../public/assets/ui/igs/ig_${ig.key}.webp`, import.meta.url);
+      expect(fs.existsSync(pngUrl), `public/assets/ui/igs/ig_${ig.key}.webp must exist`).toBe(true);
 
       const pngHtml = renderToStaticMarkup(<IgEmblem igId={ig.id} size={28} />);
       expect(pngHtml, `IG ${ig.id} default must render <img>`).toContain('<img');
-      expect(pngHtml).toContain(`assets/ui/igs/ig_${ig.key}.png`);
+      expect(pngHtml).toContain(`assets/ui/igs/ig_${ig.key}.webp`);
       igPngSeen.add(pngHtml);
 
       const svgHtml = renderToStaticMarkup(<IgEmblem igId={ig.id} bare size={18} variant="svg" />);
@@ -213,27 +213,27 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
     expect(igPngSeen.size).toBe(8);
     expect(igSvgSeen.size).toBe(8);
     expect(
-      fs.existsSync(new URL('../../public/assets/ui/igs/ig_crown.png', import.meta.url)),
-      'public/assets/ui/igs/ig_crown.png must exist',
+      fs.existsSync(new URL('../../public/assets/ui/igs/ig_crown.webp', import.meta.url)),
+      'public/assets/ui/igs/ig_crown.webp must exist',
     ).toBe(true);
 
     const actSeen = new Set<string>();
     ACTIVIST_ICON_KEYS.forEach((key, idx) => {
-      const pngUrl = new URL(`../../public/assets/ui/activists/act_${key}.png`, import.meta.url);
-      expect(fs.existsSync(pngUrl), `public/assets/ui/activists/act_${key}.png must exist`).toBe(true);
+      const pngUrl = new URL(`../../public/assets/ui/activists/act_${key}.webp`, import.meta.url);
+      expect(fs.existsSync(pngUrl), `public/assets/ui/activists/act_${key}.webp must exist`).toBe(true);
       const html = renderToStaticMarkup(<ActivistIcon movementId={idx} size={34} />);
       expect(html).toContain('<img');
-      expect(html).toContain(`assets/ui/activists/act_${key}.png`);
+      expect(html).toContain(`assets/ui/activists/act_${key}.webp`);
       actSeen.add(html);
     });
     expect(actSeen.size).toBe(6);
 
     for (const kind of STANCE_SEAL_KEYS) {
-      const pngUrl = new URL(`../../public/assets/ui/activists/act_${kind}.png`, import.meta.url);
-      expect(fs.existsSync(pngUrl), `public/assets/ui/activists/act_${kind}.png must exist`).toBe(true);
+      const pngUrl = new URL(`../../public/assets/ui/activists/act_${kind}.webp`, import.meta.url);
+      expect(fs.existsSync(pngUrl), `public/assets/ui/activists/act_${kind}.webp must exist`).toBe(true);
       const html = renderToStaticMarkup(<StanceSealIcon kind={kind} size={20} />);
       expect(html).toContain('<img');
-      expect(html).toContain(`assets/ui/activists/act_${kind}.png`);
+      expect(html).toContain(`assets/ui/activists/act_${kind}.webp`);
     }
 
     const ideoSeen = new Set<string>();
@@ -261,12 +261,12 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
     const pngSeen = new Set<string>();
     const svgSeen = new Set<string>();
     for (const grp of LAW_GROUPS_16) {
-      const pngUrl = new URL(`../../public/assets/ui/laws/law_${grp.icon}.png`, import.meta.url);
-      expect(fs.existsSync(pngUrl), `public/assets/ui/laws/law_${grp.icon}.png must exist`).toBe(true);
+      const pngUrl = new URL(`../../public/assets/ui/laws/law_${grp.icon}.webp`, import.meta.url);
+      expect(fs.existsSync(pngUrl), `public/assets/ui/laws/law_${grp.icon}.webp must exist`).toBe(true);
 
       const pngHtml = renderToStaticMarkup(<LawCategoryIcon icon={grp.icon} size={24} />);
       expect(pngHtml, `LawCategory ${grp.id} default must render <img>`).toContain('<img');
-      expect(pngHtml).toContain(`assets/ui/laws/law_${grp.icon}.png`);
+      expect(pngHtml).toContain(`assets/ui/laws/law_${grp.icon}.webp`);
       pngSeen.add(pngHtml);
 
       const svgHtml = renderToStaticMarkup(
@@ -283,15 +283,15 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
     expect(svgSeen.size).toBe(16);
 
     const railFiles = [
-      'icon-state.png',
-      'icon-war.png',
-      'icon-journal.png',
-      'icon-diplo.png',
-      'icon-econ.png',
-      'icon-trade.png',
-      'icon-pol.png',
-      'icon-tech.png',
-      'icon-ledger.png',
+      'icon-state.webp',
+      'icon-war.webp',
+      'icon-journal.webp',
+      'icon-diplo.webp',
+      'icon-econ.webp',
+      'icon-trade.webp',
+      'icon-pol.webp',
+      'icon-tech.webp',
+      'icon-ledger.webp',
     ];
     for (const f of railFiles) {
       expect(
@@ -302,7 +302,7 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
 
     expect(PROVINCE_BANNER_KEYS.length).toBe(12);
     for (const key of PROVINCE_BANNER_KEYS) {
-      const f = `prov_${key}.jpg`;
+      const f = `prov_${key}.webp`;
       expect(
         fs.existsSync(new URL(`../../public/assets/ui/provinces/${f}`, import.meta.url)),
         `public/assets/ui/provinces/${f} must exist`,

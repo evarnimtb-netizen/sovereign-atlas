@@ -258,7 +258,7 @@ export const BuildingIcon = memo(function BuildingIcon({
   return (
     <img
       className={cls}
-      src={`${BASE_URL}assets/ui/buildings/bld_${key}.png`}
+      src={`${BASE_URL}assets/ui/buildings/bld_${key}.webp`}
       width={size}
       height={size}
       alt=""

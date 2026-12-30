@@ -322,7 +322,7 @@ export const GoodIcon = memo(function GoodIcon({
   return (
     <img
       className={cls}
-      src={`${BASE_URL}assets/ui/goods/good_${key}.png`}
+      src={`${BASE_URL}assets/ui/goods/good_${key}.webp`}
       width={size}
       height={size}
       alt=""

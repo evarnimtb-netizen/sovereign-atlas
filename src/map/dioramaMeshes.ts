@@ -644,3 +644,220 @@ export function buildLushWoodlandGroveMesh(): UnitMeshData {
     vertCount: out.length / TREE_UNIT_FLOATS,
   };
 }
+
+/**
+ * Mesh 17 — Broad European Stepped-Gable Guildhall / Civic Town Hall (~180 tris).
+ * Arcaded stone base, twin transverse gable wings, steep central pitched hall roof,
+ * octagonal bell/clock cupola with gilded spire finial, and flanking chimney stacks!
+ */
+export function buildGuildhallUnitMesh(): UnitMeshData {
+  const b = new MeshBuilder();
+  // Grounded cut-stone retaining plinth
+  b.plinth(-0.62, -0.44, 0.62, 0.44, -0.26, 0.14, 0.04, true);
+
+  // Broad main Renaissance/Hanseatic merchant hall body
+  b.box(-0.58, -0.38, 0.58, 0.38, 0.12, 1.08, 0);
+  b.pitchedRoof(-0.58, -0.38, 0.58, 0.38, 1.08, 1.78, true, 0.08, 0.04, 1, 0);
+
+  // Projecting front & rear central cross-gable wings
+  b.box(-0.24, -0.50, 0.24, 0.50, 0.10, 1.14, 0);
+  b.pitchedRoof(-0.24, -0.50, 0.24, 0.50, 1.14, 1.88, false, 0.07, 0.02, 1, 0);
+
+  // Raised corner stone pilasters / stepped gable shoulders
+  b.box(-0.60, -0.40, -0.48, -0.28, -0.20, 1.24, 2, true);
+  b.box( 0.48, -0.40,  0.60, -0.28, -0.20, 1.24, 2, true);
+  b.box(-0.60,  0.28, -0.48,  0.40, -0.20, 1.24, 2, true);
+  b.box( 0.48,  0.28,  0.60,  0.40, -0.20, 1.24, 2, true);
+
+  // Central octagonal belfry clock cupola + gilded finial
+  b.turret(0, 0, 0.16, 0.14, 1.56, 2.06, 8, 2, 2.46, 2.74, 1.18, Math.PI / 8);
+
+  // Flanking stone chimneys
+  b.box(-0.46, -0.10, -0.34, 0.04, 1.16, 1.92, 2, true);
+  b.box( 0.34, -0.10,  0.46, 0.04, 1.16, 1.92, 2, true);
+
+  // Ground contact shadow & plaza decal
+  b.groundDecal(1.45, -0.40);
+  return b.build();
+}
+
+/**
+ * Mesh 18 — Classical Baroque Courtyard Palazzo / Manor & Industrial Wing (~195 tris).
+ * U-shaped cour d'honneur silhouette with central corps de logis, twin projecting pavilions,
+ * steep mansard-like hipped roofs, attic dormers, and twin brick/stone chimneys!
+ */
+export function buildBaroqueVillaUnitMesh(): UnitMeshData {
+  const b = new MeshBuilder();
+  // Grounded stone terrace plinth
+  b.plinth(-0.64, -0.48, 0.64, 0.48, -0.26, 0.10, 0.04, true);
+
+  // Central corps de logis (rear bar of the U)
+  b.box(-0.60, 0.02, 0.60, 0.44, 0.08, 0.98, 0);
+  b.pitchedRoof(-0.60, 0.02, 0.60, 0.44, 0.98, 1.62, true, 0.08, 0.16, 1);
+
+  // Raised central pedimented frontispiece
+  b.box(-0.20, -0.06, 0.20, 0.46, 0.08, 1.12, 0);
+  b.pitchedRoof(-0.20, -0.06, 0.20, 0.46, 1.12, 1.72, false, 0.06, 0.02, 1, 0);
+
+  // Twin projecting side pavilions enclosing the sunny courtyard
+  b.box(-0.60, -0.44, -0.28, 0.08, 0.08, 0.88, 0);
+  b.pitchedRoof(-0.60, -0.44, -0.28, 0.08, 0.88, 1.46, false, 0.07, 0.16, 1);
+  b.box( 0.28, -0.44,  0.60, 0.08, 0.08, 0.88, 0);
+  b.pitchedRoof( 0.28, -0.44,  0.60, 0.08, 0.88, 1.46, false, 0.07, 0.16, 1);
+
+  // Low courtyard front balustrade closing the forecourt
+  b.box(-0.28, -0.44, 0.28, -0.36, -0.22, 0.34, 2, true);
+
+  // Twin dormer accents & stately chimneys
+  b.southDormer(-0.38, 0.06, 0.09, 0.18, 1.06, 1.28, 1.44);
+  b.southDormer( 0.38, 0.06, 0.09, 0.18, 1.06, 1.28, 1.44);
+  b.box(-0.48, 0.16, -0.36, 0.28, 1.08, 1.84, 2, true);
+  b.box( 0.36, 0.16,  0.48, 0.28, 1.08, 1.84, 2, true);
+
+  b.groundDecal(1.42, -0.40);
+  return b.build();
+}
+
+/**
+ * Mesh 19 — Mediterranean Stone Campanile & Basilica Aisle (Italy / Iberia / Dalmatia).
+ * Warm square bell tower, arched belfry lantern stage, low pyramidal terracotta roof, side aisle.
+ */
+export function buildMediterraneanCampanileMesh(): UnitMeshData {
+  const b = new MeshBuilder();
+  b.plinth(-0.56, -0.46, 0.56, 0.46, -0.26, 0.12, 0.04, true);
+
+  // Basilica side nave aisle + apse dome
+  b.box(-0.52, -0.34, 0.18, 0.34, 0.10, 0.92, 0);
+  b.pitchedRoof(-0.52, -0.34, 0.18, 0.34, 0.92, 1.34, true, 0.06, 0.12, 1);
+  b.turret(-0.22, 0.0, 0.26, 0.24, 0.88, 1.18, 10, 2, 1.56, 1.72, 1.06, 0);
+
+  // Tall slender square Renaissance stone campanile
+  b.box(0.16, -0.24, 0.52, 0.12, 0.10, 2.18, 0);
+  b.box(0.14, -0.26, 0.54, 0.14, 1.76, 1.88, 2, true); // projecting stone belfry cornice
+  b.box(0.14, -0.26, 0.54, 0.14, 2.14, 2.24, 2, true); // parapet crown
+  b.pitchedRoof(0.15, -0.25, 0.53, 0.13, 2.24, 2.66, true, 0.05, 0.24, 1);
+  b.turret(0.34, -0.06, 0.04, 0.02, 2.64, 2.78, 6, 3, 2.92, 3.00, 1.0, 0);
+
+  b.groundDecal(1.36, -0.40);
+  return b.build();
+}
+
+/**
+ * Mesh 20 — Ottoman Imperial Domed Mosque & Slender Minaret (Balkans / Anatolia / Istanbul).
+ * Wide stone terrace, grand central lead dome, flanking semi-domes, towering pencil minaret.
+ */
+export function buildOttomanMosqueMesh(): UnitMeshData {
+  const b = new MeshBuilder();
+  b.plinth(-0.68, -0.56, 0.68, 0.56, -0.26, 0.14, 0.04, true);
+
+  // Square prayer hall masonry base
+  b.box(-0.50, -0.42, 0.50, 0.42, 0.12, 0.96, 0);
+  // Central grand lead dome + octagonal drum + gilded crescent finial
+  b.turret(0.0, 0.0, 0.40, 0.36, 0.90, 1.18, 12, 2, 1.78, 2.02, 1.08, 0);
+  // Flanking semi-domes
+  b.turret(-0.36, 0.0, 0.20, 0.18, 0.78, 0.98, 8, 1, 1.24, 1.32, 1.0, 0);
+  b.turret(0.36, 0.0, 0.20, 0.18, 0.78, 0.98, 8, 1, 1.24, 1.32, 1.0, 0);
+
+  // Slender Ottoman pencil minaret with şerefe balcony + gilded finial
+  b.turret(0.56, -0.40, 0.085, 0.068, 0.12, 2.52, 8, 2, 3.12, 3.30, 1.0, 0);
+  b.turret(0.56, -0.40, 0.12, 0.12, 1.74, 1.84, 8, 2, 1.86, 1.88, 1.0, 0);
+
+  b.groundDecal(1.52, -0.40);
+  return b.build();
+}
+
+/**
+ * Mesh 21 — Alpine Timber Chalet (Switzerland / Tyrol / Bavaria / Carpathians).
+ * Stone cellar plinth, overhanging wide low-pitched gable eaves, wooden balcony band, stone chimney.
+ */
+export function buildAlpineChaletMesh(): UnitMeshData {
+  const b = new MeshBuilder();
+  b.plinth(-0.56, -0.44, 0.56, 0.44, -0.26, 0.34, 0.04, true);
+
+  // Timber upper story over stone basement
+  b.box(-0.50, -0.38, 0.50, 0.38, 0.32, 0.92, 0);
+  // Deeply overhanging balcony fascia band
+  b.box(-0.58, -0.46, 0.58, -0.36, 0.52, 0.64, 2, true);
+  // Wide low-pitched Alpine shingle gable roof with heavy snow overhang
+  b.pitchedRoof(-0.54, -0.42, 0.54, 0.42, 0.92, 1.38, true, 0.22, 0.02, 1, 0);
+  // Stout stone alpine hearth chimney
+  b.box(0.20, 0.08, 0.36, 0.24, 1.00, 1.66, 2, true);
+
+  b.groundDecal(1.36, -0.40);
+  return b.build();
+}
+
+/**
+ * Mesh 22 — Sawtooth Industrial Brick Factory & Tapered Smokestack (19th-century Europe).
+ * Iconic Victoria 3 industrial silhouette: multi-bay hall + sawtooth north-light roofs + tall stack.
+ */
+export function buildSawtoothFactoryMesh(): UnitMeshData {
+  const b = new MeshBuilder();
+  b.plinth(-0.68, -0.48, 0.68, 0.48, -0.26, 0.12, 0.04, true);
+
+  // Broad brick production hall
+  b.box(-0.62, -0.38, 0.36, 0.38, 0.10, 0.84, 0);
+  // Three sawtooth pitched skylight bays
+  b.pitchedRoof(-0.62, -0.38, -0.28, 0.38, 0.84, 1.24, false, 0.04, 0.02, 1, 0);
+  b.pitchedRoof(-0.28, -0.38, 0.04, 0.38, 0.84, 1.24, false, 0.04, 0.02, 1, 0);
+  b.pitchedRoof(0.04, -0.38, 0.36, 0.38, 0.84, 1.24, false, 0.04, 0.02, 1, 0);
+
+  // Tall tapered brick factory smokestack on square stone base
+  b.box(0.38, -0.24, 0.62, 0.02, 0.10, 0.62, 2, true);
+  b.turret(0.50, -0.11, 0.11, 0.068, 0.58, 2.52, 8, 2, 2.54, 2.56, 1.0, 0);
+
+  b.groundDecal(1.48, -0.40);
+  return b.build();
+}
+
+/**
+ * Mesh 23 — Remote European Farmstead (Farmhouse + Attached Timber Barn + Yard Wall + Haystack).
+ * Grounded on a low ashlar plinth with a warm beaten-earth farmyard decal so scattered farms feel lived-in!
+ */
+export function buildFarmsteadUnitMesh(): UnitMeshData {
+  const b = new MeshBuilder();
+  // Low stone terrace plinth
+  b.plinth(-0.66, -0.50, 0.66, 0.50, -0.26, 0.10, 0.04, true);
+
+  // Main farmhouse dwelling (whitewashed/plaster walls + pitched roof + chimney)
+  b.box(-0.56, -0.18, 0.08, 0.36, 0.08, 0.72, 0);
+  b.pitchedRoof(-0.56, -0.18, 0.08, 0.36, 0.72, 1.24, true, 0.09, 0.06, 1, 0);
+  b.box(-0.42, 0.02, -0.28, 0.16, 0.80, 1.42, 2, true);
+
+  // Perpendicular attached pitched barn wing (longer, lower, classic European courtyard farm!)
+  b.box(0.06, -0.42, 0.58, 0.32, 0.08, 0.66, 0);
+  b.pitchedRoof(0.06, -0.42, 0.58, 0.32, 0.66, 1.18, false, 0.10, 0.04, 1, 0);
+
+  // Low dry-stone farmyard boundary wall enclosing the sunny courtyard
+  b.box(-0.56, -0.44, 0.04, -0.38, -0.18, 0.30, 2, true);
+  b.box(-0.56, -0.42, -0.50, -0.18, -0.18, 0.30, 2, true);
+
+  // Golden rounded haystack tucked beside the barn (`part = 3` catches warm sunlit straw tint!)
+  b.turret(-0.24, -0.28, 0.16, 0.12, 0.06, 0.32, 7, 3, 0.48, 0.48, 1.0, 0);
+
+  b.groundDecal(1.62, -0.40);
+  return b.build();
+}
+
+/**
+ * Mesh 24 — Rustic Hunting Shack / Woodland Timber Cabin (foothills & forest edges).
+ * Compact pitched shingle roof, wide overhanging porch eave, lean-to woodshed, and fieldstone chimney.
+ */
+export function buildHuntingShackUnitMesh(): UnitMeshData {
+  const b = new MeshBuilder();
+  // Compact fieldstone sill plinth
+  b.plinth(-0.48, -0.42, 0.48, 0.42, -0.26, 0.10, 0.04, true);
+
+  // Timber cabin body
+  b.box(-0.36, -0.24, 0.34, 0.30, 0.08, 0.64, 0);
+  // Steep overhanging weathered wood shingle roof with front porch canopy
+  b.pitchedRoof(-0.38, -0.34, 0.36, 0.32, 0.64, 1.16, true, 0.14, 0.03, 1, 0);
+  // Small lean-to woodshed attached to side
+  b.box(0.32, -0.14, 0.54, 0.24, 0.06, 0.42, 2, true);
+  b.pitchedRoof(0.32, -0.14, 0.54, 0.24, 0.42, 0.60, false, 0.05, 0.02, 1, 0);
+  // Rough stone chimney stack on gable end
+  b.box(-0.46, -0.06, -0.34, 0.12, 0.06, 1.24, 2, true);
+
+  b.groundDecal(1.28, -0.40);
+  return b.build();
+}
