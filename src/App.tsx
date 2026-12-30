@@ -42,6 +42,7 @@ import { Outliner } from './ui/Outliner.tsx';
 import { TopBar } from './ui/TopBar.tsx';
 import { UiIcon } from './ui/icons/index.tsx';
 import { resolveAtlasSkin, resolveFlagForm } from './ui/skinResolver.ts';
+import type { GraphicsQuality } from './map/graphicsQuality.ts';
 
 const DiplomacyPanel = lazy(() => import('./ui/DiplomacyPanel.tsx').then((m) => ({ default: m.DiplomacyPanel })));
 const EconomyPanel = lazy(() => import('./ui/EconomyPanel.tsx').then((m) => ({ default: m.EconomyPanel })));
@@ -481,6 +482,7 @@ export function App() {
   const playerCountryId = useStoreSlice((s) => s.playerCountryId);
   const inLobby = useStoreSlice((s) => s.inLobby);
   const atmosphereMode = useStoreSlice((s) => s.atmosphereMode);
+  const graphicsQuality = useStoreSlice((s) => s.graphicsQuality);
   const year = useStoreSlice((s) => s.clock.year);
   const resolvedAtmo = useStoreSlice((s) => resolveAtmosphere(s.atmosphereMode, s.clock.month));
   const techLevel = useStoreSlice((s) => s.snapshot?.country.techLevel ?? 0);
@@ -568,6 +570,9 @@ export function App() {
     (
       controller as unknown as { setAtmosphereMode?: (m: AtmosphereMode) => void }
     ).setAtmosphereMode?.(getStoreSnapshot().atmosphereMode);
+    (
+      controller as unknown as { setGraphicsQuality?: (q: GraphicsQuality) => void }
+    ).setGraphicsQuality?.(getStoreSnapshot().graphicsQuality);
 
     registerGlobeBufferListener((buffers) => {
       const dev = (buffers as { stateDevelopment?: Float32Array }).stateDevelopment;
@@ -643,6 +648,13 @@ export function App() {
     } | null;
     c?.setAtmosphereMode?.(atmosphereMode);
   }, [atmosphereMode]);
+
+  useEffect(() => {
+    const c = globeRef.current as unknown as {
+      setGraphicsQuality?: (q: GraphicsQuality) => void;
+    } | null;
+    c?.setGraphicsQuality?.(graphicsQuality);
+  }, [graphicsQuality]);
 
   useEffect(() => {
     void bootGameEngine();

@@ -27,6 +27,11 @@ import { GOOD_COUNT } from '../data/goods.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
 import { ATLAS_SKIN_ORDER, type AtlasSkinPreference } from '../ui/skinResolver.ts';
 import {
+  loadGraphicsQuality,
+  saveGraphicsQuality,
+  type GraphicsQuality,
+} from '../map/graphicsQuality.ts';
+import {
   isSfxMuted,
   playBrassClick,
   playCoinClink,
@@ -121,6 +126,7 @@ export interface GameStoreState {
   aiAutoMask: number;
   skinOverride: AtlasSkinPreference;
   atmosphereMode: AtmosphereMode;
+  graphicsQuality: GraphicsQuality;
 
   clock: SimClock;
   snapshot: UiSnapshot | null;
@@ -293,6 +299,7 @@ let state: GameStoreState = {
   aiAutoMask: loadAiAutoMask(),
   skinOverride: 'auto',
   atmosphereMode: loadAtmosphereMode(),
+  graphicsQuality: loadGraphicsQuality(),
 
   clock: DEFAULT_CLOCK,
   snapshot: null,
@@ -1052,6 +1059,12 @@ export function cycleAtmosphereMode() {
   const idx = order.indexOf(state.atmosphereMode);
   const next = order[(idx + 1) % order.length];
   setAtmosphereMode(next);
+}
+
+export function setGraphicsQuality(q: GraphicsQuality) {
+  playBrassClick();
+  saveGraphicsQuality(q);
+  setState({ graphicsQuality: q });
 }
 
 /* ---------- Simulation Clock & Map Mode Actions ---------- */

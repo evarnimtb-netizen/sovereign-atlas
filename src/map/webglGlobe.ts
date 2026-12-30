@@ -24,6 +24,10 @@ import {
   type CompressedTextureCaps,
 } from './ktx2Loader.ts';
 import {
+  GRAPHICS_QUALITY_META,
+  type GraphicsQuality,
+} from './graphicsQuality.ts';
+import {
   loadHdriToCubemap,
   updateProceduralIblCubemap,
   uploadProceduralIblCubemap,
@@ -48,7 +52,6 @@ import {
   bakeSeamlessPbrLayerFromImage,
   buildRoadPbrAtlas,
   buildTerrainMaterialArrays,
-  TERRAIN_MAT_SIZE,
 } from './terrainMaterials.ts';
 import {
   PolylineSdfGrid,
@@ -349,6 +352,7 @@ uniform vec3 uCamF;
 uniform float uTiltRad;
 uniform float uPerspFocalPx;
 uniform float uZoomRatio;
+uniform float uForestDensity;
 uniform float uAnimTime;
 uniform sampler2D uEuropeTerrainTex;
 uniform vec4 uEuropeBounds; // (minLon, maxLon, minLat, maxLat)
@@ -2711,6 +2715,7 @@ uniform vec3 uCamF;
 uniform float uTiltRad;
 uniform float uPerspFocalPx;
 uniform float uZoomRatio;
+uniform float uForestDensity;
 uniform float uAnimTime;
 uniform highp int uCityMeshKind; // 0=townhouse, 1=cathedral, 2=fortressRing, 3=towerQuay
 uniform sampler2D uEuropeTerrainTex;
@@ -2949,6 +2954,7 @@ layout(location = 5) in vec3 aInstOrient;
 uniform vec3 uCamF;
 uniform float uTiltRad;
 uniform float uZoomRatio;
+uniform float uForestDensity;
 uniform float uAnimTime;
 uniform highp int uCityMeshKind;
 uniform sampler2D uEuropeTerrainTex;
@@ -3401,6 +3407,7 @@ uniform vec3 uCamF;
 uniform float uTiltRad;
 uniform float uPerspFocalPx;
 uniform float uZoomRatio;
+uniform float uForestDensity;
 uniform float uAnimTime;
 uniform highp int uMapStyle;
 uniform sampler2D uPalette;
@@ -3430,7 +3437,10 @@ void main() {
   vLonLat = aTreeLonLat;
   float species = floor(aTreeMeta.y + 0.5);
   vSpecies = species;
-  vSeed = fract(sin(dot(aTreeLonLat, vec2(12.9898, 78.233))) * 43758.5453);
+  // ALU-only seed hash (avoids sin() SFU stall across 52k tree instances)
+  vec3 sp3 = fract(vec3(aTreeLonLat.xyx) * 0.1031);
+  sp3 += dot(sp3, sp3.yzx + 33.33);
+  vSeed = fract((sp3.x + sp3.y) * sp3.z);
   bool isGrass = species >= 4.5;
   bool isShadowQuad = aTreeUV.x < 0.0;
   vIsShadow = isShadowQuad ? 1.0 : 0.0;
@@ -3438,7 +3448,7 @@ void main() {
   // Grass tufts fade in cleanly at meso/micro zoom; trees appear from regional zoom
   // Early-out BEFORE terrain texture fetch & palette texelFetch!
   float minZoom = isGrass ? 3.2 : 2.0;
-  if (camZ < 0.04 || uZoomRatio < minZoom || (isGrass && isShadowQuad)) {
+  if (camZ < 0.04 || uZoomRatio < minZoom || (isGrass && isShadowQuad) || (uForestDensity < 0.999 && vSeed > uForestDensity)) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vAtlasUV = vec2(0.0);
     vMapColor = vec3(0.5);
@@ -4301,6 +4311,7 @@ uniform vec3 uCamF;
 uniform float uTiltRad;
 uniform float uPerspFocalPx;
 uniform float uZoomRatio;
+uniform float uForestDensity;
 uniform float uAnimTime;
 uniform int uTreeMeshSpecies; // 0 = pine/spruce/fir, 1 = broadleaf oak/beech, 2 = cypress
 uniform highp int uMapStyle;
@@ -4685,6 +4696,7 @@ uniform vec3 uCamF;
 uniform float uTiltRad;
 uniform float uPerspFocalPx;
 uniform float uZoomRatio;
+uniform float uForestDensity;
 uniform float uAnimTime;
 uniform sampler2D uEuropeTerrainTex;
 uniform vec4 uEuropeBounds;
@@ -7627,6 +7639,8 @@ export class WebGLGlobe {
   private readonly worldTriCount: number;
   private readonly locTriCount: number;
   private riverVertCount = 0;
+  private riverChunks: CityChunk[] = [];
+  private readonly riverVisSpans: { offset: number; count: number }[] = [];
   private roadVertCount = 0;
   private roadChunks: CityChunk[] = [];
   private readonly roadVisSpans: { offset: number; count: number }[] = [];
@@ -7654,6 +7668,7 @@ export class WebGLGlobe {
   private readonly terrainAlbedoArrTex: WebGLTexture;
   private readonly terrainNrmRoughArrTex: WebGLTexture;
   private readonly terrainMatSize: number;
+  private graphicsQuality: GraphicsQuality = 'high';
   private readonly compressedCaps: CompressedTextureCaps;
   private readonly cdlodCache: CdlodTileCache;
   private iblCubeTex: WebGLTexture | null = null;
@@ -7761,12 +7776,14 @@ export class WebGLGlobe {
     worldTerrain?: TerrainPackData | null,
     isInsideLakeFn?: (lon: number, lat: number) => boolean,
     lookupStateIdFn?: (lon: number, lat: number) => number,
+    initialQuality: GraphicsQuality = 'high',
   ) {
     this.canvas = canvas;
     this.egm = egm;
     this.europeTerrainData = europeTerrain ?? null;
     this.isInsideLakeFn = isInsideLakeFn;
     this.lookupStateIdFn = lookupStateIdFn;
+    this.graphicsQuality = initialQuality;
     const gl = canvas.getContext('webgl2', {
       alpha: false,
       antialias: true,
@@ -7838,6 +7855,7 @@ export class WebGLGlobe {
       'uHoveredStateId',
       'uSelectedStateId',
       'uZoomRatio',
+      'uForestDensity',
       'uMapStyle',
       'uAnimTime',
       'uDayNightPhase',
@@ -7862,6 +7880,7 @@ export class WebGLGlobe {
     this.riverProg = linkProgram(gl, RIVER_VS, RIVER_FS, [
       ...commonUniforms,
       'uZoomRatio',
+      'uForestDensity',
       'uMapStyle',
       'uAnimTime',
       'uDayNightPhase',
@@ -7872,6 +7891,7 @@ export class WebGLGlobe {
     this.roadProg = linkProgram(gl, ROAD_VS, ROAD_FS, [
       ...commonUniforms,
       'uZoomRatio',
+      'uForestDensity',
       'uMapStyle',
       'uDayNightPhase',
       'uRoadAlbedoTex',
@@ -7882,6 +7902,7 @@ export class WebGLGlobe {
     this.cityProg = linkProgram(gl, CITY_VS, CITY_FS, [
       ...commonUniforms,
       'uZoomRatio',
+      'uForestDensity',
       'uMapStyle',
       'uAnimTime',
       'uDayNightPhase',
@@ -7911,6 +7932,7 @@ export class WebGLGlobe {
     this.forestProg = linkProgram(gl, FOREST_VS, FOREST_FS, [
       ...commonUniforms,
       'uZoomRatio',
+      'uForestDensity',
       'uMapStyle',
       'uForestPass',
       'uAnimTime',
@@ -7973,6 +7995,7 @@ export class WebGLGlobe {
     this.tree3dProg = linkProgram(gl, TREE3D_VS, TREE3D_FS, [
       ...commonUniforms,
       'uZoomRatio',
+      'uForestDensity',
       'uMapStyle',
       'uAnimTime',
       'uDayNightPhase',
@@ -8395,7 +8418,8 @@ export class WebGLGlobe {
 
     // Detect WebGL2 compressed texture caps (ASTC / BC7 / BC3 / ETC2) and choose 1024px PBR array size
     this.compressedCaps = detectCompressedTextureCaps(gl);
-    this.terrainMatSize = this.compressedCaps.maxTextureSize >= 4096 ? TERRAIN_MAT_SIZE : 512;
+    const qMeta = GRAPHICS_QUALITY_META[this.graphicsQuality];
+    this.terrainMatSize = this.compressedCaps.maxTextureSize >= 4096 ? qMeta.terrainMatSize : 512;
 
     // Optional CDLOD external DEM tile streaming cache (activates only when VITE_CDLOD_TILE_URL is set)
     const cdlodUrl = (import.meta.env.VITE_CDLOD_TILE_URL as string | undefined) ?? '';
@@ -9080,8 +9104,83 @@ export class WebGLGlobe {
     const built = buildRiverRibbonMesh(rivers, this.europeTerrainData);
     this.riverVertCount = built.vertCount;
     const gl = this.gl;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.riverVbo);
-    gl.bufferData(gl.ARRAY_BUFFER, built.data, gl.DYNAMIC_DRAW);
+    // Spatial 8x6 quad-chunking so offscreen river channels are frustum-culled!
+    const rQuadCount = Math.floor(built.vertCount / 6);
+    if (rQuadCount >= 64) {
+      const sv = RIVER_FLOATS_PER_VERT;
+      const qf = 6 * sv;
+      const raw = built.data;
+      const cols = 8, rows = 6, nB = cols * rows;
+      let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
+      const qLon = new Float32Array(rQuadCount);
+      const qLat = new Float32Array(rQuadCount);
+      for (let q = 0; q < rQuadCount; q++) {
+        const o = q * qf;
+        const x = (raw[o] + raw[o + sv * 3]) * 0.5;
+        const y = (raw[o + 1] + raw[o + sv * 3 + 1]) * 0.5;
+        const z = (raw[o + 2] + raw[o + sv * 3 + 2]) * 0.5;
+        const invL = 1 / (Math.hypot(x, y, z) || 1);
+        const lo = Math.atan2(y * invL, x * invL) * RAD2DEG;
+        const la = Math.asin(Math.max(-1, Math.min(1, z * invL))) * RAD2DEG;
+        qLon[q] = lo; qLat[q] = la;
+        if (lo < minLon) minLon = lo;
+        if (lo > maxLon) maxLon = lo;
+        if (la < minLat) minLat = la;
+        if (la > maxLat) maxLat = la;
+      }
+      const lonSpan = Math.max(0.1, maxLon - minLon);
+      const latSpan = Math.max(0.1, maxLat - minLat);
+      const counts = new Int32Array(nB);
+      const qB = new Int32Array(rQuadCount);
+      for (let q = 0; q < rQuadCount; q++) {
+        const bx = Math.min(cols - 1, Math.max(0, Math.floor(((qLon[q] - minLon) / lonSpan) * cols)));
+        const by = Math.min(rows - 1, Math.max(0, Math.floor(((qLat[q] - minLat) / latSpan) * rows)));
+        const bi = by * cols + bx;
+        qB[q] = bi;
+        counts[bi]++;
+      }
+      const offsets = new Int32Array(nB);
+      let run = 0;
+      for (let b = 0; b < nB; b++) { offsets[b] = run; run += counts[b]; }
+      const cursors = new Int32Array(offsets);
+      const sorted = new Float32Array(raw.length);
+      const sumX = new Float64Array(nB), sumY = new Float64Array(nB), sumZ = new Float64Array(nB);
+      for (let q = 0; q < rQuadCount; q++) {
+        const bi = qB[q];
+        const dstQ = cursors[bi]++;
+        const src = q * qf;
+        sorted.set(raw.subarray(src, src + qf), dstQ * qf);
+        sumX[bi] += raw[src]; sumY[bi] += raw[src + 1]; sumZ[bi] += raw[src + 2];
+      }
+      const chunks: CityChunk[] = [];
+      for (let b = 0; b < nB; b++) {
+        const c = counts[b];
+        if (c <= 0) continue;
+        let cx = sumX[b] / c, cy = sumY[b] / c, cz = sumZ[b] / c;
+        const cl = Math.hypot(cx, cy, cz) || 1;
+        cx /= cl; cy /= cl; cz /= cl;
+        const startQ = offsets[b];
+        let maxD2 = 0;
+        for (let j = 0; j < c; j++) {
+          const qo = (startQ + j) * qf;
+          const dx = sorted[qo] - cx, dy = sorted[qo + 1] - cy, dz = sorted[qo + 2] - cz;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 > maxD2) maxD2 = d2;
+          const qo2 = qo + sv * 3;
+          const dx2 = sorted[qo2] - cx, dy2 = sorted[qo2 + 1] - cy, dz2 = sorted[qo2 + 2] - cz;
+          const d2b = dx2 * dx2 + dy2 * dy2 + dz2 * dz2;
+          if (d2b > maxD2) maxD2 = d2b;
+        }
+        chunks.push({ offset: startQ * 6, count: c * 6, cx, cy, cz, radiusRad: Math.sqrt(maxD2) + 0.015 });
+      }
+      this.riverChunks = chunks;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.riverVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, sorted, gl.DYNAMIC_DRAW);
+    } else {
+      this.riverChunks = [];
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.riverVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, built.data, gl.DYNAMIC_DRAW);
+    }
     // Re-evaluate all road river-crossing bridges & tree/city clearances whenever rivers load!
     const rSdf = this.buildCurrentRiverSdf();
     const smoothedRoadInputs = this.lastRoads.length > 0 ? this.rebuildRoadMesh(rSdf) : null;
@@ -9866,6 +9965,18 @@ export class WebGLGlobe {
   }
 
   /** Returns live GPU perf telemetry (zero allocation) for window.__SA_PERF__. */
+  setGraphicsQuality(q: GraphicsQuality): void {
+    if (this.graphicsQuality === q) return;
+    this.graphicsQuality = q;
+    this.shadowDirty = true;
+    // Drop existing post FBO so MSAA state updates immediately on next frame
+    this.releasePostFbo();
+  }
+
+  getGraphicsQuality(): GraphicsQuality {
+    return this.graphicsQuality;
+  }
+
   getPerfStats(): {
     shadowSkipped: number;
     shadowDrawn: number;
@@ -9878,6 +9989,7 @@ export class WebGLGlobe {
     glbLoadedCount: number;
     neuralNraoCount: number;
     cdlodConfigured: boolean;
+    quality: GraphicsQuality;
   } {
     let cityInstances = 0;
     for (let i = 0; i < this.cityDrawOrder.length; i++) {
@@ -9895,6 +10007,7 @@ export class WebGLGlobe {
       glbLoadedCount: this.glbLoadedCount,
       neuralNraoCount: this.neuralNraoLoaded.size,
       cdlodConfigured: this.cdlodCache.hasExternalSource(),
+      quality: this.graphicsQuality,
     };
   }
 
@@ -9968,12 +10081,16 @@ export class WebGLGlobe {
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.worldTerrainTex);
 
-    // Pass 0: Dirty-flagged 1024x1024 Texel-Snapped Directional Shadow Map FBO (skips completely when stationary or zoomed out!)
-    drawCalls += this.renderShadowPass(p);
+    const qMeta = GRAPHICS_QUALITY_META[this.graphicsQuality];
+    const isLowQ = this.graphicsQuality === 'low';
+
+    // Pass 0: Dirty-flagged 1024x1024 Texel-Snapped Directional Shadow Map FBO (skips completely in Low-Tier PC mode, stationary, or zoomed out!)
+    drawCalls += qMeta.shadows ? this.renderShadowPass(p) : ((this.hasShadowMap = false), 0);
 
     const fbW = gl.drawingBufferWidth;
     const fbH = gl.drawingBufferHeight;
-    const usePostFx = this.ensurePostFbo(fbW, fbH);
+    // Bypass offscreen MSAA/post FBO completely in Low-Tier PC mode (renders directly to swapchain!)
+    const usePostFx = !isLowQ && this.ensurePostFbo(fbW, fbH);
     if (usePostFx) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.postUseMsaa ? this.sceneMsaaFbo : this.sceneResolveFbo);
     } else {
@@ -10040,7 +10157,7 @@ export class WebGLGlobe {
     gl.drawElements(gl.TRIANGLES, this.worldTriCount, gl.UNSIGNED_INT, 0);
     drawCalls++;
     gl.depthMask(true);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
+    // Passes 1 & 2 both run with depthMask(false), so no mid-pass TBDR depth clear flush needed!
 
     // Pass 3: Subdivided EU5 Locations w/ 8-Layer Warhammer III PBR Terrain Arrays + Real Shadow Map!
     gl.useProgram(this.locProg.program);
@@ -10081,8 +10198,39 @@ export class WebGLGlobe {
       gl.uniform1i(this.riverProg.uniforms.uIblCube, 15);
       gl.uniform1f(this.riverProg.uniforms.uHasIblCube, this.iblCubeTex ? 1.0 : 0.0);
       gl.bindVertexArray(this.riverVao);
-      gl.drawArrays(gl.TRIANGLES, 0, this.riverVertCount);
-      drawCalls++;
+      if (this.riverChunks.length > 0) {
+        const rvPad = (p.tiltRad ?? 0) > 0.02 ? 1.55 : 1.18;
+        const rvHalfX = ((p.width * 0.5) / Math.max(1, p.scale)) * rvPad;
+        const rvHalfY = ((p.height * 0.5) / Math.max(1, p.scale)) * rvPad;
+        const spans = this.riverVisSpans;
+        let spanLen = 0;
+        for (let ci = 0; ci < this.riverChunks.length; ci++) {
+          const ch = this.riverChunks[ci];
+          const fz = ch.cx * this.camF[0] + ch.cy * this.camF[1] + ch.cz * this.camF[2];
+          if (fz + ch.radiusRad < 0.02) continue;
+          const rx = ch.cx * this.camR[0] + ch.cy * this.camR[1] + ch.cz * this.camR[2];
+          const uy = ch.cx * this.camU[0] + ch.cy * this.camU[1] + ch.cz * this.camU[2];
+          if (Math.abs(rx) > rvHalfX + ch.radiusRad || Math.abs(uy) > rvHalfY + ch.radiusRad) continue;
+          if (spanLen > 0 && spans[spanLen - 1].offset + spans[spanLen - 1].count === ch.offset) {
+            spans[spanLen - 1].count += ch.count;
+          } else {
+            if (spanLen < spans.length) {
+              spans[spanLen].offset = ch.offset;
+              spans[spanLen].count = ch.count;
+            } else {
+              spans.push({ offset: ch.offset, count: ch.count });
+            }
+            spanLen++;
+          }
+        }
+        for (let si = 0; si < spanLen; si++) {
+          gl.drawArrays(gl.TRIANGLES, spans[si].offset, spans[si].count);
+          drawCalls++;
+        }
+      } else {
+        gl.drawArrays(gl.TRIANGLES, 0, this.riverVertCount);
+        drawCalls++;
+      }
       gl.enable(gl.DEPTH_TEST);
     }
 
@@ -10169,13 +10317,15 @@ export class WebGLGlobe {
         const b = this.cityDrawOrder[bi];
         if (b.instanceCount <= 0) continue;
         // Tiered minZoom culling: monumental crags early, landmarks mid, townhouses/bridges at regional, micro-props close-up!
+        // Low-Tier PC mode raises thresholds and skips micro-props completely for huge fillrate/VS savings!
         const mk = b.meshKind;
         if (mk !== 8) {
-          if (p.zoomRatio < 3.45) continue;
+          const landmarkMin = isLowQ ? 4.4 : 3.45;
+          if (p.zoomRatio < landmarkMin) continue;
           const isMicroProp = mk === 4 || mk === 5 || mk === 6 || mk === 7 || mk === 10 || mk === 11 || mk === 23 || mk === 24;
-          if (isMicroProp && p.zoomRatio < 6.8) continue;
+          if (isMicroProp && (isLowQ || p.zoomRatio < 6.8)) continue;
           const isMedUrban = mk === 0 || mk === 3 || mk === 9 || mk === 17 || mk === 18 || mk === 21 || mk === 22;
-          if (isMedUrban && p.zoomRatio < 4.6) continue;
+          if (isMedUrban && p.zoomRatio < (isLowQ ? 6.0 : 4.6)) continue;
         }
         gl.uniform1i(this.cityProg.uniforms.uCityMeshKind, b.meshKind);
         // Distance-matched GLB LODs: LOD2 < 7.5x (sub-12px), LOD1 < 18.0x (mid-close), LOD0 >= 18.0x (street close-up!)
@@ -10276,6 +10426,9 @@ export class WebGLGlobe {
         this.bindCameraUniforms(this.forestProg, p);
         this.bindEuropeTerrainUniforms(this.forestProg);
         gl.uniform1f(this.forestProg.uniforms.uZoomRatio, p.zoomRatio);
+        // Smooth mid-zoom forest thinning (0.50 @ 4.0x -> 1.0 @ 7.5x) capped by active GraphicsQuality preset!
+        const midThin = Math.min(1.0, Math.max(0.50, 0.50 + ((p.zoomRatio - 4.0) / 3.5) * 0.50));
+        gl.uniform1f(this.forestProg.uniforms.uForestDensity, Math.min(midThin, qMeta.forestDensityCap));
         gl.uniform1i(this.forestProg.uniforms.uMapStyle, p.mapStyle);
         gl.uniform1f(this.forestProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
         gl.uniform1f(this.forestProg.uniforms.uSeasonPhase, p.seasonPhase ?? 0);
@@ -10324,9 +10477,9 @@ export class WebGLGlobe {
         gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
         gl.enable(gl.BLEND);
 
-        // Sub-pass 2: Real Sculpted 3D Branching Tree Meshes (Pine / Oak / Cypress) crossfaded in at close zoom (>= 14.0x)!
+        // Sub-pass 2: Real Sculpted 3D Branching Tree Meshes (Pine / Oak / Cypress) crossfaded in at close zoom (disabled in Low-Tier PC!)
         // Uses species-bucketed sub-slices inside each visible chunk -> ZERO wasted vertex invocations!
-        if (p.zoomRatio >= 14.0 && this.tree3dBatches.length > 0) {
+        if (p.zoomRatio >= qMeta.tree3dMinZoom && this.tree3dBatches.length > 0) {
           gl.depthMask(true);
           gl.useProgram(this.tree3dProg.program);
           this.bindCameraUniforms(this.tree3dProg, p);
@@ -10362,8 +10515,8 @@ export class WebGLGlobe {
       }
     }
 
-    // Pass 3c: Living Rising Chimney Smoke & Foundry Plumes (1 draw call!)
-    if (this.smokeInstanceCount > 0 && p.zoomRatio >= 4.5 && p.mapStyle < 2) {
+    // Pass 3c: Living Rising Chimney Smoke & Foundry Plumes (1 draw call, skipped in Low-Tier PC!)
+    if (qMeta.smoke && this.smokeInstanceCount > 0 && p.zoomRatio >= 4.5 && p.mapStyle < 2) {
       gl.depthMask(false);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -10484,6 +10637,7 @@ export class WebGLGlobe {
       gl.depthMask(false);
 
       const wantsSsao =
+        qMeta.ssao &&
         p.zoomRatio >= 9.0 &&
         p.mapStyle < 2 &&
         Boolean(this.sceneDepthTex && this.ssaoFboA && this.ssaoTexA && this.ssaoFboB && this.ssaoTexB);
@@ -10542,8 +10696,8 @@ export class WebGLGlobe {
         ssaoReady = true;
       }
 
-      // Skip bloom passes in daylight matte Political overview (< 4.2x) where almost nothing exceeds threshold -> saves 3 render passes!
-      const wantsBloom = p.zoomRatio >= 4.2 || dayNight > 0.30 || p.mapStyle === 1;
+      // Skip bloom passes in daylight matte Political overview (< 6.0x) where almost nothing exceeds threshold -> saves 3 render passes!
+      const wantsBloom = qMeta.bloom && (p.zoomRatio >= 6.0 || dayNight > 0.30 || p.mapStyle === 1);
       if (wantsBloom) {
         // 2. Quarter-res bright-pass highlight extraction
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomFboA);
@@ -10610,6 +10764,8 @@ export class WebGLGlobe {
       gl.enable(gl.BLEND);
       gl.depthMask(true);
       this.lastDrawCalls = drawCalls;
+    } else {
+      this.lastDrawCalls = drawCalls;
     }
   }
 
@@ -10661,32 +10817,34 @@ export class WebGLGlobe {
       gl.bindFramebuffer(gl.FRAMEBUFFER, resFbo);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sTex, 0);
 
-      // Prefer 2x MSAA on Retina / high-DPR TBDR GPUs (halves tile memory & resolve bandwidth!) while keeping A2C foliage crisp
+      // Prefer 2x MSAA on Retina / high-DPR TBDR GPUs (0x in Low-Tier PC mode!) while keeping A2C foliage crisp
       let msaaOk = false;
-      const maxSamples = gl.getParameter(gl.MAX_SAMPLES) as number;
-      const targetSamples = (typeof window !== 'undefined' && (window.devicePixelRatio || 1) >= 1.5) ? 2 : 4;
-      const samples = Math.min(targetSamples, maxSamples || 0);
-      if (samples >= 2) {
-        const mFbo = gl.createFramebuffer();
-        const mColor = gl.createRenderbuffer();
-        const mDepth = gl.createRenderbuffer();
-        if (mFbo && mColor && mDepth) {
-          gl.bindRenderbuffer(gl.RENDERBUFFER, mColor);
-          gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, targetW, targetH);
-          gl.bindRenderbuffer(gl.RENDERBUFFER, mDepth);
-          gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT24, targetW, targetH);
-          gl.bindFramebuffer(gl.FRAMEBUFFER, mFbo);
-          gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, mColor);
-          gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, mDepth);
-          if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
-            this.sceneMsaaFbo = mFbo;
-            this.sceneMsaaColorRbo = mColor;
-            this.sceneMsaaDepthRbo = mDepth;
-            msaaOk = true;
-          } else {
-            gl.deleteFramebuffer(mFbo);
-            gl.deleteRenderbuffer(mColor);
-            gl.deleteRenderbuffer(mDepth);
+      if (GRAPHICS_QUALITY_META[this.graphicsQuality].msaa) {
+        const maxSamples = gl.getParameter(gl.MAX_SAMPLES) as number;
+        const targetSamples = (typeof window !== 'undefined' && (window.devicePixelRatio || 1) >= 1.5) ? 2 : 4;
+        const samples = Math.min(targetSamples, maxSamples || 0);
+        if (samples >= 2) {
+          const mFbo = gl.createFramebuffer();
+          const mColor = gl.createRenderbuffer();
+          const mDepth = gl.createRenderbuffer();
+          if (mFbo && mColor && mDepth) {
+            gl.bindRenderbuffer(gl.RENDERBUFFER, mColor);
+            gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, targetW, targetH);
+            gl.bindRenderbuffer(gl.RENDERBUFFER, mDepth);
+            gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT24, targetW, targetH);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, mFbo);
+            gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, mColor);
+            gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, mDepth);
+            if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+              this.sceneMsaaFbo = mFbo;
+              this.sceneMsaaColorRbo = mColor;
+              this.sceneMsaaDepthRbo = mDepth;
+              msaaOk = true;
+            } else {
+              gl.deleteFramebuffer(mFbo);
+              gl.deleteRenderbuffer(mColor);
+              gl.deleteRenderbuffer(mDepth);
+            }
           }
         }
       }
@@ -11023,7 +11181,8 @@ export class WebGLGlobe {
       return 0;
     }
     const nowSh = performance.now();
-    if (!this.shadowDirty && this.hasShadowMap && nowSh - this.lastShadowBuildMs < 90) {
+    const shCooldown = GRAPHICS_QUALITY_META[this.graphicsQuality].shadowCooldownMs;
+    if (!this.shadowDirty && this.hasShadowMap && nowSh - this.lastShadowBuildMs < shCooldown) {
       this.shadowSkippedCount++;
       return 0;
     }

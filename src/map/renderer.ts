@@ -37,6 +37,11 @@ import {
   type GlobeMapMode,
 } from './mapModes.ts';
 import {
+  GRAPHICS_QUALITY_META,
+  loadGraphicsQuality,
+  type GraphicsQuality,
+} from './graphicsQuality.ts';
+import {
   LocationPickBuffer,
   parseEgmMesh,
   parseTerrainPack,
@@ -318,6 +323,7 @@ export class GlobeRenderer {
   private techLevel = 0;
   private simYear = 1667;
   private atmosphereMode: AtmosphereMode = 'day';
+  private graphicsQuality: GraphicsQuality = loadGraphicsQuality();
   private currentAtmoPhase = 0;
   private targetAtmoPhase = 0;
   private lastEmittedZoomStage: 1 | 2 | 3 = 1;
@@ -721,6 +727,7 @@ export class GlobeRenderer {
           worldTerrain,
           isLake,
           lookupStateId,
+          this.graphicsQuality,
         );
         this.glGlobe.resize(this.cssWidth, this.cssHeight, this.dpr);
         if (preSdf && preParcel && preSdf.width === preParcel.width && preSdf.height === preParcel.height) {
@@ -980,6 +987,24 @@ export class GlobeRenderer {
 
   getAtmosphereMode(): AtmosphereMode {
     return this.atmosphereMode;
+  }
+
+  /** Switches runtime graphics quality preset (High / Balanced / Low-Tier PC). */
+  setGraphicsQuality(q: GraphicsQuality): void {
+    if (this.graphicsQuality === q) return;
+    this.graphicsQuality = q;
+    this.autoDprScale = 1.0;
+    this.emaDtMs = 16.67;
+    this.slowFrameStreak = 0;
+    this.fastFrameStreak = 0;
+    this.glGlobe?.setGraphicsQuality(q);
+    this.measureCanvas(false);
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  getGraphicsQuality(): GraphicsQuality {
+    return this.graphicsQuality;
   }
 
   /** Optionally pins a specific 0..1 seasonal phase (or pass null to resume live simulation calendar sync). */
@@ -1345,8 +1370,9 @@ export class GlobeRenderer {
       : this.overlayCanvas.getBoundingClientRect();
     const w = Math.max(120, Math.round(rect.width || window.innerWidth));
     const h = Math.max(120, Math.round(rect.height || window.innerHeight));
-    const baseDpr = Math.min(1.25, window.devicePixelRatio || 1);
-    const nextDpr = Math.max(0.75, baseDpr * this.autoDprScale);
+    const qDprCap = GRAPHICS_QUALITY_META[this.graphicsQuality].dprCap;
+    const baseDpr = Math.min(qDprCap, window.devicePixelRatio || 1);
+    const nextDpr = Math.max(this.graphicsQuality === 'low' ? 0.72 : 0.75, baseDpr * this.autoDprScale);
 
     if (w !== this.cssWidth || h !== this.cssHeight || Math.abs(nextDpr - this.dpr) > 0.02 || resetToEurope) {
       this.cssWidth = w;
@@ -1370,8 +1396,9 @@ export class GlobeRenderer {
     const rw = rect.width;
     const rh = rect.height;
     if (rw > 0 && rh > 0) {
-      const baseDpr = Math.min(1.25, window.devicePixelRatio || 1);
-    const nextDpr = Math.max(0.75, baseDpr * this.autoDprScale);
+      const qDprCap = GRAPHICS_QUALITY_META[this.graphicsQuality].dprCap;
+    const baseDpr = Math.min(qDprCap, window.devicePixelRatio || 1);
+    const nextDpr = Math.max(this.graphicsQuality === 'low' ? 0.72 : 0.75, baseDpr * this.autoDprScale);
       if (
         Math.round(rw) !== this.cssWidth ||
         Math.round(rh) !== this.cssHeight ||
@@ -1767,7 +1794,8 @@ export class GlobeRenderer {
     // Idle Stage-3 ambient micro-animations (windmills, wagons, boats, flags, trains) throttle to ~15 FPS
     // (cuts fanless laptop GPU/battery load ~25% while keeping calm ambient motion smooth!)
     let shouldDraw = needsImmediate;
-    if (!shouldDraw && hasLivingAnim && now - this.lastIdleDrawMs >= 65) {
+    const qIdleThrottle = GRAPHICS_QUALITY_META[this.graphicsQuality].idleThrottleMs;
+    if (!shouldDraw && hasLivingAnim && now - this.lastIdleDrawMs >= qIdleThrottle) {
       shouldDraw = true;
     }
     if (shouldDraw) {
@@ -1778,9 +1806,9 @@ export class GlobeRenderer {
       this.avgFrameMs = this.avgFrameMs * 0.88 + frameCostMs * 0.12;
       // Adaptive GPU DPR scaler (EMA catches alternating 16.67/33.34 ms vblank drops on Apple M3 Retina!):
       // Single clean jump between crisp 1.25x and native 1:1 CSS (1.0x) on DPR>=1.5 displays avoids repeated Metal FBO realloc stalls!
-      if (needsImmediate && dtMs > 0 && dtMs < 150) {
+      if (needsImmediate && dtMs > 0 && dtMs < 150 && this.graphicsQuality !== 'low') {
         this.emaDtMs = this.emaDtMs * 0.88 + dtMs * 0.12;
-        const baseDpr = Math.min(1.25, window.devicePixelRatio || 1);
+        const baseDpr = Math.min(GRAPHICS_QUALITY_META[this.graphicsQuality].dprCap, window.devicePixelRatio || 1);
         const minScale = (window.devicePixelRatio || 1) >= 1.5 ? Math.min(1.0, 1.0 / baseDpr) : 0.72;
         if (this.emaDtMs > 20.5) {
           this.slowFrameStreak += 1;
@@ -1847,9 +1875,9 @@ export class GlobeRenderer {
             neuralNraoCount: st.neuralNraoCount,
           });
         }
-        (window as unknown as { __SA_PERF__?: typeof pt & { seasonPhase?: number; dpr?: number } }).__SA_PERF__ = Object.assign(
+        (window as unknown as { __SA_PERF__?: typeof pt & { seasonPhase?: number; dpr?: number; quality?: GraphicsQuality } }).__SA_PERF__ = Object.assign(
           pt,
-          { seasonPhase: Number(this.currentSeasonPhase.toFixed(3)), dpr: Number(this.dpr.toFixed(2)) },
+          { seasonPhase: Number(this.currentSeasonPhase.toFixed(3)), dpr: Number(this.dpr.toFixed(2)), quality: this.graphicsQuality },
         );
       }
     }
@@ -2075,8 +2103,8 @@ export class GlobeRenderer {
       this.glGlobe !== null,
     );
 
-    // 2a-bis. Living Provincial Countryside Diorama (fields, windmills, herds, mines, wagons, coastal boats)
-    if (!this.lensActive) {
+    // 2a-bis. Living Provincial Countryside Diorama (skipped in Low-Tier PC mode!)
+    if (!this.lensActive && GRAPHICS_QUALITY_META[this.graphicsQuality].countryside) {
       this.countrysideRenderer?.draw(
         ctx,
         this.camera,

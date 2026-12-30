@@ -7,6 +7,7 @@ import {
   returnToLobby,
   saveGame,
   setAtmosphereMode,
+  setGraphicsQuality,
   setSelectedState,
   setSkinOverride,
   switchPlayerCountry,
@@ -17,6 +18,11 @@ import {
   type AtmosphereMode,
 } from '../store/gameStore.ts';
 import { CountryFlag } from './CountryFlag.tsx';
+import {
+  GRAPHICS_QUALITY_META,
+  GRAPHICS_QUALITY_ORDER,
+  type GraphicsQuality,
+} from '../map/graphicsQuality.ts';
 import { UiIcon, type UiIconName } from './icons/index.tsx';
 import {
   setHoverTooltipsEnabled,
@@ -71,6 +77,7 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
   const debugOpen = useStoreSlice((s) => s.debugOpen);
   const skinOverride = useStoreSlice((s) => s.skinOverride);
   const atmosphereMode = useStoreSlice((s) => s.atmosphereMode);
+  const graphicsQuality = useStoreSlice((s) => s.graphicsQuality);
   const hoverTooltipsEnabled = useHoverTooltipsEnabled();
 
   const countries = useMemo(() => getBookmarkCountries(bookmark), [bookmark]);
@@ -314,6 +321,24 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
                 >
                   <UiIcon name={opt.icon} size={16} />
                   <span>{opt.label}</span>
+                </button>
+              ))}
+            </div>
+
+            <div
+              className="game-menu-skin-grid game-menu-atmo-row"
+              role="group"
+              aria-label="Graphics Quality"
+            >
+              {GRAPHICS_QUALITY_ORDER.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  className={`btn btn-xs ${graphicsQuality === q ? 'btn-active' : ''}`}
+                  onClick={() => setGraphicsQuality(q as GraphicsQuality)}
+                  title={GRAPHICS_QUALITY_META[q].hint}
+                >
+                  {GRAPHICS_QUALITY_META[q].label}
                 </button>
               ))}
             </div>
