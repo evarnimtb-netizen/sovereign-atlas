@@ -1,4 +1,5 @@
 import type { GeoProjection } from 'd3-geo';
+import { getOutlinedGlyphSprite } from './curvedLabels.ts';
 
 /**
  * Hydrological river tier:
@@ -2459,12 +2460,18 @@ export class RiverRenderer {
     if (alpha <= 0.05 || cnt < 4 || rv.labelAnchorIndices.length === 0) return;
     const label = rv.id === 'AmstelVecht' ? 'Amstel' : rv.id;
 
+    const fontBucket = Math.max(8, Math.round(fontSize));
+    const glyphScale = fontSize / fontBucket;
     ctx.save();
-    ctx.font = `italic 600 ${fontSize.toFixed(1)}px "Crimson Pro", Georgia, serif`;
+    ctx.font = `italic 600 ${fontBucket}px "Crimson Pro", Georgia, serif`;
     const charSpacing = fontSize * 0.14;
     let totalTextW = 0;
+    const charWidths: number[] = new Array(label.length);
     for (let c = 0; c < label.length; c++) {
-      totalTextW += ctx.measureText(label[c]).width;
+      const sp = getOutlinedGlyphSprite(label[c], fontBucket, 'river');
+      const cw = sp ? sp.advance * glyphScale : ctx.measureText(label[c]).width;
+      charWidths[c] = cw;
+      totalTextW += cw;
       if (c + 1 < label.length) totalTextW += charSpacing;
     }
 
@@ -2562,9 +2569,11 @@ export class RiverRenderer {
       const reverse = Math.abs(netDx) < Math.abs(netDy) * 0.35 ? netDy > 0 : netDx < 0;
 
       let cursor = 0;
+      const prevAlpha = ctx.globalAlpha;
+      ctx.globalAlpha = prevAlpha * alpha;
       for (let c = 0; c < label.length; c++) {
         const ch = label[c];
-        const cw = ctx.measureText(ch).width;
+        const cw = charWidths[c];
         const centerOffset = cursor + cw * 0.5;
         cursor += cw + charSpacing;
 
@@ -2579,13 +2588,25 @@ export class RiverRenderer {
         const nx = Math.sin(angle) * 2.4;
         const ny = -Math.cos(angle) * 2.4;
 
+        const sp = getOutlinedGlyphSprite(ch, fontBucket, 'river');
         ctx.save();
         ctx.translate(gx + nx, gy + ny);
         ctx.rotate(angle);
-        ctx.strokeText(ch, 0, 0);
-        ctx.fillText(ch, 0, 0);
+        if (sp) {
+          ctx.drawImage(
+            sp.canvas,
+            -sp.anchorX * glyphScale,
+            -sp.anchorY * glyphScale,
+            sp.w * glyphScale,
+            sp.h * glyphScale,
+          );
+        } else {
+          ctx.strokeText(ch, 0, 0);
+          ctx.fillText(ch, 0, 0);
+        }
         ctx.restore();
       }
+      ctx.globalAlpha = prevAlpha;
     }
 
     ctx.restore();

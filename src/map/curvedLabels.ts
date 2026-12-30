@@ -439,6 +439,86 @@ const FONT_SCALES = [1.0, 0.84, 0.72] as const;
  * - Falls back to stepped-down font sizes (`0.84x`, `0.72x` >= `9.5px`) and defers
  *   crowded tiny realms until zoomed closer — NEVER draws overlapping country names.
  */
+interface GlyphSprite {
+  canvas: HTMLCanvasElement;
+  advance: number;
+  w: number;
+  h: number;
+  anchorX: number;
+  anchorY: number;
+}
+
+const glyphWidthCache = new Map<string, number>();
+const glyphSpriteCache = new Map<string, GlyphSprite>();
+const GLYPH_OVERSAMPLE = 2;
+
+function measureCharCached(ctx: CanvasRenderingContext2D, fontBucket: number, ch: string): number {
+  const key = `${fontBucket}:${ch}`;
+  const hit = glyphWidthCache.get(key);
+  if (hit !== undefined) return hit;
+  const w = ctx.measureText(ch).width;
+  if (glyphWidthCache.size < 4096) glyphWidthCache.set(key, w);
+  return w;
+}
+
+/**
+ * Pre-renders a single outlined serif glyph onto a 2x-oversampled offscreen canvas once,
+ * eliminating expensive per-frame Skia Bézier strokeText() tessellation on MacBook Air / integrated GPUs!
+ */
+export function getOutlinedGlyphSprite(
+  ch: string,
+  fontPx: number,
+  styleKind: 'realm' | 'river',
+): GlyphSprite | null {
+  if (typeof document === 'undefined') return null;
+  const bucket = Math.max(8, Math.round(fontPx));
+  const key = `${styleKind}:${bucket}:${ch}`;
+  const hit = glyphSpriteCache.get(key);
+  if (hit) return hit;
+  if (glyphSpriteCache.size >= 1536) {
+    glyphSpriteCache.clear();
+  }
+  const c = document.createElement('canvas');
+  const gctx = c.getContext('2d');
+  if (!gctx) return null;
+  const fontStr =
+    styleKind === 'realm'
+      ? `700 ${bucket}px "Crimson Pro", "Palatino Linotype", "Georgia", serif`
+      : `italic 600 ${bucket}px "Crimson Pro", Georgia, serif`;
+  gctx.font = fontStr;
+  const advance = Math.max(2, gctx.measureText(ch).width);
+  const strokeW = styleKind === 'realm' ? Math.max(3.2, bucket * 0.24) : Math.max(2.1, bucket * 0.22);
+  const pad = Math.ceil(strokeW + 3);
+  const w = Math.ceil(advance + pad * 2);
+  const h = Math.ceil(bucket * 1.35 + pad * 2);
+  c.width = Math.max(1, w * GLYPH_OVERSAMPLE);
+  c.height = Math.max(1, h * GLYPH_OVERSAMPLE);
+  gctx.scale(GLYPH_OVERSAMPLE, GLYPH_OVERSAMPLE);
+  gctx.font = fontStr;
+  gctx.textAlign = 'center';
+  gctx.textBaseline = 'middle';
+  gctx.lineJoin = 'round';
+  gctx.lineCap = 'round';
+  const ax = w * 0.5;
+  const ay = h * 0.5;
+  if (styleKind === 'realm') {
+    gctx.strokeStyle = 'rgba(14, 9, 5, 0.92)';
+    gctx.lineWidth = strokeW;
+    gctx.strokeText(ch, ax, ay + 0.6);
+    gctx.fillStyle = '#fbf4e4';
+    gctx.fillText(ch, ax, ay);
+  } else {
+    gctx.strokeStyle = 'rgba(14, 34, 48, 0.82)';
+    gctx.lineWidth = strokeW;
+    gctx.strokeText(ch, ax, ay);
+    gctx.fillStyle = 'rgba(220, 240, 248, 0.90)';
+    gctx.fillText(ch, ax, ay);
+  }
+  const sprite: GlyphSprite = { canvas: c, advance, w, h, anchorX: ax, anchorY: ay };
+  glyphSpriteCache.set(key, sprite);
+  return sprite;
+}
+
 export function drawCurvedRealmLabels(
   ctx: CanvasRenderingContext2D,
   labels: readonly CurvedRealmLabel[],
@@ -544,10 +624,11 @@ export function drawCurvedRealmLabels(
       const fontSize = startFontSize * FONT_SCALES[si];
       if (fontSize < 9.5) continue;
 
-      ctx.font = `700 ${fontSize.toFixed(1)}px "Crimson Pro", "Palatino Linotype", "Georgia", serif`;
+      const fontBucket = Math.max(10, Math.round(fontSize));
+      ctx.font = `700 ${fontBucket}px "Crimson Pro", "Palatino Linotype", "Georgia", serif`;
       let rawWordW = 0;
       for (let c = 0; c < chars.length; c++) {
-        const w = ctx.measureText(chars[c]).width;
+        const w = measureCharCached(ctx, fontBucket, chars[c]);
         widths[c] = w;
         rawWordW += w;
       }
@@ -630,7 +711,8 @@ export function drawCurvedRealmLabels(
     const sizeFade = clamp((chosen.arcLen - 26) / 44, 0.42, 1.0);
     const alpha = baseAlpha * sizeFade * (lbl.stateCount <= 1 ? 0.88 : 0.98);
 
-    ctx.font = `700 ${chosen.fontSize.toFixed(1)}px "Crimson Pro", "Palatino Linotype", "Georgia", serif`;
+    const drawFontBucket = Math.max(10, Math.round(chosen.fontSize));
+    const glyphScale = chosen.fontSize / drawFontBucket;
     ctx.globalAlpha = alpha;
     let cursor = chosen.startDist;
     for (let c = 0; c < chars.length; c++) {
@@ -643,22 +725,26 @@ export function drawCurvedRealmLabels(
       const t = distToT(centerDist, chosen.arcLen, cumLen, SAMPLES);
       const [gx, gy, angle] = evalQuad(finalAx, finalAy, finalBx, finalBy, finalCx, finalCy, t);
 
+      const sp = getOutlinedGlyphSprite(ch, drawFontBucket, 'realm');
       ctx.save();
       ctx.translate(gx, gy);
       ctx.rotate(angle);
-
-      ctx.shadowColor = 'rgba(8, 5, 3, 0.72)';
-      ctx.shadowBlur = 4;
-      ctx.shadowOffsetX = 0;
-      ctx.shadowOffsetY = 1.4;
-
-      ctx.strokeStyle = 'rgba(14, 9, 5, 0.92)';
-      ctx.lineWidth = Math.max(3.2, chosen.fontSize * 0.24);
-      ctx.strokeText(ch, 0, 0.6);
-
-      ctx.fillStyle = '#fbf4e4';
-      ctx.fillText(ch, 0, 0);
-
+      if (sp) {
+        ctx.drawImage(
+          sp.canvas,
+          -sp.anchorX * glyphScale,
+          -sp.anchorY * glyphScale,
+          sp.w * glyphScale,
+          sp.h * glyphScale,
+        );
+      } else {
+        ctx.font = `700 ${chosen.fontSize.toFixed(1)}px "Crimson Pro", "Palatino Linotype", "Georgia", serif`;
+        ctx.strokeStyle = 'rgba(14, 9, 5, 0.92)';
+        ctx.lineWidth = Math.max(3.2, chosen.fontSize * 0.24);
+        ctx.strokeText(ch, 0, 0.6);
+        ctx.fillStyle = '#fbf4e4';
+        ctx.fillText(ch, 0, 0);
+      }
       ctx.restore();
     }
   }

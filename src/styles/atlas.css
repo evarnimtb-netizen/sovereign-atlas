@@ -19,7 +19,20 @@
   --parchment-line-soft: rgba(74, 53, 36, 0.14);
 
   /* Procedural Cotton-Rag Paper Fiber Grain (zero external images) */
-  --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.055'/%3E%3C/svg%3E");
+  /* Subtle warm parchment grain using pure CSS repeating-linear-gradient (avoids SVG feTurbulence re-rasterization overhead!) */
+  --paper-grain: repeating-linear-gradient(
+    0deg,
+    rgba(92, 68, 42, 0.022) 0px,
+    rgba(92, 68, 42, 0.022) 1px,
+    transparent 1px,
+    transparent 3px
+  ), repeating-linear-gradient(
+    90deg,
+    rgba(92, 68, 42, 0.014) 0px,
+    rgba(92, 68, 42, 0.014) 1px,
+    transparent 1px,
+    transparent 4px
+  );
 
   /* Antique Brass & Forged Hardware */
   --brass-dark: #6e4e18;
@@ -1045,6 +1058,8 @@ body,
   border: 2px solid #4a3524;
   box-shadow: var(--shadow-paper);
   color: var(--ink);
+  contain: layout paint;
+  transform: translateZ(0);
   overflow: hidden;
 }
 
@@ -6518,10 +6533,8 @@ body,
 .map-hover-detailed {
   max-width: 248px;
   padding: 5px 8px;
-  background: rgba(20, 23, 29, 0.66) !important;
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  border: 1px solid rgba(212, 184, 128, 0.34) !important;
+  background: rgba(20, 23, 29, 0.90) !important;
+  border: 1px solid rgba(212, 184, 128, 0.38) !important;
   color: #f5efe2 !important;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
 }

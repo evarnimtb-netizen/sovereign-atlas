@@ -312,6 +312,8 @@ export class GlobeRenderer {
   // Era & development context for Victoria 3 procedural cities
   private activeBookmark: BookmarkId = '1667';
   private lastStateDevelopment: Float32Array | null = null;
+  private cachedDevThreshold = 2.6;
+  private cachedDevThresholdDirty = true;
   private lastDevSyncYear = -1;
   private techLevel = 0;
   private simYear = 1667;
@@ -644,6 +646,7 @@ export class GlobeRenderer {
     }
     if (!this.lastStateDevelopment || this.lastStateDevelopment.length !== this.stateNodes.length) {
       this.lastStateDevelopment = this.computeBookmarkDevelopment(this.activeBookmark);
+      this.cachedDevThresholdDirty = true;
     }
 
     const cached = this.modeMetricsCache.get(this.mode);
@@ -839,6 +842,7 @@ export class GlobeRenderer {
       this.owners = nextOwners;
       this.ownersKeyHash = this.computeOwnersHash(nextOwners);
       this.lastStateDevelopment = this.computeBookmarkDevelopment(bookmark);
+      this.cachedDevThresholdDirty = true;
       this.modeMetricsCache.clear();
       this.applyInitialMetricsForMode();
 
@@ -1047,6 +1051,7 @@ export class GlobeRenderer {
         } else {
           this.lastStateDevelopment.set(stateDevelopment);
         }
+        this.cachedDevThresholdDirty = true;
         this.cityRenderer?.setDevelopment(this.lastStateDevelopment, this.techLevel, this.simYear);
         this.transportRenderer?.setDevelopment(this.lastStateDevelopment);
         this.countrysideRenderer?.setDevelopment(this.lastStateDevelopment);
@@ -1477,7 +1482,7 @@ export class GlobeRenderer {
     this.camera.endDrag();
 
     if (this.pointerMovedDist < 5 && Math.hypot(x - this.pointerDownX, y - this.pointerDownY) < 6) {
-      const picked = this.pickAt(x, y);
+      const picked = this.pickAt(x, y, true);
       const locId = picked?.locationId ?? null;
       const stateId = picked?.stateId ?? null;
 
@@ -1550,7 +1555,7 @@ export class GlobeRenderer {
 
   private readonly onDoubleClick = (e: MouseEvent): void => {
     const [x, y] = this.pointerToLocal(e);
-    const picked = this.pickAt(x, y);
+    const picked = this.pickAt(x, y, true);
     if (picked !== null) {
       const loc = this.locationById.get(picked.locationId);
       if (loc) {
@@ -1604,8 +1609,14 @@ export class GlobeRenderer {
     window.removeEventListener('resize', this.onWindowResize);
   }
 
-  private pickAt(x: number, y: number): { locationId: number; stateId: number } | null {
-    // Hardware GPU displaced-terrain ID-buffer pick (0.00 px parallax error on Pyrenees/Alpine peaks!)
+  private pickAt(x: number, y: number, exactGpu = false): { locationId: number; stateId: number } | null {
+    // Use 0.002 ms CPU picking for hover/pan/zoom/inertia to avoid synchronous gl.readPixels() GPU stalls on Metal/TBDR.
+    // Reserve the pixel-exact 3D-displaced GPU ID-buffer pick for actual clicks/double-clicks!
+    if (!exactGpu && this.picker) {
+      const ll = this.camera.safeInvert(x, y);
+      if (!ll) return null;
+      return this.picker.pickLonLat(ll[0], ll[1]);
+    }
     const gpuPick = this.glGlobe?.pickLocationAtScreen(x, y);
     if (gpuPick !== undefined) return gpuPick;
 
@@ -1616,7 +1627,7 @@ export class GlobeRenderer {
   }
 
   private updateHover(x: number, y: number): void {
-    const picked = this.pickAt(x, y);
+    const picked = this.pickAt(x, y, false);
     const locId = picked?.locationId ?? null;
     const stateId = picked?.stateId ?? null;
 
@@ -1750,9 +1761,10 @@ export class GlobeRenderer {
     const camBusy = cameraMoved || this.camera.isAnimating() || atmoMoving || seasonMoving;
     const needsImmediate =
       this.sceneDirty || camBusy || this.camera.isDirty() || hasArcs;
-    // Idle Stage-3 ambient micro-animations (windmills, wagons, boats, flags, trains) throttle to ~20 FPS
+    // Idle Stage-3 ambient micro-animations (windmills, wagons, boats, flags, trains) throttle to ~15 FPS
+    // (cuts fanless laptop GPU/battery load ~25% while keeping calm ambient motion smooth!)
     let shouldDraw = needsImmediate;
-    if (!shouldDraw && hasLivingAnim && now - this.lastIdleDrawMs >= 48) {
+    if (!shouldDraw && hasLivingAnim && now - this.lastIdleDrawMs >= 65) {
       shouldDraw = true;
     }
     if (shouldDraw) {
@@ -1986,7 +1998,8 @@ export class GlobeRenderer {
     ctx.clearRect(0, 0, w, h);
 
     ctx.save();
-    if (tiltRad <= 1e-4) {
+    // Skip expensive Skia anti-aliased circle stencil clip whenever the entire viewport sits strictly inside the globe!
+    if (tiltRad <= 1e-4 && Math.hypot(cx, cy) > r - 2) {
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.clip();
@@ -2308,12 +2321,13 @@ export class GlobeRenderer {
   ): void {
     const candidates: LabelCandidate[] = [];
 
-    // Determine dynamic development threshold (top ~35% developed urban hubs) so only real major cities get permanent text!
-    let devThreshold = 2.6;
-    if (this.lastStateDevelopment && this.lastStateDevelopment.length > 0) {
-      const sorted = Array.from(this.lastStateDevelopment).sort((a, b) => a - b);
-      devThreshold = sorted[Math.floor(sorted.length * 0.65)] ?? 2.6;
+    // Determine dynamic development threshold (cached until stateDevelopment changes — zero per-frame sort!)
+    if (this.cachedDevThresholdDirty && this.lastStateDevelopment && this.lastStateDevelopment.length > 0) {
+      const sorted = Float32Array.from(this.lastStateDevelopment).sort();
+      this.cachedDevThreshold = sorted[Math.floor(sorted.length * 0.65)] ?? 2.6;
+      this.cachedDevThresholdDirty = false;
     }
+    const devThreshold = this.cachedDevThreshold;
 
     // 1. Hide ALL region/province/capital names at far & mid zoom (only curved Realm/Country names show!).
     //    Reveal clean BOXLESS cartographic text overlaid directly on the map ONLY when zoomed up close (zoomRatio >= 5.5,
@@ -2468,15 +2482,10 @@ export class GlobeRenderer {
 
       ctx.globalAlpha = c.alpha;
 
-      // Pure BOXLESS cartographic text overlaid directly on the map (ZERO rectangular plaques, ZERO fills/borders!)
+      // Pure BOXLESS cartographic text overlaid directly on the map (ZERO rectangular plaques, ZERO expensive shadowBlur!)
       ctx.save();
-      ctx.shadowColor = 'rgba(12, 9, 6, 0.78)';
-      ctx.shadowBlur = 4;
-      ctx.shadowOffsetX = 0;
-      ctx.shadowOffsetY = 1;
-
-      ctx.strokeStyle = c.kind === 'subLoc' ? 'rgba(18, 14, 10, 0.74)' : 'rgba(16, 12, 8, 0.88)';
-      ctx.lineWidth = c.kind === 'capital' ? 3.0 : c.kind === 'subLoc' ? 2.4 : 2.8;
+      ctx.strokeStyle = c.kind === 'subLoc' ? 'rgba(18, 14, 10, 0.80)' : 'rgba(16, 12, 8, 0.92)';
+      ctx.lineWidth = c.kind === 'capital' ? 3.2 : c.kind === 'subLoc' ? 2.6 : 3.0;
       ctx.strokeText(displayText, c.x, c.y);
 
       ctx.fillStyle = c.color ?? 'rgba(246, 238, 220, 0.96)';

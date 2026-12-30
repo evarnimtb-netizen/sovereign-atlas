@@ -801,22 +801,23 @@
   width: 254px;
   max-height: calc(100vh - var(--topbar-h) - 104px);
   height: auto;
-  background: rgba(241, 232, 214, 0.84) !important;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  /* Opaque-leaning parchment tint without backdrop-filter blur: avoids expensive Metal/CoreAnimation per-frame blur pass on MacBook Air! */
+  background: rgba(241, 232, 214, 0.94) !important;
   transition: background 160ms ease, opacity 160ms ease;
+  contain: layout paint;
+  transform: translateZ(0);
 }
 
 .atlas-shell .outliner:hover {
-  background: rgba(245, 238, 223, 0.95) !important;
+  background: rgba(245, 238, 223, 0.98) !important;
 }
 
 .atlas-shell[data-atmo='night'] .outliner {
-  background: rgba(18, 27, 42, 0.82) !important;
+  background: rgba(18, 27, 42, 0.93) !important;
 }
 
 .atlas-shell[data-atmo='night'] .outliner:hover {
-  background: rgba(18, 27, 42, 0.95) !important;
+  background: rgba(18, 27, 42, 0.98) !important;
 }
 
 .atlas-shell .outliner .outliner-header {
