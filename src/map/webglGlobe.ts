@@ -7589,6 +7589,7 @@ export class WebGLGlobe {
   private hasParcelSdf = false;
   private parcelSdfBuiltSig = '';
   private lastParcelData: { rgba: Uint8Array; width: number; height: number } | null = null;
+  private prebakedParcelSdf: { width: number; height: number; sdfRgba: Uint8Array; parcelRgba: Uint8Array } | null = null;
   private readonly paletteData = new Uint8Array(PALETTE_WIDTH * 4);
 
   // Real-Time 1024x1024 Texel-Snapped Directional Shadow Map FBO (Pass 0! 4x less fillrate than 2048!)
@@ -8880,6 +8881,22 @@ export class WebGLGlobe {
   }
 
   /** Uploads native 3D ground-draped animated flowing rivers & braids (Pass 2.2, under roads & cities). */
+  /** Supplies offline-baked WorldSDF (TEXTURE12) & ParcelMap (TEXTURE13) to skip ~86ms CPU EDT on boot. */
+  setPrebakedParcelSdf(data: { width: number; height: number; sdfRgba: Uint8Array; parcelRgba: Uint8Array }): void {
+    this.prebakedParcelSdf = data;
+    this.parcelSdfBuiltSig = 'prebaked';
+    const gl = this.gl;
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.activeTexture(gl.TEXTURE12);
+    gl.bindTexture(gl.TEXTURE_2D, this.worldSdfTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, data.width, data.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data.sdfRgba);
+    gl.activeTexture(gl.TEXTURE13);
+    gl.bindTexture(gl.TEXTURE_2D, this.parcelMapTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, data.width, data.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data.parcelRgba);
+    this.lastParcelData = { rgba: data.parcelRgba, width: data.width, height: data.height };
+    this.hasParcelSdf = true;
+  }
+
   setRiverNetwork(rivers: readonly GroundRiverPolyline[]): void {
     let rSig = `${rivers.length}`;
     let h = 2166136261 >>> 0;
@@ -9172,9 +9189,14 @@ export class WebGLGlobe {
       this.syncMonumentBatches(this.lastEraYear, roadSdf, riverSdf, occupancy, true);
     }
 
-    // Bake 512x384 4-Channel JFA SDF (TEXTURE12) + Manor Lords Irregular Farmland ParcelMap (TEXTURE13) once when world geometry changes (~22 ms)
+    // Use offline-baked 512x384 WorldSDF (TEXTURE12) + ParcelMap (TEXTURE13) when supplied; otherwise fall back to CPU EDT.
     const parcelSig = `${this.lastCitySeeds.length}:${this.lastRoads.length}:${this.lastRivers.length}:${this.hasEuropeTerrain ? 1 : 0}`;
-    if (this.europeTerrainData && parcelSig !== this.parcelSdfBuiltSig && (this.lastCitySeeds.length > 0 || this.lastRoads.length > 0)) {
+    if (
+      !this.prebakedParcelSdf &&
+      this.europeTerrainData &&
+      parcelSig !== this.parcelSdfBuiltSig &&
+      (this.lastCitySeeds.length > 0 || this.lastRoads.length > 0)
+    ) {
       this.parcelSdfBuiltSig = parcelSig;
       const builtParcel = buildWorldParcelAndSdfTextures({
         bounds: {

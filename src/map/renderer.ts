@@ -488,7 +488,7 @@ export class GlobeRenderer {
   async init(): Promise<void> {
     if (this.destroyed) return;
 
-    const [egmRes, wcmRes, euTerRes, wdTerRes, graphRes, locsRes, roadsRes] = await Promise.all([
+    const [egmRes, wcmRes, euTerRes, wdTerRes, graphRes, locsRes, roadsRes, sdfPngRes, parcelPngRes] = await Promise.all([
       fetch(`${this.mapBaseUrl}/europe-globe-mesh.bin`),
       fetch(`${this.mapBaseUrl}/world-context-mesh.bin`),
       fetch(`${this.mapBaseUrl}/europe-terrain.bin`),
@@ -496,13 +496,39 @@ export class GlobeRenderer {
       fetch(`${this.mapBaseUrl}/europe-graph.json`),
       fetch(`${this.mapBaseUrl}/europe-locations.json`),
       fetch(`${this.mapBaseUrl}/europe-roads.json`).catch(() => null),
+      fetch(`${this.mapBaseUrl}/europe-world-sdf.png`).catch(() => null),
+      fetch(`${this.mapBaseUrl}/europe-parcel-map.png`).catch(() => null),
     ]);
 
     if (!egmRes.ok || !wcmRes.ok || !graphRes.ok || !locsRes.ok) {
       throw new Error('Failed to load v5 WebGL2 globe assets from ' + this.mapBaseUrl);
     }
 
-    const [egmBuf, wcmBuf, euTerBuf, wdTerBuf, graph, locsData, roadsData] = await Promise.all([
+    const decodePngRgba = async (res: Response | null): Promise<{ width: number; height: number; rgba: Uint8Array } | null> => {
+      if (!res || !res.ok || typeof createImageBitmap === 'undefined' || typeof document === 'undefined') return null;
+      const ct = res.headers.get('content-type') || '';
+      if (ct.includes('text/html')) return null;
+      try {
+        const blob = await res.blob();
+        const bmp = await createImageBitmap(blob);
+        const c = document.createElement('canvas');
+        c.width = bmp.width;
+        c.height = bmp.height;
+        const ctx = c.getContext('2d');
+        if (!ctx) { bmp.close(); return null; }
+        ctx.drawImage(bmp, 0, 0);
+        const px = ctx.getImageData(0, 0, bmp.width, bmp.height).data;
+        const out = new Uint8Array(px.buffer, px.byteOffset, px.byteLength);
+        const w = bmp.width;
+        const h = bmp.height;
+        bmp.close();
+        return { width: w, height: h, rgba: out };
+      } catch {
+        return null;
+      }
+    };
+
+    const [egmBuf, wcmBuf, euTerBuf, wdTerBuf, graph, locsData, roadsData, preSdf, preParcel] = await Promise.all([
       egmRes.arrayBuffer(),
       wcmRes.arrayBuffer(),
       euTerRes.ok ? euTerRes.arrayBuffer() : Promise.resolve(null),
@@ -514,6 +540,8 @@ export class GlobeRenderer {
             () => null,
           )
         : Promise.resolve(null),
+      decodePngRgba(sdfPngRes),
+      decodePngRgba(parcelPngRes),
     ]);
 
     if (this.destroyed) return;
@@ -691,6 +719,14 @@ export class GlobeRenderer {
           lookupStateId,
         );
         this.glGlobe.resize(this.cssWidth, this.cssHeight, this.dpr);
+        if (preSdf && preParcel && preSdf.width === preParcel.width && preSdf.height === preParcel.height) {
+          this.glGlobe.setPrebakedParcelSdf({
+            width: preSdf.width,
+            height: preSdf.height,
+            sdfRgba: preSdf.rgba,
+            parcelRgba: preParcel.rgba,
+          });
+        }
         this.glGlobe.updateOwnershipBorders(
           this.owners,
           this.stateCentroids,

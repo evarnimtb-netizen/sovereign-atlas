@@ -883,10 +883,10 @@ pub fn tick_economy_week(state: &mut SimState) {
             let r_off = root * GOOD_COUNT;
             for g in 0..GOOD_COUNT {
                 let gi = r_off + g;
+                let mi = c_off + g;
                 let buy = sc.country_union_demand[gi];
                 let sell = sc.country_union_supply[gi];
-                let mi = c_off + g;
-                let price = if buy < 0.01 && sell < 0.01 {
+                let price = if (buy < 0.01 && sell < 0.01) || (state.country_good_mask[c] & (1u64 << g)) == 0 {
                     GOODS[g].base_price
                 } else {
                     let eq = v3_price(buy, sell, g);
@@ -920,14 +920,19 @@ pub fn tick_economy_week(state: &mut SimState) {
                 let one_minus_access = 1.0 - access;
                 let s_off = s * GOOD_COUNT;
                 let o_off = owner * GOOD_COUNT;
+                let gmask = state.country_good_mask[owner];
                 let sup = &state_supply[s_off..s_off + GOOD_COUNT];
                 let dem = &state_demand[s_off..s_off + GOOD_COUNT];
                 let nat = &state.mkt_price[o_off..o_off + GOOD_COUNT];
                 let loc = &mut state_local_price[s_off..s_off + GOOD_COUNT];
                 for g in 0..GOOD_COUNT {
+                    let nat_p = nat[g];
+                    if (gmask & (1u64 << g)) == 0 {
+                        loc[g] = nat_p;
+                        continue;
+                    }
                     let ls = sup[g];
                     let ld = dem[g];
-                    let nat_p = nat[g];
                     loc[g] = if ls < 0.01 && ld < 0.01 {
                         nat_p
                     } else {

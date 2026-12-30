@@ -636,6 +636,8 @@ pub fn recompute_logistics_if_dirty(state: &mut SimState) {
                 embargo_pair[b * nc + a] = 1;
             }
         }
+        // Precompute coastal blockade country flags in O(theaters + ns) instead of O(theaters * ns).
+        let mut interdicted_coastal_any = false;
         for t in &state.theaters {
             if !t.active {
                 continue;
@@ -645,35 +647,54 @@ pub fn recompute_logistics_if_dirty(state: &mut SimState) {
                 interdicted_state[fs] = 1;
             }
             if t.attacker_supply < 0.45 || t.defender_supply < 0.45 {
-                let ta = t.attacker_id as i32;
-                let td = t.defender_id as i32;
-                for s in 0..ns {
-                    if state.state_coastal[s] != 0
-                        && (state.state_owner[s] == ta || state.state_owner[s] == td)
-                    {
+                let ta = t.attacker_id as usize;
+                let td = t.defender_id as usize;
+                if ta < nc {
+                    war_pair[ta * nc + ta] |= 2;
+                    interdicted_coastal_any = true;
+                }
+                if td < nc {
+                    war_pair[td * nc + td] |= 2;
+                    interdicted_coastal_any = true;
+                }
+            }
+        }
+        if interdicted_coastal_any {
+            for s in 0..ns {
+                if state.state_coastal[s] != 0 {
+                    let o = state.state_owner[s];
+                    if o >= 0 && (o as usize) < nc && (war_pair[(o as usize) * nc + (o as usize)] & 2) != 0 {
                         interdicted_state[s] = 1;
                     }
                 }
             }
         }
 
-        // Precompute every edge cost once and diff against cached edge costs.
+        // Precompute every edge cost once and diff against last committed Dijkstra edge costs.
+        // Deadband (max(0.02, 2% relative)) prevents tiny weekly occupancy/infra drift from
+        // triggering full 220-country Dijkstra rebuilds while keeping wars/embargoes/ports/railways exact.
         decreased_edges.clear();
         increased_edges.clear();
         for ei in 0..ne {
             let new_w =
                 compute_edge_cost_fast(state, ei, nc, war_pair, embargo_pair, interdicted_state);
-            edge_costs[ei] = new_w;
             if can_incremental {
                 let old_w = prev_edge_costs[ei];
-                if new_w.to_bits() != old_w.to_bits() {
+                let delta = new_w - old_w;
+                let thresh = (old_w * 0.02).max(0.02);
+                if delta.abs() > thresh {
+                    edge_costs[ei] = new_w;
                     let e = &state.edges[ei];
-                    if new_w < old_w {
+                    if delta < 0.0 {
                         decreased_edges.push((e.from, e.to, new_w));
                     } else {
                         increased_edges.push((e.from, e.to, old_w));
                     }
+                } else {
+                    edge_costs[ei] = old_w;
                 }
+            } else {
+                edge_costs[ei] = new_w;
             }
         }
 
