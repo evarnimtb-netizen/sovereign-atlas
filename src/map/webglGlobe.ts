@@ -1391,8 +1391,16 @@ void main() {
                         + (vNoise(geoKm * 28.0 + vec2(11.3, 2.1)) - 0.5) * 0.14;
         float pMask = smoothstep(0.18, 0.62, parcel.r + edgeBreak) * agriT * (1.0 - smoothstep(0.15, 0.28, rawSlopeEst));
         if (pMask > 0.01) {
-          // Estate-level coherent field orientation (neighboring fields align in realistic European strip clusters!)
-          vec2 eCell = floor(geoKm * 4.2);
+          // Warped & feathered estate clusters so neighboring field grids dissolve naturally (ZERO straight square seams!)
+          vec2 eWarp = vec2(
+            vNoise(geoKm * 3.1 + vec2(4.7, 13.2)) - 0.5,
+            vNoise(geoKm * 3.1 + vec2(19.4, 2.6)) - 0.5
+          ) * 0.28;
+          vec2 eScaled = (geoKm + eWarp) * 4.2;
+          vec2 eCell = floor(eScaled);
+          vec2 eFrac = fract(eScaled);
+          float eEdge = min(min(eFrac.x, 1.0 - eFrac.x), min(eFrac.y, 1.0 - eFrac.y));
+          float eFade = smoothstep(0.0, 0.16, eEdge);
           vec2 eRand = hash22(eCell + vec2(3.7, 9.1));
           // Blend orientation cleanly from parcel map cos2/sin2 with estate seed fallback
           vec2 o2 = parcel.gb * 2.0 - 1.0;
@@ -1456,9 +1464,9 @@ void main() {
           parcelCol = mix(parcelCol, trackCol, trackLine * 0.26);
           parcelCol = mix(parcelCol, hedgeCol, hedgeLine * 0.44);
 
-          // Subtle drop-off on fields far from settlements/roads so empty wilderness stays natural grass
+          // Subtle drop-off on fields far from settlements/roads AND soft organic fade at estate edges
           float humanProx = 1.0 - smoothstep(0.12, 0.58, min(worldSdf.b, worldSdf.g * 0.85));
-          float effFarmMask = pMask * (0.35 + 0.65 * humanProx);
+          float effFarmMask = pMask * eFade * (0.35 + 0.65 * humanProx);
           farmBlendWeight = effFarmMask;
           biome = mix(biome, parcelCol, effFarmMask * 0.78);
         }
@@ -1632,17 +1640,20 @@ void main() {
       vec2 pbrUvB = (pbrRot * geoKm) * 5.4 + vec2(3.7, 9.1);
       float antiTileMix = 0.38 * smoothstep(0.18, 0.82, vNoise(geoKm * 3.2 + vec2(5.4, 1.9)));
 
-      // 1. Sample Primary Lowland Biome PBR Layer (0=Meadow, 1=Woodland, 3=Med Ochre, 7=Moor)
-      float baseLayer = (bio > 0.56 && landElev < 0.36) ? 1.0 : (medZoneT > 0.45 ? 3.0 : (moorZoneT > 0.45 ? 7.0 : 0.0));
-      samplePbrLayer(baseLayer, pbrUvA, pbrUvB, antiTileMix, albBase, nrmBase);
-
-      // Blend Woodland moss floor (Layer 1) smoothly into meadows where forest density increases
-      if (baseLayer < 0.5 && bio > 0.36 && landElev < 0.38) {
-        vec4 albW, nrmW;
-        samplePbrLayer(1.0, pbrUvA, pbrUvB, antiTileMix, albW, nrmW);
-        float wBlend = heightBlendFactor(albBase.a, albW.a, smoothstep(0.36, 0.72, bio) * 0.85, 0.18);
-        albBase = mix(albBase, albW, wBlend);
-        nrmBase = mix(nrmBase, nrmW, wBlend);
+      // 1. Sample Primary Lowland Biome PBR Layer (0=Meadow, 3=Med Ochre, 7=Moor) and smoothly cross-blend Woodland (1)
+      //    (Eliminates the hard discontinuity snap at bio == 0.56 across Bavaria/France/England!)
+      float baseLayer = medZoneT > 0.45 ? 3.0 : (moorZoneT > 0.45 ? 7.0 : 0.0);
+      if (bio >= 0.72 && landElev < 0.36) {
+        samplePbrLayer(1.0, pbrUvA, pbrUvB, antiTileMix, albBase, nrmBase);
+      } else {
+        samplePbrLayer(baseLayer, pbrUvA, pbrUvB, antiTileMix, albBase, nrmBase);
+        if (bio > 0.36 && landElev < 0.38) {
+          vec4 albW, nrmW;
+          samplePbrLayer(1.0, pbrUvA, pbrUvB, antiTileMix, albW, nrmW);
+          float wBlend = heightBlendFactor(albBase.a, albW.a, smoothstep(0.36, 0.72, bio), 0.22);
+          albBase = mix(albBase, albW, wBlend);
+          nrmBase = mix(nrmBase, nrmW, wBlend);
+        }
       }
 
       // Subtle micro-grain over Voronoi farmland (NEVER stamp axis-aligned striped terrain_farmland.jpg!)
@@ -1922,9 +1933,10 @@ void main() {
       if (isLens) {
         reliefShare = 0.22;
       } else if (isPolitical) {
-        // Rich cartographic realm wash up to ~4.5x; clears cleanly to pure Victoria 3 terrain by 7.2x (eliminates harsh tint seams in close-ups!)
-        float polToRegional = smoothstep(2.2, 4.4, uZoomRatio);
-        float regionalToStreet = smoothstep(4.2, 7.2, uZoomRatio);
+        // Rich cartographic realm wash up to ~3.4x; clears cleanly to pure Victoria 3 terrain by 5.2x
+        // (eliminates razor-sharp country tint seams cutting across forests & plains at close zoom!)
+        float polToRegional = smoothstep(2.0, 3.6, uZoomRatio);
+        float regionalToStreet = smoothstep(3.0, 5.2, uZoomRatio);
         reliefShare = mix(0.20, 0.52, polToRegional);
         reliefShare = mix(reliefShare, 1.00, regionalToStreet);
       } else {
@@ -2136,9 +2148,10 @@ void main() {
 
   // Playable province highlights strictly exclude impassable mountain ranges (no bright boxes over mountain peaks!)
   float playableMask = 1.0 - impassableMtn;
-  if (vHoverCountry > 0.5 && !isLens) {
-    // Whole-country warm golden-ivory hover illumination across playable terrain of the hovered realm!
-    col = mix(col, col * 1.18 + vec3(0.06, 0.05, 0.02), 0.55 * playableMask);
+  float hoverCountryZoom = 1.0 - smoothstep(3.8, 6.2, uZoomRatio);
+  if (vHoverCountry > 0.5 && !isLens && hoverCountryZoom > 0.01) {
+    // Whole-country warm golden-ivory hover illumination at overview/regional zoom (fades out cleanly in close-up diorama!)
+    col = mix(col, col * 1.18 + vec3(0.06, 0.05, 0.02), 0.55 * hoverCountryZoom * playableMask);
   }
   if (uSelectedStateId >= 0 && vStateId == uSelectedStateId && !isLens) {
     col = mix(col, vec3(0.95, 0.80, 0.46), 0.14 * playableMask);
@@ -2282,10 +2295,12 @@ void main() {
 
   vec2 geoKm = vec2(vLonLatDeg.x * cos(vLonLatDeg.y * 0.01745329), vLonLatDeg.y);
 
-  // Seamless ocean-mouth dissolve sampled directly against ETM1 terrain height (ZERO river stubs or mud banks in the ocean!)
+  // Seamless ocean-mouth & high-snow-ridge dissolve sampled directly against ETM1 terrain height
+  // (ZERO river stubs in the ocean AND zero dark-blue ink ribbons slicing over snowy Alpine summits!)
   float landMask = 1.0;
   float bankLandMask = 1.0;
   float coastMix = 0.0;
+  float alpineRiverFade = 1.0;
   if (uHasEuropeTerrain > 0.5) {
     vec2 uv = clamp(vec2(
       (vLonLatDeg.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
@@ -2299,6 +2314,9 @@ void main() {
     }
     landMask = smoothstep(uEuropeSeaNorm + 0.004, uEuropeSeaNorm + 0.022, hEff);
     if (landMask < 0.01) discard;
+    float rLandElev = clamp((rawH - uEuropeSeaNorm) / max(0.001, 1.0 - uEuropeSeaNorm), 0.0, 1.0);
+    alpineRiverFade = smoothstep(0.46, 0.28, rLandElev) * (1.0 - smoothstep(0.35, 0.85, vSnowT) * 0.65);
+    if (alpineRiverFade < 0.02) discard;
     bankLandMask = smoothstep(uEuropeSeaNorm + 0.008, uEuropeSeaNorm + 0.032, hEff);
     coastMix = 1.0 - smoothstep(uEuropeSeaNorm + 0.002, uEuropeSeaNorm + 0.038, hEff);
   }
@@ -2307,7 +2325,7 @@ void main() {
   float headFade = smoothstep(0.0, 0.055, tAlong);
   float tailFade = 1.0 - smoothstep(0.86, 0.985, tAlong) * (0.45 + 0.55 * coastMix);
   tailFade *= 1.0 - smoothstep(0.955, 0.992, tAlong) * smoothstep(0.08, 0.35, coastMix);
-  float endMask = headFade * tailFade * landMask;
+  float endMask = headFade * tailFade * landMask * alpineRiverFade;
   if (endMask < 0.01) discard;
 
   // Asymmetric world-space organic riverbank contour (optimized: single noise!)
@@ -3192,27 +3210,31 @@ void main() {
     cragGeo = mix(cragGeo, vec3(0.72, 0.76, 0.84), cragNord * 0.75);
     rockAlb *= cragGeo * (0.86 + 0.26 * cragStrata);
     // Unified Terrain-to-Mesh Ground Blending: lower 46% of every 3D mountain crag & boulder merges organically
-    // into the local grassy/woodland/foothill terrain beneath it (ZERO hard floating polygon seam!)
+    // into the local terrain beneath it — grass/woodland in lowlands, snow/granite rock on high Alpine peaks!
+    float rockElevSnow = smoothstep(0.24, 0.40, vTerrainMeta.x);
     float baseBlend = smoothstep(0.42, -0.22, vLocalCoords.z);
     if (baseBlend > 0.01) {
-      float groundLayer = vTerrainMeta.y > 0.50 ? 1.0 : (vWorldLonLat.y < 43.0 ? 3.0 : 0.0);
+      float groundLayer = rockElevSnow > 0.55 ? 5.0 : (vTerrainMeta.y > 0.50 ? 1.0 : (vWorldLonLat.y < 43.0 ? 3.0 : 0.0));
       vec2 gUv = vec2(vWorldLonLat.x * cos(vWorldLonLat.y * 0.017453), vWorldLonLat.y) * 10.5;
       vec3 groundAlb = texture(uTerrainAlbedoArr, vec3(gUv, groundLayer)).rgb;
-      vec3 foothillCol = mix(groundAlb * vec3(1.06, 1.12, 0.96), vec3(0.44, 0.46, 0.34), smoothstep(0.28, 0.54, vTerrainMeta.x) * 0.55);
-      float grassMask = baseBlend * smoothstep(0.76, 0.24, vRoofMode) * (0.55 + 0.45 * smoothstep(0.10, 0.60, rockNrm.z));
-      rockAlb = mix(rockAlb, foothillCol, grassMask * 0.82);
+      vec3 lowGroundCol = mix(groundAlb * vec3(1.06, 1.12, 0.96), vec3(0.44, 0.46, 0.34), smoothstep(0.24, 0.46, vTerrainMeta.x) * 0.65);
+      vec3 snowGroundCol = mix(vec3(0.62, 0.72, 0.84), groundAlb * vec3(1.02, 1.03, 1.05), 0.70);
+      vec3 foothillCol = mix(lowGroundCol, snowGroundCol, rockElevSnow);
+      float grassMask = baseBlend * mix(smoothstep(0.76, 0.24, vRoofMode), 1.0, rockElevSnow) * (0.55 + 0.45 * smoothstep(0.10, 0.60, rockNrm.z));
+      rockAlb = mix(rockAlb, foothillCol, grassMask * (0.78 + 0.14 * rockElevSnow));
     }
     // Harmonized softer slate-olive alpine shadows vs warm sunlit granite facets
     vec3 alpineShade = mix(vec3(0.46, 0.54, 0.68), vec3(1.20, 1.14, 0.98), rockNdl);
     float ridgeSpec = pow(rockNdh, 26.0) * (1.0 - nrmTri.b) * 0.24 * shadow * (1.0 - 0.55 * uDayNightPhase);
     col = rockAlb * alpineShade * rockAo * (0.86 + 0.20 * elevT) + vec3(0.96, 0.94, 0.90) * ridgeSpec;
 
-    // Latitude-aware alpine snow-cap dusting settling into crevices & upper summit facets (vRoofMode = snowAmt!)
-    if (uCityMeshKind == 8 && vRoofMode > 0.04) {
-      float upBias = smoothstep(0.14, 0.58, rockNrm.z);
-      float summitBand = smoothstep(0.42, 0.84, elevT) * (vPart < 1.5 ? 1.18 : 0.74);
-      float snowPocket = smoothstep(0.28, 0.76, albTri.a);
-      float snowCap = clamp(vRoofMode * summitBand * (0.38 + 0.48 * upBias + 0.24 * snowPocket), 0.0, 0.94);
+    // Latitude- and elevation-aware alpine snow-cap dusting on BOTH crags AND high-altitude boulders
+    float effSnowAmt = max(vRoofMode, rockElevSnow * 0.88);
+    if (effSnowAmt > 0.04) {
+      float upBias = smoothstep(0.08, 0.56, rockNrm.z);
+      float summitBand = mix(smoothstep(0.42, 0.84, elevT), smoothstep(0.05, 0.62, elevT), rockElevSnow) * (vPart < 1.5 ? 1.18 : 0.78);
+      float snowPocket = smoothstep(0.26, 0.74, albTri.a);
+      float snowCap = clamp(effSnowAmt * max(summitBand, rockElevSnow * 0.55) * (0.36 + 0.50 * upBias + 0.26 * snowPocket), 0.0, 0.94);
       vec3 snowLit = mix(vec3(0.48, 0.64, 0.86), vec3(1.00, 0.99, 0.96), smoothstep(0.10, 0.72, rockNdl));
       col = mix(col, snowLit, snowCap);
     }
