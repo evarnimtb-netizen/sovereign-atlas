@@ -713,6 +713,7 @@ export function drawCurvedRealmLabels(
 
     const drawFontBucket = Math.max(10, Math.round(chosen.fontSize));
     const glyphScale = chosen.fontSize / drawFontBucket;
+    const baseTf = ctx.getTransform();
     ctx.globalAlpha = alpha;
     let cursor = chosen.startDist;
     for (let c = 0; c < chars.length; c++) {
@@ -725,10 +726,17 @@ export function drawCurvedRealmLabels(
       const t = distToT(centerDist, chosen.arcLen, cumLen, SAMPLES);
       const [gx, gy, angle] = evalQuad(finalAx, finalAy, finalBx, finalBy, finalCx, finalCy, t);
 
+      const cosA = Math.cos(angle);
+      const sinA = Math.sin(angle);
+      ctx.setTransform(
+        baseTf.a * cosA + baseTf.c * sinA,
+        baseTf.b * cosA + baseTf.d * sinA,
+        -baseTf.a * sinA + baseTf.c * cosA,
+        -baseTf.b * sinA + baseTf.d * cosA,
+        baseTf.a * gx + baseTf.c * gy + baseTf.e,
+        baseTf.b * gx + baseTf.d * gy + baseTf.f,
+      );
       const sp = getOutlinedGlyphSprite(ch, drawFontBucket, 'realm');
-      ctx.save();
-      ctx.translate(gx, gy);
-      ctx.rotate(angle);
       if (sp) {
         ctx.drawImage(
           sp.canvas,
@@ -745,8 +753,8 @@ export function drawCurvedRealmLabels(
         ctx.fillStyle = '#fbf4e4';
         ctx.fillText(ch, 0, 0);
       }
-      ctx.restore();
     }
+    ctx.setTransform(baseTf);
   }
 
   ctx.restore();

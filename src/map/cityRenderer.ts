@@ -937,7 +937,8 @@ export class CityRenderer {
     use3DCities = true,
     isFastSpinning = false,
   ): void {
-    const minZoom = use3DCities ? 2.8 : 4.6;
+    // Skip tiny sub-4px 2D plaza/boat overlays below 4.2x when 3D WebGL2 cities command the diorama
+    const minZoom = use3DCities ? 4.2 : 4.6;
     if (lensActive || zoomRatio < minZoom) return;
 
     const fade = clamp01((zoomRatio - minZoom) / 1.8);

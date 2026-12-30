@@ -1107,8 +1107,8 @@ vec2 hash22(vec2 p) {
 }
 
 void samplePbrLayer(float layer, vec2 uvA, vec2 uvB, float macroMix, out vec4 albH, out vec4 nrmRA) {
-  // Fast 1-tap hardware mipmapped fetch strictly at far overview (< 3.2x where individual texels are sub-pixel)
-  if (uZoomRatio < 3.2) {
+  // Fast 1-tap hardware mipmapped fetch at overview/mid zoom (< 5.5x where rotated anti-tiling is imperceptible)
+  if (uZoomRatio < 5.5) {
     albH = texture(uTerrainAlbedoArr, vec3(uvA, layer));
     nrmRA = texture(uTerrainNrmRoughArr, vec3(uvA, layer));
     return;
@@ -1382,8 +1382,8 @@ void main() {
     float farmBlendWeight = 0.0;
     vec2 furrowNormalDelta = vec2(0.0);
     vec4 worldSdf = uHasParcelSdf > 0.5 ? texture(uWorldSdfTex, uv) : vec4(1.0);
-    if (uZoomRatio > 2.6 && landElev < 0.30) {
-      float agriT = smoothstep(2.6, 5.4, uZoomRatio);
+    if (uZoomRatio > 4.2 && landElev < 0.30) {
+      float agriT = smoothstep(4.2, 6.4, uZoomRatio);
       if (uHasParcelSdf > 0.5) {
         vec2 pWarp = vec2(
           vNoise(geoKm * 6.5 + vec2(2.3, 8.7)) - 0.5,
@@ -1614,7 +1614,7 @@ void main() {
     float slopeMag = clamp(length(vec2(nx, ny)), 0.0, 1.0);
 
     // Dual-scale anti-tiled PBR coordinates (~10 km primary tile + rotated ~23 km macro anti-tile)
-    float pbrT = smoothstep(3.2, 9.2, uZoomRatio);
+    float pbrT = smoothstep(4.6, 10.5, uZoomRatio);
     float roadClear = smoothstep(0.18, 0.78, roadCorridor + (rockFbm - 0.50) * 0.30);
     // Let rich olive/woodland mountain slopes climb higher into foothills; reserve granite rock strictly for steep upper ridges!
     float rockWeight = clamp(
@@ -1644,7 +1644,7 @@ void main() {
         samplePbrLayer(1.0, pbrUvA, pbrUvB, antiTileMix, albBase, nrmBase);
       } else {
         samplePbrLayer(baseLayer, pbrUvA, pbrUvB, antiTileMix, albBase, nrmBase);
-        if (bio > 0.36 && landElev < 0.38) {
+        if (bio > 0.36 && landElev < 0.38 && uZoomRatio > 5.0) {
           vec4 albW, nrmW;
           samplePbrLayer(1.0, pbrUvA, pbrUvB, antiTileMix, albW, nrmW);
           float wBlend = heightBlendFactor(albBase.a, albW.a, smoothstep(0.36, 0.72, bio), 0.22);
@@ -2488,8 +2488,11 @@ float sq(float x) {
   return x * x;
 }
 
+// ALU-only hash (zero sin() SFU stall on Apple M3 / integrated GPUs)
 float hash21(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
 }
 
 float vnoise(vec2 p) {
@@ -2639,8 +2642,8 @@ void main() {
     }
   }
 
-  // Soft tangent-space PBR normal lighting + procedural camber/rut relief
-  float hC = roadH(r, al, tier, sub, bridge);
+  // Soft tangent-space PBR normal lighting + procedural camber/rut relief (skip fine cobble roadH below 6.0x)
+  float hC = uZoomRatio >= 6.0 ? roadH(r, al, tier, sub, bridge) : 0.0;
   vec2 tanXY = (roadNrmR.rg * 2.0 - 1.0) * mix(0.36, 0.74, smoothstep(4.5, 14.0, uZoomRatio));
   tanXY.x += clamp((r - 0.28) * 0.42 * (1.0 - bridge), -0.35, 0.35);
   vec3 nT = normalize(vec3(tanXY.x * sgn, tanXY.y, 1.0));
@@ -3713,8 +3716,8 @@ void main() {
   col *= (0.84 + 0.16 * pow(clamp(vCamZ, 0.0, 1.0), 0.5));
   col = applyAtmosphere(col, uDayNightPhase, 0.0);
   col = applyAcesGrade(col);
-  // Smoothly crossfade crossed-card billboards OUT as real sculpted 3D trees fade IN at close zoom!
-  float cardTo3dFade = isGrassCard ? 1.0 : (1.0 - smoothstep(5.8, 7.2, uZoomRatio));
+  // Smoothly crossfade crossed-card billboards OUT as real sculpted 3D trees fade IN at close zoom (synced to tree3d @ 14.0x!)
+  float cardTo3dFade = isGrassCard ? 1.0 : (1.0 - smoothstep(14.0, 16.5, uZoomRatio));
   if (cardTo3dFade < 0.02) discard;
   fragColor = vec4(col, alphaEdge * modeAlpha * cardTo3dFade);
 }
@@ -7625,6 +7628,8 @@ export class WebGLGlobe {
   private readonly locTriCount: number;
   private riverVertCount = 0;
   private roadVertCount = 0;
+  private roadChunks: CityChunk[] = [];
+  private readonly roadVisSpans: { offset: number; count: number }[] = [];
   private readonly forestShadowVertCount: number;
   private readonly forestCanopyVertCount: number;
   private forestInstanceCount: number;
@@ -8952,8 +8957,91 @@ export class WebGLGlobe {
     this.roadVertCount = built.vertCount;
     this.lastResolvedRoads = built.resolvedRoads;
     const gl = this.gl;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.roadVbo);
-    gl.bufferData(gl.ARRAY_BUFFER, built.data, gl.DYNAMIC_DRAW);
+    // Spatial 8x6 quad-chunking so offscreen road geometry is frustum-culled (zero vertex stretching or edge clipping!)
+    const quadCount = Math.floor(built.vertCount / 6);
+    if (quadCount >= 64) {
+      const strideV = ROAD_FLOATS_PER_VERT;
+      const qFloats = 6 * strideV;
+      const raw = built.data;
+      const cols = 8;
+      const rows = 6;
+      const nB = cols * rows;
+      let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
+      const qLon = new Float32Array(quadCount);
+      const qLat = new Float32Array(quadCount);
+      for (let q = 0; q < quadCount; q++) {
+        const o = q * qFloats;
+        const x = (raw[o] + raw[o + strideV * 3]) * 0.5;
+        const y = (raw[o + 1] + raw[o + strideV * 3 + 1]) * 0.5;
+        const z = (raw[o + 2] + raw[o + strideV * 3 + 2]) * 0.5;
+        const invL = 1 / (Math.hypot(x, y, z) || 1);
+        const lo = Math.atan2(y * invL, x * invL) * RAD2DEG;
+        const la = Math.asin(Math.max(-1, Math.min(1, z * invL))) * RAD2DEG;
+        qLon[q] = lo; qLat[q] = la;
+        if (lo < minLon) minLon = lo;
+        if (lo > maxLon) maxLon = lo;
+        if (la < minLat) minLat = la;
+        if (la > maxLat) maxLat = la;
+      }
+      const lonSpan = Math.max(0.1, maxLon - minLon);
+      const latSpan = Math.max(0.1, maxLat - minLat);
+      const counts = new Int32Array(nB);
+      const qBucket = new Int32Array(quadCount);
+      for (let q = 0; q < quadCount; q++) {
+        const bx = Math.min(cols - 1, Math.max(0, Math.floor(((qLon[q] - minLon) / lonSpan) * cols)));
+        const by = Math.min(rows - 1, Math.max(0, Math.floor(((qLat[q] - minLat) / latSpan) * rows)));
+        const bi = by * cols + bx;
+        qBucket[q] = bi;
+        counts[bi]++;
+      }
+      const offsets = new Int32Array(nB);
+      let run = 0;
+      for (let b = 0; b < nB; b++) { offsets[b] = run; run += counts[b]; }
+      const cursors = new Int32Array(offsets);
+      const sorted = new Float32Array(raw.length);
+      const sumX = new Float64Array(nB);
+      const sumY = new Float64Array(nB);
+      const sumZ = new Float64Array(nB);
+      for (let q = 0; q < quadCount; q++) {
+        const bi = qBucket[q];
+        const dstQ = cursors[bi]++;
+        const dst = dstQ * qFloats;
+        const src = q * qFloats;
+        sorted.set(raw.subarray(src, src + qFloats), dst);
+        sumX[bi] += raw[src];
+        sumY[bi] += raw[src + 1];
+        sumZ[bi] += raw[src + 2];
+      }
+      const chunks: CityChunk[] = [];
+      for (let b = 0; b < nB; b++) {
+        const c = counts[b];
+        if (c <= 0) continue;
+        let cx = sumX[b] / c, cy = sumY[b] / c, cz = sumZ[b] / c;
+        const cl = Math.hypot(cx, cy, cz) || 1;
+        cx /= cl; cy /= cl; cz /= cl;
+        const startQ = offsets[b];
+        let maxD2 = 0;
+        for (let j = 0; j < c; j++) {
+          const qo = (startQ + j) * qFloats;
+          const dx = sorted[qo] - cx, dy = sorted[qo + 1] - cy, dz = sorted[qo + 2] - cz;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 > maxD2) maxD2 = d2;
+          // Also include opposite corner so long segments never clip prematurely
+          const qo2 = qo + strideV * 3;
+          const dx2 = sorted[qo2] - cx, dy2 = sorted[qo2 + 1] - cy, dz2 = sorted[qo2 + 2] - cz;
+          const d2b = dx2 * dx2 + dy2 * dy2 + dz2 * dz2;
+          if (d2b > maxD2) maxD2 = d2b;
+        }
+        chunks.push({ offset: startQ * 6, count: c * 6, cx, cy, cz, radiusRad: Math.sqrt(maxD2) + 0.015 });
+      }
+      this.roadChunks = chunks;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.roadVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, sorted, gl.DYNAMIC_DRAW);
+    } else {
+      this.roadChunks = [];
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.roadVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, built.data, gl.DYNAMIC_DRAW);
+    }
     this.uploadRoadCorridorMask(built.smoothedInputs);
     return built.smoothedInputs;
   }
@@ -10011,8 +10099,39 @@ export class WebGLGlobe {
       gl.uniform1f(this.roadProg.uniforms.uZoomRatio, p.zoomRatio);
       gl.uniform1i(this.roadProg.uniforms.uMapStyle, p.mapStyle);
       gl.bindVertexArray(this.roadVao);
-      gl.drawArrays(gl.TRIANGLES, 0, this.roadVertCount);
-      drawCalls++;
+      if (this.roadChunks.length > 0) {
+        const rPad = (p.tiltRad ?? 0) > 0.02 ? 1.55 : 1.18;
+        const rHalfX = ((p.width * 0.5) / Math.max(1, p.scale)) * rPad;
+        const rHalfY = ((p.height * 0.5) / Math.max(1, p.scale)) * rPad;
+        const spans = this.roadVisSpans;
+        let spanLen = 0;
+        for (let ci = 0; ci < this.roadChunks.length; ci++) {
+          const ch = this.roadChunks[ci];
+          const fz = ch.cx * this.camF[0] + ch.cy * this.camF[1] + ch.cz * this.camF[2];
+          if (fz + ch.radiusRad < 0.02) continue;
+          const rx = ch.cx * this.camR[0] + ch.cy * this.camR[1] + ch.cz * this.camR[2];
+          const uy = ch.cx * this.camU[0] + ch.cy * this.camU[1] + ch.cz * this.camU[2];
+          if (Math.abs(rx) > rHalfX + ch.radiusRad || Math.abs(uy) > rHalfY + ch.radiusRad) continue;
+          if (spanLen > 0 && spans[spanLen - 1].offset + spans[spanLen - 1].count === ch.offset) {
+            spans[spanLen - 1].count += ch.count;
+          } else {
+            if (spanLen < spans.length) {
+              spans[spanLen].offset = ch.offset;
+              spans[spanLen].count = ch.count;
+            } else {
+              spans.push({ offset: ch.offset, count: ch.count });
+            }
+            spanLen++;
+          }
+        }
+        for (let si = 0; si < spanLen; si++) {
+          gl.drawArrays(gl.TRIANGLES, spans[si].offset, spans[si].count);
+          drawCalls++;
+        }
+      } else {
+        gl.drawArrays(gl.TRIANGLES, 0, this.roadVertCount);
+        drawCalls++;
+      }
       gl.enable(gl.DEPTH_TEST);
     }
 
@@ -10049,8 +10168,15 @@ export class WebGLGlobe {
       for (let bi = 0; bi < this.cityDrawOrder.length; bi++) {
         const b = this.cityDrawOrder[bi];
         if (b.instanceCount <= 0) continue;
-        // Skip non-crag architecture at continental overview (< 3.45x where buildings are 1-2px specks)!
-        if (b.meshKind !== 8 && p.zoomRatio < 3.45) continue;
+        // Tiered minZoom culling: monumental crags early, landmarks mid, townhouses/bridges at regional, micro-props close-up!
+        const mk = b.meshKind;
+        if (mk !== 8) {
+          if (p.zoomRatio < 3.45) continue;
+          const isMicroProp = mk === 4 || mk === 5 || mk === 6 || mk === 7 || mk === 10 || mk === 11 || mk === 23 || mk === 24;
+          if (isMicroProp && p.zoomRatio < 6.8) continue;
+          const isMedUrban = mk === 0 || mk === 3 || mk === 9 || mk === 17 || mk === 18 || mk === 21 || mk === 22;
+          if (isMedUrban && p.zoomRatio < 4.6) continue;
+        }
         gl.uniform1i(this.cityProg.uniforms.uCityMeshKind, b.meshKind);
         // Distance-matched GLB LODs: LOD2 < 7.5x (sub-12px), LOD1 < 18.0x (mid-close), LOD0 >= 18.0x (street close-up!)
         const useLod2 = p.zoomRatio < 7.5 && !!(b.lod2Vao && b.lod2IndexCount);
@@ -10358,7 +10484,7 @@ export class WebGLGlobe {
       gl.depthMask(false);
 
       const wantsSsao =
-        p.zoomRatio >= 5.8 &&
+        p.zoomRatio >= 9.0 &&
         p.mapStyle < 2 &&
         Boolean(this.sceneDepthTex && this.ssaoFboA && this.ssaoTexA && this.ssaoFboB && this.ssaoTexB);
 
@@ -10897,7 +11023,7 @@ export class WebGLGlobe {
       return 0;
     }
     const nowSh = performance.now();
-    if (!this.shadowDirty && this.hasShadowMap && nowSh - this.lastShadowBuildMs < 48) {
+    if (!this.shadowDirty && this.hasShadowMap && nowSh - this.lastShadowBuildMs < 90) {
       this.shadowSkippedCount++;
       return 0;
     }

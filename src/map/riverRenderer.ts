@@ -2040,7 +2040,6 @@ export class RiverRenderer {
     vpH: number,
   ): void {
     const minorFade = clamp01((zoomRatio - 1.35) / 1.4);
-    const glintAlpha = clamp01((zoomRatio - 2.1) / 1.5) * baseAlpha;
     const px = this.projX;
     const py = this.projY;
 
@@ -2095,18 +2094,10 @@ export class RiverRenderer {
       ctx.fillStyle = `rgba(39, 107, 140, ${(0.96 * alpha).toFixed(3)})`;
       ctx.fill();
 
-      ctx.save();
-      ctx.clip();
-      ctx.strokeStyle = `rgba(77, 158, 184, ${(0.82 * alpha).toFixed(3)})`;
-      ctx.lineWidth = Math.min(6.0, 1.9 + zoomRatio * 0.48);
+      // Single crisp shoreline rim & ink edge (eliminates per-lake Skia ctx.clip() alpha-mask flushes!)
+      ctx.strokeStyle = `rgba(77, 158, 184, ${(0.52 * alpha).toFixed(3)})`;
+      ctx.lineWidth = Math.min(2.6, 1.0 + zoomRatio * 0.22);
       ctx.stroke();
-
-      if (glintAlpha > 0.03) {
-        ctx.strokeStyle = `rgba(198, 232, 240, ${(0.36 * glintAlpha).toFixed(3)})`;
-        ctx.lineWidth = Math.min(2.4, 0.85 + zoomRatio * 0.16);
-        ctx.stroke();
-      }
-      ctx.restore();
 
       ctx.strokeStyle = `rgba(38, 32, 24, ${(0.56 * alpha).toFixed(3)})`;
       ctx.lineWidth = Math.min(1.4, 0.78 + zoomRatio * 0.08);
@@ -2571,6 +2562,7 @@ export class RiverRenderer {
       let cursor = 0;
       const prevAlpha = ctx.globalAlpha;
       ctx.globalAlpha = prevAlpha * alpha;
+      const baseTf = ctx.getTransform();
       for (let c = 0; c < label.length; c++) {
         const ch = label[c];
         const cw = charWidths[c];
@@ -2585,13 +2577,21 @@ export class RiverRenderer {
         const angle = Math.atan2(by - ay, bx - ax);
 
         // Offset slightly above the river center so the bright water ribbon stays visible beneath the letters
-        const nx = Math.sin(angle) * 2.4;
-        const ny = -Math.cos(angle) * 2.4;
+        const cosA = Math.cos(angle);
+        const sinA = Math.sin(angle);
+        const tx = gx + sinA * 2.4;
+        const ty = gy - cosA * 2.4;
 
+        // Direct affine matrix write avoids per-glyph save()/restore() stack flushes in Skia/Metal!
+        ctx.setTransform(
+          baseTf.a * cosA + baseTf.c * sinA,
+          baseTf.b * cosA + baseTf.d * sinA,
+          -baseTf.a * sinA + baseTf.c * cosA,
+          -baseTf.b * sinA + baseTf.d * cosA,
+          baseTf.a * tx + baseTf.c * ty + baseTf.e,
+          baseTf.b * tx + baseTf.d * ty + baseTf.f,
+        );
         const sp = getOutlinedGlyphSprite(ch, fontBucket, 'river');
-        ctx.save();
-        ctx.translate(gx + nx, gy + ny);
-        ctx.rotate(angle);
         if (sp) {
           ctx.drawImage(
             sp.canvas,
@@ -2604,8 +2604,8 @@ export class RiverRenderer {
           ctx.strokeText(ch, 0, 0);
           ctx.fillText(ch, 0, 0);
         }
-        ctx.restore();
       }
+      ctx.setTransform(baseTf);
       ctx.globalAlpha = prevAlpha;
     }
 

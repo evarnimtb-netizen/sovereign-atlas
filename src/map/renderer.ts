@@ -416,6 +416,7 @@ export class GlobeRenderer {
   private inFrame = false;
   private pendingFollowup = false;
   private autoDprScale = 1.0;
+  private emaDtMs = 16.67;
   private slowFrameStreak = 0;
   private fastFrameStreak = 0;
   private lastFrameTime = 0;
@@ -1344,7 +1345,8 @@ export class GlobeRenderer {
       : this.overlayCanvas.getBoundingClientRect();
     const w = Math.max(120, Math.round(rect.width || window.innerWidth));
     const h = Math.max(120, Math.round(rect.height || window.innerHeight));
-    const nextDpr = Math.min(1.25, (window.devicePixelRatio || 1) * this.autoDprScale);
+    const baseDpr = Math.min(1.25, window.devicePixelRatio || 1);
+    const nextDpr = Math.max(0.75, baseDpr * this.autoDprScale);
 
     if (w !== this.cssWidth || h !== this.cssHeight || Math.abs(nextDpr - this.dpr) > 0.02 || resetToEurope) {
       this.cssWidth = w;
@@ -1368,7 +1370,8 @@ export class GlobeRenderer {
     const rw = rect.width;
     const rh = rect.height;
     if (rw > 0 && rh > 0) {
-      const nextDpr = Math.min(1.25, (window.devicePixelRatio || 1) * this.autoDprScale);
+      const baseDpr = Math.min(1.25, window.devicePixelRatio || 1);
+    const nextDpr = Math.max(0.75, baseDpr * this.autoDprScale);
       if (
         Math.round(rw) !== this.cssWidth ||
         Math.round(rh) !== this.cssHeight ||
@@ -1773,21 +1776,30 @@ export class GlobeRenderer {
       this.drawFrame((now - this.startTimeMs) / 1000);
       const frameCostMs = performance.now() - t0;
       this.avgFrameMs = this.avgFrameMs * 0.88 + frameCostMs * 0.12;
-      // Adaptive potato-GPU / TV / integrated graphics DPR scaler: keeps dragging silky even on weak hardware!
+      // Adaptive GPU DPR scaler (EMA catches alternating 16.67/33.34 ms vblank drops on Apple M3 Retina!):
+      // Single clean jump between crisp 1.25x and native 1:1 CSS (1.0x) on DPR>=1.5 displays avoids repeated Metal FBO realloc stalls!
       if (needsImmediate && dtMs > 0 && dtMs < 150) {
-        if (dtMs > 30) {
+        this.emaDtMs = this.emaDtMs * 0.88 + dtMs * 0.12;
+        const baseDpr = Math.min(1.25, window.devicePixelRatio || 1);
+        const minScale = (window.devicePixelRatio || 1) >= 1.5 ? Math.min(1.0, 1.0 / baseDpr) : 0.72;
+        if (this.emaDtMs > 20.5) {
           this.slowFrameStreak += 1;
           this.fastFrameStreak = 0;
-          if (this.slowFrameStreak >= 10 && this.autoDprScale > 0.72) {
-            this.autoDprScale = Math.max(0.72, Number((this.autoDprScale - 0.14).toFixed(2)));
+          if (this.slowFrameStreak >= 20 && this.autoDprScale > minScale + 0.01) {
+            this.autoDprScale = (window.devicePixelRatio || 1) >= 1.5
+              ? minScale
+              : Math.max(minScale, Number((this.autoDprScale - 0.14).toFixed(2)));
             this.slowFrameStreak = 0;
+            this.emaDtMs = 16.67;
             this.measureCanvas(false);
           }
-        } else if (dtMs < 19) {
+        } else if (this.emaDtMs < 17.2) {
           this.fastFrameStreak += 1;
           this.slowFrameStreak = 0;
-          if (this.fastFrameStreak >= 45 && this.autoDprScale < 1.0) {
-            this.autoDprScale = Math.min(1.0, Number((this.autoDprScale + 0.14).toFixed(2)));
+          if (this.fastFrameStreak >= 240 && this.autoDprScale < 1.0) {
+            this.autoDprScale = (window.devicePixelRatio || 1) >= 1.5
+              ? 1.0
+              : Math.min(1.0, Number((this.autoDprScale + 0.14).toFixed(2)));
             this.fastFrameStreak = 0;
             this.measureCanvas(false);
           }
@@ -1835,9 +1847,9 @@ export class GlobeRenderer {
             neuralNraoCount: st.neuralNraoCount,
           });
         }
-        (window as unknown as { __SA_PERF__?: typeof pt & { seasonPhase?: number } }).__SA_PERF__ = Object.assign(
+        (window as unknown as { __SA_PERF__?: typeof pt & { seasonPhase?: number; dpr?: number } }).__SA_PERF__ = Object.assign(
           pt,
-          { seasonPhase: Number(this.currentSeasonPhase.toFixed(3)) },
+          { seasonPhase: Number(this.currentSeasonPhase.toFixed(3)), dpr: Number(this.dpr.toFixed(2)) },
         );
       }
     }
@@ -2482,8 +2494,7 @@ export class GlobeRenderer {
 
       ctx.globalAlpha = c.alpha;
 
-      // Pure BOXLESS cartographic text overlaid directly on the map (ZERO rectangular plaques, ZERO expensive shadowBlur!)
-      ctx.save();
+      // Pure BOXLESS cartographic text overlaid directly on the map (ZERO rectangular plaques, ZERO expensive shadowBlur/save/restore!)
       ctx.strokeStyle = c.kind === 'subLoc' ? 'rgba(18, 14, 10, 0.80)' : 'rgba(16, 12, 8, 0.92)';
       ctx.lineWidth = c.kind === 'capital' ? 3.2 : c.kind === 'subLoc' ? 2.6 : 3.0;
       ctx.strokeText(displayText, c.x, c.y);
@@ -2499,7 +2510,6 @@ export class GlobeRenderer {
         ctx.fillStyle = '#f2c96b';
         ctx.fillText(c.subText, c.x, c.y + 14);
       }
-      ctx.restore();
     }
 
     ctx.globalAlpha = 1;
