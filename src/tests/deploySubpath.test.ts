@@ -241,15 +241,21 @@ describe('GitHub Pages subpath deploy invariants (/sovereign-atlas/)', () => {
       set.add(clean);
     };
 
-    // 1. src/App.tsx -> `${BASE_URL}assets/...`
+    // 1. src/App.tsx + src/ui/icons/uiAtlas.ts -> packed UI atlases & BASE_URL assets
     {
-      const src = stripJsComments(fs.readFileSync(path.join(repoRoot, 'src/App.tsx'), 'utf8'));
-      const re = /\$\{BASE_URL\}(assets\/[^`'"\s)]+)/g;
+      const appSrc = stripJsComments(fs.readFileSync(path.join(repoRoot, 'src/App.tsx'), 'utf8'));
+      const appRe = /\$\{(?:BASE_URL|import\.meta\.env\.BASE_URL)\}(assets\/[^`'"\s)]+)/g;
       let m: RegExpExecArray | null;
-      while ((m = re.exec(src)) !== null) {
+      while ((m = appRe.exec(appSrc)) !== null) {
         record('src/App.tsx', m[1]);
       }
-      expect(referencedBySource.get('src/App.tsx')?.size ?? 0).toBeGreaterThanOrEqual(8);
+      const atlasSrc = stripJsComments(fs.readFileSync(path.join(repoRoot, 'src/ui/icons/uiAtlas.ts'), 'utf8'));
+      const atlasRe = /file:\s*['"](assets\/[^'"]+)['"]/g;
+      while ((m = atlasRe.exec(atlasSrc)) !== null) {
+        record('src/ui/icons/uiAtlas.ts', m[1]);
+      }
+      expect(referencedBySource.get('src/App.tsx')?.size ?? 0).toBeGreaterThanOrEqual(1);
+      expect(referencedBySource.get('src/ui/icons/uiAtlas.ts')?.size ?? 0).toBeGreaterThanOrEqual(2);
     }
 
     // 2. src/styles/atlas.css -> url('/assets/...')

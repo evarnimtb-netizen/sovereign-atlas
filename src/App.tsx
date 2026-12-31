@@ -42,6 +42,7 @@ import { MapHoverTooltip } from './ui/MapHoverTooltip.tsx';
 import { Outliner } from './ui/Outliner.tsx';
 import { TopBar } from './ui/TopBar.tsx';
 import { UiIcon } from './ui/icons/index.tsx';
+import { UI_ATLAS_RAIL, uiAtlasStyle } from './ui/icons/uiAtlas.ts';
 import { resolveAtlasSkin, resolveFlagForm } from './ui/skinResolver.ts';
 import type { GraphicsQuality } from './map/graphicsQuality.ts';
 
@@ -101,7 +102,7 @@ const BASE_URL = import.meta.env.BASE_URL;
 
 const DRAWER_META: Record<
   RailTab,
-  { label: string; folioTab: string; short: string; hotkey: string; iconSrc: string; tier: 'side' | 'folio' }
+  { label: string; folioTab: string; short: string; hotkey: string; iconKey: string; tier: 'side' | 'folio' }
 > = {
   state: {
     label: 'Province Inspector',
@@ -109,7 +110,7 @@ const DRAWER_META: Record<
     short: 'Prov.',
     hotkey: 'F1',
     tier: 'side',
-    iconSrc: `${BASE_URL}assets/ui/icons/icon-state.webp`,
+    iconKey: 'icons/icon-state',
   },
   war: {
     label: 'War Room & Theaters',
@@ -117,7 +118,7 @@ const DRAWER_META: Record<
     short: 'War',
     hotkey: 'F2',
     tier: 'side',
-    iconSrc: `${BASE_URL}assets/ui/icons/icon-war.webp`,
+    iconKey: 'icons/icon-war',
   },
   journal: {
     label: 'Journal & Chronicle',
@@ -125,7 +126,7 @@ const DRAWER_META: Record<
     short: 'Jrn',
     hotkey: 'F3',
     tier: 'side',
-    iconSrc: `${BASE_URL}assets/ui/icons/icon-journal.webp`,
+    iconKey: 'icons/icon-journal',
   },
   market: {
     label: 'Economy & Treasury',
@@ -133,7 +134,7 @@ const DRAWER_META: Record<
     short: 'Econ',
     hotkey: 'F5',
     tier: 'folio',
-    iconSrc: `${BASE_URL}assets/ui/icons/icon-econ.webp`,
+    iconKey: 'icons/icon-econ',
   },
   trade: {
     label: 'Trade & Markets',
@@ -141,7 +142,7 @@ const DRAWER_META: Record<
     short: 'Trade',
     hotkey: 'F6',
     tier: 'folio',
-    iconSrc: `${BASE_URL}assets/ui/icons/icon-trade.webp`,
+    iconKey: 'icons/icon-trade',
   },
   politics: {
     label: 'Politics & Cabinet',
@@ -149,7 +150,7 @@ const DRAWER_META: Record<
     short: 'Pol',
     hotkey: 'F7',
     tier: 'folio',
-    iconSrc: `${BASE_URL}assets/ui/icons/icon-pol.webp`,
+    iconKey: 'icons/icon-pol',
   },
   diplomacy: {
     label: 'Diplomatic Chancery',
@@ -157,7 +158,7 @@ const DRAWER_META: Record<
     short: 'Diplo',
     hotkey: 'F4',
     tier: 'side',
-    iconSrc: `${BASE_URL}assets/ui/icons/icon-diplo.webp`,
+    iconKey: 'icons/icon-diplo',
   },
   tech: {
     label: 'Technology Tree',
@@ -165,7 +166,7 @@ const DRAWER_META: Record<
     short: 'Tech',
     hotkey: 'F8',
     tier: 'folio',
-    iconSrc: `${BASE_URL}assets/ui/icons/icon-tech.webp`,
+    iconKey: 'icons/icon-tech',
   },
   ledger: {
     label: 'Grand Atlas Ledger',
@@ -173,7 +174,7 @@ const DRAWER_META: Record<
     short: 'Ldgr',
     hotkey: 'F9',
     tier: 'folio',
-    iconSrc: `${BASE_URL}assets/ui/icons/icon-ledger.webp`,
+    iconKey: 'icons/icon-ledger',
   },
 };
 
@@ -277,13 +278,10 @@ const ActiveDrawerContainer = memo(function ActiveDrawerContainer() {
       <section className="fullscreen-folio" aria-label={meta.folioTab}>
         <header className="folio-header">
           <div className="folio-header-left">
-            <img
+            <span
               className="folio-header-icon"
-              src={meta.iconSrc}
-              alt=""
-              width={32}
-              height={32}
-              draggable={false}
+              style={uiAtlasStyle(UI_ATLAS_RAIL, meta.iconKey, 32)}
+              aria-hidden="true"
             />
             <h2 className="folio-title">{meta.folioTab}</h2>
           </div>
@@ -390,13 +388,10 @@ const LeftRail = memo(function LeftRail() {
       >
         {meta.tier === 'folio' && badge === 0 && <CornerExpandPip />}
         <span className="rail-icon-socket">
-          <img
+          <span
             className="rail-icon-img"
-            src={meta.iconSrc}
-            alt=""
-            draggable={false}
-            width={40}
-            height={40}
+            style={uiAtlasStyle(UI_ATLAS_RAIL, meta.iconKey, 40)}
+            aria-hidden="true"
           />
         </span>
         <span>{meta.short}</span>

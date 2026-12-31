@@ -166,14 +166,13 @@
 .topbar-hint {
   position: fixed;
   top: calc(var(--topbar-h) + 8px);
-  right: 292px;
+  right: calc(var(--outliner-w) + 18px);
   left: auto;
   transform: none;
   z-index: 45;
   padding: 4px 12px;
-  white-space: nowrap;
-  max-width: none;
-  max-width: 260px;
+  width: max-content;
+  max-width: calc(100vw - var(--outliner-w) - 120px);
   white-space: nowrap;
 }
 

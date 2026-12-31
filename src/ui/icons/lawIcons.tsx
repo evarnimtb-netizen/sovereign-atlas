@@ -1,6 +1,7 @@
 import { memo, type ReactNode } from 'react';
 import { LAW_GROUPS_16, type LawDomainId } from '../../data/laws.ts';
 import { SvgFrame, type BaseIconProps } from './types.tsx';
+import { UI_ATLAS_CARDS, uiAtlasStyle } from './uiAtlas.ts';
 
 export const LAW_ICON_KEYS = [
   'crown',
@@ -163,7 +164,6 @@ function renderLawKey(key: string): ReactNode {
   }
 }
 
-const BASE_URL = import.meta.env.BASE_URL;
 const VALID_LAW_ICON_SET: ReadonlySet<string> = new Set(LAW_ICON_KEYS);
 
 export const LawCategoryIconSvg = memo(function LawCategoryIconSvg({
@@ -212,16 +212,25 @@ export const LawCategoryIcon = memo(function LawCategoryIcon({
   const cls = ['atlas-icon', 'atlas-law-icon', 'atlas-good-img', className ?? '']
     .filter(Boolean)
     .join(' ');
+  const atlasStyle = uiAtlasStyle(UI_ATLAS_CARDS, `laws/law_${resolvedKey}`, size);
+  if (!atlasStyle) {
+    return (
+      <LawCategoryIconSvg
+        icon={resolvedKey}
+        size={size}
+        className={className}
+        title={title}
+        tone={tone}
+      />
+    );
+  }
   return (
-    <img
+    <span
       className={cls}
-      src={`${BASE_URL}assets/ui/laws/law_${resolvedKey}.webp`}
-      width={size}
-      height={size}
-      alt=""
+      style={atlasStyle}
+      aria-hidden="true"
       title={title}
-      draggable={false}
-      decoding="async"
+      data-atlas-sprite={`laws/law_${resolvedKey}`}
     />
   );
 });

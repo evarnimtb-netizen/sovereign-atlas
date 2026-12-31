@@ -239,10 +239,10 @@ Map Game/
 ### On-Disk Footprint
 - `public/maps`: **`11M`** (`<= 12 MB` budget)
 - `public/textures`: **`4.9M`** (10× WebP + 8× NRAO WebP + `1.4M` `europe.hdr`)
-- `public/assets/ui`: **`1.1M`** (141 WebP files)
+- `public/assets/ui`: **`1.2M`** (packed `atlas-cards.webp` + `atlas-rail.webp`, Retina emblem, repaired frames/textures, `tex-parchment.webp`, `wax-seal-meridian.webp`, 6 Canaletto event banners)
 - `public/assets/models`: **`1.0M`** (9 hero `.glb` + 18 `LOD1/LOD2` `.glb`)
-- `public/wasm`: **`704K`** (`sim_core.wasm` = `719,336 B`)
-- `dist/`: **`21M`** (`index-*.js` = `1,306.51 kB` / `388.80 kB` gz, `index-*.css` = `253.42 kB` / `46.28 kB` gz, `worker-*.js` = `129.00 kB`, plus 16 lazy/shared chunks)
+- `public/wasm`: **`710K`** (`sim_core.wasm` = `727,502 B`)
+- `dist/`: **`21M`** (`index-*.js` = `678.72 kB` / `190.22 kB` gz, `map-*.js` = `638.71 kB` / `201.45 kB` gz, `index-*.css` = `253.55 kB` / `46.35 kB` gz, `worker-*.js` = `129.00 kB`, plus 16 lazy/shared chunks)
 
 - Note: `gl.finish()` is a no-op under ANGLE/Metal; for per-pass GPU timings use `EXT_disjoint_timer_query_webgl2` or A/B skip tests measuring real `rAF` deltas.
 - `SAMPLE_ALPHA_TO_COVERAGE` requires `antialias: true` in WebGL2 (keep it on when `qMeta.msaa === true`).
@@ -308,7 +308,7 @@ git tag v0.1.0 && git push origin v0.1.0
 
 ## 7. Git & Unpushed State
 
-- **Branch:** `main` (updating from `2aab7a7` with deferred map load, lazy `map-*.js`, hardware banner, WebGL2 Passes 4–6 + `forestOverviewVbo`, `sim-core` overhaul, `wasm-opt 134 -O4` `sim_core.wasm`, and refreshed docs).
+- **Branch:** `main` (pushed `4b870e1` + tag `v0.1.0`; uncommitted UI atlas wiring, duplicate icon removal, `.topbar-hint`/`.event-dropcap` fixes, and doc refresh).
 - **Colab runtimes:** None active (`list_runtimes` verified `{}`).
 - **Background servers:** None running.
 

@@ -1,6 +1,7 @@
 import { memo, type ReactNode } from 'react';
 import { GOODS, GOOD_COUNT } from '../../data/goods.ts';
 import type { BaseIconProps } from './types.tsx';
+import { UI_ATLAS_CARDS, uiAtlasStyle } from './uiAtlas.ts';
 
 export const GOOD_ICON_IDS: readonly number[] = Array.from({ length: GOOD_COUNT }, (_, i) => i);
 
@@ -281,7 +282,6 @@ function renderGoodGlyph(goodId: number): ReactNode {
   }
 }
 
-const BASE_URL = import.meta.env.BASE_URL;
 
 export const GoodIconSvg = memo(function GoodIconSvg({
   goodId,
@@ -313,22 +313,20 @@ export const GoodIcon = memo(function GoodIcon({
   variant = 'png',
 }: GoodIconProps) {
   const key = GOODS[goodId]?.key;
-  if (variant === 'svg' || !key) {
+  const atlasStyle = key ? uiAtlasStyle(UI_ATLAS_CARDS, `goods/good_${key}`, size) : undefined;
+  if (variant === 'svg' || !key || !atlasStyle) {
     return <GoodIconSvg goodId={goodId} size={size} className={className} title={title} />;
   }
   const cls = ['atlas-icon', 'atlas-good-icon', 'atlas-good-img', className ?? '']
     .filter(Boolean)
     .join(' ');
   return (
-    <img
+    <span
       className={cls}
-      src={`${BASE_URL}assets/ui/goods/good_${key}.webp`}
-      width={size}
-      height={size}
-      alt=""
+      style={atlasStyle}
+      aria-hidden="true"
       title={title}
-      draggable={false}
-      decoding="async"
+      data-atlas-sprite={`goods/good_${key}`}
     />
   );
 });

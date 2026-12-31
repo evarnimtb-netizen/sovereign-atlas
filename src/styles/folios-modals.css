@@ -1412,13 +1412,12 @@
 .event-dropcap {
   float: left;
   font-family: var(--font-display);
-  font-size: 34px;
-  line-height: 0.86;
+  font-size: 32px;
+  line-height: 0.9;
   font-weight: 700;
   color: var(--oxblood);
-  padding: 4px 9px 4px 7px;
-  margin-right: 9px;
-  margin-top: 2px;
+  padding: 3px 7px;
+  margin: 2px 7px 0 0;
   border: 1.5px solid var(--brass);
   border-radius: 3px;
   background: var(--sovereign-bg);

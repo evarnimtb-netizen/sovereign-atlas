@@ -1,6 +1,7 @@
 import { memo, type ReactNode } from 'react';
 import { BUILDINGS, BUILDING_COUNT } from '../../data/buildings.ts';
 import { SvgFrame, type BaseIconProps } from './types.tsx';
+import { UI_ATLAS_CARDS, uiAtlasStyle } from './uiAtlas.ts';
 
 export const BUILDING_ICON_IDS: readonly number[] = Array.from({ length: BUILDING_COUNT }, (_, i) => i);
 
@@ -216,7 +217,6 @@ function renderBuildingPaths(buildingId: number): ReactNode {
   }
 }
 
-const BASE_URL = import.meta.env.BASE_URL;
 
 export const BuildingIconSvg = memo(function BuildingIconSvg({
   buildingId,
@@ -255,16 +255,25 @@ export const BuildingIcon = memo(function BuildingIcon({
   const cls = ['atlas-icon', 'atlas-building-icon', 'atlas-good-img', className ?? '']
     .filter(Boolean)
     .join(' ');
+  const atlasStyle = uiAtlasStyle(UI_ATLAS_CARDS, `buildings/bld_${key}`, size);
+  if (!atlasStyle) {
+    return (
+      <BuildingIconSvg
+        buildingId={buildingId}
+        size={size}
+        className={className}
+        title={title}
+        tone={tone}
+      />
+    );
+  }
   return (
-    <img
+    <span
       className={cls}
-      src={`${BASE_URL}assets/ui/buildings/bld_${key}.webp`}
-      width={size}
-      height={size}
-      alt=""
+      style={atlasStyle}
+      aria-hidden="true"
       title={title}
-      draggable={false}
-      decoding="async"
+      data-atlas-sprite={`buildings/bld_${key}`}
     />
   );
 });

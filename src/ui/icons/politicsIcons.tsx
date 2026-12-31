@@ -8,8 +8,7 @@ import {
   PROFESSION_COUNT,
 } from '../../data/politics.ts';
 import { SvgFrame, type BaseIconProps } from './types.tsx';
-
-const BASE_URL = import.meta.env.BASE_URL;
+import { UI_ATLAS_CARDS, uiAtlasStyle } from './uiAtlas.ts';
 
 export const IG_ICON_IDS: readonly number[] = Array.from({ length: IG_COUNT }, (_, i) => i);
 export const PROFESSION_ICON_IDS: readonly number[] = Array.from({ length: PROFESSION_COUNT }, (_, i) => i);
@@ -192,16 +191,25 @@ export const IgEmblem = memo(function IgEmblem({
   const cls = ['atlas-icon', 'atlas-ig-icon', 'atlas-good-img', className ?? '']
     .filter(Boolean)
     .join(' ');
+  const atlasStyle = uiAtlasStyle(UI_ATLAS_CARDS, `igs/ig_${key}`, size);
+  if (!atlasStyle) {
+    return (
+      <IgEmblemSvg
+        igId={igId}
+        size={size}
+        bare={bare}
+        className={className}
+        title={title}
+      />
+    );
+  }
   return (
-    <img
+    <span
       className={cls}
-      src={`${BASE_URL}assets/ui/igs/ig_${key}.webp`}
-      width={size}
-      height={size}
-      alt=""
+      style={atlasStyle}
+      aria-hidden="true"
       title={title ?? def.name}
-      draggable={false}
-      decoding="async"
+      data-atlas-sprite={`igs/ig_${key}`}
     />
   );
 });
@@ -336,16 +344,25 @@ export const ProfessionIcon = memo(function ProfessionIcon({
   const cls = ['atlas-icon', 'atlas-pop-icon', 'atlas-good-img', className ?? '']
     .filter(Boolean)
     .join(' ');
+  const atlasStyle = uiAtlasStyle(UI_ATLAS_CARDS, `pops/pop_${key}`, size);
+  if (!atlasStyle) {
+    return (
+      <ProfessionIconSvg
+        professionId={professionId}
+        size={size}
+        className={className}
+        title={title}
+        tone={tone}
+      />
+    );
+  }
   return (
-    <img
+    <span
       className={cls}
-      src={`${BASE_URL}assets/ui/pops/pop_${key}.webp`}
-      width={size}
-      height={size}
-      alt=""
+      style={atlasStyle}
+      aria-hidden="true"
       title={title ?? def.name}
-      draggable={false}
-      decoding="async"
+      data-atlas-sprite={`pops/pop_${key}`}
     />
   );
 });
@@ -537,16 +554,14 @@ export const ActivistIcon = memo(function ActivistIcon({
   const cls = ['atlas-icon', 'atlas-activist-icon', 'atlas-good-img', className ?? '']
     .filter(Boolean)
     .join(' ');
+  const atlasStyle = uiAtlasStyle(UI_ATLAS_CARDS, `activists/act_${key}`, size);
   return (
-    <img
+    <span
       className={cls}
-      src={`${BASE_URL}assets/ui/activists/act_${key}.webp`}
-      width={size}
-      height={size}
-      alt=""
+      style={atlasStyle}
+      aria-hidden="true"
       title={title}
-      draggable={false}
-      decoding="async"
+      data-atlas-sprite={`activists/act_${key}`}
     />
   );
 });
@@ -560,16 +575,14 @@ export const StanceSealIcon = memo(function StanceSealIcon({
   const cls = ['atlas-icon', 'atlas-stance-seal', 'atlas-good-img', className ?? '']
     .filter(Boolean)
     .join(' ');
+  const atlasStyle = uiAtlasStyle(UI_ATLAS_CARDS, `activists/act_${kind}`, size);
   return (
-    <img
+    <span
       className={cls}
-      src={`${BASE_URL}assets/ui/activists/act_${kind}.webp`}
-      width={size}
-      height={size}
-      alt=""
+      style={atlasStyle}
+      aria-hidden="true"
       title={title}
-      draggable={false}
-      decoding="async"
+      data-atlas-sprite={`activists/act_${kind}`}
     />
   );
 });

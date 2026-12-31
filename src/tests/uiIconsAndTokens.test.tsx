@@ -58,6 +58,7 @@ import {
   UI_ICON_NAMES,
   UiIcon,
 } from '../ui/icons/index.tsx';
+import { UI_ATLAS_CARDS, UI_ATLAS_RAIL } from '../ui/icons/uiAtlas.ts';
 import {
   EmptyActionState,
   FlowStrip,
@@ -99,27 +100,30 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
     expect(fs.existsSync(deadUrl)).toBe(false);
   });
 
-  it('covers 100% of Trade Goods (36) with medallion PNGs on disk + unique SVG fallbacks', async () => {
+  it('covers 100% of Trade Goods (36) in atlas-cards.webp + unique SVG fallbacks', async () => {
     expect(GOODS.length).toBe(GOOD_COUNT);
     const fs = await getNodeFs();
-    const tradeRailUrl = new URL('../../public/assets/ui/icons/icon-trade.webp', import.meta.url);
-    expect(fs.existsSync(tradeRailUrl), 'public/assets/ui/icons/icon-trade.webp must exist').toBe(true);
+    expect(
+      fs.existsSync(new URL('../../public/assets/ui/atlas-cards.webp', import.meta.url)),
+      'public/assets/ui/atlas-cards.webp must exist',
+    ).toBe(true);
+    expect(
+      fs.existsSync(new URL('../../public/assets/ui/atlas-rail.webp', import.meta.url)),
+      'public/assets/ui/atlas-rail.webp must exist',
+    ).toBe(true);
 
     const seenSvg = new Set<string>();
-    const seenPng = new Set<string>();
+    const seenAtlas = new Set<string>();
     for (const g of GOODS) {
-      const pngUrl = new URL(`../../public/assets/ui/goods/good_${g.key}.webp`, import.meta.url);
-      expect(
-        fs.existsSync(pngUrl),
-        `public/assets/ui/goods/good_${g.key}.webp must exist on disk`,
-      ).toBe(true);
+      const spriteKey = `goods/good_${g.key}`;
+      expect(UI_ATLAS_CARDS.sprites[spriteKey], `Missing atlas sprite ${spriteKey}`).toBeDefined();
 
-      const pngHtml = renderToStaticMarkup(<GoodIcon goodId={g.id} size={18} />);
-      expect(pngHtml, `Good ${g.id} (${g.name}) default must render <img>`).toContain('<img');
-      expect(pngHtml, `Good ${g.id} (${g.name}) must point to good_${g.key}.webp`).toContain(
-        `assets/ui/goods/good_${g.key}.webp`,
+      const atlasHtml = renderToStaticMarkup(<GoodIcon goodId={g.id} size={18} />);
+      expect(atlasHtml, `Good ${g.id} (${g.name}) must render atlas sprite`).toContain(
+        `data-atlas-sprite="${spriteKey}"`,
       );
-      seenPng.add(pngHtml);
+      expect(atlasHtml).toContain('assets/ui/atlas-cards.webp');
+      seenAtlas.add(atlasHtml);
 
       const svgHtml = renderToStaticMarkup(<GoodIcon goodId={g.id} size={18} variant="svg" />);
       assertValidSvg(svgHtml, `Good ${g.id} (${g.name}) SVG fallback`);
@@ -128,28 +132,24 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
       const directSvg = renderToStaticMarkup(<GoodIconSvg goodId={g.id} size={18} />);
       assertValidSvg(directSvg, `GoodIconSvg ${g.id} (${g.name})`);
     }
-    expect(seenPng.size).toBe(GOOD_COUNT);
+    expect(seenAtlas.size).toBe(GOOD_COUNT);
     expect(seenSvg.size).toBe(GOOD_COUNT);
   });
 
-  it('covers 100% of Buildings (27) with medallion PNGs on disk + unique SVG fallbacks', async () => {
+  it('covers 100% of Buildings (27) in atlas-cards.webp + unique SVG fallbacks', async () => {
     expect(BUILDINGS.length).toBe(BUILDING_COUNT);
-    const fs = await getNodeFs();
-    const seenPng = new Set<string>();
+    const seenAtlas = new Set<string>();
     const seenSvg = new Set<string>();
     for (const b of BUILDINGS) {
-      const pngUrl = new URL(`../../public/assets/ui/buildings/bld_${b.key}.webp`, import.meta.url);
-      expect(
-        fs.existsSync(pngUrl),
-        `public/assets/ui/buildings/bld_${b.key}.webp must exist on disk`,
-      ).toBe(true);
+      const spriteKey = `buildings/bld_${b.key}`;
+      expect(UI_ATLAS_CARDS.sprites[spriteKey], `Missing atlas sprite ${spriteKey}`).toBeDefined();
 
-      const pngHtml = renderToStaticMarkup(<BuildingIcon buildingId={b.id} size={24} />);
-      expect(pngHtml, `Building ${b.id} (${b.name}) default must render <img>`).toContain('<img');
-      expect(pngHtml, `Building ${b.id} (${b.name}) must point to bld_${b.key}.webp`).toContain(
-        `assets/ui/buildings/bld_${b.key}.webp`,
+      const atlasHtml = renderToStaticMarkup(<BuildingIcon buildingId={b.id} size={24} />);
+      expect(atlasHtml, `Building ${b.id} (${b.name}) must render atlas sprite`).toContain(
+        `data-atlas-sprite="${spriteKey}"`,
       );
-      seenPng.add(pngHtml);
+      expect(atlasHtml).toContain('assets/ui/atlas-cards.webp');
+      seenAtlas.add(atlasHtml);
 
       const svgHtml = renderToStaticMarkup(
         <BuildingIcon buildingId={b.id} size={24} variant="svg" />,
@@ -160,23 +160,23 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
       const directSvg = renderToStaticMarkup(<BuildingIconSvg buildingId={b.id} size={24} />);
       assertValidSvg(directSvg, `BuildingIconSvg ${b.id} (${b.name})`);
     }
-    expect(seenPng.size).toBe(BUILDING_COUNT);
+    expect(seenAtlas.size).toBe(BUILDING_COUNT);
     expect(seenSvg.size).toBe(BUILDING_COUNT);
   });
 
   it('covers 100% of Professions (12), IGs (8+crown), Activists/Seals (8), Personal Ideologies (12), and Envoy Tasks (7)', async () => {
-    const fs = await getNodeFs();
-
-    const profPngSeen = new Set<string>();
+    const profSeen = new Set<string>();
     const profSvgSeen = new Set<string>();
     for (const p of PROFESSIONS) {
-      const pngUrl = new URL(`../../public/assets/ui/pops/pop_${p.key}.webp`, import.meta.url);
-      expect(fs.existsSync(pngUrl), `public/assets/ui/pops/pop_${p.key}.webp must exist`).toBe(true);
+      const spriteKey = `pops/pop_${p.key}`;
+      expect(UI_ATLAS_CARDS.sprites[spriteKey], `Missing atlas sprite ${spriteKey}`).toBeDefined();
 
-      const pngHtml = renderToStaticMarkup(<ProfessionIcon professionId={p.id} size={24} />);
-      expect(pngHtml, `Profession ${p.id} default must render <img>`).toContain('<img');
-      expect(pngHtml).toContain(`assets/ui/pops/pop_${p.key}.webp`);
-      profPngSeen.add(pngHtml);
+      const atlasHtml = renderToStaticMarkup(<ProfessionIcon professionId={p.id} size={24} />);
+      expect(atlasHtml, `Profession ${p.id} must render atlas sprite`).toContain(
+        `data-atlas-sprite="${spriteKey}"`,
+      );
+      expect(atlasHtml).toContain('assets/ui/atlas-cards.webp');
+      profSeen.add(atlasHtml);
 
       const svgHtml = renderToStaticMarkup(
         <ProfessionIcon professionId={p.id} size={16} variant="svg" />,
@@ -188,19 +188,21 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
         `ProfessionIconSvg ${p.id}`,
       );
     }
-    expect(profPngSeen.size).toBe(12);
+    expect(profSeen.size).toBe(12);
     expect(profSvgSeen.size).toBe(12);
 
-    const igPngSeen = new Set<string>();
+    const igSeen = new Set<string>();
     const igSvgSeen = new Set<string>();
     for (const ig of INTEREST_GROUPS) {
-      const pngUrl = new URL(`../../public/assets/ui/igs/ig_${ig.key}.webp`, import.meta.url);
-      expect(fs.existsSync(pngUrl), `public/assets/ui/igs/ig_${ig.key}.webp must exist`).toBe(true);
+      const spriteKey = `igs/ig_${ig.key}`;
+      expect(UI_ATLAS_CARDS.sprites[spriteKey], `Missing atlas sprite ${spriteKey}`).toBeDefined();
 
-      const pngHtml = renderToStaticMarkup(<IgEmblem igId={ig.id} size={28} />);
-      expect(pngHtml, `IG ${ig.id} default must render <img>`).toContain('<img');
-      expect(pngHtml).toContain(`assets/ui/igs/ig_${ig.key}.webp`);
-      igPngSeen.add(pngHtml);
+      const atlasHtml = renderToStaticMarkup(<IgEmblem igId={ig.id} size={28} />);
+      expect(atlasHtml, `IG ${ig.id} must render atlas sprite`).toContain(
+        `data-atlas-sprite="${spriteKey}"`,
+      );
+      expect(atlasHtml).toContain('assets/ui/atlas-cards.webp');
+      igSeen.add(atlasHtml);
 
       const svgHtml = renderToStaticMarkup(<IgEmblem igId={ig.id} bare size={18} variant="svg" />);
       assertValidSvg(svgHtml, `IG ${ig.id} (${ig.name}) SVG fallback`);
@@ -210,30 +212,27 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
         `IgEmblemSvg ${ig.id}`,
       );
     }
-    expect(igPngSeen.size).toBe(8);
+    expect(igSeen.size).toBe(8);
     expect(igSvgSeen.size).toBe(8);
-    expect(
-      fs.existsSync(new URL('../../public/assets/ui/igs/ig_crown.webp', import.meta.url)),
-      'public/assets/ui/igs/ig_crown.webp must exist',
-    ).toBe(true);
+    expect(UI_ATLAS_CARDS.sprites['igs/ig_crown'], 'Missing igs/ig_crown').toBeDefined();
 
     const actSeen = new Set<string>();
     ACTIVIST_ICON_KEYS.forEach((key, idx) => {
-      const pngUrl = new URL(`../../public/assets/ui/activists/act_${key}.webp`, import.meta.url);
-      expect(fs.existsSync(pngUrl), `public/assets/ui/activists/act_${key}.webp must exist`).toBe(true);
+      const spriteKey = `activists/act_${key}`;
+      expect(UI_ATLAS_CARDS.sprites[spriteKey], `Missing atlas sprite ${spriteKey}`).toBeDefined();
       const html = renderToStaticMarkup(<ActivistIcon movementId={idx} size={34} />);
-      expect(html).toContain('<img');
-      expect(html).toContain(`assets/ui/activists/act_${key}.webp`);
+      expect(html).toContain(`data-atlas-sprite="${spriteKey}"`);
+      expect(html).toContain('assets/ui/atlas-cards.webp');
       actSeen.add(html);
     });
     expect(actSeen.size).toBe(6);
 
     for (const kind of STANCE_SEAL_KEYS) {
-      const pngUrl = new URL(`../../public/assets/ui/activists/act_${kind}.webp`, import.meta.url);
-      expect(fs.existsSync(pngUrl), `public/assets/ui/activists/act_${kind}.webp must exist`).toBe(true);
+      const spriteKey = `activists/act_${kind}`;
+      expect(UI_ATLAS_CARDS.sprites[spriteKey], `Missing atlas sprite ${spriteKey}`).toBeDefined();
       const html = renderToStaticMarkup(<StanceSealIcon kind={kind} size={20} />);
-      expect(html).toContain('<img');
-      expect(html).toContain(`assets/ui/activists/act_${kind}.webp`);
+      expect(html).toContain(`data-atlas-sprite="${spriteKey}"`);
+      expect(html).toContain('assets/ui/atlas-cards.webp');
     }
 
     const ideoSeen = new Set<string>();
@@ -253,21 +252,23 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
     expect(envoySeen.size).toBe(7);
   });
 
-  it('covers all 16 unique Law Categories (PNG + SVG), 4 Law Domains, 9 Rail Icons, and 12 Province Banners', async () => {
+  it('covers all 16 unique Law Categories (atlas + SVG), 4 Law Domains, 9 Rail Icons, and 12 Province Banners', async () => {
     const fs = await getNodeFs();
     expect(LAW_GROUPS_16.length).toBe(16);
     expect(LAW_ICON_KEYS.length).toBe(16);
 
-    const pngSeen = new Set<string>();
+    const atlasSeen = new Set<string>();
     const svgSeen = new Set<string>();
     for (const grp of LAW_GROUPS_16) {
-      const pngUrl = new URL(`../../public/assets/ui/laws/law_${grp.icon}.webp`, import.meta.url);
-      expect(fs.existsSync(pngUrl), `public/assets/ui/laws/law_${grp.icon}.webp must exist`).toBe(true);
+      const spriteKey = `laws/law_${grp.icon}`;
+      expect(UI_ATLAS_CARDS.sprites[spriteKey], `Missing atlas sprite ${spriteKey}`).toBeDefined();
 
-      const pngHtml = renderToStaticMarkup(<LawCategoryIcon icon={grp.icon} size={24} />);
-      expect(pngHtml, `LawCategory ${grp.id} default must render <img>`).toContain('<img');
-      expect(pngHtml).toContain(`assets/ui/laws/law_${grp.icon}.webp`);
-      pngSeen.add(pngHtml);
+      const atlasHtml = renderToStaticMarkup(<LawCategoryIcon icon={grp.icon} size={24} />);
+      expect(atlasHtml, `LawCategory ${grp.id} must render atlas sprite`).toContain(
+        `data-atlas-sprite="${spriteKey}"`,
+      );
+      expect(atlasHtml).toContain('assets/ui/atlas-cards.webp');
+      atlasSeen.add(atlasHtml);
 
       const svgHtml = renderToStaticMarkup(
         <LawCategoryIcon icon={grp.icon} size={16} variant="svg" />,
@@ -279,25 +280,22 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
         `LawCategoryIconSvg ${grp.id}`,
       );
     }
-    expect(pngSeen.size).toBe(16);
+    expect(atlasSeen.size).toBe(16);
     expect(svgSeen.size).toBe(16);
 
-    const railFiles = [
-      'icon-state.webp',
-      'icon-war.webp',
-      'icon-journal.webp',
-      'icon-diplo.webp',
-      'icon-econ.webp',
-      'icon-trade.webp',
-      'icon-pol.webp',
-      'icon-tech.webp',
-      'icon-ledger.webp',
+    const railKeys = [
+      'icons/icon-state',
+      'icons/icon-war',
+      'icons/icon-journal',
+      'icons/icon-diplo',
+      'icons/icon-econ',
+      'icons/icon-trade',
+      'icons/icon-pol',
+      'icons/icon-tech',
+      'icons/icon-ledger',
     ];
-    for (const f of railFiles) {
-      expect(
-        fs.existsSync(new URL(`../../public/assets/ui/icons/${f}`, import.meta.url)),
-        `public/assets/ui/icons/${f} must exist`,
-      ).toBe(true);
+    for (const k of railKeys) {
+      expect(UI_ATLAS_RAIL.sprites[k], `Missing rail atlas sprite ${k}`).toBeDefined();
     }
 
     expect(PROVINCE_BANNER_KEYS.length).toBe(12);

@@ -3,8 +3,8 @@
 > Live inventory of assets, offline pipelines, external hooks, compute capabilities, and session decisions.
 > **Maintenance rule:** Update this file once before a chat export or handoff (as a summary of the whole chat and current on-disk state) — not after every answer.
 
-- **Last updated:** 2026-12-31 01:21 CET
-- **Git `HEAD`:** Pending commit on `main` (building on `2aab7a7`)
+- **Last updated:** 2026-12-31 02:51 CET
+- **Git `HEAD`:** Pending commit on `main` (building on `4b870e1` / tag `v0.1.0`)
 - **Repo budget:** Keep `public/maps/` ≤ `12 MB` (currently **`11M`**; heavy DEM tiles stay outside git on CDN/R2).
 
 ---
@@ -36,14 +36,16 @@
 - **LOD0 (9 files):** `mosque.glb` (`158K`), `guildhall.glb` (`139K`), `townhouse.glb` (`119K`), `baroque_villa.glb` (`78K`), `campanile.glb` (`68K`), `factory.glb` (`62K`), `chalet.glb` (`46K`), `farmstead.glb` (`44K`), `hunting_shack.glb` (`29K`).
 - **LOD1/LOD2 (`lod/`, 18 files):** Volume-ranked hard-surface indexed `uint16` `.glb`s (`8,820t → 2,226t → 1,358t`, `4.9K–35K` each).
 
-### `public/assets/ui/` (`1.1M` total — 141 WebP files)
-- All UI icons, portraits, banners, era frames, and `meridian-emblem.webp` converted to WebP (`-77.0%`: `3,689 KB → 849 KB` raw).
+### `public/assets/ui/` (`1.2M` total — packed WebP atlases + Retina UI assets)
+- **Packed sprite atlases (`src/ui/icons/uiAtlas.ts`):** `atlas-cards.webp` (`1584×1188`, `108` sprites: goods/buildings/laws/pops/IGs/activists, `320K`) + `atlas-rail.webp` (`660×264`, `10` sprites: 9 rail icons + emblem, `64K`). Wired directly into `src/ui/icons/*.tsx` and `src/App.tsx`; superseded 117 standalone WebPs removed (`1.8M → 1.2M`, `-117` HTTP requests).
+- **Retina & repaired chrome:** `meridian-emblem.webp` (`192×192`, `16K`), defringed `frame-baroque-iron.webp` & `frame-modern-bakelite.webp`, seamless tiling repairs on 4 era textures.
+- **SDXL CIELAB-locked materials (`scripts/colab/10_meridian_ui_assets_pipeline.py`):** `tex-parchment.webp` (`512×512`, `6.7K`), `wax-seal-meridian.webp` (`256×256` RGBA, `20K`), and 6 Canaletto event banners (`events/evt_*.webp`, `860×212`).
 
-### `public/wasm/` (`711K` total)
-- `sim_core.wasm` (`711 KB`, `57` exports — built locally with `opt-level=3`, `lto=true`, `codegen-units=1`, `strip="symbols"`, and Homebrew Binaryen `wasm-opt 134 -O4 --enable-bulk-memory-opt --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --strip-debug`).
+### `public/wasm/` (`710K` total)
+- `sim_core.wasm` (`727,502 B`, `710 KB`, `57` exports — built locally with `opt-level=3`, `lto=true`, `codegen-units=1`, `strip="symbols"`, and Homebrew Binaryen `wasm-opt 134 -O4 --enable-bulk-memory-opt --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --strip-debug`).
 
 ### `dist/` (`21M` total, `VITE_BASE=/sovereign-atlas/`)
-- `index-*.js` = `672.66 kB` (`188.78 kB` gz, **`-51.4%` gz** after lazy `map-*.js` split), `map-*.js` = `638.71 kB` (`201.45 kB` gz, loaded only on Play / Pick on 3D Globe), `index-*.css` = `253.42 kB` (`46.28 kB` gz), `worker-*.js` = `129.00 kB`, plus 16 lazy-loaded panel/modal/shared chunks.
+- `index-*.js` = `678.72 kB` (`190.22 kB` gz), `map-*.js` = `638.71 kB` (`201.45 kB` gz, loaded only on Play / Pick on 3D Globe), `index-*.css` = `253.55 kB` (`46.35 kB` gz), `worker-*.js` = `129.00 kB`, plus 16 lazy-loaded panel/modal/shared chunks.
 
 ### `scripts/`
 - `bake-parcel-sdf.ts` (`5.1K`) — pure `node:zlib` offline baker for `europe-{world-sdf,parcel-map}.png`
@@ -120,6 +122,8 @@ All three fail silently when unset (zero 404/console spam) and live outside git:
 ## 5. Chronological Log
 
 ### 2026-12-31
+- **02:51 — Packed UI sprite atlas wiring + `.topbar-hint` & `.event-dropcap` polish:** Wired `src/ui/icons/{goods,building,law,politics}Icons.tsx` and `src/App.tsx` onto `uiAtlasStyle()` (`atlas-cards.webp` + `atlas-rail.webp`); removed 117 superseded standalone WebPs (`public/assets/ui/`: `1.8M → 1.2M`, `-117` HTTP requests); updated `uiIconsAndTokens.test.tsx` & `deploySubpath.test.ts`; fixed `.topbar-hint` duplicate `max-width: 260px` clipping behind the Outliner; tightened `.event-dropcap` padding/margin in daylight `EventModal`. Verified live in headless Brave Metal (`0` console errors, `0` 404s).
+- **02:46 — `4b870e1` + `v0.1.0` re-tag:** Shipped Colab L4 Retina UI asset pipeline (`10_meridian_ui_assets_pipeline.py`, Real-ESRGAN `x4plus` upscaling, frame green-spill defringe, 4 seamless era texture repairs, SDXL CIELAB-locked `tex-parchment.webp`, `wax-seal-meridian.webp`, 6 Canaletto `events/evt_*.webp` banners wired into `EventModal.tsx`), fixed fatal nested-single-quote YAML bug in `.github/workflows/release-desktop.yml`, and removed redundant `state_prof_wage_sum` buffer in `economy.rs` Pass 6 (`sim_core.wasm`: `728,006 → 727,502 B`, `Europe-scale: 0.3020 ms/wk`). GitHub Pages deploy succeeded; 3-OS Tauri `v0.1.0` matrix jobs running/queued.
 - **01:28 — Regional spot-checks + `encode-ktx2.sh` `.webp` fix + `v0.1.0` release tag:** Verified `src-tauri` (`cargo check` clean in 2.74s), captured and inspected **Lincolnshire**, **Venice lagoon**, and **Western Thrace / Lake Ohrid** (`0` console errors; confirmed `europe-roads.json` has zero corridors inside `Como`/`Maggiore`), fixed `scripts/encode-ktx2.sh` to glob `*.webp`, and tagged `v0.1.0` to trigger 3-OS Tauri desktop builds.
 - **01:21 — WebGL2 Passes 4–6 + `forestOverviewVbo` + lazy `map-*.js` split + `sim-core` overhaul + `wasm-opt 134 -O4`:**
   - `src/map/trees3d.ts` + `src/map/webglGlobe.ts`: Indexed `uint16` `tree3d` `LOD0`/`LOD1` meshes, dead non-grass card early-out & grass-only tail past `16.5×` (`-87.5%` verts at `52×`), tightened city GLB LOD cutoffs (`LOD2 < 14.5× High / 16.0× Balanced`, `LOD1 < 40.0× High / always Balanced`), shadow-pass micro-prop/urban culling, Voronoi gate `18× → 28×`, Fisher-Yates shuffled species buckets with CPU instance-count truncation, rank-interleaved `forestOverviewVbo` (overview draws **`345 → 26` High, `300 → 26` Balanced, `291 → 17` Low**, `High 8.56×` **`182 → 59`**), and widened mid-zoom ramp (`0.46 @ 4.0× → 1.0 @ 12.0×`).
