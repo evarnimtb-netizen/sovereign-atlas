@@ -1,0 +1,20 @@
+# Google Cloud Run direct upload (--no-build) ignore list.
+# Intentionally does NOT include .gitignore so prebuilt dist/ IS uploaded.
+.git/
+.github/
+.agents/
+node_modules/
+crates/
+src-tauri/
+src/
+public/
+scripts/
+*.md
+*.log
+.env
+.env.*
+tsconfig*.json
+vite.config.ts
+vitest.config.*
+package-lock.json
+.DS_Store

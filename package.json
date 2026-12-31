@@ -1,10 +1,11 @@
 {
   "name": "sovereign-atlas",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "start": "node server.mjs",
     "build": "npm run build:wasm && tsc --noEmit && vite build",
     "build:desktop": "tsc --noEmit && vite build",
     "tauri": "tauri",
