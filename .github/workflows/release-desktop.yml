@@ -58,8 +58,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'desktop-latest' }}
-          releaseName: 'Meridian 1667 Desktop ${{ github.ref_type == 'tag' && github.ref_name || '(Preview)' }}'
+          tagName: "${{ github.ref_type == 'tag' && github.ref_name || 'desktop-latest' }}"
+          releaseName: "Meridian 1667 Desktop ${{ github.ref_type == 'tag' && github.ref_name || '(Preview)' }}"
           releaseBody: |
             Download the installer for your OS to play locally with full offline support:
             - **macOS (Apple Silicon):** `*_aarch64.dmg`

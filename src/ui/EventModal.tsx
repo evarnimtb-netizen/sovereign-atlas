@@ -57,299 +57,27 @@ function pickEventTheme(event: EventData, year: number): EventTheme {
   return 'court';
 }
 
-/** Crisp 520x112 panoramic period engraving vignette tailored to the event's historical category. */
+const EVENT_BANNER_PATHS: Readonly<Record<EventTheme, string>> = {
+  court: 'assets/ui/events/evt_royal_court.webp',
+  maritime: 'assets/ui/events/evt_maritime_trade.webp',
+  guildhall: 'assets/ui/events/evt_popular_unrest.webp',
+  foundry: 'assets/ui/events/evt_industrial_boom.webp',
+  agrarian: 'assets/ui/provinces/prov_farmland_plains.webp',
+  military: 'assets/ui/events/evt_war_campaign.webp',
+  observatory: 'assets/ui/events/evt_academy_science.webp',
+};
+
+/** Style-locked Canaletto oil-painting panoramic banner (860x212) tailored to the event category. */
 function PanoramicVignette({ theme }: { theme: EventTheme }) {
   return (
-    <svg
-      viewBox="0 0 520 112"
-      width="100%"
-      height="112"
+    <img
+      src={`${import.meta.env.BASE_URL}${EVENT_BANNER_PATHS[theme]}`}
+      alt=""
       aria-hidden="true"
-      className="event-vignette-svg"
-    >
-      <defs>
-        <linearGradient id={`ev-sky-${theme}`} x1="0" y1="0" x2="0" y2="1">
-          {theme === 'maritime' && (
-            <>
-              <stop offset="0%" stopColor="#264760" />
-              <stop offset="56%" stopColor="#6c8fa1" />
-              <stop offset="100%" stopColor="#dfc79b" />
-            </>
-          )}
-          {theme === 'court' && (
-            <>
-              <stop offset="0%" stopColor="#3c261d" />
-              <stop offset="58%" stopColor="#6c452d" />
-              <stop offset="100%" stopColor="#c79e61" />
-            </>
-          )}
-          {theme === 'guildhall' && (
-            <>
-              <stop offset="0%" stopColor="#2b3648" />
-              <stop offset="56%" stopColor="#6f5a4a" />
-              <stop offset="100%" stopColor="#d9b474" />
-            </>
-          )}
-          {theme === 'foundry' && (
-            <>
-              <stop offset="0%" stopColor="#26242a" />
-              <stop offset="56%" stopColor="#58423a" />
-              <stop offset="100%" stopColor="#d18448" />
-            </>
-          )}
-          {theme === 'agrarian' && (
-            <>
-              <stop offset="0%" stopColor="#3b4d5a" />
-              <stop offset="52%" stopColor="#8c967e" />
-              <stop offset="100%" stopColor="#e2c37d" />
-            </>
-          )}
-          {theme === 'military' && (
-            <>
-              <stop offset="0%" stopColor="#2a1f24" />
-              <stop offset="56%" stopColor="#69332d" />
-              <stop offset="100%" stopColor="#d29a5e" />
-            </>
-          )}
-          {theme === 'observatory' && (
-            <>
-              <stop offset="0%" stopColor="#16233a" />
-              <stop offset="60%" stopColor="#2c4b6e" />
-              <stop offset="100%" stopColor="#b99c6b" />
-            </>
-          )}
-        </linearGradient>
-        <pattern id="ev-etch" width="6" height="6" patternUnits="userSpaceOnUse">
-          <path d="M0 6 L6 0" stroke="rgba(26,18,12,0.09)" strokeWidth="0.6" />
-        </pattern>
-      </defs>
-
-      <rect width="520" height="112" fill={`url(#ev-sky-${theme})`} />
-
-      {theme === 'maritime' && (
-        <>
-          <circle cx="388" cy="36" r="22" fill="rgba(255,238,192,0.34)" />
-          <path d="M34 32 Q62 18 96 28 Q122 18 152 34 Z" fill="rgba(246,238,220,0.28)" />
-          <path d="M250 26 Q284 12 318 24 Q346 14 374 28 Z" fill="rgba(246,238,220,0.22)" />
-          <rect x="0" y="72" width="520" height="40" fill="#1d4c63" />
-          <path
-            d="M0 78 Q30 73 60 78 T120 78 T180 78 T240 78 T300 78 T360 78 T420 78 T480 78 T520 78"
-            fill="none"
-            stroke="rgba(182,224,234,0.36)"
-            strokeWidth="1.4"
-          />
-          <path
-            d="M0 91 Q36 86 72 91 T144 91 T216 91 T288 91 T360 91 T432 91 T520 91"
-            fill="none"
-            stroke="rgba(182,224,234,0.24)"
-            strokeWidth="1.1"
-          />
-          <path d="M0 84 L96 84 L106 72 L0 72 Z" fill="#4f4335" />
-          <rect x="52" y="34" width="14" height="38" fill="#efe6d2" stroke="#2c2017" strokeWidth="1" />
-          <rect x="52" y="45" width="14" height="7" fill="#b43e30" />
-          <rect x="52" y="59" width="14" height="7" fill="#b43e30" />
-          <polygon points="50,34 68,34 59,24" fill="#2c2017" />
-          <circle cx="59" cy="30" r="3.4" fill="#ffe999" />
-          <g transform="translate(268, 76)">
-            <path d="M-54 0 L52 0 L38 14 L-40 14 Z" fill="#3a2417" stroke="#18100a" strokeWidth="1" />
-            <line x1="-16" y1="0" x2="-16" y2="-48" stroke="#24170f" strokeWidth="2.2" />
-            <line x1="14" y1="0" x2="14" y2="-56" stroke="#24170f" strokeWidth="2.4" />
-            <path d="M-36 -8 Q-14 -24 -16 -42 L4 -36 Q-2 -20 4 -8 Z" fill="#f6ecda" stroke="#5d4b37" strokeWidth="0.9" />
-            <path d="M-4 -6 Q20 -26 14 -50 L38 -42 Q30 -20 36 -6 Z" fill="#fbf3e2" stroke="#5d4b37" strokeWidth="0.9" />
-            <polygon points="14,-56 32,-52 14,-48" fill="#b83428" />
-          </g>
-          <g transform="translate(428, 73) scale(0.55)">
-            <path d="M-34 0 L34 0 L24 10 L-24 10 Z" fill="#2d1d14" />
-            <path d="M-12 -3 L0 -42 L20 -4 Z" fill="#efe4cd" />
-          </g>
-        </>
-      )}
-
-      {theme === 'court' && (
-        <>
-          <rect x="0" y="76" width="520" height="36" fill="#322017" />
-          {[50, 155, 260, 365, 470].map((cx) => (
-            <g key={cx}>
-              <path
-                d={`M${cx - 38} 76 L${cx - 38} 34 Q${cx} 6 ${cx + 38} 34 L${cx + 38} 76 Z`}
-                fill="rgba(255,228,168,0.12)"
-                stroke="#cfa459"
-                strokeWidth="1.2"
-              />
-              <rect x={cx - 46} y="24" width="12" height="52" fill="#493122" stroke="#22140d" strokeWidth="0.9" />
-            </g>
-          ))}
-          <line x1="260" y1="0" x2="260" y2="26" stroke="#e4bc69" strokeWidth="2" />
-          <path d="M224 28 Q260 40 296 28" fill="none" stroke="#e4bc69" strokeWidth="2.2" />
-          {[226, 243, 260, 277, 294].map((x) => (
-            <circle key={x} cx={x} cy="25" r="3" fill="#fff2b5" />
-          ))}
-          <rect x="130" y="78" width="260" height="16" rx="2" fill="#5b3b25" stroke="#cfa459" strokeWidth="1" />
-          <path d="M226 70 L294 70 L298 86 L222 86 Z" fill="#f5ead4" stroke="#7c5d37" strokeWidth="1" />
-          <circle cx="282" cy="80" r="5" fill="#a82822" />
-          <g transform="translate(182, 66)">
-            <line x1="0" y1="12" x2="0" y2="-10" stroke="#e2b963" strokeWidth="1.8" />
-            <line x1="-14" y1="-8" x2="14" y2="-8" stroke="#e2b963" strokeWidth="1.6" />
-            <path d="M-18 2 Q-14 8 -10 2 Z" fill="#e2b963" />
-            <path d="M10 2 Q14 8 18 2 Z" fill="#e2b963" />
-          </g>
-        </>
-      )}
-
-      {theme === 'guildhall' && (
-        <>
-          {/* Early-modern Baroque belfry & stepped gabled guildhalls (pre-1789 urban workshop square) */}
-          <circle cx="408" cy="30" r="18" fill="rgba(255,236,184,0.28)" />
-          <g transform="translate(260, 86)">
-            <rect x="-18" y="-58" width="36" height="58" fill="#d8c8a8" stroke="#35261b" strokeWidth="1.1" />
-            <path d="M-20 -58 Q0 -76 20 -58 Z" fill="#465864" stroke="#221912" strokeWidth="1" />
-            <line x1="0" y1="-74" x2="0" y2="-84" stroke="#e4bc69" strokeWidth="1.6" />
-            <polygon points="0,-83 9,-80 0,-77" fill="#e4bc69" />
-            <circle cx="0" cy="-42" r="8" fill="#f7eed9" stroke="#5b4328" strokeWidth="1.2" />
-            <line x1="0" y1="-42" x2="0" y2="-47" stroke="#2a1d13" strokeWidth="1.2" />
-            <line x1="0" y1="-42" x2="4" y2="-40" stroke="#2a1d13" strokeWidth="1.1" />
-            <path d="M-10 0 L-10 -20 Q0 -29 10 -20 L10 0 Z" fill="#3a271b" stroke="#b99047" strokeWidth="1" />
-          </g>
-          <path
-            d="M42 86 L42 50 L54 50 L54 42 L68 42 L68 34 L94 34 L94 42 L108 42 L108 50 L122 50 L122 86 Z"
-            fill="#8b4b38"
-            stroke="#2a1a13"
-            strokeWidth="1.1"
-          />
-          <rect x="122" y="48" width="116" height="38" fill="#c9b492" stroke="#35261b" strokeWidth="1" />
-          <polygon points="118,48 180,32 242,48" fill="#5e3a2c" stroke="#2a1a13" strokeWidth="1" />
-          {[142, 168, 194, 220].map((x) => (
-            <path key={x} d={`M${x - 8} 86 L${x - 8} 68 Q${x} 60 ${x + 8} 68 L${x + 8} 86 Z`} fill="#3b281c" />
-          ))}
-          <rect x="282" y="48" width="114" height="38" fill="#c4ad89" stroke="#35261b" strokeWidth="1" />
-          <polygon points="278,48 339,32 400,48" fill="#58372a" stroke="#2a1a13" strokeWidth="1" />
-          {[300, 326, 352, 378].map((x) => (
-            <path key={x} d={`M${x - 8} 86 L${x - 8} 68 Q${x} 60 ${x + 8} 68 L${x + 8} 86 Z`} fill="#3b281c" />
-          ))}
-          <path
-            d="M396 86 L396 46 L412 46 L412 38 L434 38 L434 46 L450 46 L450 54 L478 54 L478 86 Z"
-            fill="#7b4232"
-            stroke="#2a1a13"
-            strokeWidth="1.1"
-          />
-          {[76, 180, 339, 434].map((x) => (
-            <g key={x}>
-              <line x1={x} y1="46" x2={x} y2="62" stroke="#e4bc69" strokeWidth="1.1" />
-              <polygon points={`${x - 4},48 ${x + 4},48 ${x + 4},61 ${x},58 ${x - 4},61`} fill="#9e2a22" stroke="#e4bc69" strokeWidth="0.6" />
-            </g>
-          ))}
-          <rect x="0" y="86" width="520" height="26" fill="#46382c" />
-          <line x1="0" y1="86" x2="520" y2="86" stroke="#c8a25a" strokeWidth="1" opacity="0.5" />
-        </>
-      )}
-
-      {theme === 'foundry' && (
-        <>
-          <circle cx="118" cy="24" r="14" fill="rgba(232,226,216,0.24)" />
-          <circle cx="136" cy="18" r="18" fill="rgba(232,226,216,0.18)" />
-          <circle cx="386" cy="22" r="15" fill="rgba(232,226,216,0.24)" />
-          <circle cx="408" cy="14" r="20" fill="rgba(232,226,216,0.16)" />
-          <rect x="108" y="28" width="12" height="58" fill="#3a2824" />
-          <rect x="132" y="42" width="10" height="44" fill="#4b322b" />
-          <rect x="378" y="26" width="14" height="60" fill="#3a2824" />
-          <polygon points="48,88 48,54 96,42 144,54 144,88" fill="#5e362c" stroke="#231614" strokeWidth="1.1" />
-          <polygon points="154,88 154,48 260,34 366,48 366,88" fill="#6b3d30" stroke="#231614" strokeWidth="1.2" />
-          <rect x="372" y="54" width="96" height="34" fill="#4d2e26" stroke="#231614" strokeWidth="1" />
-          {[196, 260, 324].map((x) => (
-            <path
-              key={x}
-              d={`M${x - 12} 88 L${x - 12} 66 Q${x} 55 ${x + 12} 66 L${x + 12} 88 Z`}
-              fill="#f3b053"
-              stroke="#2a1a14"
-              strokeWidth="1.2"
-            />
-          ))}
-          <g transform="translate(260, 74)">
-            <circle r="18" fill="none" stroke="#c89e52" strokeWidth="2.6" />
-            <circle r="5" fill="#c89e52" />
-            <line x1="-17" y1="0" x2="17" y2="0" stroke="#c89e52" strokeWidth="1.6" />
-            <line x1="0" y1="-17" x2="0" y2="17" stroke="#c89e52" strokeWidth="1.6" />
-          </g>
-          <rect x="0" y="88" width="520" height="24" fill="#2b201c" />
-        </>
-      )}
-
-      {theme === 'agrarian' && (
-        <>
-          <path d="M0 78 Q120 48 250 70 T520 64 L520 112 L0 112 Z" fill="#7c8f53" />
-          <path d="M0 90 Q160 66 320 84 T520 76 L520 112 L0 112 Z" fill="#c8a454" />
-          <g transform="translate(132, 62)">
-            <polygon points="-10,16 -6,-16 6,-16 10,16" fill="#efe4cd" stroke="#3c2f23" strokeWidth="1.1" />
-            <path d="M-7 -16 Q0 -24 7 -16 Z" fill="#8b422d" />
-            <g transform="translate(0, -13) rotate(22)">
-              <line x1="-22" y1="0" x2="22" y2="0" stroke="#3b2818" strokeWidth="1.6" />
-              <line x1="0" y1="-22" x2="0" y2="22" stroke="#3b2818" strokeWidth="1.6" />
-              <rect x="3" y="-4" width="18" height="4" fill="rgba(250,244,230,0.85)" />
-              <rect x="-21" y="0" width="18" height="4" fill="rgba(250,244,230,0.85)" />
-              <rect x="0" y="3" width="4" height="18" fill="rgba(250,244,230,0.85)" />
-              <rect x="-4" y="-21" width="4" height="18" fill="rgba(250,244,230,0.85)" />
-            </g>
-          </g>
-          <g transform="translate(362, 76)">
-            <rect x="-26" y="-14" width="52" height="22" fill="#e8dcc2" stroke="#3c2d20" strokeWidth="1" />
-            <polygon points="-30,-14 0,-30 30,-14" fill="#9a4530" stroke="#3c2d20" strokeWidth="1" />
-          </g>
-          {[220, 252, 284].map((x) => (
-            <path
-              key={x}
-              d={`M${x} 96 Q${x - 7} 82 ${x - 2} 72 Q${x + 2} 82 ${x + 8} 96 Z`}
-              fill="#e7c66d"
-              stroke="#7e5f27"
-              strokeWidth="0.9"
-            />
-          ))}
-        </>
-      )}
-
-      {theme === 'military' && (
-        <>
-          <path d="M0 82 L520 82 L520 112 L0 112 Z" fill="#342620" />
-          <path
-            d="M40 82 L40 52 L56 52 L56 60 L72 60 L72 52 L88 52 L88 60 L104 60 L104 52 L120 52 L120 82 Z"
-            fill="#66584b"
-            stroke="#221914"
-            strokeWidth="1"
-          />
-          <path
-            d="M400 82 L400 52 L416 52 L416 60 L432 60 L432 52 L448 52 L448 60 L464 60 L464 52 L480 52 L480 82 Z"
-            fill="#66584b"
-            stroke="#221914"
-            strokeWidth="1"
-          />
-          <g transform="translate(260, 58)">
-            <line x1="-42" y1="24" x2="42" y2="-28" stroke="#e4d6be" strokeWidth="3.2" strokeLinecap="round" />
-            <line x1="42" y1="24" x2="-42" y2="-28" stroke="#e4d6be" strokeWidth="3.2" strokeLinecap="round" />
-            <circle r="15" fill="#9a2722" stroke="#e0b861" strokeWidth="2.2" />
-            <polygon points="0,-9 3,-2 10,-2 4,3 6,10 0,6 -6,10 -4,3 -10,-2 -3,-2" fill="#f3d485" />
-          </g>
-        </>
-      )}
-
-      {theme === 'observatory' && (
-        <>
-          {[68, 128, 190, 332, 396, 456].map((x, idx) => (
-            <circle key={x} cx={x} cy={18 + (idx % 3) * 14} r={idx % 2 === 0 ? 1.8 : 1.2} fill="#f7e6b2" />
-          ))}
-          <g transform="translate(260, 58)">
-            <circle r="34" fill="none" stroke="#dfb766" strokeWidth="1.6" />
-            <ellipse rx="34" ry="13" fill="none" stroke="#dfb766" strokeWidth="1.3" transform="rotate(-24)" />
-            <ellipse rx="34" ry="13" fill="none" stroke="#dfb766" strokeWidth="1.3" transform="rotate(24)" />
-            <circle r="6" fill="#f5d57d" />
-            <line x1="0" y1="34" x2="0" y2="52" stroke="#dfb766" strokeWidth="2.4" />
-            <line x1="-22" y1="50" x2="22" y2="50" stroke="#dfb766" strokeWidth="2.6" />
-          </g>
-        </>
-      )}
-
-      <rect width="520" height="112" fill="url(#ev-etch)" />
-      <rect x="3" y="3" width="514" height="106" fill="none" stroke="rgba(224,186,108,0.68)" strokeWidth="1.2" />
-      <rect x="6" y="6" width="508" height="100" fill="none" stroke="rgba(224,186,108,0.28)" strokeWidth="0.7" />
-    </svg>
+      className="event-vignette-img"
+      decoding="async"
+      draggable={false}
+    />
   );
 }
 
@@ -839,7 +567,13 @@ export const EventModal = memo(function EventModal() {
         <header className="modal-header event-modal-header">
           <div className="event-header-lead">
             <span className="event-wax-medallion" aria-hidden="true">
-              <UiIcon name={event.kind === 3 ? 'trade' : event.kind === 1 ? 'treasury' : 'cabinet'} size={22} />
+              <img
+                src={`${import.meta.env.BASE_URL}assets/ui/wax-seal-meridian.webp`}
+                alt=""
+                className="event-wax-seal-img"
+                decoding="async"
+                draggable={false}
+              />
             </span>
             <div className="u-min-w-0">
               <div className="event-header-kicker">

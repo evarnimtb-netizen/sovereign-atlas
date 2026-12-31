@@ -182,7 +182,6 @@ struct EconScratch {
     country_union_demand: Vec<f32>,
     country_union_stock: Vec<f32>,
     country_union_cap: Vec<f32>,
-    state_prof_wage_sum: Vec<f32>,
     state_prof_workers: Vec<f32>,
     state_prof_dividends: Vec<f32>,
     const_rem_pub: Vec<f32>,
@@ -213,7 +212,6 @@ impl EconScratch {
             country_union_demand: Vec::new(),
             country_union_stock: Vec::new(),
             country_union_cap: Vec::new(),
-            state_prof_wage_sum: Vec::new(),
             state_prof_workers: Vec::new(),
             state_prof_dividends: Vec::new(),
             const_rem_pub: Vec::new(),
@@ -240,7 +238,6 @@ impl EconScratch {
             self.state_supply.resize(sg, 0.0);
             self.state_demand.resize(sg, 0.0);
             self.state_local_price.resize(sg, 0.0);
-            self.state_prof_wage_sum.resize(sp, 0.0);
             self.state_prof_workers.resize(sp, 0.0);
             self.state_prof_dividends.resize(sp, 0.0);
             self.state_active_end.resize(ns, 0);
@@ -273,7 +270,6 @@ impl EconScratch {
         self.country_union_demand.fill(0.0);
         self.country_union_stock.fill(0.0);
         self.country_union_cap.fill(0.0);
-        self.state_prof_wage_sum.fill(0.0);
         self.state_prof_workers.fill(0.0);
         self.state_prof_dividends.fill(0.0);
         self.active_blds.clear();
@@ -1243,6 +1239,7 @@ pub fn tick_economy_week(state: &mut SimState) {
             let s_g_off = s * GOOD_COUNT;
             let o_g_off = owner * GOOD_COUNT;
             let sp_base = s * PROFESSION_COUNT;
+            let endow_slice = &state.state_good_endow[s_g_off..s_g_off + GOOD_COUNT];
             let mut gdp_acc = 0.0f32;
 
             for a_idx in active_start..active_end {
@@ -1272,7 +1269,7 @@ pub fn tick_economy_week(state: &mut SimState) {
                             if (gmask & (1u64 << fgu)) == 0 {
                                 continue;
                             }
-                            let w = state.state_good_endow[s_g_off + fgu].max(0.0);
+                            let w = endow_slice[fgu].max(0.0);
                             if w > 0.0 {
                                 fam_rev += w * loc_p_slice[fgu];
                             }
@@ -1298,9 +1295,7 @@ pub fn tick_economy_week(state: &mut SimState) {
                 for wf in pm.workforce {
                     let p = wf.profession_id as usize;
                     let workers = lvl_occ * wf.workers;
-                    let sp = sp_base + p;
-                    sc.state_prof_workers[sp] += workers;
-                    sc.state_prof_wage_sum[sp] += workers * PROFESSIONS[p].base_wage;
+                    sc.state_prof_workers[sp_base + p] += workers;
                 }
 
                 let per_eff = SERVICE_VA_PER_EFF[b];
@@ -1409,7 +1404,7 @@ pub fn tick_economy_week(state: &mut SimState) {
                 let pi = sp_base + p;
                 let workers = sc.state_prof_workers[pi];
                 let avg_wage = if workers > 1.0 {
-                    sc.state_prof_wage_sum[pi] / workers
+                    PROFESSIONS[p].base_wage
                 } else {
                     PROFESSIONS[p].base_wage * 0.65
                 };
