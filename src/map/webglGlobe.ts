@@ -410,21 +410,12 @@ float spherePolarBathy(vec3 p) {
   return 0.19 + (n1 * 0.65 + n2 * 0.35 - 0.5) * 0.14;
 }
 
-// Fast 5-tap continuous Gaussian bathymetry filter (same smooth shelf gradient, ~45% fewer texture taps!)
+// Single hardware-bilinear bathymetry fetch: 2048x2048 ETM1 already bakes exact metric
+// Felzenszwalb-Huttenlocher EDT + 3-pass Gaussian feather offline (5x fewer ocean taps, zero star creases!).
 float sampleSmoothOceanShelf(sampler2D tex, vec2 uv, float seaNorm, vec2 warpTexels) {
   vec2 invSz = 1.0 / vec2(textureSize(tex, 0));
-  vec2 baseUv = clamp(uv + warpTexels * invSz, vec2(0.001), vec2(0.999));
-  float invSea = 1.0 / max(0.01, seaNorm);
-
-  float c0 = clamp(texture(tex, baseUv).r * invSea, 0.0, 1.0);
-  vec2 d1 = invSz * 1.65;
-  float c1 = clamp(texture(tex, clamp(baseUv + vec2( d1.x,  d1.y), vec2(0.001), vec2(0.999))).r * invSea, 0.0, 1.0)
-           + clamp(texture(tex, clamp(baseUv + vec2(-d1.x,  d1.y), vec2(0.001), vec2(0.999))).r * invSea, 0.0, 1.0)
-           + clamp(texture(tex, clamp(baseUv + vec2( d1.x, -d1.y), vec2(0.001), vec2(0.999))).r * invSea, 0.0, 1.0)
-           + clamp(texture(tex, clamp(baseUv + vec2(-d1.x, -d1.y), vec2(0.001), vec2(0.999))).r * invSea, 0.0, 1.0);
-
-  float gaussShelf = c0 * 0.32 + c1 * 0.17;
-  return min(gaussShelf, mix(c0, gaussShelf, 0.38));
+  vec2 baseUv = clamp(uv + warpTexels * invSz * 0.65, vec2(0.001), vec2(0.999));
+  return clamp(texture(tex, baseUv).r / max(0.01, seaNorm), 0.0, 1.0);
 }
 
 // Smooth C1 Maritime Slate-Indigo to Coastal Sea-Teal Bathymetry Ramp (ZERO color bands or kinks!)
@@ -550,9 +541,10 @@ void main() {
   float shelf = 0.26;
   bool gotBathy = false;
 
-  // Subtle isotropic 3D spherical warp (1 noise call reused for X/Y -> 50% cheaper on M3!)
-  float warpN = vNoise3(p * 86.0 + vec3(3.1, 7.4, 1.9)) - 0.5;
-  vec2 bathyWarp = vec2(warpN, -warpN * 0.85) * 1.15;
+  // Subtle 2-octave isotropic 3D spherical warp so coastal depth contours & surf never echo texel edges!
+  float warpN1 = vNoise3(p * 86.0 + vec3(3.1, 7.4, 1.9)) - 0.5;
+  float warpN2 = vNoise3(p * 240.0 + vec3(11.7, 2.3, 5.8)) - 0.5;
+  vec2 bathyWarp = vec2(warpN1 + warpN2 * 0.45, -warpN1 * 0.85 + warpN2 * 0.42) * 2.15;
 
   if (uHasWorldTerrain > 0.5) {
     vec2 wuv = clamp(vec2(
@@ -640,22 +632,32 @@ void main() {
   }
 
   if (gotBathy && closeT > 0.01 && cleanShelf > 0.50) {
-    // Fast 4-cardinal inland-lake check (>= 3.5/4 land at 0.68°) — half the texture fetches of 8-tap!
+    // Smooth 8-direction continuous enclosure check (zero binary step() cutout polygons in bays like the Zuiderzee!).
+    // Truly landlocked lakes (Geneva, Constance, Garda, Balaton, Ladoga) stay softly sapphire while open bays blend into sea.
     float inlandLakeMask = 0.0;
     if (uHasEuropeTerrain > 0.5 && uZoomRatio > 3.0 &&
-        lonDeg >= uEuropeBounds.x + 0.8 && lonDeg <= uEuropeBounds.y - 0.8 &&
-        latDeg >= uEuropeBounds.z + 0.8 && latDeg <= uEuropeBounds.w - 0.8) {
-      vec2 du = vec2(0.68 / (uEuropeBounds.y - uEuropeBounds.x), 0.0);
-      vec2 dv = vec2(0.0, 0.68 / (uEuropeBounds.w - uEuropeBounds.z));
+        lonDeg >= uEuropeBounds.x + 1.4 && lonDeg <= uEuropeBounds.y - 1.4 &&
+        latDeg >= uEuropeBounds.z + 1.4 && latDeg <= uEuropeBounds.w - 1.4) {
+      float invW = 1.0 / (uEuropeBounds.y - uEuropeBounds.x);
+      float invH = 1.0 / (uEuropeBounds.w - uEuropeBounds.z);
+      float rDeg = 1.15;
+      float rDiag = rDeg * 0.7071;
       vec2 euvC = vec2(
-        (lonDeg - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
-        (uEuropeBounds.w - latDeg) / (uEuropeBounds.w - uEuropeBounds.z)
+        (lonDeg - uEuropeBounds.x) * invW,
+        (uEuropeBounds.w - latDeg) * invH
       );
-      float landNbrs = step(uEuropeSeaNorm, texture(uEuropeTerrainTex, euvC + du).r)
-                     + step(uEuropeSeaNorm, texture(uEuropeTerrainTex, euvC - du).r)
-                     + step(uEuropeSeaNorm, texture(uEuropeTerrainTex, euvC + dv).r)
-                     + step(uEuropeSeaNorm, texture(uEuropeTerrainTex, euvC - dv).r);
-      inlandLakeMask = smoothstep(3.1, 3.8, landNbrs);
+      float lo = uEuropeSeaNorm - 0.008;
+      float hi = uEuropeSeaNorm + 0.024;
+      float enc =
+        smoothstep(lo, hi, textureLod(uEuropeTerrainTex, euvC + vec2( rDeg * invW, 0.0), 1.5).r) +
+        smoothstep(lo, hi, textureLod(uEuropeTerrainTex, euvC + vec2(-rDeg * invW, 0.0), 1.5).r) +
+        smoothstep(lo, hi, textureLod(uEuropeTerrainTex, euvC + vec2(0.0,  rDeg * invH), 1.5).r) +
+        smoothstep(lo, hi, textureLod(uEuropeTerrainTex, euvC + vec2(0.0, -rDeg * invH), 1.5).r) +
+        smoothstep(lo, hi, textureLod(uEuropeTerrainTex, euvC + vec2( rDiag * invW,  rDiag * invH), 1.5).r) +
+        smoothstep(lo, hi, textureLod(uEuropeTerrainTex, euvC + vec2(-rDiag * invW,  rDiag * invH), 1.5).r) +
+        smoothstep(lo, hi, textureLod(uEuropeTerrainTex, euvC + vec2( rDiag * invW, -rDiag * invH), 1.5).r) +
+        smoothstep(lo, hi, textureLod(uEuropeTerrainTex, euvC + vec2(-rDiag * invW, -rDiag * invH), 1.5).r);
+      inlandLakeMask = smoothstep(6.2, 7.8, enc);
     }
 
     if (inlandLakeMask > 0.01) {
@@ -667,23 +669,23 @@ void main() {
 
     // Reuse w1/w2 + crisp trig caustics (zero extra vNoise3 calls!)
     float oceanOnly = 1.0 - inlandLakeMask * 0.90;
-    float shoalGlow = smoothstep(0.72, 0.992, cleanShelf);
+    float shoalGlow = smoothstep(0.68, 0.985, cleanShelf);
     if (shoalGlow > 0.01) {
       float c1 = abs(sin((p.x + p.y) * 145.0 + uAnimTime * 0.8 + w1 * 5.2));
       float c2 = abs(sin((p.x - p.z) * 175.0 - uAnimTime * 0.65 + w2 * 5.8));
       float caustic = pow(clamp(1.0 - min(c1, c2), 0.0, 1.0), 3.0) * shoalGlow * oceanOnly * (1.0 - 0.5 * uDayNightPhase);
-      vec3 sandRefract = mix(vec3(0.24, 0.58, 0.64), vec3(0.42, 0.68, 0.64), smoothstep(0.88, 0.995, cleanShelf));
-      ocean = mix(ocean, sandRefract, shoalGlow * closeT * 0.42 * oceanOnly);
-      ocean += vec3(0.32, 0.56, 0.58) * caustic * closeT * 0.28;
+      vec3 sandRefract = mix(vec3(0.20, 0.50, 0.57), vec3(0.32, 0.60, 0.60), smoothstep(0.84, 0.992, cleanShelf));
+      ocean = mix(ocean, sandRefract, shoalGlow * closeT * 0.34 * oceanOnly);
+      ocean += vec3(0.28, 0.50, 0.54) * caustic * closeT * 0.22;
     }
 
-    float shoreZone = smoothstep(0.85, 0.996, cleanShelf);
+    float shoreZone = smoothstep(0.88, 0.996, cleanShelf);
     if (shoreZone > 0.01) {
-      float lapWave = 0.5 + 0.5 * sin(cleanShelf * 52.0 - uAnimTime * 1.55 + w1 * 3.8);
-      float lace = smoothstep(0.34, 0.80, w0);
-      float shoreEdge = smoothstep(0.942, 0.998, cleanShelf) * (0.60 + 0.40 * lapWave);
-      float foamAmt = clamp(max(shoreZone * lace * (0.38 + 0.30 * lapWave), shoreEdge * 0.72), 0.0, 0.82) * closeT * oceanOnly;
-      ocean = mix(ocean, vec3(0.92, 0.96, 0.98), foamAmt * 0.66);
+      float lapWave = 0.5 + 0.5 * sin(cleanShelf * 46.0 - uAnimTime * 1.45 + w1 * 4.4);
+      float lace = smoothstep(0.38, 0.84, w0);
+      float shoreEdge = smoothstep(0.956, 0.998, cleanShelf) * (0.45 + 0.55 * lapWave) * smoothstep(0.28, 0.78, w1);
+      float foamAmt = clamp(max(shoreZone * lace * (0.30 + 0.26 * lapWave), shoreEdge * 0.52), 0.0, 0.65) * closeT * oceanOnly;
+      ocean = mix(ocean, vec3(0.86, 0.93, 0.96), foamAmt * 0.48);
     }
   }
 
@@ -1292,11 +1294,11 @@ void main() {
       (uEuropeBounds.w - vLonLatDeg.y) / (uEuropeBounds.w - uEuropeBounds.z)
     ), 0.0, 1.0);
 
-    // Softer organic coastline feathering (eliminates sharp sticker rims on inland lakes like Lake Constance!)
+    // Silky smooth organic coastline feathering tuned for 2048x2048 ETM1 (zero speckled/crunchy pixel edges!)
     float rawCoastH = texture(uEuropeTerrainTex, uv).r;
-    float coastWarp = (vNoise(geoKm * 34.0) - 0.5) * 0.013
-                    + (vNoise(geoKm * 92.0 + vec2(11.3, 4.7)) - 0.5) * 0.0065;
-    coastAlpha = smoothstep(uEuropeSeaNorm - 0.008, uEuropeSeaNorm + 0.014, rawCoastH + coastWarp);
+    float coastWarp = (vNoise(geoKm * 24.0) - 0.5) * 0.0048
+                    + (vNoise(geoKm * 68.0 + vec2(11.3, 4.7)) - 0.5) * 0.0022;
+    coastAlpha = smoothstep(uEuropeSeaNorm - 0.005, uEuropeSeaNorm + 0.015, rawCoastH + coastWarp);
     if (coastAlpha < 0.02) discard;
 
     vec4 td = sampleFastLandTerrain(uEuropeTerrainTex, uv, uEuropeSeaNorm);
@@ -1533,23 +1535,24 @@ void main() {
       biome = mix(biome, vec3(0.68, 0.60, 0.45), dikeLip * 0.42);
     }
 
-    // Proper Land <-> Water Transitions Everywhere: Oceans, Carved Lakes, Alluvial Riverbanks & Wet Shoreline Rims!
-    float shoreN = (vNoise(geoKm * 46.0 + vec2(4.1, 7.3)) - 0.5) * 0.011
-                 + (vNoise(geoKm * 128.0 + vec2(15.2, 3.8)) - 0.5) * 0.0045;
-    float sdfCoastD = uHasParcelSdf > 0.5 ? worldSdf.a * 1.35 : 1.0;
-    float shoreMetric = min(landElev * 2.0, sdfCoastD);
-    // 1. Softened coastal/lake beach apron (eliminates bright yellow ring halos around inland lakes like Ohrid!)
-    float coastBevel = smoothstep(0.048, 0.006, shoreMetric + shoreN) * smoothstep(0.0, 0.0018, landElev + 0.001);
-    vec3 beachSand = mix(vec3(0.76, 0.71, 0.54), vec3(0.60, 0.59, 0.51), smoothstep(54.0, 62.0, vLonLatDeg.y));
-    biome = mix(biome, beachSand, coastBevel * (0.20 + 0.14 * drawnT));
-    // 2. Soft wet shoreline rim (gentle darkening so carved lakes blend smoothly instead of hard black outlines!)
-    float coastWetRim = smoothstep(0.020, 0.001, shoreMetric + shoreN * 0.55) * smoothstep(0.0, 0.0012, landElev + 0.001);
-    biome = mix(biome, biome * vec3(0.76, 0.73, 0.66), coastWetRim * 0.44);
-    // 3. Soft translucent waterline feathering into shallow teal-sapphire (zero hard paper-doll edge!)
-    float waterKiss = smoothstep(0.011, 0.0005, landElev + shoreN * 0.45);
-    biome = mix(biome, vec3(0.18, 0.36, 0.42), waterKiss * 0.52);
-    float surfKiss = smoothstep(0.0045, 0.0005, landElev + shoreN * 0.25) * smoothstep(0.42, 0.88, vNoise(geoKm * 95.0 + vec2(uAnimTime * 0.08, -uAnimTime * 0.06)));
-    biome = mix(biome, vec3(0.80, 0.88, 0.90), surfKiss * 0.22 * smoothstep(2.6, 8.0, uZoomRatio));
+    // Seamless Land -> Littoral Meadow -> Sand Beach -> Wet Shore -> Shallow Teal -> Surf Foam -> Open Sea!
+    float shoreN = (vNoise(geoKm * 28.0 + vec2(4.1, 7.3)) - 0.5) * 0.0042
+                 + (vNoise(geoKm * 76.0 + vec2(15.2, 3.8)) - 0.5) * 0.0018;
+    float sdfCoastD = uHasParcelSdf > 0.5 ? worldSdf.a * 1.45 : 1.0;
+    float shoreMetric = min(landElev * 2.1, sdfCoastD);
+    // 1. Soft desaturated coastal/lake beach apron (natural littoral blend, zero harsh yellow ring!)
+    float coastBevel = smoothstep(0.068, 0.006, shoreMetric + shoreN) * smoothstep(0.0, 0.0025, landElev + 0.0012);
+    vec3 beachSand = mix(vec3(0.70, 0.66, 0.53), vec3(0.57, 0.56, 0.50), smoothstep(54.0, 62.0, vLonLatDeg.y));
+    biome = mix(biome, beachSand, coastBevel * (0.24 + 0.16 * drawnT));
+    // 2. Smooth damp tidal shoreline darkening (natural wet sand/soil transition)
+    float coastWetRim = smoothstep(0.024, 0.002, shoreMetric + shoreN * 0.45) * smoothstep(0.0, 0.0014, landElev + 0.001);
+    biome = mix(biome, biome * vec3(0.74, 0.72, 0.66), coastWetRim * 0.36);
+    // 3. Seamless translucent waterline color-matched to SPHERE_BG_FS shallow coastal turquoise-cerulean
+    float waterKiss = smoothstep(0.015, 0.0008, landElev + shoreN * 0.35);
+    vec3 shallowSeaEdge = mix(vec3(0.165, 0.345, 0.408), vec3(0.245, 0.565, 0.635), smoothstep(2.4, 10.0, uZoomRatio) * 0.55);
+    biome = mix(biome, shallowSeaEdge, waterKiss * 0.62);
+    float surfKiss = smoothstep(0.0062, 0.0006, landElev + shoreN * 0.20) * smoothstep(0.38, 0.86, vNoise(geoKm * 84.0 + vec2(uAnimTime * 0.08, -uAnimTime * 0.06)));
+    biome = mix(biome, vec3(0.86, 0.92, 0.94), surfKiss * 0.26 * smoothstep(2.6, 8.0, uZoomRatio));
 
     // 4. Alluvial Riverbank Lush Meadow & Damp Darkened Soil Strip (uses uWorldSdfTex.r so Guadiana/Guadalquivir sit in green wet banks!)
     float riverWetRim = 0.0;
@@ -1935,33 +1938,33 @@ void main() {
       if (isLens) {
         reliefShare = 0.22;
       } else if (isPolitical) {
-        // Rich cartographic realm wash up to ~3.4x; clears cleanly to pure Victoria 3 terrain by 5.2x
-        // (eliminates razor-sharp country tint seams cutting across forests & plains at close zoom!)
-        float polToRegional = smoothstep(2.0, 3.6, uZoomRatio);
-        float regionalToStreet = smoothstep(3.0, 5.2, uZoomRatio);
-        reliefShare = mix(0.20, 0.52, polToRegional);
-        reliefShare = mix(reliefShare, 1.00, regionalToStreet);
+        // True Victoria 3 / EU4 political map: unmistakable heraldic realm tint across far/mid/close play zooms
+        // (relief, hills, forests & rivers stay sculpted underneath via imhofLight; use Terrain Mode for pure geography!).
+        float polToMid = smoothstep(2.4, 5.5, uZoomRatio);
+        float midToDiorama = smoothstep(6.5, 13.5, uZoomRatio);
+        reliefShare = mix(0.16, 0.28, polToMid);
+        reliefShare = mix(reliefShare, 0.56, midToDiorama);
       } else {
         // Data choropleths keep crisp, high-contrast thematic fills across every zoom level
         reliefShare = mix(0.20, 0.26, drawnT);
       }
 
-      float polBoost = isPolitical ? mix(1.16, 1.05, smoothstep(2.6, 10.0, uZoomRatio)) : 1.04;
+      float polBoost = isPolitical ? mix(1.26, 1.14, smoothstep(2.8, 11.0, uZoomRatio)) : 1.04;
       float polLuma = dot(polCol, vec3(0.299, 0.587, 0.114));
       vec3 vividPol = clamp(mix(vec3(polLuma), polCol, polBoost), 0.0, 1.0);
-      vec3 glazed = vividPol * mix(vec3(1.0), imhofLight * 1.06, isPolitical ? 0.64 : 0.68);
-      // In Political view from far up, cover mountains smoothly with realm colors (zero raw rock/snow visuals at macro zoom!)
-      // Close up (>= 2.8..5.4x) smoothly reveals sculpted impassable mountain peaks.
-      float farPolMtnCover = isPolitical ? (1.0 - smoothstep(2.8, 5.4, uZoomRatio)) : 0.0;
+      vec3 glazed = vividPol * mix(vec3(1.0), imhofLight * 1.10, isPolitical ? 0.58 : 0.68);
+      // Keep mountain ridges sculpted yet unmistakably tinted in their realm's political color (never raw grey stone!).
+      float farPolMtnCover = isPolitical ? (1.0 - smoothstep(3.8, 7.6, uZoomRatio)) : 0.0;
       float mtnReveal = 1.0 - farPolMtnCover;
-      float effReliefShare = mix(reliefShare, 1.0, impassableMtn * mtnReveal);
+      float mtnCap = isPolitical ? 0.62 : 1.0;
+      float effReliefShare = mix(reliefShare, mtnCap, impassableMtn * mtnReveal);
       col = mix(glazed, litBiome, effReliefShare);
 
-      // Keep crisp sunlit glacier snow caps & winter frost glaze only as player zooms in (hidden at far Political overview!)
-      float snowPeekAmt = isLens ? 0.16 : (isPolitical ? mix(0.0, 0.74, smoothstep(2.8, 5.4, uZoomRatio)) : 0.24);
+      // Subtle glacier frost crests in Political view so peaks gleam without erasing realm colors!
+      float snowPeekAmt = isLens ? 0.16 : (isPolitical ? mix(0.05, 0.36, smoothstep(3.4, 7.6, uZoomRatio)) : 0.24);
       col = mix(col, snowLit, snowMask * snowPeekAmt);
       if (winterSnowCover > 0.01) {
-        float frostGlaze = isLens ? 0.12 : (isPolitical ? 0.28 * mtnReveal : 0.16);
+        float frostGlaze = isLens ? 0.12 : (isPolitical ? 0.15 * mtnReveal : 0.16);
         col = mix(col, snowLit * vec3(0.94, 0.97, 1.02), winterSnowCover * frostGlaze);
       }
 
@@ -2070,9 +2073,9 @@ void main() {
 
       float hachure = clamp(max(diagLine, crossLine), 0.0, 1.0) * hatchMask;
       float hStrength = isTerrain
-        ? (0.20 * (1.0 - smoothstep(10.0, 22.0, uZoomRatio) * 0.55))
-        : (isLens ? 0.44 : (0.38 * (1.0 - smoothstep(14.0, 30.0, uZoomRatio) * 0.35)));
-      col = mix(col, vec3(0.11, 0.13, 0.17), hachure * hStrength);
+        ? (0.11 * (1.0 - smoothstep(8.0, 18.0, uZoomRatio) * 0.65))
+        : (isLens ? 0.26 : (0.19 * (1.0 - smoothstep(9.0, 22.0, uZoomRatio) * 0.55)));
+      col = mix(col, vec3(0.12, 0.14, 0.18), hachure * hStrength);
     }
 
     // Crisp dark charcoal-slate engraved perimeter contour along impassableMtn boundary, cleanly opened at widened carved road passes!
@@ -3990,8 +3993,8 @@ void main() {
     float pipeCurve = pow(1.0 - pipeT, 1.75);
     // Hard-trim capsule endcaps outside the ink core so tight bends in Germany/Italy NEVER stack alpha!
     float capSuppress = 1.0 - smoothstep(0.0, 0.85, capExtra);
-    float closeWashFade = 1.0 - smoothstep(6.0, 16.0, uZoomRatio) * 0.60;
-    float sideAlpha = 0.58 * uColor.a * pipeCurve * capSuppress * closeWashFade;
+    float closeWashFade = 1.0 - smoothstep(8.0, 20.0, uZoomRatio) * 0.42;
+    float sideAlpha = 0.72 * uColor.a * pipeCurve * capSuppress * closeWashFade;
 
     // 2. Sharp, crisp engraved espresso-ink frontier line (clean 0.62px AA, never smeared)
     float crispAa = max(aaPx, 0.62);
@@ -8514,6 +8517,9 @@ export class WebGLGlobe {
         gl.UNSIGNED_BYTE,
         europeTerrain.rgba,
       );
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     } else {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([64, 128, 128, 128]));
     }

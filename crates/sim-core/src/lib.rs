@@ -7,6 +7,7 @@ pub mod economy;
 pub mod trade;
 pub mod budget;
 pub mod politics;
+pub mod events;
 pub mod varn;
 pub mod leaders;
 pub mod warfare;

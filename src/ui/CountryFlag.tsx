@@ -563,11 +563,12 @@ export const CountryFlag = memo(function CountryFlag({
       : getCountryFlagSpec(countryId, bookmark, isRepublic);
 
   if (flagForm === 'flag') {
-    const w = size === 'card' ? 66 : 52;
-    const h = size === 'card' ? 44 : 34;
+    const w = size === 'card' ? 72 : 68;
+    const h = size === 'card' ? 48 : 44;
     const isVanguard = skin === 'vanguard-steel' || spec.emblem === 'gear_star';
-    const bezelOuter = isVanguard ? '#26282c' : '#9aa4ad';
-    const bezelInner = isVanguard ? '#444850' : '#dce2e8';
+    const bezelOuter = isVanguard ? '#23262b' : '#6e501f';
+    const bezelMid = isVanguard ? '#5b626c' : '#cfa24a';
+    const bezelInner = isVanguard ? '#d6dce2' : '#f4dfa0';
 
     return (
       <button
@@ -588,78 +589,82 @@ export const CountryFlag = memo(function CountryFlag({
           flexShrink: 0,
         }}
       >
-        <svg viewBox="0 0 60 40" width={w} height={h} aria-hidden="true">
+        <svg viewBox="0 0 64 42" width={w} height={h} aria-hidden="true">
           <defs>
             <clipPath id={`fc-${uid}`}>
-              <rect x="4" y="4" width="52" height="32" rx="1" />
+              <rect x="6" y="5" width="52" height="32" rx="1" />
             </clipPath>
             <linearGradient id={`fw-${uid}`} x1="0" y1="0" x2="1" y2="0.45">
-              <stop offset="0%" stopColor="#000000" stopOpacity="0.18" />
-              <stop offset="28%" stopColor="#ffffff" stopOpacity="0.16" />
-              <stop offset="56%" stopColor="#000000" stopOpacity="0.14" />
-              <stop offset="82%" stopColor="#ffffff" stopOpacity="0.12" />
-              <stop offset="100%" stopColor="#000000" stopOpacity="0.22" />
+              <stop offset="0%" stopColor="#000000" stopOpacity="0.2" />
+              <stop offset="28%" stopColor="#ffffff" stopOpacity="0.18" />
+              <stop offset="56%" stopColor="#000000" stopOpacity="0.15" />
+              <stop offset="82%" stopColor="#ffffff" stopOpacity="0.14" />
+              <stop offset="100%" stopColor="#000000" stopOpacity="0.24" />
             </linearGradient>
           </defs>
 
-          {/* Metallic Bezel */}
-          <rect x="1" y="1" width="58" height="38" rx={isVanguard ? 1 : 2.5} fill={bezelOuter} />
-          <rect x="2.5" y="2.5" width="55" height="35" rx={isVanguard ? 0.5 : 1.5} fill={bezelInner} />
+          {/* Ornate Multi-Stepped Brass/Steel Frame */}
+          <rect x="1" y="1" width="62" height="40" rx={isVanguard ? 1.5 : 3} fill={bezelOuter} />
+          <rect x="2.6" y="2.6" width="58.8" height="36.8" rx={isVanguard ? 1 : 2.2} fill={bezelMid} />
+          <rect x="4.6" y="4.2" width="54.8" height="33.6" rx={isVanguard ? 0.6 : 1.5} fill="#1d140c" />
 
           {/* Flag Cloth */}
           <g clipPath={`url(#fc-${uid})`}>
-            {isVanguard ? (
-              renderVanguardOverlay(spec.identityStripe)
-            ) : (
-              <>
-                {renderPattern(spec, 4, 4, 52, 32)}
-                {renderEmblem(spec.emblem, spec.emblemColor, 30, 20, 1.05, false)}
-              </>
-            )}
-            <rect x="4" y="4" width="52" height="32" fill={`url(#fw-${uid})`} />
+            <g transform="translate(2, 1)">
+              {isVanguard ? (
+                renderVanguardOverlay(spec.identityStripe)
+              ) : (
+                <>
+                  {renderPattern(spec, 4, 4, 52, 32)}
+                  {renderEmblem(spec.emblem, spec.emblemColor, 30, 20, 1.08, false)}
+                </>
+              )}
+            </g>
+            <rect x="6" y="5" width="52" height="32" fill={`url(#fw-${uid})`} />
+            <rect
+              x="7.5"
+              y="6.5"
+              width="49"
+              height="29"
+              fill="none"
+              stroke={bezelInner}
+              strokeWidth="0.6"
+              strokeDasharray="2.5 1.8"
+              opacity="0.55"
+            />
           </g>
 
-          {/* Rivets / Art Deco Corner Steps */}
-          {isVanguard ? (
-            <g fill="#7d848d">
-              <circle cx="3" cy="3" r="1.2" />
-              <circle cx="57" cy="3" r="1.2" />
-              <circle cx="3" cy="37" r="1.2" />
-              <circle cx="57" cy="37" r="1.2" />
-            </g>
-          ) : (
-            <rect
-              x="4"
-              y="4"
-              width="52"
-              height="32"
-              fill="none"
-              stroke="rgba(30,36,42,0.45)"
-              strokeWidth="0.9"
-            />
-          )}
+          {/* Corner Rivets / Gilded Rosette Studs */}
+          <g fill={bezelInner} stroke={bezelOuter} strokeWidth="0.55">
+            <circle cx="3.8" cy="3.8" r="1.5" />
+            <circle cx="60.2" cy="3.8" r="1.5" />
+            <circle cx="3.8" cy="38.2" r="1.5" />
+            <circle cx="60.2" cy="38.2" r="1.5" />
+          </g>
         </svg>
       </button>
     );
   }
 
-  // Vertical Hanging Castle-Wall Banner (Gonfalon)
-  const w = size === 'card' ? 56 : 46;
-  const h = size === 'card' ? 82 : 66;
+  // Ornate Vertical Hanging Royal Standard / Gonfalon
+  const w = size === 'card' ? 62 : 62;
+  const h = size === 'card' ? 92 : 90;
   const clipD = bannerClipPath(spec.hem);
   const barColor =
     skin === 'baroque-wood'
-      ? '#4a433d'
+      ? '#6d5530'
       : skin === 'merchant-republic'
         ? '#cfa244'
-        : '#a98444';
+        : '#b98e40';
   const barHi =
     skin === 'baroque-wood'
-      ? '#7c736b'
+      ? '#f0d38c'
       : skin === 'merchant-republic'
-        ? '#f0d58a'
-        : '#d6b66f';
-  const trimColor = skin === 'baroque-wood' ? '#b38b47' : '#d8b25c';
+        ? '#fce39c'
+        : '#f6dc90';
+  const trimColor = skin === 'baroque-wood' ? '#d8b05a' : '#ecc66a';
+  const cordColor = skin === 'merchant-republic' ? '#b82a2c' : '#c99c42';
+  const tasselColor = '#e8c15e';
 
   return (
     <button
@@ -678,72 +683,113 @@ export const CountryFlag = memo(function CountryFlag({
         alignItems: 'center',
         justifyContent: 'center',
         flexShrink: 0,
-        filter: 'drop-shadow(0 3px 4px rgba(14, 9, 5, 0.52))',
       }}
     >
-      <svg viewBox="0 0 48 70" width={w} height={h} aria-hidden="true">
+      <svg viewBox="0 0 48 76" width={w} height={h} aria-hidden="true">
         <defs>
           <clipPath id={`bc-${uid}`}>
             <path d={clipD} />
           </clipPath>
           <linearGradient id={`bd-${uid}`} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="#000000" stopOpacity="0.28" />
-            <stop offset="18%" stopColor="#ffffff" stopOpacity="0.12" />
-            <stop offset="35%" stopColor="#000000" stopOpacity="0.18" />
-            <stop offset="52%" stopColor="#ffffff" stopOpacity="0.15" />
-            <stop offset="70%" stopColor="#000000" stopOpacity="0.2" />
-            <stop offset="86%" stopColor="#ffffff" stopOpacity="0.1" />
-            <stop offset="100%" stopColor="#000000" stopOpacity="0.3" />
+            <stop offset="0%" stopColor="#000000" stopOpacity="0.30" />
+            <stop offset="16%" stopColor="#ffffff" stopOpacity="0.16" />
+            <stop offset="33%" stopColor="#000000" stopOpacity="0.18" />
+            <stop offset="50%" stopColor="#ffffff" stopOpacity="0.19" />
+            <stop offset="68%" stopColor="#000000" stopOpacity="0.20" />
+            <stop offset="85%" stopColor="#ffffff" stopOpacity="0.14" />
+            <stop offset="100%" stopColor="#000000" stopOpacity="0.32" />
           </linearGradient>
           <linearGradient id={`bt-${uid}`} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#000000" stopOpacity="0.38" />
-            <stop offset="16%" stopColor="#000000" stopOpacity="0" />
-            <stop offset="85%" stopColor="#000000" stopOpacity="0.06" />
-            <stop offset="100%" stopColor="#000000" stopOpacity="0.24" />
+            <stop offset="14%" stopColor="#000000" stopOpacity="0" />
+            <stop offset="82%" stopColor="#000000" stopOpacity="0.06" />
+            <stop offset="100%" stopColor="#000000" stopOpacity="0.26" />
+          </linearGradient>
+          <linearGradient id={`bar-${uid}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={barHi} />
+            <stop offset="50%" stopColor={barColor} />
+            <stop offset="100%" stopColor="#3c280e" />
           </linearGradient>
           <pattern id={`bw-${uid}`} width="4" height="4" patternUnits="userSpaceOnUse">
-            <path d="M0,2 H4 M2,0 V4" stroke="rgba(255,250,235,0.06)" strokeWidth="0.6" />
+            <path d="M0,2 H4 M2,0 V4" stroke="rgba(255,250,235,0.08)" strokeWidth="0.6" />
           </pattern>
         </defs>
 
-        {/* Suspension Cord & Hanging Rings */}
-        <path d="M24,1.5 L11,7 M24,1.5 L37,7" stroke="#c8a862" strokeWidth="1.1" fill="none" />
-        <circle cx="24" cy="2" r="1.4" fill={barHi} stroke="#2a1f16" strokeWidth="0.6" />
-        <circle cx="11" cy="9.5" r="1.6" fill="none" stroke={barHi} strokeWidth="1" />
-        <circle cx="24" cy="9.5" r="1.6" fill="none" stroke={barHi} strokeWidth="1" />
-        <circle cx="37" cy="9.5" r="1.6" fill="none" stroke={barHi} strokeWidth="1" />
+        {/* Braided Suspension Cords & Royal Brass Rosette Mount */}
+        <path d="M24,2.8 L9.5,7.2 M24,2.8 L38.5,7.2" stroke={cordColor} strokeWidth="1.5" strokeLinecap="round" fill="none" />
+        <path d="M24,2.8 L9.5,7.2 M24,2.8 L38.5,7.2" stroke={barHi} strokeWidth="0.6" strokeDasharray="1.5 1.5" fill="none" />
+        <circle cx="24" cy="2.6" r="2.2" fill={`url(#bar-${uid})`} stroke="#2a1b0a" strokeWidth="0.6" />
+        <circle cx="24" cy="2.6" r="0.8" fill="#fff4c8" />
 
-        {/* Crossbar & Skin-Matched Finials */}
-        <rect x="4" y="6.2" width="40" height="3.2" rx="1.2" fill={barColor} stroke="#1f1610" strokeWidth="0.6" />
-        <line x1="6" y1="7.2" x2="42" y2="7.2" stroke={barHi} strokeWidth="0.8" opacity="0.7" />
+        {/* Hanging Side Bullion Tassels from Crossbar Ends */}
+        <g>
+          <line x1="5.2" y1="9.6" x2="5.2" y2="17" stroke={cordColor} strokeWidth="1.1" />
+          <circle cx="5.2" cy="17.2" r="1.4" fill={tasselColor} stroke="#5c3e12" strokeWidth="0.4" />
+          <path d="M3.8,18.2 L6.6,18.2 L7.2,23.2 L3.2,23.2 Z" fill={tasselColor} stroke="#5c3e12" strokeWidth="0.45" />
+          <line x1="42.8" y1="9.6" x2="42.8" y2="17" stroke={cordColor} strokeWidth="1.1" />
+          <circle cx="42.8" cy="17.2" r="1.4" fill={tasselColor} stroke="#5c3e12" strokeWidth="0.4" />
+          <path d="M41.4,18.2 L44.2,18.2 L44.8,23.2 L40.8,23.2 Z" fill={tasselColor} stroke="#5c3e12" strokeWidth="0.45" />
+        </g>
+
+        {/* Bottom Peak Tassel Pendant */}
+        <g>
+          <line x1="24" y1="64" x2="24" y2="68.5" stroke={cordColor} strokeWidth="1.2" />
+          <circle cx="24" cy="68.8" r="1.5" fill={tasselColor} stroke="#5c3e12" strokeWidth="0.45" />
+          <path d="M22.2,69.8 L25.8,69.8 L26.6,74.8 L21.4,74.8 Z" fill={tasselColor} stroke="#5c3e12" strokeWidth="0.45" />
+        </g>
+
+        {/* 5 Hammered Brass Mounting Rings */}
+        {[9, 16.5, 24, 31.5, 39].map((rx) => (
+          <circle key={rx} cx={rx} cy="10.0" r="1.55" fill="none" stroke={barHi} strokeWidth="1.05" />
+        ))}
+
+        {/* Turned Brass Crossbar & Ornate Finials */}
+        <rect x="4" y="6.2" width="40" height="3.8" rx="1.5" fill={`url(#bar-${uid})`} stroke="#241608" strokeWidth="0.65" />
+        <line x1="5.5" y1="7.4" x2="42.5" y2="7.4" stroke="#fff2c2" strokeWidth="0.7" opacity="0.78" />
+        {/* Brass collars */}
+        <rect x="4.6" y="5.7" width="1.8" height="4.8" rx="0.6" fill={barHi} stroke="#3c280e" strokeWidth="0.45" />
+        <rect x="41.6" y="5.7" width="1.8" height="4.8" rx="0.6" fill={barHi} stroke="#3c280e" strokeWidth="0.45" />
         {skin === 'baroque-wood' ? (
-          <g fill="#5b544d" stroke="#1e1712" strokeWidth="0.5">
-            <polygon points="0.8,7.8 4.6,5.4 4.6,10.2" />
-            <polygon points="47.2,7.8 43.4,5.4 43.4,10.2" />
+          <g fill={`url(#bar-${uid})`} stroke="#241608" strokeWidth="0.55">
+            <polygon points="0.2,8.1 4.6,5.2 3.8,8.1 4.6,11.0" />
+            <polygon points="47.8,8.1 43.4,5.2 44.2,8.1 43.4,11.0" />
           </g>
         ) : skin === 'merchant-republic' ? (
-          <g fill="#e4bc56" stroke="#5a3f14" strokeWidth="0.6">
-            <circle cx="3.2" cy="7.8" r="2.3" />
-            <circle cx="44.8" cy="7.8" r="2.3" />
+          <g fill="#ecc45c" stroke="#5a3f14" strokeWidth="0.6">
+            <circle cx="2.7" cy="8.1" r="2.5" />
+            <circle cx="45.3" cy="8.1" r="2.5" />
+            <circle cx="2.1" cy="7.4" r="0.7" fill="#fff4cc" stroke="none" />
+            <circle cx="44.7" cy="7.4" r="0.7" fill="#fff4cc" stroke="none" />
           </g>
         ) : (
-          <g fill="#c9a252" stroke="#463115" strokeWidth="0.6">
-            <ellipse cx="2.8" cy="7.8" rx="2.4" ry="1.8" />
-            <ellipse cx="45.2" cy="7.8" rx="2.4" ry="1.8" />
+          <g fill="#dfba5e" stroke="#463115" strokeWidth="0.6">
+            <ellipse cx="2.5" cy="8.1" rx="2.4" ry="2.0" />
+            <ellipse cx="45.5" cy="8.1" rx="2.4" ry="2.0" />
           </g>
         )}
 
-        {/* Banner Cloth & Heraldry */}
+        {/* Banner Cloth & Crisp Heraldry */}
         <g clipPath={`url(#bc-${uid})`}>
           {renderPattern(spec, 6, 10, 36, 56)}
-          {renderEmblem(spec.emblem, spec.emblemColor, 24, 34, 1.02, true)}
+          {renderEmblem(spec.emblem, spec.emblemColor, 24, 34, 1.08, true)}
           <rect x="6" y="10" width="36" height="56" fill={`url(#bw-${uid})`} />
           <rect x="6" y="10" width="36" height="56" fill={`url(#bd-${uid})`} />
           <rect x="6" y="10" width="36" height="56" fill={`url(#bt-${uid})`} />
+          {/* Inner Embroidered Brocade Stitching */}
+          <path
+            d={clipD}
+            fill="none"
+            stroke="#fce4a0"
+            strokeWidth="1.0"
+            strokeDasharray="2.2 1.6"
+            opacity="0.78"
+            transform="translate(24,36) scale(0.86) translate(-24,-36)"
+          />
         </g>
 
-        {/* Fine Woven Gold / Bronze Hem Trim */}
-        <path d={clipD} fill="none" stroke={trimColor} strokeWidth="1.25" strokeLinejoin="miter" />
+        {/* Double Sculpted Gold Bullion Border Trim */}
+        <path d={clipD} fill="none" stroke="#3c260a" strokeWidth="2.4" strokeLinejoin="miter" opacity="0.55" />
+        <path d={clipD} fill="none" stroke={trimColor} strokeWidth="1.45" strokeLinejoin="miter" />
       </svg>
     </button>
   );

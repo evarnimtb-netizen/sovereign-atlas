@@ -1,5 +1,4 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { BUILDINGS, type BuildingPillar } from '../data/buildings.ts';
 import { MAP_MODE_META, type GlobeMapMode } from '../map/index.ts';
 import {
   clearLens,
@@ -8,8 +7,6 @@ import {
   useStoreSlice,
 } from '../store/gameStore.ts';
 import {
-  BuildingIcon,
-  GoodIcon,
   LensIcon,
   MapModeIcon,
   UiIcon,
@@ -37,44 +34,6 @@ const QUICK_LENSES: readonly { id: LensIconKey; label: string }[] = [
   { id: 'trade', label: 'Trade' },
 ];
 
-const BUILD_PILLARS: readonly { id: BuildingPillar; label: string; color: string }[] = [
-  { id: 'extraction', label: 'Extraction', color: '#9d7738' },
-  { id: 'industry', label: 'Industry', color: '#8c241d' },
-  { id: 'logistics', label: 'Logistics', color: '#1f4c66' },
-  { id: 'commerce', label: 'Commerce', color: '#5b345c' },
-  { id: 'civic', label: 'Civic', color: '#1f5937' },
-];
-
-const SHORT_NAMES: Readonly<Record<number, string>> = {
-  0: 'Grain',
-  1: 'Timber',
-  2: 'Coal',
-  3: 'Iron',
-  4: 'Fiber',
-  5: 'Oil',
-  6: 'Sawmill',
-  7: 'Textiles',
-  8: 'Furniture',
-  9: 'Tools',
-  10: 'Steel',
-  11: 'Paper',
-  12: 'Luxury',
-  13: 'Arms',
-  14: 'Power',
-  15: 'Roads',
-  16: 'Port',
-  17: 'Canal',
-  18: 'Rail',
-  19: 'Market',
-  20: 'Warehouse',
-  21: 'Bank',
-  22: 'Trade Co.',
-  23: 'Admin',
-  24: 'University',
-  25: 'Barracks',
-  26: 'Press/Hosp.',
-};
-
 interface LensBarProps {
   onFocusEurope: () => void;
   onFocusGlobe: () => void;
@@ -84,7 +43,6 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
   const activeLens = useStoreSlice((s) => s.activeLens);
   const lensBuildingId = useStoreSlice((s) => s.lensBuildingId);
   const activeMode = useStoreSlice((s) => s.globeMode);
-  const techLevel = useStoreSlice((s) => s.snapshot?.country.techLevel ?? 0);
   const [moreOpen, setMoreOpen] = useState(false);
   const dockRef = useRef<HTMLDivElement | null>(null);
 
@@ -130,67 +88,6 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
 
   return (
     <div ref={dockRef} className="map-dock map-dock-br">
-      {/* Zero-Scroll 5-Pillar Build Lens Sheet (ALL 27 Buildings with [BuildingIcon] + [Output GoodIcon]) */}
-      {activeLens === 'build' && (
-        <div className="lens-palette">
-          <div className="lens-palette-header">
-            <span className="lens-palette-title">
-              Build Lens · Click any highlighted province to queue
-            </span>
-            <button
-              type="button"
-              className="btn btn-xs btn-danger lens-close-btn"
-              onClick={clearLens}
-              title="Exit Build Lens (Esc)"
-            >
-              <UiIcon name="close" size={11} />
-              <span>Close</span>
-            </button>
-          </div>
-          <div className="lens-palette-grid">
-            {BUILD_PILLARS.map((pillar) => {
-              const list = BUILDINGS.filter(
-                (b) => b.pillar === pillar.id && b.pms[0].techReq <= techLevel,
-              );
-              return (
-                <div key={pillar.id} className="lens-pillar-col">
-                  <div className="lens-pillar-head">
-                    <span className="lens-pillar-dot" style={{ background: pillar.color }} />
-                    <span>{pillar.label}</span>
-                  </div>
-                  <div className="lens-pillar-list">
-                    {list.map((b) => {
-                      const outGoodId = b.pms[0].outputs[0]?.goodId;
-                      return (
-                        <button
-                          key={b.id}
-                          type="button"
-                          className={`lens-bld-btn ${lensBuildingId === b.id ? 'active' : ''}`}
-                          onClick={() => setLens('build', b.id)}
-                          title={`${b.name} (${b.constructionCost} pts) — highlight best provinces`}
-                        >
-                          <span className="lens-bld-icon-frame">
-                            <BuildingIcon buildingId={b.id} size={32} />
-                          </span>
-                          <span className="lens-bld-label">{SHORT_NAMES[b.id] ?? b.name}</span>
-                          {outGoodId !== undefined && (
-                            <GoodIcon
-                              goodId={outGoodId}
-                              size={26}
-                              className="lens-bld-out-icon"
-                            />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
       {/* Compact Analytical Map Mode Color-Scale Legend (hidden in Political & Terrain modes!) */}
       {showAnalyticalLegend && legendItems.length > 0 && (
         <div className="map-legend-strip" title={currentMeta.description}>

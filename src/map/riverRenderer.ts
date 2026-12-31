@@ -2416,15 +2416,16 @@ export class RiverRenderer {
       }
 
       // Curved cartographic river name pinned strictly to FIXED geographic anchor stations (ZERO jumping on pan!)
+      // Strictly zoom-gated per GSG hierarchy: far/mid belongs to realms & capitals; rivers label at close valley zoom.
       if (!lensActive && !skipLabels && rv.labelAnchorIndices.length > 0) {
-        if (!isTier2 && zoomRatio >= 2.1) {
-          const lblAlpha = clamp01((zoomRatio - 2.1) / 1.1) * 0.88;
-          const fontSize = Math.max(10, Math.min(13.5, 9.4 + zoomRatio * 0.42));
-          this.drawCurvedRiverLabel(ctx, rv, px, py, vis, mainEnd + 1, vpW, vpH, fontSize, lblAlpha);
-        } else if (isTier2 && zoomRatio >= 4.2) {
-          const lblAlpha = clamp01((zoomRatio - 4.2) / 1.4) * 0.84;
-          const fontSize = Math.max(9.5, Math.min(11.5, 8.4 + zoomRatio * 0.28));
-          this.drawCurvedRiverLabel(ctx, rv, px, py, vis, mainEnd + 1, vpW, vpH, fontSize, lblAlpha);
+        if (!isTier2 && zoomRatio >= 5.2) {
+          const lblAlpha = clamp01((zoomRatio - 5.2) / 1.6) * 0.84;
+          const fontSize = Math.max(10, Math.min(13.5, 8.8 + zoomRatio * 0.34));
+          this.drawCurvedRiverLabel(ctx, rv, px, py, vis, mainEnd + 1, vpW, vpH, fontSize, lblAlpha, zoomRatio);
+        } else if (isTier2 && zoomRatio >= 8.0) {
+          const lblAlpha = clamp01((zoomRatio - 8.0) / 2.0) * 0.78;
+          const fontSize = Math.max(9.5, Math.min(11.5, 7.6 + zoomRatio * 0.24));
+          this.drawCurvedRiverLabel(ctx, rv, px, py, vis, mainEnd + 1, vpW, vpH, fontSize, lblAlpha, zoomRatio);
         }
       }
     }
@@ -2447,6 +2448,7 @@ export class RiverRenderer {
     vpH: number,
     fontSize: number,
     alpha: number,
+    zoomRatio: number,
   ): void {
     if (alpha <= 0.05 || cnt < 4 || rv.labelAnchorIndices.length === 0) return;
     const label = rv.id === 'AmstelVecht' ? 'Amstel' : rv.id;
@@ -2477,7 +2479,10 @@ export class RiverRenderer {
     ctx.lineWidth = Math.max(2.1, fontSize * 0.22);
     ctx.fillStyle = `rgba(220, 240, 248, ${(0.90 * alpha).toFixed(3)})`;
 
-    for (let si = 0; si < rv.labelAnchorIndices.length; si++) {
+    let placedForThisRiver = 0;
+    const maxForThisRiver = zoomRatio < 9.5 ? 1 : rv.labelAnchorIndices.length;
+
+    for (let si = 0; si < rv.labelAnchorIndices.length && placedForThisRiver < maxForThisRiver; si++) {
       const anchorIdx = rv.labelAnchorIndices[si];
       if (anchorIdx <= 1 || anchorIdx >= cnt - 2 || vis[anchorIdx] !== 1) continue;
 
@@ -2542,12 +2547,13 @@ export class RiverRenderer {
       for (let p = 0; p < this.placedLabelCount; p++) {
         const dx = this.placedLabelX[p] - anchorX;
         const dy = this.placedLabelY[p] - anchorY;
-        if (dx * dx + dy * dy < 38 * 38) {
+        if (dx * dx + dy * dy < 58 * 58) {
           overlaps = true;
           break;
         }
       }
       if (overlaps) continue;
+      placedForThisRiver++;
       if (this.placedLabelCount < this.placedLabelX.length) {
         this.placedLabelX[this.placedLabelCount] = anchorX;
         this.placedLabelY[this.placedLabelCount] = anchorY;

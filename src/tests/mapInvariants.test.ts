@@ -390,8 +390,8 @@ describe('Map data CI invariants (europe-graph, europe-locations, europe-globe-m
     const { terrain, terrainByteLength } = await loadMapArtifacts();
 
     expect(terrain.magic).toBe('ETM1');
-    expect(terrain.width).toBe(1024);
-    expect(terrain.height).toBe(1024);
+    expect(terrain.width).toBe(2048);
+    expect(terrain.height).toBe(2048);
     expect(terrainByteLength).toBe(32 + terrain.width * terrain.height * 4);
     expect(terrain.rgba.length).toBe(terrain.width * terrain.height * 4);
 

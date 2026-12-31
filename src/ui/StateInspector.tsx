@@ -953,11 +953,12 @@ export const StateInspector = memo(function StateInspector() {
                               </button>
                             );
                           })()}
-                          {isOwned && level > 0 && (
+                          {isOwned && (
                             <button
                               type="button"
                               className="btn btn-xs btn-danger"
-                              title="Downsize level"
+                              disabled={level <= 0}
+                              title={level > 0 ? `Downsize ${b.name} (−1 level)` : 'No built levels to downsize'}
                               onClick={() =>
                                 sendCommand({
                                   op: CommandOpcode.Demolish,
@@ -968,7 +969,7 @@ export const StateInspector = memo(function StateInspector() {
                                 })
                               }
                             >
-                              -1
+                              −1
                             </button>
                           )}
                           <button

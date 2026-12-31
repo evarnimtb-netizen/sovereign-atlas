@@ -513,7 +513,8 @@ pub fn tick_trade_week(state: &mut SimState) {
     });
 }
 
-/// Rebuilds `state.export_arcs` with `[from_state, to_state, volume]` triplets for rendering.
+/// Rebuilds `state.export_arcs` with `[from_state, to_state, volume, good_id, profit, tariff_paid]`
+/// sextuplets for rich trade-line rendering (direction, commodity, profit & tariff tooltips).
 pub fn rebuild_trade_arcs(state: &mut SimState) {
     state.export_arcs.clear();
     let nc = state.n_countries;
@@ -529,6 +530,9 @@ pub fn rebuild_trade_arcs(state: &mut SimState) {
         state.export_arcs.push(s_from as f32);
         state.export_arcs.push(s_to as f32);
         state.export_arcs.push(r.volume);
+        state.export_arcs.push(r.good_id as f32);
+        state.export_arcs.push(r.profit);
+        state.export_arcs.push(r.tariff_paid);
     }
 }
 
@@ -571,7 +575,7 @@ mod tests {
         assert!(st.country_treasury[1] > t_before);
 
         rebuild_trade_arcs(&mut st);
-        assert_eq!(st.export_arcs.len(), 3);
+        assert_eq!(st.export_arcs.len(), 6);
 
         st.agreements.push(Agreement {
             country_a: 0,

@@ -297,13 +297,13 @@ export const COUNTRY_FLAGS: readonly CountryFlagEntry[] = [
       identityStripe: '#9c4347',
     },
   },
-  // 13: Polish-Lithuanian Commonwealth / Poland — White-over-Crimson with Crowned White Eagle
+  // 13: Polish-Lithuanian Commonwealth (1667 Crimson-White-Crimson Royal Triband -> Republic White-over-Crimson)
   {
     countryId: 13,
     key: 'poland',
     default1667: {
-      pattern: 'h-bicolor',
-      colors: ['#f5f2ea', '#c22034', '#d8aa3c'],
+      pattern: 'fess',
+      colors: ['#b81e30', '#f5f2ea', '#b81e30'],
       emblem: 'polish_eagle',
       emblemColor: '#f6f4ee',
       hem: 'pointed',
@@ -318,13 +318,14 @@ export const COUNTRY_FLAGS: readonly CountryFlagEntry[] = [
       identityStripe: '#9a4c6e',
     },
   },
-  // 14: Tsardom / Empire of Russia — Iconic White-Blue-Red Tricolor + Romanov Golden Eagle Escutcheon
+  // 14: Tsardom / Empire of Russia — 1667/Absolutist Romanov Black-Yellow-White Imperial Banner;
+  //     1836 Constitutional White-Blue-Red + Eagle; Republic clean White-Blue-Red Tricolor!
   {
     countryId: 14,
     key: 'russia',
     default1667: {
       pattern: 'h-tricolor',
-      colors: ['#f6f4ec', '#1d4ea2', '#be2628'],
+      colors: ['#1c1b1a', '#e6b830', '#f6f4ec'],
       emblem: 'romanov_eagle',
       emblemColor: '#1c1b1a',
       hem: 'pointed',
@@ -407,15 +408,15 @@ export const COUNTRY_FLAGS: readonly CountryFlagEntry[] = [
       identityStripe: '#8b5a5a',
     },
   },
-  // 19: Republic of Ragusa
+  // 19: Republic of Ragusa (Dubrovnik) — Authentic White field with Crimson border & LIBERTAS
   {
     countryId: 19,
     key: 'ragusa',
     default1667: {
       pattern: 'bordered',
-      colors: ['#f2ece0', '#2a626a', '#d8aa3c'],
+      colors: ['#f5f0e4', '#9e1f26', '#d8aa3c'],
       emblem: 'libertas',
-      emblemColor: '#244e56',
+      emblemColor: '#1c3b6b',
       hem: 'triple-tongue',
       identityStripe: '#3f6e6e',
     },
@@ -698,14 +699,169 @@ export function getRegimeFlagSpec(
 
   const isCouncil = (governanceLaw === 4 && econLaw === 4) || governanceLaw === 8;
   if (isCouncil) {
-    return {
-      pattern: 'solid',
-      colors: ['#9e1c1c', '#e6ba46', base.identityStripe],
-      emblem: 'gear_star',
-      emblemColor: '#f2cc60',
-      hem: base.hem,
-      identityStripe: base.identityStripe,
-    };
+    // Historically distinct Council / Communist / Revolutionary Commune banners per realm!
+    // Never collapses France, Russia, Spain, Germany, Britain, Poland, or Ottomans into one generic flag.
+    switch (entry.key) {
+      case 'france':
+        // Paris Commune (1871) crimson standard with subtle Republican blue trim & golden gear-star
+        return {
+          pattern: 'solid',
+          colors: ['#9e1c20', '#f2cc60', '#1c3f8a'],
+          emblem: 'gear_star',
+          emblemColor: '#f2cc60',
+          hem: 'pointed',
+          identityStripe: '#3e5f8a',
+          trimAccent: '#1c3f8a',
+        };
+      case 'russia':
+        // RSFSR / Soviet Union iconic crimson field with gold star & gear
+        return {
+          pattern: 'solid',
+          colors: ['#b0171d', '#f4cb42', '#b0171d'],
+          emblem: 'gear_star',
+          emblemColor: '#f4cb42',
+          hem: 'pointed',
+          identityStripe: '#496b4e',
+          trimAccent: '#d9aa2b',
+        };
+      case 'spain':
+        // Republican-Socialist / CNT-aligned Red-Gold-Purple tricolor with golden gear-star
+        return {
+          pattern: 'h-tricolor',
+          colors: ['#a81e24', '#dfb138', '#5e2b6e'],
+          emblem: 'gear_star',
+          emblemColor: '#f4cb42',
+          hem: 'pointed',
+          identityStripe: '#b8933d',
+        };
+      case 'prussia':
+        // Spartacist / German Council Republic: crimson-black-gold horizontal tricolor with golden gear-star
+        return {
+          pattern: 'h-tricolor',
+          colors: ['#9e1b20', '#1d1e20', '#dfb138'],
+          emblem: 'gear_star',
+          emblemColor: '#f4cb42',
+          hem: 'pointed',
+          identityStripe: '#4a5568',
+        };
+      case 'austria':
+        // Austrian Workers' Council: deep red-white-red with central golden gear-star
+        return {
+          pattern: 'fess',
+          colors: ['#a61c22', '#f4efe2', '#a61c22'],
+          emblem: 'gear_star',
+          emblemColor: '#a61c22',
+          hem: 'pointed',
+          identityStripe: '#c2a96b',
+        };
+      case 'poland':
+        // Polish Workers' Council: iconic white-over-crimson with crimson-gold gear-star
+        return {
+          pattern: 'h-bicolor',
+          colors: ['#f5f2ea', '#b51c26', '#f2cc60'],
+          emblem: 'gear_star',
+          emblemColor: '#d9382e',
+          hem: 'pointed',
+          identityStripe: '#9a4c6e',
+        };
+      case 'england':
+        // British Socialist Commonwealth: crimson banner with Chartist emerald trim & golden gear-star
+        return {
+          pattern: 'solid',
+          colors: ['#9c1920', '#f4cb42', '#1d5c3a'],
+          emblem: 'gear_star',
+          emblemColor: '#f4cb42',
+          hem: 'pointed',
+          identityStripe: '#8f343c',
+          trimAccent: '#1d5c3a',
+        };
+      case 'dutch':
+        // Batavian / Dutch Workers' Council: crimson with cobalt-blue trim
+        return {
+          pattern: 'h-tricolor',
+          colors: ['#ae1c28', '#f5f2ea', '#21468b'],
+          emblem: 'gear_star',
+          emblemColor: '#d9382e',
+          hem: 'pointed',
+          identityStripe: '#c47a2c',
+        };
+      case 'savoy':
+      case 'papal':
+      case 'tuscany':
+      case 'venice':
+      case 'genoa':
+      case 'lucca':
+        // Italian Biennio Rosso Socialist Republic: crimson-trimmed green-white-red or crimson with green border
+        return {
+          pattern: 'v-tricolor',
+          colors: ['#1e683e', '#f4efe2', '#a81c22'],
+          emblem: 'gear_star',
+          emblemColor: '#b51c26',
+          hem: 'pointed',
+          identityStripe: base.identityStripe,
+        };
+      case 'ottoman':
+        // Anatolian People's Republic: deep crimson with white crescent & gold trim
+        return {
+          pattern: 'solid',
+          colors: ['#aa1a20', '#f6f2e8', '#e6ba46'],
+          emblem: 'crescent',
+          emblemColor: '#f6f2e8',
+          hem: 'pointed',
+          identityStripe: '#587f68',
+          trimAccent: '#e6ba46',
+        };
+      case 'sweden':
+      case 'denmark':
+        // Nordic Socialist Standard: crimson with realm identity trim & golden gear-star
+        return {
+          pattern: 'nordic-cross',
+          colors: ['#9e1c20', entry.key === 'sweden' ? '#e6ba46' : '#f5f2ea', '#9e1c20'],
+          emblem: 'gear_star',
+          emblemColor: entry.key === 'sweden' ? '#f5f2ea' : '#f2cc60',
+          hem: 'pointed',
+          identityStripe: base.identityStripe,
+        };
+      case 'portugal':
+        return {
+          pattern: 'v-bicolor',
+          colors: ['#1e663e', '#a81e24', '#f4cb42'],
+          emblem: 'gear_star',
+          emblemColor: '#f4cb42',
+          hem: 'pointed',
+          identityStripe: '#3e7a5a',
+        };
+      case 'bavaria':
+        // 1919 Bavarian Soviet Republic: crimson banner with sky-blue trim
+        return {
+          pattern: 'solid',
+          colors: ['#9e1c20', '#f2cc60', '#347ab5'],
+          emblem: 'gear_star',
+          emblemColor: '#f2cc60',
+          hem: 'pointed',
+          identityStripe: '#5b84b1',
+          trimAccent: '#347ab5',
+        };
+      case 'saxony':
+        return {
+          pattern: 'h-bicolor',
+          colors: ['#9e1c20', '#2d6e42', '#f2cc60'],
+          emblem: 'gear_star',
+          emblemColor: '#f2cc60',
+          hem: 'pointed',
+          identityStripe: '#6b7f52',
+        };
+      default:
+        return {
+          pattern: 'solid',
+          colors: ['#9e1c1c', '#e6ba46', base.identityStripe],
+          emblem: 'gear_star',
+          emblemColor: '#f2cc60',
+          hem: 'pointed',
+          identityStripe: base.identityStripe,
+          trimAccent: base.identityStripe,
+        };
+    }
   }
 
   // Esoteric historical governance laws (5 = Noble Sejm, 6 = Serene Doge & Council of Ten, 7 = Technocratic Directorate)
@@ -771,8 +927,19 @@ export function getRegimeFlagSpec(
   }
 
   if (key === 'russia') {
-    if (governanceLaw <= 1) {
-      // Tsardom & Russian Empire: Authentic crisp White-Blue-Red Tricolor + Romanov Golden Eagle Escutcheon
+    if (governanceLaw === 0) {
+      // Absolutist Romanov Empire (1858–1883 / Tsarist): Black-Yellow-White Imperial Tricolor + Double Eagle
+      return {
+        pattern: 'h-tricolor',
+        colors: ['#1c1b1a', '#e6b830', '#f6f4ec'],
+        emblem: 'romanov_eagle',
+        emblemColor: '#1c1b1a',
+        hem: 'pointed',
+        identityStripe: '#496b4e',
+      };
+    }
+    if (governanceLaw === 1) {
+      // Estate / Petrine Monarchy: White-Blue-Red Ensign + Romanov Eagle
       return {
         pattern: 'h-tricolor',
         colors: ['#f6f4ec', '#1d4ea2', '#be2628'],
@@ -958,6 +1125,82 @@ export function getRegimeFlagSpec(
       emblemColor: '#9c2224',
       hem: 'pointed',
       identityStripe: '#8d7c66',
+    };
+  }
+
+  if (key === 'bavaria') {
+    if (governanceLaw <= 2) {
+      return entry.default1667; // Classic Wittelsbach blue-and-white lozenges
+    }
+    // Bavarian Republic (1919): clean white-over-sky-blue bicolor
+    return {
+      pattern: 'h-bicolor',
+      colors: ['#f5f2ea', '#2c78b8', '#d8aa3c'],
+      emblem: 'none',
+      emblemColor: '#2c78b8',
+      hem: 'pointed',
+      identityStripe: '#5b84b1',
+    };
+  }
+
+  if (key === 'saxony') {
+    if (governanceLaw <= 2) {
+      return entry.default1667;
+    }
+    // Free State of Saxony: clean white-over-green bicolor (no royal crown)
+    return {
+      pattern: 'h-bicolor',
+      colors: ['#f5f2ea', '#2d6e42', '#d8aa3c'],
+      emblem: 'none',
+      emblemColor: '#2d6e42',
+      hem: 'pointed',
+      identityStripe: '#6b7f52',
+    };
+  }
+
+  if (key === 'sweden' || key === 'denmark') {
+    if (governanceLaw <= 2) {
+      return entry.default1667; // Historic royal swallowtail war/realm ensign
+    }
+    // Republic: crisp square-ended Nordic cross (no royal swallowtail)
+    return {
+      ...entry.default1667,
+      hem: 'pointed',
+    };
+  }
+
+  if (key === 'venice') {
+    if (governanceLaw <= 1) {
+      return {
+        ...entry.default1667,
+        trimAccent: '#e6bd4e',
+      };
+    }
+    if (governanceLaw === 4) {
+      // 1848 Republic of San Marco: Italian tricolor with winged Lion!
+      return {
+        pattern: 'v-tricolor',
+        colors: ['#246b42', '#f4efe2', '#a82226'],
+        emblem: 'lion',
+        emblemColor: '#d8aa3c',
+        hem: 'pointed',
+        identityStripe: '#2f6f7e',
+      };
+    }
+    return entry.default1667;
+  }
+
+  if (key === 'tuscany') {
+    if (governanceLaw <= 2) {
+      return entry.default1667; // Grand Duchy Medici banner
+    }
+    return {
+      pattern: 'v-tricolor',
+      colors: ['#246b42', '#f4efe2', '#b02428'],
+      emblem: 'none',
+      emblemColor: '#d4a634',
+      hem: 'pointed',
+      identityStripe: '#b67448',
     };
   }
 

@@ -67,9 +67,10 @@ const DEG2RAD = Math.PI / 180;
 const EARTH_RADIUS_KM = 6371;
 const COS_REF = Math.cos(50 * DEG2RAD);
 
-// Relief heightmap constants ("ERH1": [-25..48E, 34..72N], 1024x1024 R8, 32-byte header)
-const RELIEF_W = 1024;
-const RELIEF_H = 1024;
+// Relief heightmap constants ("ETM1": [-25..48E, 34..72N], 2048x2048 RGBA8, 32-byte header)
+const TERRAIN_ONLY = process.argv.includes('--terrain-only');
+const RELIEF_W = 2048;
+const RELIEF_H = 2048;
 const RELIEF_LON_MIN = -25.0;
 const RELIEF_LON_MAX = 48.0;
 const RELIEF_LAT_MIN = 34.0;
@@ -1245,59 +1246,120 @@ function rasterizeLandAndChamfer(
   }
   for (let i = 0; i < landMask.length; i++) landMask[i] = landMask[i] > 0 ? 1 : 0;
 
-  const INF = 1e6;
-  const seaDist = new Float32Array(w * h);
-  const landDist = new Float32Array(w * h);
-  for (let i = 0; i < landMask.length; i++) {
-    seaDist[i] = landMask[i] ? 0 : INF;
-    landDist[i] = landMask[i] ? INF : 0;
-  }
-  const runChamfer = (d: Float32Array) => {
-    const o = 1.0, diag = 1.4142;
+  // Exact separable 2D Felzenszwalb-Huttenlocher Euclidean Distance Transform (EDT)
+  // with latitude-aspect correction (eliminates chamfer diagonal/star medial-axis streaks
+  // in narrow bays like the Wadden Sea, Zuiderzee, and Norwegian fjords!).
+  const midLatRad = ((latMin + latMax) * 0.5) * DEG2RAD;
+  const dxKm = ((lonMax - lonMin) / w) * 111.32 * Math.max(0.25, Math.cos(midLatRad));
+  const dyKm = ((latMax - latMin) / h) * 111.32;
+  const avgKm = 0.5 * (dxKm + dyKm);
+  const wx = dxKm / avgKm;
+  const wy = dyKm / avgKm;
+  const INF = 1e20;
+  const maxDim = Math.max(w, h);
+  const fBuf = new Float64Array(maxDim);
+  const dBuf = new Float64Array(maxDim);
+  const vBuf = new Int32Array(maxDim);
+  const zBuf = new Float64Array(maxDim + 1);
+
+  const edt1d = (n: number, scaleSq: number) => {
+    let k = -1;
+    for (let q = 0; q < n; q++) {
+      if (fBuf[q] >= INF * 0.5) continue;
+      let s = -INF;
+      while (k >= 0) {
+        const r = vBuf[k];
+        const dq = q - r;
+        s = ((fBuf[q] - fBuf[r]) / (2 * dq * scaleSq)) + 0.5 * (q + r);
+        if (s > zBuf[k]) break;
+        k--;
+      }
+      k++;
+      vBuf[k] = q;
+      zBuf[k] = k === 0 ? -INF : s;
+      zBuf[k + 1] = INF;
+    }
+    if (k < 0) {
+      dBuf.fill(INF, 0, n);
+      return;
+    }
+    let idx = 0;
+    for (let q = 0; q < n; q++) {
+      while (zBuf[idx + 1] < q) idx++;
+      const dx = q - vBuf[idx];
+      dBuf[q] = dx * dx * scaleSq + fBuf[vBuf[idx]];
+    }
+  };
+
+  const runEdt = (isTarget: (idx: number) => boolean): Float32Array => {
+    const out = new Float32Array(w * h);
+    const wx2 = wx * wx;
+    const wy2 = wy * wy;
+    // Pass 1: horizontal 1D EDT per row
     for (let y = 0; y < h; y++) {
       const row = y * w;
       for (let x = 0; x < w; x++) {
-        let v = d[row + x];
-        if (x > 0) v = Math.min(v, d[row + x - 1] + o);
-        if (y > 0) {
-          v = Math.min(v, d[row - w + x] + o);
-          if (x > 0) v = Math.min(v, d[row - w + x - 1] + diag);
-          if (x + 1 < w) v = Math.min(v, d[row - w + x + 1] + diag);
-        }
-        d[row + x] = v;
+        fBuf[x] = isTarget(row + x) ? 0 : INF;
+      }
+      edt1d(w, wx2);
+      for (let x = 0; x < w; x++) {
+        out[row + x] = dBuf[x];
       }
     }
-    for (let y = h - 1; y >= 0; y--) {
-      const row = y * w;
-      for (let x = w - 1; x >= 0; x--) {
-        let v = d[row + x];
-        if (x + 1 < w) v = Math.min(v, d[row + x + 1] + o);
-        if (y + 1 < h) {
-          v = Math.min(v, d[row + w + x] + o);
-          if (x + 1 < w) v = Math.min(v, d[row + w + x + 1] + diag);
-          if (x > 0) v = Math.min(v, d[row + w + x - 1] + diag);
-        }
-        d[row + x] = v;
+    // Pass 2: vertical 1D EDT per column
+    for (let x = 0; x < w; x++) {
+      for (let y = 0; y < h; y++) {
+        fBuf[y] = out[y * w + x];
+      }
+      edt1d(h, wy2);
+      for (let y = 0; y < h; y++) {
+        const v = dBuf[y];
+        out[y * w + x] = v > 0 ? Math.sqrt(v) : 0;
       }
     }
+    return out;
   };
-  runChamfer(seaDist);
-  runChamfer(landDist);
 
-  // Gentle 1-px Gaussian feather (3x3 [1,2,1;2,4,2;1,2,1]/16) on ocean seaDist for silky smooth
-  // shallow coastal shelf transitions around Frisian Islands, carved Zuiderzee, and lakes.
+  const seaDist = runEdt((i) => landMask[i] === 1);
+  const landDist = runEdt((i) => landMask[i] === 0);
+
+  // Smooth separable 5-tap Gaussian feather (2 passes) on ocean seaDist so coastal shelves,
+  // Frisian Islands, and narrow straits transition continuously without medial-axis creases.
+  const blurTmp = new Float32Array(seaDist);
   const featheredSeaDist = new Float32Array(seaDist);
-  for (let y = 1; y < h - 1; y++) {
-    const row = y * w;
-    for (let x = 1; x < w - 1; x++) {
-      const idx = row + x;
-      if (landMask[idx]) continue;
-      const sum =
-        seaDist[idx - w - 1] + 2 * seaDist[idx - w] + seaDist[idx - w + 1] +
-        2 * seaDist[idx - 1] + 4 * seaDist[idx] + 2 * seaDist[idx + 1] +
-        seaDist[idx + w - 1] + 2 * seaDist[idx + w] + seaDist[idx + w + 1];
-      featheredSeaDist[idx] = sum * 0.0625;
+  const blurPasses = w >= 1536 ? 3 : 2;
+  let src = seaDist;
+  let dst = blurTmp;
+  for (let pass = 0; pass < blurPasses; pass++) {
+    // Horizontal pass (1, 4, 6, 4, 1) / 16
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      dst[row] = src[row];
+      dst[row + 1] = src[row + 1];
+      dst[row + w - 2] = src[row + w - 2];
+      dst[row + w - 1] = src[row + w - 1];
+      for (let x = 2; x < w - 2; x++) {
+        const idx = row + x;
+        if (landMask[idx]) { dst[idx] = 0; continue; }
+        dst[idx] = (
+          src[idx - 2] + 4 * src[idx - 1] + 6 * src[idx] +
+          4 * src[idx + 1] + src[idx + 2]
+        ) * 0.0625;
+      }
     }
+    // Vertical pass
+    for (let y = 2; y < h - 2; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const idx = row + x;
+        if (landMask[idx]) { featheredSeaDist[idx] = 0; continue; }
+        featheredSeaDist[idx] = (
+          dst[idx - 2 * w] + 4 * dst[idx - w] + 6 * dst[idx] +
+          4 * dst[idx + w] + dst[idx + 2 * w]
+        ) * 0.0625;
+      }
+    }
+    src = featheredSeaDist;
   }
   return { landMask, seaDist: featheredSeaDist, landDist };
 }
@@ -1501,6 +1563,8 @@ function buildEuropeTerrainPack(playableLandMp: MultiPolygon, context50mInEtmMp:
 
   const elevF64 = new Float64Array(RELIEF_W * RELIEF_H);
   const biomeU8 = new Uint8Array(RELIEF_W * RELIEF_H);
+  const resScale = RELIEF_W / 1024;
+  const invResScale = 1.0 / resScale;
 
   for (let y = 0; y < RELIEF_H; y++) {
     const lat = RELIEF_LAT_MAX - ((y + 0.5) / RELIEF_H) * (RELIEF_LAT_MAX - RELIEF_LAT_MIN);
@@ -1513,7 +1577,7 @@ function buildEuropeTerrainPack(playableLandMp: MultiPolygon, context50mInEtmMp:
         // Carved freshwater inland lakes (Geneva, Neuchatel, Constance, Garda, Como, Balaton, Ladoga, Onega, etc.):
         // Give authentic deep alpine sapphire-teal center smoothly rising to translucent turquoise shoreline!
         if (inlandLakeMask[idx]) {
-          const dLake = Math.max(0.5, inlandLakeDepthDist[idx]);
+          const dLake = Math.max(0.5, inlandLakeDepthDist[idx] * invResScale);
           const lakeNoise = (fbm2D(lon * 1.35, lat * 1.35, 2) - 0.5) * 3.0;
           const rawLake = 49.0 - Math.min(31.0, dLake * 10.5) + lakeNoise;
           elevF64[idx] = Math.max(12.0, Math.min(54.0, rawLake));
@@ -1523,7 +1587,7 @@ function buildEuropeTerrainPack(playableLandMp: MultiPolygon, context50mInEtmMp:
 
         // Multi-tier European bathymetry (0..63.4): continental shelf, epicontinental banks,
         // Mid-Atlantic/Reykjanes subsea volcanic ridge, abyssal trenches/basins & seabed fractures.
-        const d = seaDist[idx];
+        const d = seaDist[idx] * invResScale;
         const shelf = Math.exp(-d / 9.5) * 0.42 + Math.exp(-d / 34.0) * 0.28;
         const coastalBase = 17.5 + (shelf / 0.70) * 44.0;
         const openFade = 1.0 - Math.exp(-d / 4.5);
@@ -1580,11 +1644,11 @@ function buildEuropeTerrainPack(playableLandMp: MultiPolygon, context50mInEtmMp:
         continue;
       }
 
-      const coastFade = Math.min(1.0, landDist[idx] / 7.5);
+      const coastFade = Math.min(1.0, (landDist[idx] * invResScale) / 7.5);
       // 2-texel flat lakeshore rim + smooth 11-texel basin taper: pins LOCATIONS_VS lake rims
       // smoothly to seaLevel+1 (R ≈ 1.000, strictly dry > seaLevel) so Alpine lakes (Geneva,
       // Constance, Neuchatel, Garda, Como) NEVER shear into overhanging cliffs!
-      const rawLakeT = Math.max(0.0, Math.min(1.0, (inlandLakeDist[idx] - 2.0) / 11.0));
+      const rawLakeT = Math.max(0.0, Math.min(1.0, (inlandLakeDist[idx] * invResScale - 2.0) / 11.0));
       const lakeBasinFade = rawLakeT * rawLakeT * (3.0 - 2.0 * rawLakeT);
       let elev = (5.5 * coastFade + 8.5 * fbm2D(lon * 0.16, lat * 0.16, 3) * coastFade) * lakeBasinFade;
 
@@ -1703,7 +1767,7 @@ function buildEuropeTerrainPack(playableLandMp: MultiPolygon, context50mInEtmMp:
         const dyN = Math.min(1, Math.max(0, (53.55 - lat) / 0.25));
         const polderW = dxW * dxE * dyS * dyN;
         if (polderW > 0) {
-          const polderElev = 1.6 + 2.8 * Math.min(1, landDist[idx] / 12.0) + 1.2 * fbm2D(lon * 0.9, lat * 0.9, 2);
+          const polderElev = 1.6 + 2.8 * Math.min(1, (landDist[idx] * invResScale) / 12.0) + 1.2 * fbm2D(lon * 0.9, lat * 0.9, 2);
           elev = elev * (1.0 - polderW * 0.88) + polderElev * (polderW * 0.88);
         }
       }
@@ -1751,7 +1815,7 @@ function buildEuropeTerrainPack(playableLandMp: MultiPolygon, context50mInEtmMp:
 
   const out = packRgbaTerrain(
     'ETM1', RELIEF_W, RELIEF_H, RELIEF_LON_MIN, RELIEF_LON_MAX, RELIEF_LAT_MIN, RELIEF_LAT_MAX,
-    elevF64, biomeU8, landMask, 0.145,
+    elevF64, biomeU8, landMask, 0.145 * resScale,
   );
   fs.writeFileSync(path.join(OUT_DIR, 'europe-terrain.bin'), out);
 
@@ -2073,7 +2137,9 @@ function buildWorldTerrainPack(cleanWorldMp: MultiPolygon): { size: number; anat
   }
 
   const out = packRgbaTerrain('WTM1', W, H, lonMin, lonMax, latMin, latMax, elevF64, biomeU8, landMask, 0.14);
-  fs.writeFileSync(path.join(OUT_DIR, 'world-terrain.bin'), out);
+  if (!TERRAIN_ONLY) {
+    fs.writeFileSync(path.join(OUT_DIR, 'world-terrain.bin'), out);
+  }
   const sampleAt = (lon: number, lat: number, ch: number) => {
     const fx = Math.max(0, Math.min(W - 1, Math.floor(((lon - lonMin) / (lonMax - lonMin)) * W)));
     const fy = Math.max(0, Math.min(H - 1, Math.floor(((latMax - lat) / (latMax - latMin)) * H)));
@@ -2774,7 +2840,9 @@ function buildWorldContextMesh(): {
   new Float32Array(buf.buffer, buf.byteOffset + off, verts.length).set(verts); off += verts.length * 4;
   new Uint32Array(buf.buffer, buf.byteOffset + off, tris.length).set(tris); off += tris.length * 4;
   new Float32Array(buf.buffer, buf.byteOffset + off, coastVerts.length).set(coastVerts);
-  fs.writeFileSync(path.join(OUT_DIR, 'world-context-mesh.bin'), buf);
+  if (!TERRAIN_ONLY) {
+    fs.writeFileSync(path.join(OUT_DIR, 'world-context-mesh.bin'), buf);
+  }
   return { size: buf.byteLength, verts: vCount, tris: tCount / 3, coastVerts: cCount, maxTriChord, cleanWorldMp, context50mInEtmMp };
 }
 
@@ -2844,6 +2912,10 @@ function buildEuropeV4(context50mInEtmMp: MultiPolygon = []) {
 
   // Bake silky Float64 RGBA8 Europe terrain pack ("ETM1") from exact unified landmass + 50m context polygons!
   const relief = buildEuropeTerrainPack(unifiedLandMp, context50mInEtmMp);
+  if (TERRAIN_ONLY) {
+    console.log(`Terrain-only bake complete: europe-terrain.bin ${RELIEF_W}x${RELIEF_H} (${(relief.bytes.byteLength / (1024 * 1024)).toFixed(2)} MB)`);
+    return { size: relief.bytes.byteLength };
+  }
 
   const findLandZone = (lon: number, lat: number): LandZone | null => {
     for (const [zone, c] of zoneContainers) {
@@ -4240,6 +4312,7 @@ function main() {
   const wcm = buildWorldContextMesh();
   const wtm = buildWorldTerrainPack(wcm.cleanWorldMp);
   const eu = buildEuropeV4(wcm.context50mInEtmMp);
+  if (TERRAIN_ONLY) return;
   const allSizes = {
     'world-context-mesh.bin': wcm.size,
     'world-terrain.bin': wtm.size,

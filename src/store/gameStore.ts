@@ -3,6 +3,7 @@ import { CommandOpcode, type DiplomaticKind, type SimCommand } from '../types/co
 import type { EuropeGraphData, LocationNode } from '../types/map.ts';
 import type {
   BookmarkId,
+  BuildLensDetailsView,
   CountryProfileView,
   DiplomacyView,
   EventData,
@@ -19,6 +20,7 @@ import type {
   SimSpeed,
   StateInspectorData,
   TechTreeView,
+  TradeLensDetailsView,
   UiSnapshot,
   WarRoomView,
 } from '../types/sim.ts';
@@ -155,6 +157,8 @@ export interface GameStoreState {
   lensEligible: Uint8Array | null;
   lensMin: number;
   lensMax: number;
+  buildLensDetails: BuildLensDetailsView | null;
+  tradeLensDetails: TradeLensDetailsView | null;
 
   selectedStateId: number | null;
   hoveredStateId: number | null;
@@ -325,12 +329,14 @@ let state: GameStoreState = {
   aiActionLog: [],
 
   activeLens: 'none',
-  lensBuildingId: 15,
-  lensGoodId: 0,
+  lensBuildingId: 0,
+  lensGoodId: -1,
   lensScores: null,
   lensEligible: null,
   lensMin: 0,
   lensMax: 1,
+  buildLensDetails: null,
+  tradeLensDetails: null,
 
   selectedStateId: null,
   hoveredStateId: null,
@@ -770,6 +776,14 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
       setState({ goodDetailView: msg.data });
       break;
     }
+    case 'buildLensDetailsView': {
+      setState({ buildLensDetails: msg.data });
+      break;
+    }
+    case 'tradeLensDetailsView': {
+      setState({ tradeLensDetails: msg.data });
+      break;
+    }
     case 'ledgerView': {
       setState({ ledgerView: msg.data });
       break;
@@ -1149,13 +1163,16 @@ export function setMapMode(mode: MapMode) {
 export function setLens(lensKind: LensKind, buildingId?: number, goodId?: number) {
   playBrassClick();
   const bId = buildingId ?? state.lensBuildingId;
-  const gId = goodId ?? state.lensGoodId;
-  const closeFolio = lensKind !== 'none' && isFullScreenDrawer(state.activeDrawer);
+  const gId = goodId !== undefined ? goodId : lensKind === 'trade' ? state.lensGoodId : -1;
+  const closeDrawer =
+    lensKind === 'build' || lensKind === 'trade'
+      ? state.activeDrawer !== null
+      : lensKind !== 'none' && isFullScreenDrawer(state.activeDrawer);
   setState({
     activeLens: lensKind,
     lensBuildingId: bId,
     lensGoodId: gId,
-    ...(closeFolio ? { activeDrawer: null } : {}),
+    ...(closeDrawer ? { activeDrawer: null } : {}),
   });
   if (lensKind === 'none') {
     lensOverlayCallback?.(null, null, false);
@@ -1592,6 +1609,14 @@ export function dismissEventModal() {
   const dismissed = new Set(state.dismissedEventIds);
   dismissed.add(state.activeEvent.eventId);
   setState({ activeEvent: null, dismissedEventIds: dismissed });
+}
+
+export function openPendingEvent(eventId: number) {
+  const ev = state.politicsView?.pendingEvents.find((e) => e.eventId === eventId);
+  if (!ev) return;
+  const dismissed = new Set(state.dismissedEventIds);
+  dismissed.delete(eventId);
+  setState({ activeEvent: ev, dismissedEventIds: dismissed, activeAlertPopover: null });
 }
 
 /* ---------- Real WASM Policy Dispatchers (with Optimistic Sync) ---------- */

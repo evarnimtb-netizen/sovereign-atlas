@@ -24,6 +24,8 @@ let lastInspectedStateId: number | null = null;
 let lastInspectedCountryId: number | null = null;
 let lastDiplomacyPair: { actor: number; target: number } | null = null;
 let lastGoodDetail: { countryId: number; goodId: number } | null = null;
+let lastBuildLens: { countryId: number; buildingId: number } | null = null;
+let lastTradeLens: { countryId: number; goodId: number } | null = null;
 let hasRequestedMarket = false;
 let hasRequestedPolitics = false;
 let hasRequestedWarRoom = false;
@@ -58,6 +60,18 @@ function pushActiveViewsAfterCommand(hintStateId?: number): void {
     post({
       type: 'goodDetailView',
       data: bridge.getGoodDetail(lastGoodDetail.countryId, lastGoodDetail.goodId),
+    });
+  }
+  if (lastBuildLens) {
+    post({
+      type: 'buildLensDetailsView',
+      data: bridge.getBuildLensDetails(lastBuildLens.countryId, lastBuildLens.buildingId),
+    });
+  }
+  if (lastTradeLens) {
+    post({
+      type: 'tradeLensDetailsView',
+      data: bridge.getTradeLensDetails(lastTradeLens.countryId, lastTradeLens.goodId),
     });
   }
 }
@@ -267,6 +281,23 @@ self.onmessage = async (ev: MessageEvent<WorkerInboundMessage>) => {
       }
       case 'setLens': {
         if (!bridge) return;
+        const pc = bridge.getPlayerCountryId();
+        if (msg.lensKind === 'build') {
+          const bid = msg.buildingId ?? 0;
+          lastBuildLens = { countryId: pc, buildingId: bid };
+          lastTradeLens = null;
+          post({ type: 'buildLensDetailsView', data: bridge.getBuildLensDetails(pc, bid) });
+        } else if (msg.lensKind === 'trade') {
+          const gid = msg.goodId ?? -1;
+          lastTradeLens = { countryId: pc, goodId: gid };
+          lastBuildLens = null;
+          hasRequestedMarket = true;
+          post({ type: 'market_view', data: bridge.getMarket(pc) });
+          post({ type: 'tradeLensDetailsView', data: bridge.getTradeLensDetails(pc, gid) });
+        } else {
+          lastBuildLens = null;
+          lastTradeLens = null;
+        }
         const lens = bridge.buildLensData(msg.lensKind, msg.buildingId, msg.goodId);
         post(
           {
@@ -349,6 +380,24 @@ self.onmessage = async (ev: MessageEvent<WorkerInboundMessage>) => {
         post({
           type: 'goodDetailView',
           data: bridge.getGoodDetail(msg.countryId, msg.goodId),
+        });
+        break;
+      }
+      case 'requestBuildLensDetails': {
+        if (!bridge) return;
+        lastBuildLens = { countryId: msg.countryId, buildingId: msg.buildingId };
+        post({
+          type: 'buildLensDetailsView',
+          data: bridge.getBuildLensDetails(msg.countryId, msg.buildingId),
+        });
+        break;
+      }
+      case 'requestTradeLensDetails': {
+        if (!bridge) return;
+        lastTradeLens = { countryId: msg.countryId, goodId: msg.goodId };
+        post({
+          type: 'tradeLensDetailsView',
+          data: bridge.getTradeLensDetails(msg.countryId, msg.goodId),
         });
         break;
       }

@@ -35,12 +35,15 @@ import {
   type DrawerTab,
 } from './store/gameStore.ts';
 import { AlertBar } from './ui/AlertBar.tsx';
+import { BuildLensSidebar } from './ui/BuildLensSidebar.tsx';
+import { ConstructionQueueWidget } from './ui/ConstructionQueueWidget.tsx';
 import { DebugOverlay } from './ui/DebugOverlay.tsx';
 import { LensBar } from './ui/LensBar.tsx';
 import { LobbyScreen } from './ui/LobbyScreen.tsx';
 import { MapHoverTooltip } from './ui/MapHoverTooltip.tsx';
 import { Outliner } from './ui/Outliner.tsx';
 import { TopBar } from './ui/TopBar.tsx';
+import { TradeLensSidebar } from './ui/TradeLensSidebar.tsx';
 import { UiIcon } from './ui/icons/index.tsx';
 import { UI_ATLAS_RAIL, uiAtlasStyle } from './ui/icons/uiAtlas.ts';
 import { resolveAtlasSkin, resolveFlagForm } from './ui/skinResolver.ts';
@@ -107,7 +110,7 @@ const DRAWER_META: Record<
   state: {
     label: 'Province Inspector',
     folioTab: 'Province',
-    short: 'Prov.',
+    short: 'State',
     hotkey: 'F1',
     tier: 'side',
     iconKey: 'icons/icon-state',
@@ -123,7 +126,7 @@ const DRAWER_META: Record<
   journal: {
     label: 'Journal & Chronicle',
     folioTab: 'Journal',
-    short: 'Jrn',
+    short: 'Goals',
     hotkey: 'F3',
     tier: 'side',
     iconKey: 'icons/icon-journal',
@@ -147,7 +150,7 @@ const DRAWER_META: Record<
   politics: {
     label: 'Politics & Cabinet',
     folioTab: 'Politics',
-    short: 'Pol',
+    short: 'Laws',
     hotkey: 'F7',
     tier: 'folio',
     iconKey: 'icons/icon-pol',
@@ -171,7 +174,7 @@ const DRAWER_META: Record<
   ledger: {
     label: 'Grand Atlas Ledger',
     folioTab: 'Grand Ledger',
-    short: 'Ldgr',
+    short: 'Stats',
     hotkey: 'F9',
     tier: 'folio',
     iconKey: 'icons/icon-ledger',
@@ -615,7 +618,7 @@ export function App() {
           buffers.stateOwners,
           buffers.stateMetric,
           buffers.activeArcs,
-          buffers.activeArcs ? Math.floor(buffers.activeArcs.length / 3) : 0,
+          buffers.activeArcs ? Math.floor(buffers.activeArcs.length / 6) : 0,
           dev ?? null,
         );
       });
@@ -818,7 +821,12 @@ export function App() {
           <AlertBar />
           <LeftRail />
           <ActiveDrawerContainer />
-          <Outliner />
+          <BuildLensSidebar />
+          <TradeLensSidebar />
+          <div className="right-hud-stack">
+            <ConstructionQueueWidget />
+            <Outliner />
+          </div>
           <ToastStack />
           <LensBar
             onFocusEurope={handleFocusEurope}

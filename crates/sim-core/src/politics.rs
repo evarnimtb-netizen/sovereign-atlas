@@ -2015,8 +2015,9 @@ pub fn tick_enactments_month(state: &mut SimState) {
         if !en.active {
             if (c as u16) == state.player_country_id
                 && !state.pending_events.iter().any(|e| e.country_id == c as u16)
-                && state.rng.next_f32() < 0.045
+                && state.rng.next_f32() < 0.062
             {
+                let (year, _, _) = state.calendar_ymd();
                 let mut worst_ig = 0usize;
                 let mut worst_app = 1.0f32;
                 for ig in 0..IG_COUNT {
@@ -2026,10 +2027,20 @@ pub fn tick_enactments_month(state: &mut SimState) {
                         worst_ig = ig;
                     }
                 }
-                let kind = if worst_app < -0.35 {
-                    if worst_ig == 2 { EVENT_LABOR_STRIKE } else { EVENT_TAX_REVOLT }
+                let use_catalog = state.rng.next_f32() < 0.78;
+                let (kind, ig_pick) = if use_catalog {
+                    let tpl = crate::events::pick_era_event(state, year);
+                    let ig = if tpl.preferred_ig < IG_COUNT as u8 {
+                        tpl.preferred_ig
+                    } else {
+                        state.rng.range_u32(IG_COUNT as u32) as u8
+                    };
+                    (tpl.kind, ig)
+                } else if worst_app < -0.35 {
+                    let k = if worst_ig == 2 { EVENT_LABOR_STRIKE } else { EVENT_TAX_REVOLT };
+                    (k, worst_ig as u8)
                 } else {
-                    EVENT_MERCHANT_PETITION
+                    (EVENT_MERCHANT_PETITION, worst_ig as u8)
                 };
                 let eid = state.alloc_id();
                 state.pending_events.push(PendingEvent {
@@ -2038,7 +2049,7 @@ pub fn tick_enactments_month(state: &mut SimState) {
                     kind,
                     law_category: (state.rng.range_u32(LAW_CATEGORY_COUNT as u32)) as u8,
                     target_law: 2,
-                    ig_id: worst_ig as u8,
+                    ig_id: ig_pick,
                     expires_week: now + 24,
                     resolved: false,
                 });
@@ -2175,6 +2186,11 @@ pub fn resolve_event(
     state.pending_events[pos].resolved = true;
 
     let ig_idx = SimState::ig_idx(country_id, (ev.ig_id as usize).min(IG_COUNT - 1));
+    if let Some(tpl) = crate::events::find_template(ev.kind) {
+        crate::events::apply_catalog_event_choice(state, country_id, tpl, ev.ig_id, choice_index);
+        state.pending_events.retain(|e| !e.resolved);
+        return true;
+    }
     match ev.kind {
         EVENT_LAW_DEBATE => {
             if choice_index == 0 {

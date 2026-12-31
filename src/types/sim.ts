@@ -256,6 +256,11 @@ export interface CountrySnapshot {
   inflation: number;
   investmentPool: number;
   constructionPoints: number;
+  constructionPubShare?: number;
+  constructionPubPts?: number;
+  constructionPrivPts?: number;
+  constructionGovLen?: number;
+  constructionPrivLen?: number;
   militaryPower: number;
   laws: number[];
   activeEnactment: {
@@ -429,6 +434,8 @@ export interface EventChoice {
   choiceIndex: number;
   label: string;
   effectHint: string;
+  quote?: string;
+  effects?: Array<{ label: string; tone: 'pos' | 'neg' | 'warn' }>;
 }
 
 export interface EventData {
@@ -436,6 +443,11 @@ export interface EventData {
   countryId: number;
   kind: number;
   titleKey: string;
+  kicker?: string;
+  prose?: string;
+  theme?: string;
+  category?: string;
+  bannerVariant?: number;
   lawCategory: number;
   targetLaw: number;
   igId: number;
@@ -643,4 +655,47 @@ export interface LedgerView {
   year: number;
   countries: LedgerCountryRow[];
   playerHistory: HistorySeriesPoint[];
+}
+
+export interface BuildLensDetailRow {
+  stateId: number;
+  eligible: boolean;
+  reason: '' | 'tech' | 'coast' | 'river' | 'cap';
+  curLevel: number;
+  cap: number;
+  queuedLevels: number;
+  estProfit: number;
+  roiScore: number;
+  peasants: number;
+  unemployed: number;
+  marketAccess: number;
+  infraBalance: number;
+}
+
+export interface BuildLensDetailsView {
+  countryId: number;
+  buildingId: number;
+  constructionCost: number;
+  rows: BuildLensDetailRow[];
+}
+
+export interface TradeLensOpportunityRow {
+  direction: 'import' | 'export';
+  fromCountryId: number;
+  toCountryId: number;
+  partnerId: number;
+  goodId: number;
+  srcPrice: number;
+  dstPrice: number;
+  shipCost: number;
+  unitTariff: number;
+  unitMargin: number;
+  estVolume: number;
+  estProfit: number;
+  activeRouteId: number;
+}
+
+export interface TradeLensDetailsView {
+  countryId: number;
+  opportunities: TradeLensOpportunityRow[];
 }

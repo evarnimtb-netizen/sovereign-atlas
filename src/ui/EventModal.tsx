@@ -1,10 +1,10 @@
 import { memo, useEffect } from 'react';
+import { EVENT_KIND_ART } from '../data/eventArt.ts';
 import { INTEREST_GROUPS, LAW_CATEGORIES } from '../data/politics.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
 import {
   dismissEventModal,
   resolveEventChoice,
-  toggleAutoPauseOnEvents,
   useStoreSlice,
 } from '../store/gameStore.ts';
 import { CommandOpcode, type SimCommand } from '../types/commands.ts';
@@ -44,6 +44,17 @@ function prettifyTitle(key: string): string {
 }
 
 function pickEventTheme(event: EventData, year: number): EventTheme {
+  if (
+    event.theme === 'court' ||
+    event.theme === 'maritime' ||
+    event.theme === 'guildhall' ||
+    event.theme === 'foundry' ||
+    event.theme === 'agrarian' ||
+    event.theme === 'military' ||
+    event.theme === 'observatory'
+  ) {
+    return event.theme;
+  }
   const k = event.titleKey.toLowerCase();
   // Explicit event kinds take precedence so a 1667 merchant guild petition renders Maritime, never a 19th-c foundry!
   if (event.kind === 3) return 'maritime';
@@ -67,17 +78,87 @@ const EVENT_BANNER_PATHS: Readonly<Record<EventTheme, string>> = {
   observatory: 'assets/ui/events/evt_academy_science.webp',
 };
 
-/** Style-locked Canaletto oil-painting panoramic banner (860x212) tailored to the event category. */
-function PanoramicVignette({ theme }: { theme: EventTheme }) {
+interface CategoryMeta {
+  color: string;
+  icon: UiIconName;
+}
+
+const EVENT_CATEGORY_META: Readonly<Record<string, CategoryMeta>> = {
+  'Press & Media': { color: '#7d346b', icon: 'decree' },
+  'Labor & Society': { color: '#9c4324', icon: 'radicals' },
+  'Maritime & Trade': { color: '#1f5f7a', icon: 'trade' },
+  'Finance & Scandal': { color: '#8a6918', icon: 'treasury' },
+  'Military & Defense': { color: '#8c2622', icon: 'war' },
+  'Agrarian & Land': { color: '#3b6d34', icon: 'supply' },
+  'Industry & Works': { color: '#45546b', icon: 'construction' },
+  'Science & Press': { color: '#2b5d82', icon: 'literacy' },
+  'Culture & Arts': { color: '#6b3e7c', icon: 'prestige' },
+  'Law & Reform': { color: '#2d5c4e', icon: 'legitimacy' },
+  Diplomacy: { color: '#2f4d78', icon: 'envoys' },
+  'Crown & Court': { color: '#7a2c2f', icon: 'star' },
+};
+
+function eraLabelForYear(year: number): string {
+  if (year < 1789) return 'Baroque Era';
+  if (year < 1850) return 'Steam & Reform';
+  if (year < 1895) return 'Rail & Steel';
+  return 'Electric Age';
+}
+
+function fallbackCategoryForTheme(theme: EventTheme): string {
+  switch (theme) {
+    case 'maritime': return 'Maritime & Trade';
+    case 'guildhall': return 'Labor & Society';
+    case 'foundry': return 'Industry & Works';
+    case 'agrarian': return 'Agrarian & Land';
+    case 'military': return 'Military & Defense';
+    case 'observatory': return 'Science & Press';
+    default: return 'Crown & Court';
+  }
+}
+
+/** Style-locked bespoke museum oil-painting banner with distinct per-event framing & category badge. */
+function PanoramicVignette({
+  eventKind,
+  theme,
+  variant,
+  category,
+  serial,
+  serialLabel,
+  year,
+}: {
+  eventKind: number;
+  theme: EventTheme;
+  variant: number;
+  category: string;
+  serial: number;
+  serialLabel: string;
+  year: number;
+}) {
+  const meta = EVENT_CATEGORY_META[category] ?? EVENT_CATEGORY_META['Crown & Court'];
+  const varIdx = Math.abs(Math.floor(variant)) % 8;
+  const imgPath = EVENT_KIND_ART[eventKind] ?? EVENT_BANNER_PATHS[theme];
   return (
-    <img
-      src={`${import.meta.env.BASE_URL}${EVENT_BANNER_PATHS[theme]}`}
-      alt=""
-      aria-hidden="true"
-      className="event-vignette-img"
-      decoding="async"
-      draggable={false}
-    />
+    <>
+      <div className="event-banner-stripe" style={{ background: meta.color }} aria-hidden="true" />
+      <img
+        src={`${import.meta.env.BASE_URL}${imgPath}`}
+        alt=""
+        aria-hidden="true"
+        className={`event-vignette-img var-${varIdx}`}
+        decoding="async"
+        draggable={false}
+      />
+      <div className="event-banner-overlay" aria-hidden="true">
+        <span className="event-banner-cat-pill" style={{ background: meta.color }}>
+          <UiIcon name={meta.icon} size={13} />
+          <span>{category}</span>
+        </span>
+        <span className="event-banner-serial num">
+          {serialLabel} № {String(serial).padStart(3, '0')} · {eraLabelForYear(year)}
+        </span>
+      </div>
+    </>
   );
 }
 
@@ -151,6 +232,39 @@ function buildEventFolio(
   const cid = event.countryId;
   const chamber = chamberLabelForGov(govLaw, year);
 
+  // Era-aware 100-event Rust catalog (kind >= 10): renders real prose, quote & exact effect chips directly from WASM.
+  if (event.kind >= 10 && event.prose && event.choices.length > 0) {
+    const emblems: PlaqueEmblem[] = ['seal', 'coin', 'scales'];
+    return {
+      kicker: event.kicker ?? 'Affairs of State',
+      title: event.titleKey,
+      prose: event.prose,
+      plaques: event.choices.map((ch, idx) => {
+        const structuredEffects: TooltipEffectChip[] =
+          ch.effects && ch.effects.length > 0
+            ? ch.effects.map((ef) => ({ label: ef.label, tone: ef.tone }))
+            : ch.effectHint
+                .split(',')
+                .map((part) => part.trim())
+                .filter(Boolean)
+                .map((lbl) => ({
+                  label: lbl,
+                  tone: lbl.startsWith('-') ? ('neg' as const) : lbl.startsWith('+') ? ('pos' as const) : ('warn' as const),
+                }));
+        return {
+          id: `cat-${event.eventId}-${idx}`,
+          wasmChoiceIndex: ch.choiceIndex,
+          label: ch.label,
+          quote: ch.quote ?? '“History remembers how a council chooses under pressure.”',
+          emblem: emblems[idx % emblems.length],
+          effects: structuredEffects,
+          tooltipTitle: ch.label,
+          tooltipDescription: structuredEffects.map((e) => e.label).join(' · '),
+        };
+      }),
+    };
+  }
+
   if (event.kind === 0) {
     const billTitle = targetLawName
       ? `The ${targetLawName} Statute`
@@ -171,9 +285,9 @@ function buildEventFolio(
             quote: '“Let the clerks record our will upon the parchment of state.”',
             emblem: 'seal',
             effects: [
-              { label: '+30% Enactment Progress', tone: 'pos' },
-              { label: '+12% Passage Chance', tone: 'pos' },
-              { label: `${igName} -18% Approval`, tone: 'neg' },
+              { label: 'Law Enactment +30%', tone: 'pos' },
+              { label: 'Law Pass Chance +12%', tone: 'pos' },
+              { label: `${igName} Approval -18`, tone: 'neg' },
             ],
             tooltipTitle: 'Ceremonial Crown Reading',
             tooltipDescription:
@@ -191,9 +305,9 @@ function buildEventFolio(
         quote: '“The Crown hesitates only when it doubts its own mandate.”',
         emblem: 'seal',
         effects: [
-          { label: '+30% Progress', tone: 'pos' },
-          { label: '+12% Pass Odds', tone: 'pos' },
-          { label: `${igName} -18%`, tone: 'neg' },
+          { label: 'Law Enactment +30%', tone: 'pos' },
+          { label: 'Law Pass Chance +12%', tone: 'pos' },
+          { label: `${igName} Approval -18`, tone: 'neg' },
         ],
         tooltipTitle: 'Executive Cloture',
         tooltipDescription:
@@ -206,9 +320,9 @@ function buildEventFolio(
         quote: '“A purse well placed quiets louder voices than any decree.”',
         emblem: 'coin',
         effects: [
-          { label: '-£3,000 Treasury', tone: 'warn' },
-          { label: '+15% Progress', tone: 'pos' },
-          { label: `${igName} +14%`, tone: 'pos' },
+          { label: 'Treasury -£3,000', tone: 'warn' },
+          { label: 'Law Enactment +15%', tone: 'pos' },
+          { label: `${igName} Approval +14`, tone: 'pos' },
         ],
         tooltipTitle: 'Treasury Brokerage',
         tooltipDescription:
@@ -221,8 +335,8 @@ function buildEventFolio(
         quote: '“Patience preserves the coalition when haste would fracture it.”',
         emblem: 'scales',
         effects: [
-          { label: `${igName} +25%`, tone: 'pos' },
-          { label: '-12% Progress', tone: 'neg' },
+          { label: `${igName} Approval +25`, tone: 'pos' },
+          { label: 'Law Enactment -12%', tone: 'neg' },
         ],
         tooltipTitle: 'Conciliatory Amendment',
         tooltipDescription:
@@ -239,7 +353,7 @@ function buildEventFolio(
         emblem: 'scroll',
         effects: [
           { label: 'Cancels Active Statute', tone: 'warn' },
-          { label: `${igName} +25%`, tone: 'pos' },
+          { label: `${igName} Approval +25`, tone: 'pos' },
         ],
         tooltipTitle: 'Formal Withdrawal',
         tooltipDescription:
@@ -270,9 +384,9 @@ function buildEventFolio(
           quote: '“Spare the provinces today that they may prosper tomorrow.”',
           emblem: 'coin',
           effects: [
-            { label: '-£4,400 Treasury', tone: 'warn' },
-            { label: '-8% Provincial Unrest', tone: 'pos' },
-            { label: `${igName} +24%`, tone: 'pos' },
+            { label: 'Treasury -£4,400', tone: 'warn' },
+            { label: 'Provincial Unrest -8%', tone: 'pos' },
+            { label: `${igName} Approval +24`, tone: 'pos' },
           ],
           tooltipTitle: 'Treasury Remission',
           tooltipDescription:
@@ -285,9 +399,9 @@ function buildEventFolio(
           quote: '“The treasury cannot bend to every provincial murmur.”',
           emblem: 'sword',
           effects: [
-            { label: `${igName} -20%`, tone: 'neg' },
-            { label: '+5% Unrest', tone: 'neg' },
-            { label: '-5% Legitimacy', tone: 'neg' },
+            { label: `${igName} Approval -20`, tone: 'neg' },
+            { label: 'Provincial Unrest +5%', tone: 'neg' },
+            { label: 'Gov. Legitimacy -5%', tone: 'neg' },
           ],
           tooltipTitle: 'Strict Fiscal Enforcement',
           tooltipDescription:
@@ -301,8 +415,8 @@ function buildEventFolio(
           emblem: 'wheat',
           effects: [
             { label: `Tax Rate → ${Math.round(loweredTax * 100)}%`, tone: 'pos' },
-            { label: '-£4,400 Rebate', tone: 'warn' },
-            { label: '-8% Unrest', tone: 'pos' },
+            { label: 'Treasury -£4,400', tone: 'warn' },
+            { label: 'Provincial Unrest -8%', tone: 'pos' },
           ],
           tooltipTitle: 'Permanent Fiscal Reform',
           tooltipDescription:
@@ -316,8 +430,8 @@ function buildEventFolio(
           quote: '“Order is the foundation upon which every coin is struck.”',
           emblem: 'scales',
           effects: [
-            { label: '+10% Military Funding', tone: 'warn' },
-            { label: '+5% Unrest', tone: 'neg' },
+            { label: 'Military Funding +10%', tone: 'warn' },
+            { label: 'Provincial Unrest +5%', tone: 'neg' },
             { label: 'Preserves Treasury', tone: 'pos' },
           ],
           tooltipTitle: 'Garrison Pacification',
@@ -350,9 +464,9 @@ function buildEventFolio(
           quote: '“Keep the workshops humming by honoring the craftsmen’s bread.”',
           emblem: 'scales',
           effects: [
-            { label: '-£4,400 Treasury', tone: 'warn' },
-            { label: '-8% Unrest', tone: 'pos' },
-            { label: `${igName} +24%`, tone: 'pos' },
+            { label: 'Treasury -£4,400', tone: 'warn' },
+            { label: 'Provincial Unrest -8%', tone: 'pos' },
+            { label: `${igName} Approval +24`, tone: 'pos' },
           ],
           tooltipTitle: 'Crown Arbitration',
           tooltipDescription:
@@ -365,9 +479,9 @@ function buildEventFolio(
           quote: '“Contract and discipline must hold inside every workshop.”',
           emblem: 'sword',
           effects: [
-            { label: `${igName} -20%`, tone: 'neg' },
-            { label: '+5% Unrest', tone: 'neg' },
-            { label: '-5% Legitimacy', tone: 'neg' },
+            { label: `${igName} Approval -20`, tone: 'neg' },
+            { label: 'Provincial Unrest +5%', tone: 'neg' },
+            { label: 'Gov. Legitimacy -5%', tone: 'neg' },
           ],
           tooltipTitle: 'Hardline Dispersal',
           tooltipDescription:
@@ -380,9 +494,9 @@ function buildEventFolio(
           quote: '“An overflowing grain wharf quiets the streets faster than soldiers.”',
           emblem: 'wheat',
           effects: [
-            { label: 'Grain Tariff → Free (0%)', tone: 'pos' },
-            { label: '-£4,400 Relief', tone: 'warn' },
-            { label: '-8% Unrest', tone: 'pos' },
+            { label: 'Grain Import Tariff → 0%', tone: 'pos' },
+            { label: 'Treasury -£4,400', tone: 'warn' },
+            { label: 'Provincial Unrest -8%', tone: 'pos' },
           ],
           tooltipTitle: 'Open Grain Wharves',
           tooltipDescription:
@@ -407,8 +521,8 @@ function buildEventFolio(
           quote: '“May the fleets of the realm sail under fair winds and full ledgers.”',
           emblem: 'seal',
           effects: [
-            { label: '+£3,600 Investment Pool', tone: 'pos' },
-            { label: `${igName} +15% Approval`, tone: 'pos' },
+            { label: 'Investment Pool +£3,600', tone: 'pos' },
+            { label: `${igName} Approval +15`, tone: 'pos' },
           ],
           tooltipTitle: 'Chartered Investment Surge',
           tooltipDescription:
@@ -426,8 +540,8 @@ function buildEventFolio(
       quote: '“Empower private capital and the harbors will build themselves.”',
       emblem: 'anchor',
       effects: [
-        { label: '+£3,600 Investment Pool', tone: 'pos' },
-        { label: `${igName} +15%`, tone: 'pos' },
+        { label: 'Investment Pool +£3,600', tone: 'pos' },
+        { label: `${igName} Approval +15`, tone: 'pos' },
       ],
       tooltipTitle: 'Investment Charter',
       tooltipDescription:
@@ -440,8 +554,8 @@ function buildEventFolio(
       quote: '“Gold in the state vault today outweighs promises tomorrow.”',
       emblem: 'coin',
       effects: [
-        { label: '+£3,200 State Treasury', tone: 'pos' },
-        { label: `${igName} -8%`, tone: 'neg' },
+        { label: 'Treasury +£3,200', tone: 'pos' },
+        { label: `${igName} Approval -8`, tone: 'neg' },
       ],
       tooltipTitle: 'Direct Customs Windfall',
       tooltipDescription:
@@ -454,8 +568,8 @@ function buildEventFolio(
       quote: '“Free wharves draw every cargo ship from Lisbon to Danzig.”',
       emblem: 'scroll',
       effects: [
-        { label: 'Timber Tariff → Free (0%)', tone: 'pos' },
-        { label: '+£3,600 Investment Pool', tone: 'pos' },
+        { label: 'Timber Import Tariff → 0%', tone: 'pos' },
+        { label: 'Investment Pool +£3,600', tone: 'pos' },
       ],
       tooltipTitle: 'Free Trade Concession',
       tooltipDescription:
@@ -472,9 +586,9 @@ function buildEventFolio(
       quote: '“Shield our native weavers while the customs house fills our coffers.”',
       emblem: 'scales',
       effects: [
-        { label: 'Clothes Tariff → Protect (25%)', tone: 'warn' },
-        { label: '+£3,200 Treasury', tone: 'pos' },
-        { label: `${igName} -8%`, tone: 'neg' },
+        { label: 'Clothes Import Tariff → 25%', tone: 'warn' },
+        { label: 'Treasury +£3,200', tone: 'pos' },
+        { label: `${igName} Approval -8`, tone: 'neg' },
       ],
       tooltipTitle: 'Mercantilist Tariff Shield',
       tooltipDescription:
@@ -496,7 +610,6 @@ export const EventModal = memo(function EventModal() {
   const clock = useStoreSlice((s) => s.clock);
   const bookmark = useStoreSlice((s) => s.bookmark);
   const playerCountryId = useStoreSlice((s) => s.playerCountryId);
-  const autoPauseOnEvents = useStoreSlice((s) => s.autoPauseOnEvents);
   const taxRate = useStoreSlice((s) => s.snapshot?.country.taxRate ?? 0.2);
   const govLaw = useStoreSlice((s) => s.snapshot?.country.laws?.[0] ?? 0);
   const prefs = useStoreSlice((s) => s.prefs);
@@ -524,6 +637,10 @@ export const EventModal = memo(function EventModal() {
   const targetLaw = lawCat?.options[event.targetLaw];
   const igLabel = eraAuthenticIgName(event.igId, clock.year);
   const theme = pickEventTheme(event, clock.year);
+  const categoryLabel = event.category ?? fallbackCategoryForTheme(theme);
+  const bannerVariant = event.bannerVariant ?? ((event.kind * 5 + event.eventId) % 8);
+  const chronicleSerial = event.kind >= 10 ? event.kind - 9 : (event.kind % 4) + 1;
+  const serialPrefix = event.kind >= 10 ? 'Chronicle' : 'Decree';
 
   const folio = buildEventFolio(
     event,
@@ -587,8 +704,8 @@ export const EventModal = memo(function EventModal() {
             className="drawer-close u-shrink-0"
             type="button"
             onClick={dismissEventModal}
-            title="Defer Decree"
-            aria-label="Defer Decree"
+            title="Close — moves event to top alert flags"
+            aria-label="Close event and keep in top alert flags"
           >
             <UiIcon name="close" size={16} />
           </button>
@@ -596,9 +713,17 @@ export const EventModal = memo(function EventModal() {
 
         {/* Scrollable Illuminated Decree Body */}
         <div className="modal-body event-modal-body">
-          {/* Panoramic Period Engraving Vignette */}
+          {/* Panoramic Period Engraving Vignette with distinct category badge & framing */}
           <div className="event-vignette-frame">
-            <PanoramicVignette theme={theme} />
+            <PanoramicVignette
+              eventKind={event.kind}
+              theme={theme}
+              variant={bannerVariant}
+              category={categoryLabel}
+              serial={chronicleSerial}
+              serialLabel={serialPrefix}
+              year={clock.year}
+            />
           </div>
 
           {/* Illuminated Drop-Cap Narrative Parchment Box */}
@@ -653,28 +778,12 @@ export const EventModal = memo(function EventModal() {
           </div>
         </div>
 
-        {/* Ornate Event Footer with Auto-Pause Toggle Chip */}
+        {/* Clean Event Footer — closing via × / Esc saves the event in the top alert flags */}
         <footer className="lobby-footer event-modal-footer">
-          <button
-            type="button"
-            className={`icon-btn event-footer-btn ${autoPauseOnEvents ? 'is-active' : ''}`}
-            onClick={toggleAutoPauseOnEvents}
-            title="Automatically pause the simulation whenever an historical event opens"
-          >
-            <span className={`event-autopause-dot ${autoPauseOnEvents ? 'is-on' : ''}`} />
-            <span>Auto-Pause on Events: {autoPauseOnEvents ? 'ON' : 'OFF'}</span>
-          </button>
-
-          <div className="u-row u-gap-3">
-            <span className="num event-expires-label">Expires Wk {event.expiresWeek}</span>
-            <button
-              type="button"
-              className="icon-btn event-footer-btn"
-              onClick={dismissEventModal}
-            >
-              Defer
-            </button>
-          </div>
+          <span className="event-expires-label">
+            Closing keeps this event in the top alert flags
+          </span>
+          <span className="num event-expires-label">Expires Week {event.expiresWeek}</span>
         </footer>
       </div>
     </div>

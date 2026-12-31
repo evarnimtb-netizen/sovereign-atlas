@@ -5,15 +5,13 @@ import { LAW_GROUPS_16 } from '../data/laws.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
 import {
   flyToState,
-  fmtCompact,
   openGoodDetail,
   setActiveDrawer,
   setLens,
-  setSelectedState,
   toggleOutliner,
   useStoreSlice,
 } from '../store/gameStore.ts';
-import { BuildingIcon, GoodIcon, UiIcon } from './icons/index.tsx';
+import { GoodIcon, UiIcon } from './icons/index.tsx';
 import { ThresholdBar } from './primitives/index.ts';
 
 function findProducerBuilding(goodId: number, techLevel: number): BuildingDef | null {
@@ -36,9 +34,9 @@ export const Outliner = memo(function Outliner() {
         type="button"
         className="outliner-collapsed-btn"
         onClick={toggleOutliner}
-        title="Open Empire Outliner"
+        title="Open Realm Tracker"
       >
-        <span>Outliner</span>
+        <span>Tracker</span>
       </button>
     );
   }
@@ -57,7 +55,6 @@ const OutlinerBody = memo(function OutlinerBody() {
   const countries = getBookmarkCountries(bookmark);
 
   const techLevel = country?.techLevel ?? 0;
-  const constructionQueue = country?.constructionQueue ?? [];
   const unlockedEnvoys = (country?.envoys ?? []).filter((e) => e.unlocked);
   const totalEnvoys = country?.envoyCount ?? (unlockedEnvoys.length > 0 ? unlockedEnvoys.length : 3);
   const activeEnvoys = unlockedEnvoys.filter((e) => e.taskMode > 0);
@@ -81,95 +78,19 @@ const OutlinerBody = memo(function OutlinerBody() {
   return (
     <aside className="outliner" aria-label="Empire Outliner">
       <div className="outliner-header">
-        <span className="outliner-title">Outliner</span>
+        <span className="outliner-title">Realm Tracker</span>
         <button
           type="button"
           className="drawer-close outliner-close-btn"
           onClick={toggleOutliner}
-          title="Collapse Outliner"
-          aria-label="Close Outliner"
+          title="Hide Realm Tracker"
+          aria-label="Hide Realm Tracker"
         >
           <UiIcon name="close" size={12} />
         </button>
       </div>
 
       <div className="outliner-body">
-        {/* Empire-Wide Construction Queue */}
-        <div className="outliner-section">
-          <div className="section-label">
-            <span className="outliner-sec-title">
-              <span className="outliner-sec-icon">
-                <UiIcon name="construction" size={14} />
-              </span>
-              <span>Construction</span>
-            </span>
-            <span className="num">{fmtCompact(country?.constructionPoints ?? 0)} pts</span>
-          </div>
-          {constructionQueue.length > 0 ? (
-            <>
-              {constructionQueue.slice(0, 4).map((item, idx) => {
-                const stateLabel =
-                  item.stateName ?? graph?.states[item.stateId]?.name ?? `Province #${item.stateId}`;
-                const bName = BUILDINGS[item.buildingId]?.name ?? `Building #${item.buildingId}`;
-                const pct = Math.max(0, Math.min(100, Math.round(item.progressPct * 100)));
-                return (
-                  <button
-                    key={`${item.stateId}-${item.buildingId}-${idx}`}
-                    type="button"
-                    className="outliner-queue-item"
-                    onClick={() => {
-                      flyToState(item.stateId);
-                      setSelectedState(item.stateId);
-                    }}
-                    title={`${bName} in ${stateLabel} (${pct}%) — click to fly to province`}
-                  >
-                    <div className="outliner-queue-top">
-                      <span className="outliner-row-lead">
-                        <span className="outliner-icon-frame">
-                          <BuildingIcon buildingId={item.buildingId} size={24} />
-                        </span>
-                        <span className="outliner-truncate">
-                          {stateLabel} · {bName}
-                          {item.targetLevels > 1 ? ` ×${item.targetLevels}` : ''}
-                        </span>
-                      </span>
-                      <span className="num outliner-action-cta">{pct}%</span>
-                    </div>
-                    <ThresholdBar
-                      value={pct}
-                      thresholds={[50]}
-                      tone="brass"
-                      height={4}
-                      ariaLabel={`${bName} construction progress in ${stateLabel}`}
-                    />
-                  </button>
-                );
-              })}
-              {constructionQueue.length > 4 && (
-                <button
-                  type="button"
-                  className="outliner-row outliner-more-row"
-                  onClick={() => setActiveDrawer('market', true)}
-                >
-                  <span className="outliner-action-cta">
-                    +{constructionQueue.length - 4} more in queue
-                  </span>
-                </button>
-              )}
-            </>
-          ) : (
-            <button
-              type="button"
-              className="outliner-row"
-              onClick={() => setLens('build', 0)}
-              title="Open Build Lens to construct industries on the map"
-            >
-              <span className="muted">Idle · Open Build Lens</span>
-              <span className="num outliner-action-cta">+ Build</span>
-            </button>
-          )}
-        </div>
-
         {/* Active Diplomatic Envoys */}
         <div className="outliner-section">
           <div className="section-label">
@@ -177,7 +98,7 @@ const OutlinerBody = memo(function OutlinerBody() {
               <span className="outliner-sec-icon">
                 <UiIcon name="envoys" size={14} />
               </span>
-              <span>Envoys</span>
+              <span>Diplomats</span>
             </span>
             <span className="num">
               {activeEnvoys.length}/{totalEnvoys}
@@ -286,7 +207,12 @@ const OutlinerBody = memo(function OutlinerBody() {
                       <GoodIcon goodId={g.goodId} size={22} />
                       <span className="outliner-truncate">{goodName}</span>
                     </span>
-                    <span className={`num ${pct > 30 ? 'neg' : 'warn-txt'}`}>+{pct}%</span>
+                    <span
+                      className={`num ${pct > 30 ? 'neg' : 'warn-txt'}`}
+                      title={`${goodName} costs ${pct}% more than normal. Click Build or Trade to lower prices.`}
+                    >
+                      +{pct}%
+                    </span>
                   </button>
                   <button
                     type="button"

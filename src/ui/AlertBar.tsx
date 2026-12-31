@@ -7,6 +7,7 @@ import {
   fmtPct,
   isFullScreenDrawer,
   openGoodDetail,
+  openPendingEvent,
   setActiveAlertPopover,
   setActiveDrawer,
   setLens,
@@ -306,6 +307,7 @@ const AlertBarInner = memo(function AlertBarInner({
   const politics = useStoreSlice((s) => s.politicsView);
   const techView = useStoreSlice((s) => s.techTreeView);
   const warCount = useStoreSlice((s) => s.warRoomView?.activeWars.length ?? 0);
+  const activeLens = useStoreSlice((s) => s.activeLens);
 
   const openKey = useStoreSlice((s) => s.activeAlertPopover);
   const [dismissed, setDismissed] = useState<Readonly<Record<string, boolean>>>({});
@@ -546,38 +548,59 @@ const AlertBarInner = memo(function AlertBarInner({
     });
   }
 
-  // 8. Law Debate / Active Enactment (Teal/Emerald Info)
-  if (politics && (politics.pendingEvents.length > 0 || politics.activeEnactment)) {
+  // 7b. Deferred / Pending Historical Events (Yellow/Amber Warning Flag — click to reopen!)
+  if (politics && politics.pendingEvents.length > 0) {
+    const firstEv = politics.pendingEvents[0];
     const pendingCount = politics.pendingEvents.length;
+    const evLabel = (ev: (typeof politics.pendingEvents)[number]) =>
+      ev.kind >= 10
+        ? ev.titleKey
+        : ev.kind === 0
+          ? 'Estates Law Debate'
+          : ev.kind === 1
+            ? 'Provincial Tax Remonstrance'
+            : ev.kind === 2
+              ? 'Manufactory Work Stoppage'
+              : 'Petition of the Maritime Exchanges';
+    alerts.push({
+      key: 'pending_events',
+      title: pendingCount === 1 ? 'Pending Event Decision' : `${pendingCount} Pending Event Decisions`,
+      summary: `${evLabel(firstEv)} is awaiting your ruling before Week ${firstEv.expiresWeek}.`,
+      impact: 'Click Open Event to review choices and enact a decision before it expires.',
+      severity: 'warning',
+      icon: 'politics',
+      count: pendingCount > 1 ? pendingCount : undefined,
+      details: politics.pendingEvents.map((ev) => ({
+        label: evLabel(ev),
+        value: `Expires Wk ${ev.expiresWeek}`,
+        tone: 'warn' as const,
+        onClick: () => openPendingEvent(ev.eventId),
+      })),
+      actionLabel: 'Open Event',
+      onAction: () => openPendingEvent(firstEv.eventId),
+    });
+  }
+
+  // 8. Active Law Enactment (Teal/Emerald Info)
+  if (politics && politics.activeEnactment) {
     alerts.push({
       key: 'politics',
-      title: pendingCount > 0 ? 'Estates Debate' : 'Law Enactment in Progress',
-      summary:
-        pendingCount > 0
-          ? `${pendingCount} active dilemma event${pendingCount > 1 ? 's' : ''} awaiting decision.`
-          : `Active reform at ${Math.round((politics.activeEnactment?.progress ?? 0) * 100)}% progress.`,
+      title: 'Law Enactment in Progress',
+      summary: `Active reform at ${Math.round((politics.activeEnactment?.progress ?? 0) * 100)}% progress.`,
       impact: 'Track coalition support and enactment stages in the Politics screen.',
       severity: 'info',
       icon: 'politics',
-      count: pendingCount > 1 ? pendingCount : undefined,
       details: [
-        ...(politics.activeEnactment
-          ? [
-              {
-                label: 'Enactment Progress',
-                value: `${Math.round(politics.activeEnactment.progress * 100)}%`,
-                tone: 'pos' as const,
-              },
-              {
-                label: 'Pass Chance',
-                value: `${Math.round(politics.activeEnactment.chance * 100)}%`,
-                tone: 'muted' as const,
-              },
-            ]
-          : []),
-        ...(pendingCount > 0
-          ? [{ label: 'Pending Decisions', value: `${pendingCount}`, tone: 'warn' as const }]
-          : []),
+        {
+          label: 'Enactment Progress',
+          value: `${Math.round(politics.activeEnactment.progress * 100)}%`,
+          tone: 'pos' as const,
+        },
+        {
+          label: 'Pass Chance',
+          value: `${Math.round(politics.activeEnactment.chance * 100)}%`,
+          tone: 'muted' as const,
+        },
       ],
       actionLabel: 'Open Politics',
       onAction: () => {
@@ -691,7 +714,9 @@ const AlertBarInner = memo(function AlertBarInner({
         ? 538
         : activeDrawer !== null
           ? 518
-          : 92;
+          : activeLens === 'build' || activeLens === 'trade'
+            ? 430
+            : 92;
 
   return (
     <div

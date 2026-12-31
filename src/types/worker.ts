@@ -2,6 +2,7 @@ import type { SimCommand } from './commands.ts';
 import type { EuropeGraphData } from './map.ts';
 import type {
   BookmarkId,
+  BuildLensDetailsView,
   CountryProfileView,
   DiplomacyView,
   GoodDetailView,
@@ -16,6 +17,7 @@ import type {
   SimSpeed,
   StateInspectorData,
   TechTreeView,
+  TradeLensDetailsView,
   UiSnapshot,
   WarRoomView,
 } from './sim.ts';
@@ -45,6 +47,8 @@ export type WorkerInboundMessage =
   | { type: 'requestJournal'; countryId: number }
   | { type: 'requestDiplomacy'; actorCountryId: number; targetCountryId: number }
   | { type: 'requestGoodDetail'; countryId: number; goodId: number }
+  | { type: 'requestBuildLensDetails'; countryId: number; buildingId: number }
+  | { type: 'requestTradeLensDetails'; countryId: number; goodId: number }
   | { type: 'requestLedger' }
   | { type: 'set_envoy_task'; countryId: number; slot: number; taskMode: number }
   | { type: 'set_government_coalition'; countryId: number; coalitionMask: number }
@@ -100,6 +104,8 @@ export type WorkerOutboundMessage =
   | { type: 'journalView'; data: JournalView }
   | { type: 'diplomacyView'; data: DiplomacyView }
   | { type: 'goodDetailView'; data: GoodDetailView }
+  | { type: 'buildLensDetailsView'; data: BuildLensDetailsView }
+  | { type: 'tradeLensDetailsView'; data: TradeLensDetailsView }
   | { type: 'ledgerView'; data: LedgerView }
   | { type: 'saved'; data: Uint8Array }
   | { type: 'loaded'; clock: SimClock; snapshot: UiSnapshot; mapBuffers: MapModeBuffers }

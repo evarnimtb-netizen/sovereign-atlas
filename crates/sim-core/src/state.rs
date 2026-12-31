@@ -489,6 +489,9 @@ pub struct SimState {
     pub agreements: Vec<Agreement>,
     pub leaders: Vec<Leader>,
     pub pending_events: Vec<PendingEvent>,
+    /// In-memory ring of last 8 catalog event kinds (never serialized; avoids repeats).
+    pub recent_event_kinds: [u8; 8],
+    pub recent_event_cursor: u8,
     pub wars: Vec<War>,
     pub theaters: Vec<Theater>,
     pub construction_queue: Vec<ConstructionItem>,
@@ -720,6 +723,8 @@ impl SimState {
             agreements: Vec::new(),
             leaders: Vec::new(),
             pending_events: Vec::new(),
+            recent_event_kinds: [0; 8],
+            recent_event_cursor: 0,
             wars: Vec::new(),
             theaters: Vec::new(),
             construction_queue: Vec::new(),

@@ -10,6 +10,7 @@ import { CommandOpcode, type SimCommand } from '../types/commands.ts';
 import type { EdgeKind, EuropeGraphData, RiverName, TerrainKind } from '../types/map.ts';
 import type {
   BookmarkId,
+  BuildLensDetailsView,
   CountryProfileView,
   DiplomacyView,
   GoodDetailView,
@@ -25,6 +26,7 @@ import type {
   SimSpeed,
   StateInspectorData,
   TechTreeView,
+  TradeLensDetailsView,
   UiSnapshot,
   WarRoomView,
 } from '../types/sim.ts';
@@ -103,6 +105,8 @@ interface WasmExports {
   sim_get_journal_json(countryId: number): number;
   sim_get_diplomacy_json(countryId: number, targetCountryId: number): number;
   sim_get_good_detail_json(countryId: number, goodId: number): number;
+  sim_get_build_lens_details_json(countryId: number, buildingId: number): number;
+  sim_get_trade_lens_details_json(countryId: number, goodFilter: number): number;
   sim_get_ledger_json(countryId: number): number;
   sim_get_fiscal_json(countryId: number): number;
   sim_get_automation_json(countryId: number): number;
@@ -1084,6 +1088,18 @@ export class SimWasmBridge {
     return JSON.parse(
       this.readJson(this.exports.sim_get_good_detail_json(countryId, goodId)),
     ) as GoodDetailView;
+  }
+
+  getBuildLensDetails(countryId: number, buildingId: number): BuildLensDetailsView {
+    return JSON.parse(
+      this.readJson(this.exports.sim_get_build_lens_details_json(countryId, buildingId)),
+    ) as BuildLensDetailsView;
+  }
+
+  getTradeLensDetails(countryId: number, goodFilter = -1): TradeLensDetailsView {
+    return JSON.parse(
+      this.readJson(this.exports.sim_get_trade_lens_details_json(countryId, goodFilter)),
+    ) as TradeLensDetailsView;
   }
 
   getLedger(countryId: number = this.playerCountryId): LedgerView {

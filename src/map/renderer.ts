@@ -9,6 +9,7 @@ import type {
 } from '../types/map.ts';
 import type { BookmarkId, MapMode, WarRoomView } from '../types/sim.ts';
 import { ArmyRenderer, type CompactCountryMilitary } from './armyRenderer.ts';
+import { GOODS } from '../data/goods.ts';
 import {
   getBookmarkCountries,
   getBookmarkEndowments,
@@ -65,7 +66,22 @@ interface PrecomputedArc {
   toId: number;
   volume: number;
   kind: number; // 0 = trade route, 1 = re-export, 2 = blockade / theater
+  goodId: number; // -1 if unknown / legacy stride 3 or 4
+  profit: number;
+  tariffPaid: number;
+  pairOffset: number; // signed perpendicular offset for parallel routes sharing endpoints
   line: LineString;
+  // Updated each rendered frame for exact pill/curve hover hit-testing
+  screenMidX: number;
+  screenMidY: number;
+  screenStartX: number;
+  screenStartY: number;
+  screenEndX: number;
+  screenEndY: number;
+  screenCtrlX: number;
+  screenCtrlY: number;
+  pillRect: [number, number, number, number] | null; // [x, y, w, h]
+  visibleOnScreen: boolean;
 }
 
 interface LabelCandidate {
@@ -402,6 +418,8 @@ export class GlobeRenderer {
   private selectedLocId: number | null = null;
   private hoveredStateId: number | null = null;
   private selectedStateId: number | null = null;
+  private hoveredArcRef: PrecomputedArc | null = null;
+  private lastVisibleArcs: PrecomputedArc[] = [];
   private activePointerId: number | null = null;
   private dragMode: 'none' | 'pan' | 'orbit' = 'none';
   private lastRightUpMs = 0;
@@ -1329,10 +1347,18 @@ export class GlobeRenderer {
 
   private updateArcs(arcs: Float32Array | null, arcCount?: number): void {
     this.activeArcs = [];
+    this.hoveredArcRef = null;
+    this.lastVisibleArcs = [];
     if (!arcs || arcs.length < 3 || this.stateById.size === 0) return;
 
-    const stride =
-      arcCount !== undefined && arcCount > 0 && arcs.length >= arcCount * 4 ? 4 : 3;
+    let stride = 3;
+    if (arcCount !== undefined && arcCount > 0) {
+      if (arcs.length >= arcCount * 6 && arcs.length % 6 === 0) stride = 6;
+      else if (arcs.length >= arcCount * 4 && arcs.length % 4 === 0) stride = 4;
+      else stride = 3;
+    } else if (arcs.length % 6 === 0) {
+      stride = 6;
+    }
     const count =
       arcCount !== undefined && arcCount > 0
         ? Math.min(arcCount, Math.floor(arcs.length / stride))
@@ -1341,25 +1367,71 @@ export class GlobeRenderer {
     const maxRenderArcs = 96;
     const limit = Math.min(count, maxRenderArcs);
 
+    const rawParsed: Array<{
+      fromId: number;
+      toId: number;
+      volume: number;
+      kind: number;
+      goodId: number;
+      profit: number;
+      tariffPaid: number;
+    }> = [];
+    const pairCounts = new Map<number, number>();
+
     for (let i = 0; i < limit; i++) {
       const base = i * stride;
       const fromId = Math.round(arcs[base]);
       const toId = Math.round(arcs[base + 1]);
       const volume = arcs[base + 2];
-      const kind = stride === 4 ? Math.round(arcs[base + 3]) : 0;
-
       if (fromId === toId || !Number.isFinite(volume) || volume <= 0.01) continue;
-      const fromState = this.stateById.get(fromId);
-      const toState = this.stateById.get(toId);
-      if (!fromState || !toState) continue;
+      if (!this.stateById.has(fromId) || !this.stateById.has(toId)) continue;
 
-      const cacheKey = (fromId << 10) | toId;
+      const kind = stride === 4 ? Math.round(arcs[base + 3]) : 0;
+      const goodId = stride === 6 ? Math.round(arcs[base + 3]) : -1;
+      const profit = stride === 6 && Number.isFinite(arcs[base + 4]) ? arcs[base + 4] : 0;
+      const tariffPaid = stride === 6 && Number.isFinite(arcs[base + 5]) ? arcs[base + 5] : 0;
+      const lo = Math.min(fromId, toId);
+      const hi = Math.max(fromId, toId);
+      const pairKey = (lo << 12) | hi;
+      pairCounts.set(pairKey, (pairCounts.get(pairKey) ?? 0) + 1);
+      rawParsed.push({ fromId, toId, volume, kind, goodId, profit, tariffPaid });
+    }
+
+    const pairCursor = new Map<number, number>();
+    for (const r of rawParsed) {
+      const fromState = this.stateById.get(r.fromId)!;
+      const toState = this.stateById.get(r.toId)!;
+      const cacheKey = (r.fromId << 10) | r.toId;
       let line = this.arcGeomCache.get(cacheKey);
       if (!line) {
         line = buildArcLine(fromState, toState);
         this.arcGeomCache.set(cacheKey, line);
       }
-      this.activeArcs.push({ fromId, toId, volume, kind, line });
+      const lo = Math.min(r.fromId, r.toId);
+      const hi = Math.max(r.fromId, r.toId);
+      const pairKey = (lo << 12) | hi;
+      const total = pairCounts.get(pairKey) ?? 1;
+      const idx = pairCursor.get(pairKey) ?? 0;
+      pairCursor.set(pairKey, idx + 1);
+      // Fan parallel corridors gracefully so multiple goods between the same realms never collide!
+      const dirSign = r.fromId < r.toId ? 1 : -1;
+      const pairOffset = total <= 1 ? 0 : (idx - (total - 1) * 0.5) * dirSign;
+
+      this.activeArcs.push({
+        ...r,
+        pairOffset,
+        line,
+        screenMidX: 0,
+        screenMidY: 0,
+        screenStartX: 0,
+        screenStartY: 0,
+        screenEndX: 0,
+        screenEndY: 0,
+        screenCtrlX: 0,
+        screenCtrlY: 0,
+        pillRect: null,
+        visibleOnScreen: false,
+      });
     }
   }
 
@@ -1656,7 +1728,51 @@ export class GlobeRenderer {
     return this.picker.pickLonLat(ll[0], ll[1]);
   }
 
+  private hitTestArc(x: number, y: number): PrecomputedArc | null {
+    const arcs = this.lastVisibleArcs;
+    if (arcs.length === 0) return null;
+    // Check midpoint pill badges first (highest precision & clickability)
+    for (let i = arcs.length - 1; i >= 0; i--) {
+      const a = arcs[i];
+      if (!a.visibleOnScreen || !a.pillRect) continue;
+      const [px, py, pw, ph] = a.pillRect;
+      if (x >= px - 3 && x <= px + pw + 3 && y >= py - 3 && y <= py + ph + 3) {
+        return a;
+      }
+    }
+    // Fall back to quadratic Bezier curve proximity (<= 9 px)
+    let best: PrecomputedArc | null = null;
+    let bestDist2 = 9 * 9;
+    for (let i = 0; i < arcs.length; i++) {
+      const a = arcs[i];
+      if (!a.visibleOnScreen) continue;
+      const samples = 16;
+      for (let s = 0; s <= samples; s++) {
+        const t = s / samples;
+        const omt = 1 - t;
+        const cx = omt * omt * a.screenStartX + 2 * omt * t * a.screenCtrlX + t * t * a.screenEndX;
+        const cy = omt * omt * a.screenStartY + 2 * omt * t * a.screenCtrlY + t * t * a.screenEndY;
+        const d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+        if (d2 < bestDist2) {
+          bestDist2 = d2;
+          best = a;
+        }
+      }
+    }
+    return best;
+  }
+
   private updateHover(x: number, y: number): void {
+    const arcHit = this.hitTestArc(x, y);
+    if (arcHit !== this.hoveredArcRef) {
+      this.hoveredArcRef = arcHit;
+      this.sceneDirty = true;
+      this.requestRender();
+    }
+    if (arcHit) {
+      this.overlayCanvas.style.cursor = 'pointer';
+    }
+
     const picked = this.pickAt(x, y, false);
     const locId = picked?.locationId ?? null;
     const stateId = picked?.stateId ?? null;
@@ -1664,7 +1780,7 @@ export class GlobeRenderer {
     if (locId !== this.hoveredLocId || stateId !== this.hoveredStateId) {
       this.hoveredLocId = locId;
       this.hoveredStateId = stateId;
-      this.overlayCanvas.style.cursor = stateId !== null ? 'pointer' : 'grab';
+      this.overlayCanvas.style.cursor = arcHit || stateId !== null ? 'pointer' : 'grab';
       this.callbacks.onHoverLocation?.(locId, stateId);
       this.callbacks.onHoverState?.(stateId);
       this.sceneDirty = true;
@@ -2128,80 +2244,286 @@ export class GlobeRenderer {
       this.glGlobe !== null,
     );
 
-    // 2c. Player top-10 Trade / Warfare arcs (strictly gated to Market/Warfare modes or matching Lens)
+    // 2c. Player top-10 Trade / Warfare arcs (curved Bezier corridors, direction chevrons, good pills & hover dossier!)
     const visibleArcs = this.getVisibleArcs();
+    this.lastVisibleArcs = visibleArcs;
     if (visibleArcs.length > 0) {
-      ctx.lineCap = 'round';
-      for (let i = 0; i < visibleArcs.length; i++) {
-        const arc = visibleArcs[i];
-        const coords = arc.line.coordinates;
-        if (coords.length < 2) continue;
-        const width = Math.max(1.2, Math.min(3.4, 0.95 + Math.log10(arc.volume + 1) * 1.15));
-        const baseColor =
-          arc.kind === 2 ? '#d94f47' : arc.kind === 1 ? '#4bb8b0' : '#efbf6d';
-
-        ctx.beginPath();
-        let drawingSeg = false;
-        let segCount = 0;
-        for (let k = 0; k < coords.length; k++) {
-          const p = this.projectLonLatFn(coords[k][0], coords[k][1]);
-          if (!p) {
-            drawingSeg = false;
-            continue;
-          }
-          if (!drawingSeg) {
-            ctx.moveTo(p[0], p[1]);
-            drawingSeg = true;
-          } else {
-            ctx.lineTo(p[0], p[1]);
-            segCount++;
-          }
+      const player = this.playerCountryId;
+      const getArcRole = (a: PrecomputedArc): { label: string; color: string; glow: string } => {
+        if (a.kind === 2) {
+          return { label: 'WAR / BLOCKADE', color: '#e0584f', glow: 'rgba(224, 88, 79, 0.24)' };
         }
-        if (segCount === 0) continue;
+        const fromOwner = this.owners[a.fromId];
+        const toOwner = this.owners[a.toId];
+        if (player !== null && fromOwner === player) {
+          if (a.profit < -0.05) {
+            return { label: 'EXPORT (LOSS)', color: '#e08a52', glow: 'rgba(224, 138, 82, 0.22)' };
+          }
+          return { label: 'EXPORT', color: '#61cf8c', glow: 'rgba(97, 207, 140, 0.22)' };
+        }
+        if (player !== null && toOwner === player) {
+          if (a.profit < -0.05) {
+            return { label: 'IMPORT (COST)', color: '#e08a52', glow: 'rgba(224, 138, 82, 0.22)' };
+          }
+          return { label: 'IMPORT', color: '#5ec0e4', glow: 'rgba(94, 192, 228, 0.22)' };
+        }
+        return { label: a.kind === 1 ? 'RE-EXPORT' : 'TRADE', color: '#efbf6d', glow: 'rgba(239, 191, 109, 0.20)' };
+      };
 
-        ctx.setLineDash([]);
-        ctx.strokeStyle =
-          arc.kind === 2
-            ? 'rgba(217, 79, 71, 0.22)'
-            : arc.kind === 1
-              ? 'rgba(75, 184, 176, 0.22)'
-              : 'rgba(239, 191, 109, 0.20)';
-        ctx.lineWidth = width + 0.8;
-        ctx.stroke();
+      const hasHoveredArc = this.hoveredArcRef !== null;
+      const placedPills: Array<[number, number, number, number]> = [];
+      const drawnHubs = new Map<number, string>();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
 
-        ctx.setLineDash([7, 11]);
-        ctx.lineDashOffset = -this.arcPhase * (arc.kind === 2 ? 0.75 : 1.0);
-        ctx.strokeStyle = baseColor;
-        ctx.lineWidth = width;
-        ctx.stroke();
-      }
-      ctx.setLineDash([]);
-
-      const drawnHubs = new Set<number>();
+      // First pass: curved corridor paths, animated directional chevrons, and endpoint hubs
       for (let i = 0; i < visibleArcs.length; i++) {
         const arc = visibleArcs[i];
-        const hubColor =
-          arc.kind === 2 ? '#d94f47' : arc.kind === 1 ? '#4bb8b0' : '#f2c86b';
-        for (const sid of [arc.fromId, arc.toId]) {
-          if (drawnHubs.has(sid)) continue;
-          drawnHubs.add(sid);
-          const s = this.stateById.get(sid);
-          if (!s) continue;
-          const dot =
-            s.centroid3d[0] * camVec[0] +
-            s.centroid3d[1] * camVec[1] +
-            s.centroid3d[2] * camVec[2];
-          if (dot < 0.05) continue;
-          const pt = this.projectLonLatFn(s.lon, s.lat);
-          if (!pt) continue;
+        const fromSt = this.stateById.get(arc.fromId);
+        const toSt = this.stateById.get(arc.toId);
+        arc.visibleOnScreen = false;
+        arc.pillRect = null;
+        if (!fromSt || !toSt) continue;
+
+        const p0 = this.projectLonLatFn(fromSt.lon, fromSt.lat);
+        const p1 = this.projectLonLatFn(toSt.lon, toSt.lat);
+        if (!p0 || !p1) continue;
+
+        const dx = p1[0] - p0[0];
+        const dy = p1[1] - p0[1];
+        const dist = Math.hypot(dx, dy);
+        if (dist < 14) continue;
+
+        // Gentle cartographic arc curvature + perpendicular fan offset for parallel multi-good routes
+        const nx = -dy / dist;
+        const ny = dx / dist;
+        const baseBow = Math.min(44, dist * 0.14) * (arc.fromId < arc.toId ? 1 : -1);
+        const offset = baseBow + arc.pairOffset * Math.min(28, 16 + dist * 0.045);
+        const ctrlX = (p0[0] + p1[0]) * 0.5 + nx * offset;
+        const ctrlY = (p0[1] + p1[1]) * 0.5 + ny * offset;
+        const midX = 0.25 * p0[0] + 0.5 * ctrlX + 0.25 * p1[0];
+        const midY = 0.25 * p0[1] + 0.5 * ctrlY + 0.25 * p1[1];
+
+        arc.screenStartX = p0[0];
+        arc.screenStartY = p0[1];
+        arc.screenEndX = p1[0];
+        arc.screenEndY = p1[1];
+        arc.screenCtrlX = ctrlX;
+        arc.screenCtrlY = ctrlY;
+        arc.screenMidX = midX;
+        arc.screenMidY = midY;
+        arc.visibleOnScreen = true;
+
+        const isHovered = arc === this.hoveredArcRef;
+        const dimAlpha = hasHoveredArc && !isHovered ? 0.26 : 1.0;
+        const role = getArcRole(arc);
+        const width = Math.max(1.5, Math.min(4.0, 1.15 + Math.log10(arc.volume + 1) * 1.25)) + (isHovered ? 1.1 : 0);
+
+        ctx.save();
+        ctx.globalAlpha = dimAlpha;
+
+        // Soft dark grounding casing for high contrast over both dark seas and bright plains
+        ctx.beginPath();
+        ctx.moveTo(p0[0], p0[1]);
+        ctx.quadraticCurveTo(ctrlX, ctrlY, p1[0], p1[1]);
+        ctx.strokeStyle = isHovered ? 'rgba(14, 11, 8, 0.78)' : 'rgba(14, 11, 8, 0.45)';
+        ctx.lineWidth = width + 2.4;
+        ctx.stroke();
+
+        // Translucent solid corridor ribbon
+        ctx.beginPath();
+        ctx.moveTo(p0[0], p0[1]);
+        ctx.quadraticCurveTo(ctrlX, ctrlY, p1[0], p1[1]);
+        ctx.strokeStyle = role.glow;
+        ctx.lineWidth = width + 0.9;
+        ctx.stroke();
+
+        // Crisp dashed flow core moving strictly from Exporter -> Importer
+        ctx.beginPath();
+        ctx.moveTo(p0[0], p0[1]);
+        ctx.quadraticCurveTo(ctrlX, ctrlY, p1[0], p1[1]);
+        ctx.setLineDash([8, 9]);
+        const speedMult = 0.65 + Math.min(0.95, Math.log10(arc.volume + 1) * 0.35);
+        ctx.lineDashOffset = -this.arcPhase * (arc.kind === 2 ? 0.75 : speedMult);
+        ctx.strokeStyle = role.color;
+        ctx.lineWidth = width * 0.92;
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Animated directional flow chevrons (>>> strictly Exporter -> Importer!)
+        const chevCount = Math.max(2, Math.min(5, Math.floor(dist / 78)));
+        const flowT = (this.arcPhase * 0.0085 * speedMult) % 1;
+        ctx.strokeStyle = isHovered ? '#fff8e8' : role.color;
+        ctx.lineWidth = Math.max(1.4, width * 0.7);
+        const chevSize = Math.max(3.6, Math.min(5.6, width + 1.8));
+        for (let c = 0; c < chevCount; c++) {
+          const t = (c / chevCount + flowT) % 1;
+          if (t < 0.08 || t > 0.92) continue;
+          const omt = 1 - t;
+          const px = omt * omt * p0[0] + 2 * omt * t * ctrlX + t * t * p1[0];
+          const py = omt * omt * p0[1] + 2 * omt * t * ctrlY + t * t * p1[1];
+          const tx = 2 * omt * (ctrlX - p0[0]) + 2 * t * (p1[0] - ctrlX);
+          const ty = 2 * omt * (ctrlY - p0[1]) + 2 * t * (p1[1] - ctrlY);
+          const ang = Math.atan2(ty, tx);
           ctx.beginPath();
-          ctx.arc(pt[0], pt[1], 2.6, 0, Math.PI * 2);
-          ctx.fillStyle = hubColor;
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(20, 14, 9, 0.9)';
-          ctx.lineWidth = 0.95;
+          ctx.moveTo(px - Math.cos(ang - 0.58) * chevSize, py - Math.sin(ang - 0.58) * chevSize);
+          ctx.lineTo(px + Math.cos(ang) * (chevSize * 0.35), py + Math.sin(ang) * (chevSize * 0.35));
+          ctx.lineTo(px - Math.cos(ang + 0.58) * chevSize, py - Math.sin(ang + 0.58) * chevSize);
           ctx.stroke();
         }
+        ctx.restore();
+
+        drawnHubs.set(arc.fromId, role.color);
+        if (!drawnHubs.has(arc.toId)) drawnHubs.set(arc.toId, role.color);
+      }
+
+      // Draw crisp endpoint origin/destination pins
+      for (const [sid, color] of drawnHubs) {
+        const s = this.stateById.get(sid);
+        if (!s) continue;
+        const dot =
+          s.centroid3d[0] * camVec[0] +
+          s.centroid3d[1] * camVec[1] +
+          s.centroid3d[2] * camVec[2];
+        if (dot < 0.05) continue;
+        const pt = this.projectLonLatFn(s.lon, s.lat);
+        if (!pt) continue;
+        ctx.beginPath();
+        ctx.arc(pt[0], pt[1], 3.3, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(18, 13, 9, 0.92)';
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+      }
+
+      // Second pass: compact collision-avoided commodity pills showing WHAT each line carries & volume
+      ctx.font = '600 10.5px "Inter", system-ui, -apple-system, sans-serif';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      for (let i = 0; i < visibleArcs.length; i++) {
+        const arc = visibleArcs[i];
+        if (!arc.visibleOnScreen) continue;
+        const isHovered = arc === this.hoveredArcRef;
+        const good = arc.goodId >= 0 && arc.goodId < GOODS.length ? GOODS[arc.goodId] : null;
+        if (!good && arc.kind !== 2) continue;
+        const role = getArcRole(arc);
+        const arrow =
+          player !== null && this.owners[arc.fromId] === player
+            ? '↗ '
+            : player !== null && this.owners[arc.toId] === player
+              ? '↙ '
+              : '→ ';
+        const volStr = arc.volume >= 100 ? `${Math.round(arc.volume)}` : arc.volume.toFixed(arc.volume >= 10 ? 0 : 1);
+        const label = arc.kind === 2 ? `Blockade · ${volStr}` : `${arrow}${good!.name} · ${volStr}`;
+        const textW = ctx.measureText(label).width;
+        const dotPad = good ? 11 : 0;
+        const pillW = Math.ceil(textW + dotPad + 12);
+        const pillH = 18;
+        const px = Math.round(arc.screenMidX - pillW * 0.5);
+        const py = Math.round(arc.screenMidY - pillH * 0.5);
+
+        // Collision check (always show hovered pill!)
+        if (!isHovered) {
+          let overlaps = false;
+          for (const [ox, oy, ow, oh] of placedPills) {
+            if (px < ox + ow + 4 && px + pillW + 4 > ox && py < oy + oh + 3 && py + pillH + 3 > oy) {
+              overlaps = true;
+              break;
+            }
+          }
+          if (overlaps) continue;
+        }
+        placedPills.push([px, py, pillW, pillH]);
+        arc.pillRect = [px, py, pillW, pillH];
+
+        ctx.save();
+        ctx.globalAlpha = hasHoveredArc && !isHovered ? 0.34 : 0.96;
+        // Rounded dark parchment-slate badge
+        const r = 9;
+        ctx.beginPath();
+        ctx.moveTo(px + r, py);
+        ctx.lineTo(px + pillW - r, py);
+        ctx.quadraticCurveTo(px + pillW, py, px + pillW, py + r);
+        ctx.lineTo(px + pillW, py + pillH - r);
+        ctx.quadraticCurveTo(px + pillW, py + pillH, px + pillW - r, py + pillH);
+        ctx.lineTo(px + r, py + pillH);
+        ctx.quadraticCurveTo(px, py + pillH, px, py + pillH - r);
+        ctx.lineTo(px, py + r);
+        ctx.quadraticCurveTo(px, py, px + r, py);
+        ctx.closePath();
+        ctx.fillStyle = isHovered ? 'rgba(28, 22, 15, 0.97)' : 'rgba(18, 15, 11, 0.86)';
+        ctx.fill();
+        ctx.strokeStyle = isHovered ? role.color : 'rgba(218, 185, 118, 0.42)';
+        ctx.lineWidth = isHovered ? 1.4 : 0.9;
+        ctx.stroke();
+
+        // Commodity color swatch dot
+        let tx = px + 6;
+        if (good) {
+          ctx.beginPath();
+          ctx.arc(tx + 3.5, py + pillH * 0.5, 3.4, 0, Math.PI * 2);
+          ctx.fillStyle = good.color;
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+          ctx.lineWidth = 0.6;
+          ctx.stroke();
+          tx += 10;
+        }
+        ctx.fillStyle = isHovered ? '#fff6e2' : '#f1e7d2';
+        ctx.fillText(label, tx, py + pillH * 0.5 + 0.5);
+        ctx.restore();
+      }
+
+      // Third pass: sleek floating hover dossier card for the hovered trade corridor
+      if (this.hoveredArcRef && this.hoveredArcRef.visibleOnScreen) {
+        const a = this.hoveredArcRef;
+        const role = getArcRole(a);
+        const fromOwner = this.owners[a.fromId];
+        const toOwner = this.owners[a.toId];
+        const fromName = getCountryById(fromOwner)?.shortName ?? this.stateById.get(a.fromId)?.name ?? 'Origin';
+        const toName = getCountryById(toOwner)?.shortName ?? this.stateById.get(a.toId)?.name ?? 'Destination';
+        const good = a.goodId >= 0 && a.goodId < GOODS.length ? GOODS[a.goodId] : null;
+        const title = `${fromName}  →  ${toName}`;
+        const sub = `${role.label}${good ? ` · ${good.name}` : ''}`;
+        const volLine = `Volume: ${a.volume.toFixed(1)} units/wk`;
+        const profitSign = a.profit >= 0 ? '+' : '';
+        const profitLine = `Profit: ${profitSign}£${a.profit.toFixed(1)}/wk   Tariff: £${a.tariffPaid.toFixed(1)}/wk`;
+
+        const cardW = Math.max(210, Math.ceil(Math.max(title.length * 6.8, profitLine.length * 5.8) + 28));
+        const cardH = 74;
+        let cx = Math.round(a.screenMidX - cardW * 0.5);
+        let cy = Math.round(a.screenMidY - cardH - 18);
+        if (cx < 16) cx = 16;
+        if (cx + cardW > w - 16) cx = w - cardW - 16;
+        if (cy < 54) cy = Math.round(a.screenMidY + 18);
+
+        ctx.save();
+        ctx.fillStyle = 'rgba(20, 16, 12, 0.96)';
+        ctx.strokeStyle = role.color;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.roundRect(cx, cy, cardW, cardH, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.font = '700 12px "Inter", system-ui, sans-serif';
+        ctx.fillStyle = '#f8efd9';
+        ctx.fillText(title, cx + 12, cy + 10);
+
+        ctx.font = '600 10px "Inter", system-ui, sans-serif';
+        ctx.fillStyle = role.color;
+        ctx.fillText(sub, cx + 12, cy + 28);
+
+        ctx.font = '500 10.5px "Inter", system-ui, sans-serif';
+        ctx.fillStyle = '#d8ccb4';
+        ctx.fillText(volLine, cx + 12, cy + 43);
+
+        ctx.fillStyle = a.profit >= 0 ? '#7be2a0' : '#f09464';
+        ctx.fillText(profitLine, cx + 12, cy + 57);
+        ctx.restore();
       }
     }
 

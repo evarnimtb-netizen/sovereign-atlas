@@ -111,6 +111,8 @@ const built = buildWorldParcelAndSdfTextures({
   roads: roadsJson.corridors.map((c) => ({ points: c.points, tier: c.tier ?? 1 })),
   settlements,
   isInsideLake: (lon, lat) => riverRenderer.isInsideLake(lon, lat),
+  width: 1024,
+  height: 768,
 });
 
 const sdfPng = encodeRgbaPng(built.sdfRgba, built.width, built.height);

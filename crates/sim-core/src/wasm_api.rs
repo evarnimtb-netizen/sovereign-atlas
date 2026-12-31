@@ -7,8 +7,9 @@ use std::fmt::Write;
 use std::sync::Mutex;
 
 use crate::catalog::{
-    personal_ideology_law_chips, BUILDING_COUNT, GOODS, GOOD_COUNT, IG_COUNT,
-    LAW_CATEGORY_COUNT, PERSONAL_IDEOLOGY_COUNT, PROFESSION_COUNT, TECH_COUNT, TECH_TREE,
+    aggregate_law_effects, personal_ideology_law_chips, BUILDINGS, BUILDING_COUNT, GOODS,
+    GOOD_COUNT, IG_COUNT, LAW_CATEGORY_COUNT, PERSONAL_IDEOLOGY_COUNT, PROFESSIONS,
+    PROFESSION_COUNT, TECH_COUNT, TECH_TREE,
 };
 use crate::engine;
 use crate::leaders;
@@ -206,13 +207,34 @@ fn write_envoys_json(out: &mut String, s: &SimState, c: usize) {
 }
 
 fn write_construction_queue_json(out: &mut String, s: &SimState, c: usize) {
+    let mut laws = [0u8; LAW_CATEGORY_COUNT];
+    for cat in 0..LAW_CATEGORY_COUNT {
+        laws[cat] = s.country_laws[SimState::law_idx(c, cat)];
+    }
+    let law_fx = aggregate_law_effects(&laws);
+    let pub_share = (0.35 + law_fx.state_construction_share).clamp(0.15, 0.90);
+    let total_pts = f(s.country_construction_pts[c]).max(0.0);
+    let pub_pts = total_pts * pub_share;
+    let priv_pts = total_pts * (1.0 - pub_share);
+
     let mut total = 0usize;
+    let mut pub_len = 0usize;
+    let mut priv_len = 0usize;
     for q in &s.construction_queue {
         if q.country_id as usize == c {
             total += 1;
+            if q.from_private {
+                priv_len += 1;
+            } else {
+                pub_len += 1;
+            }
         }
     }
-    let _ = write!(out, "\"constructionQueueLen\":{},\"constructionQueue\":[", total);
+    let _ = write!(
+        out,
+        "\"constructionPubShare\":{:.4},\"constructionPubPts\":{:.2},\"constructionPrivPts\":{:.2},\"constructionGovLen\":{},\"constructionPrivLen\":{},\"constructionQueueLen\":{},\"constructionQueue\":[",
+        pub_share, pub_pts, priv_pts, pub_len, priv_len, total
+    );
     let mut written = 0usize;
     for q in &s.construction_queue {
         if q.country_id as usize != c {
@@ -244,6 +266,181 @@ fn write_construction_queue_json(out: &mut String, s: &SimState, c: usize) {
 }
 
 fn write_event_json(out: &mut String, s: &SimState, e: &crate::state::PendingEvent) {
+    if let Some(tpl) = crate::events::find_template(e.kind) {
+        let _ = write!(
+            out,
+            "{{\"eventId\":{},\"countryId\":{},\"kind\":{},\"titleKey\":",
+            e.id, e.country_id, e.kind
+        );
+        push_json_str(out, tpl.title);
+        out.push_str(",\"kicker\":");
+        push_json_str(out, tpl.kicker);
+        out.push_str(",\"prose\":");
+        push_json_str(out, tpl.prose);
+        out.push_str(",\"theme\":");
+        push_json_str(out, tpl.theme);
+        out.push_str(",\"category\":");
+        push_json_str(out, crate::events::category_for(tpl));
+        let _ = write!(
+            out,
+            ",\"bannerVariant\":{},\"lawCategory\":{},\"targetLaw\":{},\"igId\":{},\"expiresWeek\":{},\"choices\":[",
+            crate::events::banner_variant_for(tpl), e.law_category, e.target_law, e.ig_id, e.expires_week
+        );
+        let (year, _, _) = s.calendar_ymd();
+        let ig_name = |id: usize| -> &'static str {
+            if year < 1789 {
+                match id % 8 {
+                    0 => "Landed Nobility",
+                    1 => "Mercantile Guilds",
+                    2 => "Journeymen Guilds",
+                    3 => "Scholars & Jurists",
+                    4 => "Burghers & Artisans",
+                    5 => "Peasantry",
+                    6 => "Royal Officer Corps",
+                    _ => "Clergy & Prelates",
+                }
+            } else {
+                match id % 8 {
+                    0 => "Landowners",
+                    1 => "Industrialists",
+                    2 => "Trade Unions",
+                    3 => "Intelligentsia",
+                    4 => "Petite Bourgeoisie",
+                    5 => "Rural Folk",
+                    6 => "Armed Forces",
+                    _ => "Devout",
+                }
+            }
+        };
+        let p_ig = (e.ig_id as usize) % 8;
+        let p_name = ig_name(p_ig);
+
+        for (idx, c) in tpl.choices.iter().enumerate() {
+            if idx > 0 {
+                out.push(',');
+            }
+            let _ = write!(out, "{{\"choiceIndex\":{},\"label\":", idx);
+            push_json_str(out, c.label);
+            out.push_str(",\"effectHint\":");
+            push_json_str(out, c.hint);
+            out.push_str(",\"quote\":");
+            push_json_str(out, c.quote);
+            out.push_str(",\"effects\":[");
+            let ef = c.effect;
+            let o_name = ig_name((p_ig + ef.opp_offset as usize) % 8);
+            let mut first = true;
+            let mut push_ef = |lbl: String, tone: &str| {
+                if !first {
+                    out.push(',');
+                }
+                first = false;
+                out.push_str("{\"label\":");
+                push_json_str(out, &lbl);
+                let _ = write!(out, ",\"tone\":\"{}\"}}", tone);
+            };
+            if ef.treasury.abs() > 0.5 {
+                let v = ef.treasury.round() as i64;
+                push_ef(
+                    format!("Treasury {}£{}", if v >= 0 { "+" } else { "-" }, v.abs()),
+                    if v >= 0 { "pos" } else { "warn" },
+                );
+            }
+            if ef.investment_pool.abs() > 0.5 {
+                let v = ef.investment_pool.round() as i64;
+                push_ef(
+                    format!("Investment Pool {}£{}", if v >= 0 { "+" } else { "-" }, v.abs()),
+                    if v >= 0 { "pos" } else { "neg" },
+                );
+            }
+            if ef.ig_clout_delta.abs() > 1e-4 {
+                push_ef(
+                    format!("{} Clout {:+.1}%", p_name, ef.ig_clout_delta * 100.0),
+                    "warn",
+                );
+            }
+            if ef.ig_approval.abs() > 1e-4 {
+                let pts = (ef.ig_approval * 100.0).round() as i32;
+                push_ef(
+                    format!("{} Approval {:+}", p_name, pts),
+                    if pts >= 0 { "pos" } else { "neg" },
+                );
+            }
+            if (p_ig + ef.opp_offset as usize) % 8 != p_ig && ef.opp_approval.abs() > 1e-4 {
+                let pts = (ef.opp_approval * 100.0).round() as i32;
+                push_ef(
+                    format!("{} Approval {:+}", o_name, pts),
+                    if pts >= 0 { "pos" } else { "neg" },
+                );
+            }
+            if ef.legitimacy.abs() > 1e-4 {
+                let pts = (ef.legitimacy * 100.0).round() as i32;
+                push_ef(
+                    format!("Gov. Legitimacy {:+}%", pts),
+                    if pts >= 0 { "pos" } else { "neg" },
+                );
+            }
+            if ef.unrest_all.abs() > 1e-4 {
+                let pts = (ef.unrest_all * 100.0).round() as i32;
+                push_ef(
+                    format!("Provincial Unrest {:+}%", pts),
+                    if pts <= 0 { "pos" } else { "neg" },
+                );
+            }
+            if ef.authority.abs() > 0.5 {
+                let v = ef.authority.round() as i32;
+                push_ef(
+                    format!("Authority {:+}", v),
+                    if v >= 0 { "pos" } else { "neg" },
+                );
+            }
+            if ef.prestige.abs() > 0.5 {
+                let v = ef.prestige.round() as i32;
+                push_ef(
+                    format!("Prestige {:+}", v),
+                    if v >= 0 { "pos" } else { "neg" },
+                );
+            }
+            if ef.tech_progress.abs() > 0.5 {
+                let v = ef.tech_progress.round() as i32;
+                push_ef(
+                    format!("Innovation {:+}", v),
+                    if v >= 0 { "pos" } else { "neg" },
+                );
+            }
+            if ef.literacy_all.abs() > 1e-4 {
+                push_ef(
+                    format!("Literacy {:+.1}%", ef.literacy_all * 100.0),
+                    if ef.literacy_all >= 0.0 { "pos" } else { "neg" },
+                );
+            }
+            if ef.inflation.abs() > 1e-4 {
+                push_ef(
+                    format!("Inflation {:+.1}%", ef.inflation * 100.0),
+                    if ef.inflation <= 0.0 { "pos" } else { "neg" },
+                );
+            }
+            if ef.leader_loyalty.abs() > 1e-4 {
+                let pts = (ef.leader_loyalty * 100.0).round() as i32;
+                push_ef(
+                    format!("Leader Loyalty {:+}%", pts),
+                    if pts >= 0 { "pos" } else { "neg" },
+                );
+            }
+            if ef.leader_stat > 0 {
+                let stat = match ef.leader_stat {
+                    1 => "Admin",
+                    2 => "Economy",
+                    3 => "Diplomacy",
+                    _ => "Military",
+                };
+                push_ef(format!("Leader {} +1", stat), "pos");
+            }
+            out.push_str("]}");
+        }
+        out.push_str("]}");
+        return;
+    }
+
     let (year, _, _) = s.calendar_ymd();
     let c = (e.country_id as usize).min(s.n_countries.saturating_sub(1));
     let gov_law = if c < s.n_countries {
@@ -2396,6 +2593,308 @@ pub extern "C" fn sim_get_varn_json(country_id: u32) -> u32 {
         );
         push_json_str(&mut out, &cause);
         out.push('}');
+    }
+    out.push_str("]}");
+    store_json(out)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_build_lens_details_json(country_id: u32, building_id: u32) -> u32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let c = (country_id as usize).min(s.n_countries.saturating_sub(1));
+    let bid = (building_id as usize).min(BUILDING_COUNT - 1);
+    let def = &BUILDINGS[bid];
+    let tech = s.country_tech_level[c];
+    let pm = &def.pms[0];
+    let cost_pts = def.construction_cost.max(1.0);
+
+    let mut out = String::with_capacity(4096);
+    let _ = write!(
+        out,
+        "{{\"countryId\":{},\"buildingId\":{},\"constructionCost\":{:.1},\"rows\":[",
+        c, bid, cost_pts
+    );
+
+    let mut first = true;
+    for sid in 0..s.n_states {
+        if s.state_owner[sid] != c as i32 {
+            continue;
+        }
+        let bi = SimState::bld_idx(sid, bid);
+        let cur_lvl = f(s.bld_level[bi]).max(0.0);
+        let mut cap = -1.0f32;
+        let mut capped = false;
+        if def.resource_cap_idx < 6 {
+            cap = f(s.state_res_caps[sid * 6 + def.resource_cap_idx as usize]).max(0.0);
+            if cur_lvl + 0.01 >= cap {
+                capped = true;
+            }
+        }
+        let missing_coast = def.requires_coastal && s.state_coastal[sid] == 0;
+        let missing_river = def.requires_river && s.state_river[sid] == 0;
+        let locked_tech = pm.tech_req > tech;
+        let eligible = !capped && !missing_coast && !missing_river && !locked_tech;
+
+        let mut queued_levels = 0u32;
+        for q in &s.construction_queue {
+            if q.country_id as usize == c && q.state_id as usize == sid && q.building_id as usize == bid {
+                queued_levels += q.target_levels as u32;
+            }
+        }
+
+        let access = f(s.state_market_access[sid]).clamp(0.05, 1.0);
+        let infra = f(s.state_infra[sid]).max(0.5);
+        let infra_used = f(s.state_infra_used[sid]).max(0.0);
+        let infra_bal = infra - infra_used;
+
+        let mut est_profit = 0.0f32;
+        let roi_score: f32;
+        if bid < 15 {
+            let mut rev = 0.0f32;
+            let mut scarcity_boost = 1.0f32;
+            for out_g in pm.outputs {
+                let g = out_g.good_id as usize;
+                let base = GOODS[g].base_price.max(0.1);
+                let p = f(s.mkt_price[SimState::mkt_idx(c, g)]).clamp(base * 0.25, base * 3.0);
+                rev += out_g.amount * p;
+                scarcity_boost = scarcity_boost.max(p / base);
+            }
+            let mut cost = def.base_upkeep;
+            for inp_g in pm.inputs {
+                let g = inp_g.good_id as usize;
+                let base = GOODS[g].base_price.max(0.1);
+                let p = f(s.mkt_price[SimState::mkt_idx(c, g)]).clamp(base * 0.25, base * 3.0);
+                cost += inp_g.amount * p;
+            }
+            for wf in pm.workforce {
+                cost += wf.workers * (PROFESSIONS[wf.profession_id as usize].base_wage / 10.0);
+            }
+            est_profit = (rev - cost) * (0.65 + 0.35 * access);
+            roi_score = (est_profit / cost_pts) * scarcity_boost;
+        } else {
+            let lit = f(s.state_avg_lit[sid]).clamp(0.02, 1.0);
+            let unrest = f(s.state_unrest[sid]).clamp(0.0, 1.0);
+            let infra_pressure = (infra_used.max(0.1) / infra).clamp(0.1, 3.0);
+            roi_score = if bid <= 18 {
+                let hb = if bid == 16 { f(s.state_harbor[sid]).max(0.2) * 1.6 } else { 0.0 };
+                let rb = if bid == 17 { 0.8 } else { 0.0 };
+                infra_pressure * 1.2 + (1.0 - access) * 2.0 + hb + rb
+            } else if bid <= 22 {
+                let tb = (f(s.state_trade_vol[sid]) / 40.0).min(2.0);
+                let pb = f(s.bld_level[SimState::bld_idx(sid, 16)]) * 0.25;
+                0.4 + tb + pb + access * 0.8 + lit * 0.7
+            } else if bid == 23 {
+                let b_def = (-f(s.country_bureaucracy[c])).max(0.0) / 25.0;
+                0.5 + b_def + f(s.state_pop_total[sid]) / 250_000.0
+            } else if bid == 26 {
+                0.4 + unrest * 1.8 + (1.0 - lit) * 0.5
+            } else {
+                0.4 + (1.0 - lit) * 0.8 + f(s.state_pop_total[sid]) / 280_000.0
+            };
+        }
+
+        let p_base = sid * PROFESSION_COUNT;
+        let peasants = f(s.pop_count[p_base + 10]).max(0.0);
+        let mut total_emp = 0.0f32;
+        for b_idx in 0..BUILDING_COUNT {
+            total_emp += f(s.bld_employment[SimState::bld_idx(sid, b_idx)]).max(0.0);
+        }
+        let total_pop = f(s.state_pop_total[sid]).max(0.0);
+        let unemployed = (total_pop - total_emp - peasants).max(0.0);
+
+        if !first {
+            out.push(',');
+        }
+        first = false;
+        let reason = if locked_tech {
+            "tech"
+        } else if missing_coast {
+            "coast"
+        } else if missing_river {
+            "river"
+        } else if capped {
+            "cap"
+        } else {
+            ""
+        };
+        let _ = write!(
+            out,
+            "{{\"stateId\":{},\"eligible\":{},\"reason\":\"{}\",\"curLevel\":{:.2},\"cap\":{:.2},\"queuedLevels\":{},\"estProfit\":{:.2},\"roiScore\":{:.3},\"peasants\":{:.0},\"unemployed\":{:.0},\"marketAccess\":{:.3},\"infraBalance\":{:.2}}}",
+            sid,
+            if eligible { "true" } else { "false" },
+            reason,
+            cur_lvl,
+            cap,
+            queued_levels,
+            f(est_profit),
+            f(roi_score),
+            peasants,
+            unemployed,
+            access,
+            infra_bal
+        );
+    }
+
+    out.push_str("]}");
+    store_json(out)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_trade_lens_details_json(country_id: u32, good_filter: i32) -> u32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let c = (country_id as usize).min(s.n_countries.saturating_sub(1));
+    let gmask = s.country_good_mask[c];
+
+    struct Opp {
+        is_import: bool,
+        partner: usize,
+        good_id: usize,
+        src_price: f32,
+        dst_price: f32,
+        ship_cost: f32,
+        unit_tariff: f32,
+        unit_margin: f32,
+        est_volume: f32,
+        est_profit: f32,
+        active_route_id: i32,
+    }
+
+    let mut opps: Vec<Opp> = Vec::with_capacity(64);
+    let g_start = if good_filter >= 0 && (good_filter as usize) < GOOD_COUNT {
+        good_filter as usize
+    } else {
+        0
+    };
+    let g_end = if good_filter >= 0 && (good_filter as usize) < GOOD_COUNT {
+        g_start + 1
+    } else {
+        GOOD_COUNT
+    };
+
+    for g in g_start..g_end {
+        if (gmask & (1u64 << g)) == 0 {
+            continue;
+        }
+        let my_p = f(s.mkt_price[SimState::mkt_idx(c, g)]).max(0.1);
+        for other in 0..s.n_countries {
+            if other == c {
+                continue;
+            }
+            if (s.country_good_mask[other] & (1u64 << g)) == 0 {
+                continue;
+            }
+            if trade::has_agreement(s, c as u16, other as u16, AgreementKind::Embargo) {
+                continue;
+            }
+            let other_p = f(s.mkt_price[SimState::mkt_idx(other, g)]).max(0.1);
+
+            let (imp_m, imp_ship, imp_tar) = trade::trade_route_margin(s, other, c, g);
+            if imp_m > 0.15 {
+                let other_sup = f(s.mkt_supply[SimState::mkt_idx(other, g)]).max(0.0);
+                let my_dem = f(s.mkt_demand[SimState::mkt_idx(c, g)]).max(0.0);
+                let est_vol = (other_sup * 0.22).min(my_dem * 0.35 + 4.0).clamp(1.0, 28.0);
+                let existing = s
+                    .trade_routes
+                    .iter()
+                    .find(|r| {
+                        r.active
+                            && r.from_country as usize == other
+                            && r.to_country as usize == c
+                            && r.good_id as usize == g
+                    })
+                    .map(|r| r.id as i32)
+                    .unwrap_or(-1);
+                opps.push(Opp {
+                    is_import: true,
+                    partner: other,
+                    good_id: g,
+                    src_price: other_p,
+                    dst_price: my_p,
+                    ship_cost: f(imp_ship),
+                    unit_tariff: f(imp_tar),
+                    unit_margin: f(imp_m),
+                    est_volume: f(est_vol),
+                    est_profit: f(imp_m * est_vol),
+                    active_route_id: existing,
+                });
+            }
+
+            let (exp_m, exp_ship, exp_tar) = trade::trade_route_margin(s, c, other, g);
+            if exp_m > 0.15 {
+                let my_sup = f(s.mkt_supply[SimState::mkt_idx(c, g)]).max(0.0);
+                let other_dem = f(s.mkt_demand[SimState::mkt_idx(other, g)]).max(0.0);
+                let est_vol = (my_sup * 0.22).min(other_dem * 0.35 + 4.0).clamp(1.0, 28.0);
+                let existing = s
+                    .trade_routes
+                    .iter()
+                    .find(|r| {
+                        r.active
+                            && r.from_country as usize == c
+                            && r.to_country as usize == other
+                            && r.good_id as usize == g
+                    })
+                    .map(|r| r.id as i32)
+                    .unwrap_or(-1);
+                opps.push(Opp {
+                    is_import: false,
+                    partner: other,
+                    good_id: g,
+                    src_price: my_p,
+                    dst_price: other_p,
+                    ship_cost: f(exp_ship),
+                    unit_tariff: f(exp_tar),
+                    unit_margin: f(exp_m),
+                    est_volume: f(est_vol),
+                    est_profit: f(exp_m * est_vol),
+                    active_route_id: existing,
+                });
+            }
+        }
+    }
+
+    opps.sort_by(|a, b| {
+        b.est_profit
+            .partial_cmp(&a.est_profit)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    if opps.len() > 60 {
+        opps.truncate(60);
+    }
+
+    let mut out = String::with_capacity(4096);
+    let _ = write!(out, "{{\"countryId\":{},\"opportunities\":[", c);
+    for (i, o) in opps.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        let (fc, tc) = if o.is_import {
+            (o.partner, c)
+        } else {
+            (c, o.partner)
+        };
+        let _ = write!(
+            out,
+            "{{\"direction\":\"{}\",\"fromCountryId\":{},\"toCountryId\":{},\"partnerId\":{},\"goodId\":{},\"srcPrice\":{:.2},\"dstPrice\":{:.2},\"shipCost\":{:.2},\"unitTariff\":{:.2},\"unitMargin\":{:.2},\"estVolume\":{:.1},\"estProfit\":{:.1},\"activeRouteId\":{}}}",
+            if o.is_import { "import" } else { "export" },
+            fc,
+            tc,
+            o.partner,
+            o.good_id,
+            o.src_price,
+            o.dst_price,
+            o.ship_cost,
+            o.unit_tariff,
+            o.unit_margin,
+            o.est_volume,
+            o.est_profit,
+            o.active_route_id
+        );
     }
     out.push_str("]}");
     store_json(out)
