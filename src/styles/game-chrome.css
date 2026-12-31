@@ -1668,3 +1668,17 @@
 .atlas-shell .cq-header-title {
   white-space: nowrap !important;
 }
+
+/* --- Pass C Folio Symmetry & Sharp Single-Line Action Buttons --- */
+.atlas-shell .pol-stance-btn {
+  white-space: nowrap !important;
+  font-size: 11px !important;
+  padding: 4px 6px !important;
+  gap: 3px !important;
+}
+
+.atlas-shell .state-decree-select,
+.atlas-shell .state-action-row select {
+  min-width: 0;
+  flex: 1 1 auto;
+}

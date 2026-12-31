@@ -63,7 +63,7 @@ export const MacroBuilder = memo(function MacroBuilder() {
           <span className="badge badge-brass">Era {techLevel}</span>
         </div>
         <div className="muted macro-intro">
-          Apply a Production Method across every owned province at once, or jump straight to the globe with a live ROI Build Lens.
+          Apply a Production Method across every owned province at once, or jump straight to the globe with a live Profit Build Lens.
         </div>
         <div className="badge-row">
           {recs.map((b) => (

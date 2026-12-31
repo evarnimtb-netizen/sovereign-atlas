@@ -492,6 +492,10 @@ pub struct SimState {
     /// In-memory ring of last 8 catalog event kinds (never serialized; avoids repeats).
     pub recent_event_kinds: [u8; 8],
     pub recent_event_cursor: u8,
+    /// In-memory multi-stage crisis chain follow-up (never serialized; zero save break).
+    pub pending_chain_kind: u8,
+    pub pending_chain_ig: u8,
+    pub pending_chain_due_week: u32,
     pub wars: Vec<War>,
     pub theaters: Vec<Theater>,
     pub construction_queue: Vec<ConstructionItem>,
@@ -725,6 +729,9 @@ impl SimState {
             pending_events: Vec::new(),
             recent_event_kinds: [0; 8],
             recent_event_cursor: 0,
+            pending_chain_kind: 0,
+            pending_chain_ig: 0,
+            pending_chain_due_week: 0,
             wars: Vec::new(),
             theaters: Vec::new(),
             construction_queue: Vec::new(),

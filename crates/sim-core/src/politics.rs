@@ -2015,7 +2015,27 @@ pub fn tick_enactments_month(state: &mut SimState) {
         if !en.active {
             if (c as u16) == state.player_country_id
                 && !state.pending_events.iter().any(|e| e.country_id == c as u16)
-                && state.rng.next_f32() < 0.062
+                && state.pending_chain_kind >= crate::events::EVENT_CHAIN_FIRST_KIND
+                && now >= state.pending_chain_due_week
+            {
+                let ckind = state.pending_chain_kind;
+                let cig = state.pending_chain_ig.min((IG_COUNT - 1) as u8);
+                state.pending_chain_kind = 0;
+                state.pending_chain_due_week = 0;
+                let eid = state.alloc_id();
+                state.pending_events.push(PendingEvent {
+                    id: eid,
+                    country_id: c as u16,
+                    kind: ckind,
+                    law_category: 0,
+                    target_law: 0,
+                    ig_id: cig,
+                    expires_week: now + 26,
+                    resolved: false,
+                });
+            } else if (c as u16) == state.player_country_id
+                && !state.pending_events.iter().any(|e| e.country_id == c as u16)
+                && state.rng.next_f32() < 0.068
             {
                 let (year, _, _) = state.calendar_ymd();
                 let mut worst_ig = 0usize;
@@ -2188,6 +2208,13 @@ pub fn resolve_event(
     let ig_idx = SimState::ig_idx(country_id, (ev.ig_id as usize).min(IG_COUNT - 1));
     if let Some(tpl) = crate::events::find_template(ev.kind) {
         crate::events::apply_catalog_event_choice(state, country_id, tpl, ev.ig_id, choice_index);
+        if state.pending_chain_kind == 0 && ev.kind < crate::events::EVENT_CHAIN_FIRST_KIND {
+            if let Some((next_kind, delay_wks)) = crate::events::chain_followup_for(ev.kind, choice_index) {
+                state.pending_chain_kind = next_kind;
+                state.pending_chain_ig = ev.ig_id;
+                state.pending_chain_due_week = state.total_weeks.saturating_add(delay_wks);
+            }
+        }
         state.pending_events.retain(|e| !e.resolved);
         return true;
     }

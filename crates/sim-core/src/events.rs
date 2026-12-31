@@ -6,6 +6,8 @@ use crate::state::SimState;
 
 pub const EVENT_CATALOG_FIRST_KIND: u8 = 10;
 pub const EVENT_CATALOG_COUNT: usize = 100;
+pub const EVENT_CHAIN_FIRST_KIND: u8 = 120;
+pub const EVENT_CHAIN_COUNT: usize = 6;
 
 /// Visual theme key forwarded to `EventModal.tsx` (maps to existing Canaletto oil-painting banners).
 pub const THEME_COURT: &str = "court";
@@ -1575,7 +1577,183 @@ pub fn banner_variant_for(tpl: &EventTemplate) -> u8 {
     ((tpl.kind as u16 * 5 + tpl.min_year % 7) % 8) as u8
 }
 
+pub const CRISIS_CHAIN_TEMPLATES: [EventTemplate; EVENT_CHAIN_COUNT] = [
+    EventTemplate {
+        kind: 120, min_year: 1667, max_year: 1936, preferred_ig: 1, highlights_leader: false,
+        theme: THEME_GUILDHALL, kicker: "Crisis Chain · Stage II · Financial Panic",
+        title: "The Exchange Panic & Bailout",
+        prose: "Earlier speculative fervor has finally cracked the bourse. Margin clerks ring emergency bells as depositors queue outside the clearinghouses demanding specie before sundown.",
+        choices: [
+            ch(
+                "Backstop the Clearinghouses",
+                "Prevent a bank run at heavy treasury cost",
+                "Restore calm on the exchange floor using public bullion reserves.",
+                eff(-24000.0, 6000.0, 0.04, 0.0, 8.0, 0.0, 0.015, -0.04, 0.0, 0.16, 0.020, 4, -0.06, 0.0, 0),
+            ),
+            ch(
+                "Enact Strict Reserve Auditing",
+                "Cleanse bad paper while shrinking quick credit",
+                "Force every chartered house to publish true coin-to-note ratios.",
+                eff(-4000.0, -3500.0, 0.07, 10.0, 12.0, 4.0, -0.025, -0.02, 0.005, -0.08, -0.010, 3, 0.14, 0.0, 0),
+            ),
+            ch(
+                "Let Insolvent Houses Fail",
+                "Spare the treasury, risk wider commercial unrest",
+                "Refuse state bailouts and let market discipline clear the ledger.",
+                eff(4000.0, -8000.0, -0.04, 0.0, -6.0, 0.0, -0.030, 0.07, 0.0, -0.18, -0.025, 2, 0.10, 0.0, 0),
+            ),
+        ],
+    },
+    EventTemplate {
+        kind: 121, min_year: 1667, max_year: 1936, preferred_ig: 2, highlights_leader: false,
+        theme: THEME_FOUNDRY, kicker: "Crisis Chain · Stage II · Labor Showdown",
+        title: "The General Strike & Charter",
+        prose: "What began as a local dispute has hardened into a coordinated walkout across workshops, docks, and rail yards. Delegates deliver a single ultimatum to the ministry steps.",
+        choices: [
+            ch(
+                "Sign a Wage & Hours Charter",
+                "End the strike peacefully and win workers' trust",
+                "Guarantee safer shifts and arbitrated pay across major industries.",
+                eff(-16000.0, -4000.0, 0.06, -5.0, 10.0, 0.0, 0.010, -0.09, 0.004, 0.22, 0.028, 1, -0.12, 0.0, 0),
+            ),
+            ch(
+                "Appoint a Tripartite Tribunal",
+                "Split the difference between owners and guilds",
+                "Bring masters, stewards, and jurists into one binding court.",
+                eff(-6000.0, 0.0, 0.04, 5.0, 6.0, 3.0, 0.0, -0.05, 0.0, 0.08, 0.010, 3, 0.12, 0.0, 0),
+            ),
+            ch(
+                "Order Troops to Reopen Yards",
+                "Restore output fast at severe unrest cost",
+                "Break the picket lines by force and prosecute strike committees.",
+                eff(3000.0, 5000.0, -0.07, 15.0, -8.0, 0.0, -0.005, 0.10, 0.0, -0.26, -0.020, 6, 0.14, 0.0, 0),
+            ),
+        ],
+    },
+    EventTemplate {
+        kind: 122, min_year: 1667, max_year: 1936, preferred_ig: 6, highlights_leader: true,
+        theme: THEME_COURT, kicker: "Crisis Chain · Stage II · Media Phenomenon",
+        title: "The Cult of Personality",
+        prose: "Pamphlets, portraits, and front-page dispatches have turned a rising figure into a household idol. Crowds chant their name outside the ministry, forcing the cabinet to choose a course.",
+        choices: [
+            ch(
+                "Elevate Them to Chief Herald",
+                "Harness their popularity for the regime",
+                "Grant a formal post and ride the public wave to stronger legitimacy.",
+                eff(-5000.0, 0.0, 0.08, 15.0, 18.0, 0.0, 0.0, -0.05, 0.0, 0.18, 0.032, 3, -0.08, 0.22, 3),
+            ),
+            ch(
+                "Bind Them to Constitutional Rules",
+                "Channel celebrity into disciplined service",
+                "Require joint signatures and public committee oversight on every decree.",
+                eff(-2000.0, 2000.0, 0.05, 0.0, 8.0, 5.0, 0.0, -0.02, 0.004, -0.04, 0.0, 3, 0.14, 0.06, 1),
+            ),
+            ch(
+                "Quietly Curtail Press Portraits",
+                "Cool the hype before a faction splits",
+                "Restrict subsidized reprints and redirect official praise to institutions.",
+                eff(2000.0, 0.0, -0.02, 10.0, -5.0, 0.0, 0.0, 0.04, 0.0, -0.16, -0.028, 7, 0.10, -0.18, 0),
+            ),
+        ],
+    },
+    EventTemplate {
+        kind: 123, min_year: 1667, max_year: 1936, preferred_ig: 3, highlights_leader: false,
+        theme: THEME_OBSERVATORY, kicker: "Crisis Chain · Stage II · World Showcase",
+        title: "The International Exposition",
+        prose: "Building on recent technical triumphs, envoys and engineers arrive from across Europe to judge our realm's grand pavilion of craft, energy, and invention.",
+        choices: [
+            ch(
+                "Build a Monumental Iron Pavilion",
+                "Huge prestige and research surge for coin",
+                "Sparing no expense, turn the capital into Europe's living showcase.",
+                eff(-20000.0, 12000.0, 0.06, 0.0, 32.0, 18.0, 0.005, -0.04, 0.008, 0.18, 0.022, 4, 0.10, 0.08, 2),
+            ),
+            ch(
+                "Host Trade & Patent Conventions",
+                "Moderate prestige paired with commercial investment",
+                "Turn exhibition halls into contract rooms for foreign buyers.",
+                eff(-7000.0, 15000.0, 0.03, 0.0, 18.0, 10.0, -0.005, -0.02, 0.004, 0.12, 0.015, 1, 0.16, 0.0, 0),
+            ),
+            ch(
+                "Stage a Modest Technical Symposium",
+                "Save funds while advancing domestic scholars",
+                "Focus on peer-reviewed papers and practical workshop demonstrations.",
+                eff(-2000.0, 3000.0, 0.02, 0.0, 6.0, 14.0, 0.0, 0.0, 0.006, 0.10, 0.012, 0, -0.02, 0.0, 0),
+            ),
+        ],
+    },
+    EventTemplate {
+        kind: 124, min_year: 1667, max_year: 1936, preferred_ig: 6, highlights_leader: false,
+        theme: THEME_MILITARY, kicker: "Crisis Chain · Stage II · Frontier Tension",
+        title: "The Midnight Mobilization Scare",
+        prose: "Dispatches about rival arsenals and leaked cipher books spark rumors of imminent war. Generals press for immediate readiness while merchants dread closed trade lanes.",
+        choices: [
+            ch(
+                "Fund Emergency Readiness Drills",
+                "Strengthen military prestige and officer loyalty",
+                "Call up coastal batteries and show steel along every frontier.",
+                eff(-18000.0, -2000.0, 0.03, 10.0, 22.0, 4.0, 0.008, 0.02, 0.0, 0.22, 0.026, 1, -0.10, 0.12, 4),
+            ),
+            ch(
+                "Publish Diplomatic De-Escalation Notes",
+                "Calm markets and win international respect",
+                "Open frontier inspections and reassure shipping houses at dawn.",
+                eff(-3000.0, 5000.0, 0.05, 0.0, 10.0, 0.0, -0.010, -0.05, 0.0, -0.12, -0.014, 1, 0.16, 0.0, 0),
+            ),
+            ch(
+                "Quietly Stockpile Arms Reserves",
+                "Balance deterrence with lower public panic",
+                "Purchase powder and coal through discreet private brokers.",
+                eff(-9000.0, 0.0, 0.01, 5.0, 8.0, 2.0, 0.004, -0.01, 0.0, 0.08, 0.008, 3, 0.02, 0.0, 0),
+            ),
+        ],
+    },
+    EventTemplate {
+        kind: 125, min_year: 1667, max_year: 1936, preferred_ig: 5, highlights_leader: false,
+        theme: THEME_AGRARIAN, kicker: "Crisis Chain · Stage II · Relief Charter",
+        title: "Emergency Granary & Sanitary Act",
+        prose: "Weeks of strain across markets and tenements have forced parliament to confront public health and food security. Civic doctors and village elders unite behind a permanent relief bill.",
+        choices: [
+            ch(
+                "Build Municipal Granaries & Clinics",
+                "Cut unrest sharply and raise national literacy/health",
+                "Stock public reserves before the next lean season strikes.",
+                eff(-18000.0, 2000.0, 0.07, 0.0, 14.0, 4.0, -0.012, -0.10, 0.010, 0.20, 0.020, 3, 0.12, 0.0, 0),
+            ),
+            ch(
+                "Partner with Guild Charities",
+                "Lower relief expense using local societies",
+                "Grant tax credits to parish kitchens and merchant hospices.",
+                eff(-6000.0, 0.0, 0.03, 0.0, 6.0, 0.0, -0.004, -0.05, 0.004, 0.10, 0.010, 7, 0.14, 0.0, 0),
+            ),
+            ch(
+                "Enforce Price Caps by Decree",
+                "Cheap bread today, strained private investment",
+                "Fix maximum retail prices for grain and medicine across all towns.",
+                eff(-2000.0, -7000.0, -0.02, 10.0, -4.0, 0.0, -0.020, -0.03, 0.0, 0.12, 0.014, 1, -0.16, 0.0, 0),
+            ),
+        ],
+    },
+];
+
+/// Returns `(chain_stage2_kind, delay_weeks)` when a Stage I event choice triggers a follow-up crisis chain.
+pub fn chain_followup_for(kind: u8, choice_index: u8) -> Option<(u8, u32)> {
+    match kind {
+        18 | 23 | 27 | 41 | 56 | 58 | 77 | 105 if choice_index != 2 => Some((120, 16)),
+        38 | 59 | 69 | 72 | 80 | 84 | 96 if choice_index == 0 || choice_index == 2 => Some((121, 14)),
+        10 | 11 | 22 | 33 | 34 | 35 | 45 | 73 | 93 | 109 if choice_index == 0 => Some((122, 18)),
+        12 | 25 | 31 | 37 | 44 | 51 | 79 | 90 | 92 | 94 | 95 | 104 | 106 | 108 if choice_index == 0 => Some((123, 20)),
+        29 | 46 | 48 | 53 | 82 | 99 | 107 if choice_index == 0 => Some((124, 14)),
+        14 | 26 | 32 | 52 | 61 | 65 | 86 | 103 if choice_index == 0 || choice_index == 2 => Some((125, 15)),
+        _ => None,
+    }
+}
+
 pub fn find_template(kind: u8) -> Option<&'static EventTemplate> {
+    if kind >= EVENT_CHAIN_FIRST_KIND {
+        let cidx = (kind - EVENT_CHAIN_FIRST_KIND) as usize;
+        return CRISIS_CHAIN_TEMPLATES.get(cidx);
+    }
     if kind < EVENT_CATALOG_FIRST_KIND {
         return None;
     }
@@ -1763,5 +1941,31 @@ mod tests {
         assert!((sum - 1.0).abs() < 1e-4, "IG clout must stay normalized: {}", sum);
         assert!(st.leaders[0].loyalty > 0.50);
         assert_eq!(st.leaders[0].military, 7);
+    }
+
+    #[test]
+    fn crisis_chain_templates_schedule_and_resolve_cleanly() {
+        assert_eq!(CRISIS_CHAIN_TEMPLATES.len(), 6);
+        for (i, tpl) in CRISIS_CHAIN_TEMPLATES.iter().enumerate() {
+            let expected_kind = EVENT_CHAIN_FIRST_KIND + i as u8;
+            assert_eq!(tpl.kind, expected_kind);
+            assert!(find_template(expected_kind).is_some());
+            assert!(!category_for(tpl).is_empty());
+            let mut tmp = SimState::new(2, 1, 91 + i as u64);
+            tmp.state_owner[0] = 0;
+            tmp.state_owner[1] = 0;
+            for ci in 0..3u8 {
+                apply_catalog_event_choice(&mut tmp, 0, tpl, tpl.preferred_ig.min(7), ci);
+                assert!(tmp.country_treasury[0].is_finite());
+                let sum: f32 = (0..IG_COUNT).map(|g| tmp.ig_clout[g]).sum();
+                assert!((sum - 1.0).abs() < 1e-4);
+            }
+        }
+        assert_eq!(chain_followup_for(23, 0), Some((120, 16)));
+        assert_eq!(chain_followup_for(38, 0), Some((121, 14)));
+        assert_eq!(chain_followup_for(34, 0), Some((122, 18)));
+        assert_eq!(chain_followup_for(37, 0), Some((123, 20)));
+        assert_eq!(chain_followup_for(99, 0), Some((124, 14)));
+        assert_eq!(chain_followup_for(61, 0), Some((125, 15)));
     }
 }

@@ -276,7 +276,7 @@ const MiniSparkCard = memo(function MiniSparkCard({
       <div className="row-between u-full-w">
         <span className="stat-box-label u-row u-gap-1">
           <UiIcon name={meta.icon} size={18} />
-          <span>{metric.toUpperCase()}</span>
+          <span>{metric === 'sol' ? 'LIVING STD.' : metric.toUpperCase()}</span>
         </span>
         <span className={`num ledger-spark-val metric-${metric}`}>
           {latest !== null ? meta.fmt(latest) : '—'}
@@ -413,7 +413,7 @@ const OverviewTab = memo(function OverviewTab() {
                     ['gdp', 'GDP'],
                     ['gdpPerCapita', '£/cap'],
                     ['population', 'Pop'],
-                    ['sol', 'SoL'],
+                    ['sol', 'Living Std.'],
                     ['literacy', 'Lit'],
                     ['prestige', 'Prestige'],
                   ] as const
@@ -537,7 +537,7 @@ const OverviewTab = memo(function OverviewTab() {
               <div className="stat-box">
                 <div className="stat-box-label u-row u-gap-1">
                   <UiIcon name="sol" size={18} />
-                  <span>SoL Rank</span>
+                  <span>Living Standard Rank</span>
                 </div>
                 <div className="stat-box-val">
                   #{playerRanks.sol} · {playerRanks.row.sol.toFixed(1)}
@@ -584,7 +584,7 @@ const OverviewTab = memo(function OverviewTab() {
                   className={`btn btn-xs ${chartMetric === m ? 'btn-active' : ''}`}
                   onClick={() => setChartMetric(m)}
                 >
-                  {m.toUpperCase()}
+                  {m === 'sol' ? 'LIVING STD.' : m.toUpperCase()}
                 </button>
               ))}
             </div>
@@ -666,7 +666,7 @@ const ALL_COLS: readonly ColDef[] = [
   { key: 'gdp', label: 'GDP', icon: 'gdp', fmt: (v) => fmtCompact(v) },
   { key: 'gdpPerCapita', label: '£/cap', icon: 'treasury', fmt: (v) => v.toFixed(1) },
   { key: 'population', label: 'Population', icon: 'population', fmt: (v) => fmtCompact(v) },
-  { key: 'sol', label: 'SoL', icon: 'sol', fmt: (v) => v.toFixed(1) },
+  { key: 'sol', label: 'Living Std.', icon: 'sol', fmt: (v) => v.toFixed(1) },
   { key: 'literacy', label: 'Literacy', icon: 'literacy', fmt: (v) => fmtPct(v) },
   { key: 'treasury', label: 'Treasury', icon: 'treasury', fmt: (v) => fmtCompact(v) },
   { key: 'debt', label: 'Debt', icon: 'debt', fmt: (v) => fmtCompact(v) },

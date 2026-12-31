@@ -61,7 +61,7 @@ const PILLARS: readonly { id: BuildingPillar; label: string; shortLabel: string;
 const KEY_LAW_IDS: readonly number[] = [0, 1, 2, 3, 4, 5, 7, 10];
 
 const DECREES: readonly { id: number; label: string; upkeep: number; chip: string }[] = [
-  { id: 0, label: 'No Decree (£0/wk)', upkeep: 0, chip: '' },
+  { id: 0, label: 'No Decree', upkeep: 0, chip: '' },
   { id: 1, label: 'Road Maintenance (+15% Access · £200/wk)', upkeep: 200, chip: '+15% Access · -£200/wk' },
   { id: 2, label: 'Encourage Industry (+12% Output · £300/wk)', upkeep: 300, chip: '+12% Output · -£300/wk' },
   { id: 3, label: 'Martial Law (-25% Unrest · £240/wk)', upkeep: 240, chip: '-25% Unrest · -£240/wk' },
@@ -461,10 +461,10 @@ export const StateInspector = memo(function StateInspector() {
               </NestedTooltip>
               <NestedTooltip
                 content={{
-                  title: 'Standard of Living (SoL)',
+                  title: 'Standard of Living',
                   value: data.sol.toFixed(1),
                   description:
-                    'Measures how comfortably local pops afford staple and luxury goods; higher SoL drives population growth and lowers unrest.',
+                    'How comfortably local residents afford food and household goods. Higher living standards boost population growth and lower unrest.',
                   rows: [
                     { label: 'Local Unrest', value: fmtPct(data.unrest), tone: data.unrest > 0.25 ? 'neg' : 'pos' },
                     ...(data.unrestDrivers ?? []).slice(0, 4).map((d) => ({
@@ -889,7 +889,7 @@ export const StateInspector = memo(function StateInspector() {
                     hint = 'Need Clerks → Schools';
                   else if (b.id === 16 && level >= 3 && data.marketAccess < 0.85)
                     hint = 'Port Full → Expand Port';
-                  else if (level > 0 && emp < 0.5) hint = 'Understaffed → Hire/SoL';
+                  else if (level > 0 && emp < 0.5) hint = 'Short on workers → Raise wages';
 
                   return (
                     <div key={b.id} className="building-card">

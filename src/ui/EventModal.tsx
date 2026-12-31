@@ -639,8 +639,10 @@ export const EventModal = memo(function EventModal() {
   const theme = pickEventTheme(event, clock.year);
   const categoryLabel = event.category ?? fallbackCategoryForTheme(theme);
   const bannerVariant = event.bannerVariant ?? ((event.kind * 5 + event.eventId) % 8);
-  const chronicleSerial = event.kind >= 10 ? event.kind - 9 : (event.kind % 4) + 1;
-  const serialPrefix = event.kind >= 10 ? 'Chronicle' : 'Decree';
+  const chronicleSerial =
+    event.kind >= 120 ? event.kind - 119 : event.kind >= 10 ? event.kind - 9 : (event.kind % 4) + 1;
+  const serialPrefix =
+    event.kind >= 120 ? 'Chain II' : event.kind >= 10 ? 'Chronicle' : 'Decree';
 
   const folio = buildEventFolio(
     event,

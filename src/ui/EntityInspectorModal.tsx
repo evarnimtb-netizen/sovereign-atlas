@@ -1288,7 +1288,7 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                   setActiveDrawer('politics');
                 }}
               >
-                Open Politics Folio →
+                Open Politics &amp; Laws →
               </button>
             </div>
             <div className="badge-row">

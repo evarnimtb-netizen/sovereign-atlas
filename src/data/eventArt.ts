@@ -121,4 +121,12 @@ export const EVENT_KIND_ART: Readonly<Record<number, string>> = {
   107: 'assets/ui/events/evt_spy_blueprints.webp', // Spy Ring in the Admiralty
   108: 'assets/ui/events/evt_rural_electric.webp', // Rural Farm Electrification
   109: 'assets/ui/events/evt_stock_ticker.webp', // Coalition Tabloid Storm
+
+  // Multi-Stage Crisis Chain Stage II Aftermaths (120..=125)
+  120: 'assets/ui/events/evt_bond_mania.webp', // Exchange Panic & Bailout
+  121: 'assets/ui/events/evt_rail_tunnel.webp', // General Strike & Charter
+  122: 'assets/ui/events/evt_radio_broadcast.webp', // Cult of Personality
+  123: 'assets/ui/events/evt_hydro_turbine.webp', // International Exposition
+  124: 'assets/ui/events/evt_dreadnought_guns.webp', // Midnight Mobilization Scare
+  125: 'assets/ui/events/evt_frost_granary.webp', // Emergency Granary & Sanitary Act
 };
