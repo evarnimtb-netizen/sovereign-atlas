@@ -1,7 +1,7 @@
 # Meridian 1667 — Complete Project Handoff
 
 > Formerly **Sovereign Atlas (1667–1936)**. Rebranded to **Meridian 1667** on 2026-12-29 (`6c51015`).
-> Snapshot taken at **2026-12-31 22:46 CET** on `main` (building on `c613559` — 10-milestone batch: `ETZ1`/`WTZ1` terrain, `GOOD_COUNT=54` multi-tier + colonial scarcity/synthetics, 104 curved water labels, Law/IG coherence rework, `V9V2` State Will & 3-reading passage, `V9I1` Doctrine AI v2, `V9K1` Universal Colonization, `V9X1` 4-group Build Menu & Command Economy/FX Bridge, standardized `atlas-cards.webp`, Addictive Gameplay Loop v1, and browser-verified CSS polish).
+> Snapshot taken at **2026-12-31 23:33 CET** on **`feat/next-wave`** (branched from `origin/main` **`3b785d1`** — adds `V9B1` Comeback Momentum, `warfare.rs` pop-index fix, and Battle Skirmish Log / `Recent Skirmishes` UI on top of `71d29dc` → `5e4491a` → `3b785d1`).
 
 ---
 
@@ -87,7 +87,7 @@ Map Game/
 │   ├── assets/ui/               # Packed WebP atlases (atlas-cards.webp 368K), 46 bespoke event paintings, flags, emblem (2.7M total)
 │   ├── maps/                    # Prebuilt EGM3, WCM3, lossless ETZ1 2048px (5.3M), WTZ1 (692K), SDF/parcel PNGs, JSONs (12M total)
 │   ├── textures/                # 10× 1024px WebP albedo/trim/road + 8× NRAO WebP + env/europe.hdr (4.9M total)
-│   ├── wasm/sim_core.wasm       # Precompiled fat-LTO + wasm-opt -O4 WASM (976K)
+│   ├── wasm/sim_core.wasm       # Precompiled fat-LTO + wasm-opt -O4 WASM (979K)
 │   ├── favicon.png              # 64x64 transparent Meridian 1667 icon
 │   └── icon-192.png             # 192x192 web/touch icon
 ├── src-tauri/                   # Tauri v2 standalone desktop crate (not a root Cargo workspace)
@@ -265,8 +265,8 @@ Map Game/
 - `public/textures`: **`4.9M`** (10× WebP + 8× NRAO WebP + `1.4M` `europe.hdr`)
 - `public/assets/ui`: **`2.7M`** (packed atlases incl. standardized `atlas-cards.webp` `368K`, emblem, frames, 46 bespoke event paintings)
 - `public/assets/models`: **`1.0M`** (9 hero `.glb` + 18 `LOD1/LOD2` `.glb`)
-- `public/wasm`: **`976K`** (`sim_core.wasm`, fat-LTO + `wasm-opt -O4`)
-- `dist/`: **`24M`** (`index-*.js` = `751.65 kB` / `206.78 kB` gz, `map-*.js` = `666.71 kB` / `210.95 kB` gz, `index-*.css` = `300.02 kB` / `54.76 kB` gz, `worker-*.js` = `144.15 kB`)
+- `public/wasm`: **`979K`** (`sim_core.wasm`, fat-LTO + `wasm-opt -O4`, incl. `V9B1`)
+- `dist/`: **`24M`** (`index-dUeKk0rm.js` = `753.85 kB` / `207.47 kB` gz, `map-Dcc1hGoY.js` = `666.71 kB` / `210.95 kB` gz, `index-D7oaLo9d.css` = `304.28 kB` / `55.68 kB` gz, `worker-*.js` = `144.15 kB`)
 
 - Note: `gl.finish()` is a no-op under ANGLE/Metal; for per-pass GPU timings use `EXT_disjoint_timer_query_webgl2` or A/B skip tests measuring real `rAF` deltas.
 - `SAMPLE_ALPHA_TO_COVERAGE` requires `antialias: true` in WebGL2 (keep it on when `qMeta.msaa === true`).
@@ -285,7 +285,7 @@ Map Game/
    - Bits `0..5` (`0..63`) = `govLaw + 1` (`1..9` cartographic territory patterns in `LOCATIONS_FS`)
    - Decoded via `flat out int vStateMeta` (zero interpolation bleed, zero extra texture bindings).
 4. **Fiscal Constants (`crates/sim-core/src/economy.rs`):** `FISCAL_SCALE = 0.50`, `CASH_PER_CONST_PT = 20.0`.
-5. **Backwards-Compatible Save Trailer Stack:** `EXT1` → `V9D1` (decrees, free ports, 5 institutions, cultural leader pools, theater meta) → `V9W1` (mobilization, `mob_progress`, `state_occupied_by`) → `V9S1` (3-slot `pending_chains` crisis queue) → `V9V2` (State Will / 3-reading law votes) → `V9I1` (`AiMemory`) → `V9K1` (Colonization) → `V9X1` (Command Economy FX reserves). Next free command opcode: **`59+`**.
+5. **Backwards-Compatible Save Trailer Stack:** `EXT1` → `V9D1` (decrees, free ports, 5 institutions, cultural leader pools, theater meta) → `V9W1` (mobilization, `mob_progress`, `state_occupied_by`) → `V9S1` (3-slot `pending_chains` crisis queue) → `V9V2` (State Will / 3-reading law votes) → `V9I1` (`AiMemory`) → `V9K1` (Colonization) → `V9X1` (Command Economy FX reserves) → `V9B1` (Comeback Momentum `country_comeback_weeks`; note `V9M1` is already used at `engine.rs:31`). Next free command opcode: **`59+`**.
 6. **Subpath Asset Rule:** Every runtime URL in `src/` must use `${import.meta.env.BASE_URL}...` (and `%BASE_URL%` in `index.html`). Tested by `src/tests/deploySubpath.test.ts`.
 7. **Rust Stress Test Flag:** Run Cargo tests with `-- --test-threads=1` so `worldwide_220_country_stress_benchmark` (`<= 0.15 ms/wk`) does not flake under CPU contention.
 8. **No `SharedArrayBuffer` / `Atomics` / service workers:** Tauri v2's `tauri://localhost` protocol works out of the box with zero COOP/COEP hacks.
@@ -330,38 +330,44 @@ git tag v0.1.0 && git push origin v0.1.0
 
 ---
 
-## 7. Git & Unpushed State
+## 7. Git & Active Branch State
 
-- **Branch:** `main` (committed locally on top of `origin/main` `c613559` — NOT pushed yet; run `git log -n 2 --oneline` for exact HEAD hash).
-- **Latest milestone bundle:** Lossless `ETZ1`/`WTZ1` terrain (`public/maps` `12M`), `GOOD_COUNT = 54` multi-tier + colonial scarcity/synthetics, 104 curved water labels, Law/IG coherence rework, `V9V2` State Will & 3-reading law passage, `V9I1` Doctrine AI v2, `V9K1` Universal Colonization, `V9X1` 4-group Build Menu & Command Economy/FX Bridge, standardized `atlas-cards.webp` (`368K`), Addictive Gameplay Loop v1, and live browser CSS fixes.
-- **Verification snapshot:** `tsc --noEmit` `0` errors; Vitest `17/17` (`104/104`); `vite build` `1.32s`; Rust `66/66` unit + `11/11` `emergence_and_perf` + `1/1` `varn_wave2` (unchanged by icon/loop/CSS passes); `sim_core.wasm` `976K` (`Europe-scale 0.4677 ms/wk`, `World-220c 2.1443 ms/wk`).
-- **Colab runtimes:** None active (`r-156d7bff-f568-4907-bbac-98aaf46f705c` deleted).
+- **Remote `main`:** Pushed to `origin/main` at **`3b785d1`** (includes `71d29dc` milestone bundle, `5e4491a` real-world agricultural district caps, and `3b785d1` 3-critic UI/UX pass). Pushing to `origin/main` triggers `.github/workflows/deploy.yml` (`/sovereign-atlas/`).
+- **Active working branch:** **`feat/next-wave`** (branched from `main` @ `3b785d1`).
+- **Verification snapshot (`feat/next-wave` Wave 1):** `tsc --noEmit` `0` errors; Vitest `17/17` (`105/105`); `vite build` `1.29s` (`index-dUeKk0rm.js` `753.85 kB` / `207.47 kB` gz, `map-Dcc1hGoY.js` `666.71 kB` / `210.95 kB` gz, `index-D7oaLo9d.css` `304.28 kB` / `55.68 kB` gz); Rust `68/68` unit (`1` ignored profiler) + `11/11` `emergence_and_perf` (`europe_270_year_benchmark_1667_to_1936` `6.50s`) + `1/1` `varn_wave2`; `sim_core.wasm` `979K`.
+- **Colab runtimes:** None active (`list_runtimes` empty).
 - **Background servers:** None running.
 
 ---
 
 ## 8. Open Items & Roadmap Backlog
 
-### Immediate Next Steps (Recommended Order)
-1. **Optional Rust Comeback Momentum buff** (hook defused brewing crises in `politics.rs` / `economy.rs` to a short timed legitimacy/industrial recovery bonus matching the UI celebration).
-2. **Narrow-viewport CSS hardening (`< 900px`):** Add overflow containment when `.folio-grid-2` stacks vertically in `MarketPanel` (`~780px` width), tighten `.topbar` wrapping/responsive behavior below `1024px`, and check `GRAND ADMIR...` truncation on the Lobby Royal Council Chamber office card.
-3. **Command Economy / Autarky (`laws[2] = 4`) live browser pass:** Toggle a realm into Command Economy and Autarky (`laws[3] = 0`) in browser to verify FX `₠` / bilateral barter / Juche UI readouts end-to-end.
-4. **Live Stage II/III UI end-to-end check:** Deterministically trigger one Stage I catalyst → Stage II variant → `Brewing Crisis Chains` card in `JournalPanel` + `AlertBar` pennant + `Outliner` row + `Chain II` event modal screenshot.
-5. **Minor audits & polish:**
-   - Check `warfare.rs:964-965` pop index safety.
-   - Add exit-cleanup guard (`try/catch` / short delay) if reusing temp Brave `userDataDir` scripts (`ENOTEMPTY`).
-   - Optional taller `.lens-bld-groups-scroll` inside `BuildLensSidebar` and investigate `balanced_mid_alps_pan` draw-call quirk (`175` vs `105`).
-6. **Mid/late-game depth & player agency:**
-   - Deeper warfare: regiments visibly marching along roads/frontlines, naval blockades / amphibious invasions, battle skirmish log, multi-province peace deal builder.
-   - Economy/diplo polish: diplomatic plays / crisis congresses leveraging the Stage II/III chain state.
-   - Balance sweep: multi-seed 270-year run (1667–1936) via `google-colab` MCP (`VARIANT_CPU`) to tune crisis frequencies, inflation, and late-game pacing.
-   - Push to `origin/main` when Eva asks.
+### Active Wave (`feat/next-wave`)
+1. ~~**Rust Comeback Momentum buff (`V9B1` trailer)**~~ — **DONE** (26 wks Stage II / 40 wks Stage III, `+8%` legitimacy, `+12%` construction, `+6%` industrial output, `V9B1` round-trip test, `JournalPanel` card).
+2. ~~**`warfare.rs` pop-index safety audit**~~ — **DONE** (fixed `military_factors` & `tick_warfare_week` to read Aristocrats `15%` + Academics `10%` as officers and `pop_idx(s, 6)` as soldiers; unit test added).
+3. ~~**Battle skirmish log (`WarRoomPanel` `Recent Skirmishes`)**~~ — **DONE** (ephemeral 12-entry `skirmish_log`, zero save break, clickable fly-to-state cards).
+4. **Live browser visual check (`5e4491a`, `3b785d1`, Wave 1):** Inspect Zaporizhzhia (`grainCap = 60`) + Resource Map Mode, Market 54-good tabs/shortages, Day/Dusk Politics negotiation boxes, Night Minister Doctrine rows, Lobby `GRAND ADMIRAL`, `Comeback Momentum`, `Recent Skirmishes`, and `< 900px` narrow-viewport stacking.
+5. **Command Economy / Autarky (`laws[2] = 4`, `laws[3] = 0`) live browser pass:** Verify FX `₠` reserves, bilateral barter, Juche mode, and disabled route buttons end-to-end.
+6. **Live Stage II/III crisis UI end-to-end check:** Trigger Stage I catalyst → Stage II variant → `JournalPanel` card + `AlertBar` pennant + `Outliner` row + `Chain II` event modal screenshot.
+
+### Mid/Late-Game Warfare, Diplomacy & Balance Backlog
+- **Warfare overhaul:**
+  - Multi-province peace deal builder (select multiple contested states, war score budget, reparations/open market/cessions).
+  - Visible marching regiments along roads and frontlines on the 3D map.
+  - Naval blockades & amphibious invasions.
+- **Diplomacy & crisis congresses:** Diplomatic plays & great-power crisis congresses leveraging the Stage II/III crisis chain state.
+- **270-year Colab balance sweep (`VARIANT_CPU`, `1667–1936`):** Tune crisis frequencies, inflation, late-game pacing, and the new real-world agricultural district caps (`grain +18.6%`, `fiber +31.8%`).
+
+### Minor Polish & Tech Debt
+- Optional taller `.lens-bld-groups-scroll` inside `BuildLensSidebar`.
+- Investigate `balanced_mid_alps_pan` draw-call quirk (`175` vs `105`).
+- Add exit-cleanup guard (`try/catch` / short delay) for temp Brave `userDataDir` scripts (`ENOTEMPTY`).
 
 ### Graphics, Assets & Platform Follow-Ups
 - **Blender MCP** 3D model pass once Blender MCP is enabled.
 - Real-browser `ASTC_4x4`/`BC7` `.ktx2` terrain texture pipeline (`scripts/colab/02_meridian_pbr_ktx2_textures.ipynb`, `scripts/encode-ktx2.sh`, `src/map/ktx2Loader.ts`).
 - Minor map-gen geometry notes: Swiss Alpine lake curved shoreline artifact and Halkidiki bay facet.
-- Desktop launcher follow-ups: verify `v0.1.1` / next tag Tauri builds, WKWebView/WebKitGTK FPS, optional repo rename `sovereign-atlas` → `meridian-1667`, code-signing.
+- Desktop launcher follow-ups: verify next-tag 3-OS Tauri builds, WKWebView/WebKitGTK FPS, optional repo rename `sovereign-atlas` → `meridian-1667`, code-signing.
 
 ---
 
@@ -384,9 +390,9 @@ Copy-paste this into a fresh chat to resume with minimal context overhead:
 
 ```text
 Read PROJECT_HANDOFF.md and DATA_LOG.md, then run `git status` and `git log -n 6 --oneline`.
-We are working solo (Savings Mode) on Meridian 1667 on `main` (local commit ahead of `origin/main` `c613559` — NOT pushed yet).
-Key state: `ETZ1`/`WTZ1` terrain (`public/maps` `12M`), `GOOD_COUNT = 54` multi-tier + colonial scarcity/synthetics, 104 curved water labels, Law/IG coherence rework, save trailer stack `EXT1→V9D1→V9W1→V9S1→V9V2→V9I1→V9K1→V9X1` (next free opcode `59+`), Doctrine AI v2, Universal Colonization (`F10`), 4-group Build Menu & Command Economy/FX Trade Bridge (`laws[2] == 4`), standardized `atlas-cards.webp` (`368K`, `0` outliers), and Addictive Gameplay Loop v1 (`GameplayLoopTracker`, `ChronicleToastStack`, 24-slot `vfxRing`, `opportunities` pennant, `JournalPanel` milestones).
-Verified: `tsc --noEmit` `0` errors, `17/17` Vitest suites (`104/104` tests), `vite build` `1.32s` (`dist` `24M`, `index-*.js` `751.65 kB` / `206.78 kB` gz), `sim_core.wasm` `976K` (`66/66` Rust unit + `11/11` `emergence_and_perf` + `1/1` `varn_wave2`; `Europe-scale` `0.4677 ms/wk`, `World-220c` `2.1443 ms/wk`). Live browser check clean (`0` console/network errors, `1440×900` Trade/Build/Journal/toasts verified; CSS fixes applied to `.market-card-overflow` & `.chronicle-toast-stack`).
+We are working solo (Savings Mode) on Meridian 1667 on branch `feat/next-wave` (pushed to `origin/feat/next-wave`; `origin/main` is at `3b785d1`).
+Key state: `ETZ1`/`WTZ1` terrain (`public/maps` `12M`), `GOOD_COUNT = 54` multi-tier + colonial scarcity/synthetics, 104 curved water labels, Law/IG coherence rework, save trailer stack `EXT1→V9D1→V9W1→V9S1→V9V2→V9I1→V9K1→V9X1→V9B1` (next free opcode `59+`), Doctrine AI v2, Universal Colonization (`F10`), 4-group Build Menu & Command Economy/FX Trade Bridge (`laws[2] == 4`), standardized `atlas-cards.webp` (`368K`, `0` outliers), Addictive Gameplay Loop v1, real-world agricultural district caps (`5e4491a`), 3-critic UI/UX pass (`3b785d1`), plus Wave 1 on `feat/next-wave` (Comeback Momentum `V9B1`, `warfare.rs` pop-index fix, ephemeral Battle Skirmish Log / `Recent Skirmishes` UI).
+Verified on `feat/next-wave`: `tsc --noEmit` `0` errors, `17/17` Vitest suites (`105/105` tests), `vite build` `1.29s` (`index-dUeKk0rm.js` `753.85 kB` / `207.47 kB` gz, `map-Dcc1hGoY.js` `666.71 kB` / `210.95 kB` gz, `index-D7oaLo9d.css` `304.28 kB` / `55.68 kB` gz), `sim_core.wasm` `979K` (`68/68` Rust unit + `11/11` `emergence_and_perf` `6.50s` + `1/1` `varn_wave2`).
 Google Colab MCP (`google-colab`, Pro+) is live — always delete runtimes when finished.
-Start with: ask which item from `PROJECT_HANDOFF.md` Section 8 to tackle first (e.g. Rust Comeback Momentum buff, Command Economy / Autarky live browser check, narrow-viewport CSS polish, Stage II/III live UI check, or `warfare.rs` pop-index audit).
+Start with: ask which item from `PROJECT_HANDOFF.md` Section 8 to tackle next (e.g. live browser visual check of `5e4491a`/`3b785d1`/Wave 1, Command Economy / Autarky live browser pass, live Stage II/III crisis UI check, or Multi-Province Peace Deal Builder).
 ```

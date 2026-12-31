@@ -961,8 +961,9 @@ pub fn military_factors(state: &SimState, country_id: usize) -> (f32, f32, f32) 
         if state.state_owner[s] == country_id as i32 {
             barracks += state.bld_level[SimState::bld_idx(s, BLD_BARRACKS)];
             pop += state.state_pop_total[s];
-            officers += state.pop_count[SimState::pop_idx(s, 4)];
-            soldiers += state.pop_count[SimState::pop_idx(s, 10)];
+            officers += state.pop_count[SimState::pop_idx(s, 0)].max(0.0) * 0.15
+                + state.pop_count[SimState::pop_idx(s, 4)].max(0.0) * 0.10;
+            soldiers += state.pop_count[SimState::pop_idx(s, 6)].max(0.0);
         }
     }
     let mp_scale = state.country_mil_manpower[country_id].clamp(0.4, 2.0);
@@ -1363,8 +1364,9 @@ pub fn tick_warfare_week(state: &mut SimState) {
             let c = owner as usize;
             sc.barracks[c] += state.bld_level[SimState::bld_idx(s, BLD_BARRACKS)];
             sc.pop[c] += state.state_pop_total[s];
-            sc.officers[c] += state.pop_count[SimState::pop_idx(s, 4)];
-            sc.soldiers[c] += state.pop_count[SimState::pop_idx(s, 10)];
+            sc.officers[c] += state.pop_count[SimState::pop_idx(s, 0)].max(0.0) * 0.15
+                + state.pop_count[SimState::pop_idx(s, 4)].max(0.0) * 0.10;
+            sc.soldiers[c] += state.pop_count[SimState::pop_idx(s, 6)].max(0.0);
         }
 
         // Single O(leaders) pass for cabinet multipliers (replaces O(nc * 5 * leaders)).
@@ -1546,10 +1548,12 @@ pub fn tick_warfare_week(state: &mut SimState) {
             }
             let target_occ_a = if prog >= 18.0 { ((prog / 18.0).floor() as usize).min(6) } else { 0 };
             let target_occ_d = if prog <= -18.0 { (((-prog) / 18.0).floor() as usize).min(6) } else { 0 };
+            let mut captured_this_week = false;
             if occ_by_a < target_occ_a {
                 if let Some(cap_sid) = next_occupiable_enemy_state(state, att_u, def_u, goal_st) {
                     state.state_occupied_by[cap_sid] = att_u as i32;
                     occ_by_a += 1;
+                    captured_this_week = true;
                     // Advance contested focus state along the frontline
                     if let Some(next_front) = next_occupiable_enemy_state(state, att_u, def_u, goal_st) {
                         state.theaters[i].focus_state_id = next_front as u16;
@@ -1559,10 +1563,30 @@ pub fn tick_warfare_week(state: &mut SimState) {
                 if let Some(cap_sid) = next_occupiable_enemy_state(state, def_u, att_u, -1) {
                     state.state_occupied_by[cap_sid] = def_u as i32;
                     occ_by_d += 1;
+                    captured_this_week = true;
                     if let Some(next_front) = next_occupiable_enemy_state(state, def_u, att_u, -1) {
                         state.theaters[i].focus_state_id = next_front as u16;
                     }
                 }
+            }
+
+            if captured_this_week || a == player_u || d == player_u || state.skirmish_log.len() < 4 {
+                if state.skirmish_log.len() >= crate::state::SKIRMISH_LOG_CAP {
+                    state.skirmish_log.remove(0);
+                }
+                let river_pen_pct = ((1.0 - river_mult).max(0.0) * 100.0).round() as u8;
+                state.skirmish_log.push(crate::state::SkirmishLogEntry {
+                    week: state.total_weeks,
+                    war_id: wid,
+                    state_id: focus_u as u16,
+                    attacker_id: att_u,
+                    defender_id: def_u,
+                    cas_a: cas_a.round().max(0.0) as u32,
+                    cas_b: cas_b.round().max(0.0) as u32,
+                    river_penalty_pct: river_pen_pct,
+                    captured: captured_this_week,
+                    front_delta_x10: (swing * 10.0).round().clamp(-1000.0, 1000.0) as i16,
+                });
             }
 
             if let Some(w) = state.wars.iter_mut().find(|w| w.id == wid && w.active) {
@@ -2067,5 +2091,35 @@ mod tests {
         assert!(str_major < str_regional && str_regional < str_stream);
         assert!(((str_major / str_stream) - (0.72 / 0.98)).abs() < 1e-4);
         assert!(((str_regional / str_stream) - (0.88 / 0.98)).abs() < 1e-4);
+    }
+
+    #[test]
+    fn officer_ratio_uses_aristocrats_academics_and_soldiers_not_farmers() {
+        let mut st_a = SimState::new(1, 1, 7);
+        let mut st_b = SimState::new(1, 1, 7);
+        for st in [&mut st_a, &mut st_b] {
+            st.state_owner = vec![0];
+            st.country_capital_state = vec![0];
+            st.state_pop_total = vec![100_000.0];
+            st.pop_count[SimState::pop_idx(0, 0)] = 2_000.0; // Aristocrats
+            st.pop_count[SimState::pop_idx(0, 4)] = 1_000.0; // Academics & Engineers
+            st.pop_count[SimState::pop_idx(0, 6)] = 4_000.0; // Officers & Soldiers
+            st.pop_count[SimState::pop_idx(0, 10)] = 10_000.0; // Farmers & Peasants
+        }
+        // Adding massive peasant count must NOT change troop quality (officer_ratio ignores prof 10).
+        st_b.pop_count[SimState::pop_idx(0, 10)] = 90_000.0;
+        let (_, q_a, _) = military_factors(&st_a, 0);
+        let (_, q_b, _) = military_factors(&st_b, 0);
+        assert!((q_a - q_b).abs() < 1e-6, "Farmers must not dilute officer_ratio ({q_a} vs {q_b})");
+
+        // Adding aristocrats must raise officer_ratio and troop quality cleanly.
+        st_a.pop_count[SimState::pop_idx(0, 0)] = 5_000.0;
+        let (_, q_c, _) = military_factors(&st_a, 0);
+        assert!(q_c > q_a, "More officer-corps aristocrats must boost troop quality ({q_c} vs {q_a})");
+
+        // Bulk tick_warfare_week path must match single-country military_factors power.
+        tick_warfare_week(&mut st_a);
+        let (mp_a, q_a2, _) = military_factors(&st_a, 0);
+        assert!((st_a.country_military_power[0] - (mp_a * q_a2).max(5.0)).abs() < 1e-3);
     }
 }

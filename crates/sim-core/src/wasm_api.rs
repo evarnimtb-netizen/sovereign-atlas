@@ -1977,11 +1977,31 @@ pub extern "C" fn sim_get_war_room_json() -> u32 {
     let mob_prog = s.country_mob_progress.get(pc).copied().unwrap_or(0.0);
     let _ = write!(
         out,
-        "}},\"mobilized\":{},\"mobProgress\":{:.3},\"battleModifiers\":{{\"riverPenaltyPct\":{:.1},\"supplyRatio\":{:.3},\"weeklyDrainA\":{:.2},\"weeklyDrainB\":{:.2}}}}}",
+        "}},\"mobilized\":{},\"mobProgress\":{:.3},\"battleModifiers\":{{\"riverPenaltyPct\":{:.1},\"supplyRatio\":{:.3},\"weeklyDrainA\":{:.2},\"weeklyDrainB\":{:.2}}},\"skirmishLog\":[",
         if mob_on { "true" } else { "false" },
         f(mob_prog),
         f(river_pen_pct), f(supply_ratio), f(drain_a), f(drain_b)
     );
+    for (i, sk) in s.skirmish_log.iter().rev().take(12).enumerate() {
+        if i > 0 { out.push(','); }
+        let yr = s.start_year + ((sk.week * 7) / 365) as u16;
+        let _ = write!(
+            out,
+            "{{\"week\":{},\"year\":{},\"warId\":{},\"stateId\":{},\"attackerId\":{},\"defenderId\":{},\"casA\":{},\"casB\":{},\"riverPenaltyPct\":{},\"captured\":{},\"frontDelta\":{:.1}}}",
+            sk.week,
+            yr,
+            sk.war_id,
+            sk.state_id,
+            sk.attacker_id,
+            sk.defender_id,
+            sk.cas_a,
+            sk.cas_b,
+            sk.river_penalty_pct,
+            if sk.captured { "true" } else { "false" },
+            f(sk.front_delta_x10 as f32 / 10.0)
+        );
+    }
+    out.push_str("]}");
     store_json(out)
 }
 
@@ -2078,7 +2098,8 @@ pub extern "C" fn sim_get_journal_json(country_id: u32) -> u32 {
     };
     let c = (country_id as usize).min(s.n_countries.saturating_sub(1));
     let mut out = String::with_capacity(2560);
-    let _ = write!(out, "{{\"countryId\":{},\"entries\":[", c);
+    let comeback_weeks = s.country_comeback_weeks.get(c).copied().unwrap_or(0);
+    let _ = write!(out, "{{\"countryId\":{},\"comebackWeeks\":{},\"entries\":[", c, comeback_weeks);
     let mut first = true;
     for j in s.journal_entries.iter().filter(|j| j.country_id as usize == c) {
         if !first { out.push(','); }

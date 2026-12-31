@@ -50,6 +50,7 @@ export const JournalPanel = memo(function JournalPanel() {
   const activeEntries = journal.entries.filter((e) => e.active && !e.completed);
   const completedEntries = journal.entries.filter((e) => e.completed);
   const brewingCrises = journal.brewingCrises ?? [];
+  const comebackWeeks = journal.comebackWeeks ?? 0;
 
   const hasQueuedBuild = (inspector?.constructionQueueLen ?? 0) > 0;
   const hasTradeRoute = (market?.routes.length ?? 0) > 0;
@@ -196,6 +197,26 @@ export const JournalPanel = memo(function JournalPanel() {
           {nextObjective.cta} →
         </AtlasButton>
       </div>
+
+      {/* Comeback Momentum active recovery bonus */}
+      {comebackWeeks > 0 && (
+        <div className="card card-brass">
+          <div className="card-title">
+            <span className="journal-card-head-label">
+              <span className="folio-icon-badge">
+                <UiIcon name="check" size={22} />
+              </span>
+              <span>Comeback Momentum</span>
+            </span>
+            <span className="badge badge-sage num">{comebackWeeks} wks left</span>
+          </div>
+          <div className="journal-entry-desc">
+            Having overcome a national crisis, the realm enjoys a temporary rally:{' '}
+            <strong>+8% Legitimacy</strong>, <strong>+12% Construction</strong>, and{' '}
+            <strong>+6% Industrial Output</strong>.
+          </div>
+        </div>
+      )}
 
       {/* Urgent: Brewing Multi-Stage Crisis Chains (surfaced above Statecraft Objectives when non-empty) */}
       {brewingCrises.length > 0 && (

@@ -3,8 +3,8 @@
 > Live inventory of assets, offline pipelines, external hooks, compute capabilities, and session decisions.
 > **Maintenance rule:** Update this file once before a chat export or handoff (as a summary of the whole chat and current on-disk state) — not after every answer.
 
-- **Last updated:** 2026-12-31 22:46 CET
-- **Git `HEAD`:** Local commit on `main` ahead of `origin/main` `c613559` (not pushed yet)
+- **Last updated:** 2026-12-31 23:33 CET
+- **Git `HEAD`:** `origin/main` pushed at **`3b785d1`**; active working branch **`feat/next-wave`** (Wave 1: `V9B1` Comeback Momentum, `warfare.rs` pop-index fix, Battle Skirmish Log)
 - **Repo budget:** Keep `public/maps/` ≤ `12 MB` (currently **`12M`**; heavy DEM tiles stay outside git on CDN/R2).
 
 ---
@@ -41,8 +41,8 @@
 - **Retina & repaired chrome:** `meridian-emblem.webp` (`192×192`, `16K`), defringed `frame-baroque-iron.webp` & `frame-modern-bakelite.webp`, seamless tiling repairs on 4 era textures.
 - **SDXL CIELAB-locked materials (`scripts/colab/10_meridian_ui_assets_pipeline.py`):** `tex-parchment.webp` (`512×512`, `6.7K`), `wax-seal-meridian.webp` (`256×256` RGBA, `20K`), and 6 Canaletto event banners (`events/evt_*.webp`, `860×212`).
 
-### `public/wasm/` (`976K` total)
-- `sim_core.wasm` (`976K` — fat-LTO + `wasm-opt -O4` build including `GOOD_COUNT=54`, `V9V2`, `V9I1`, `V9K1`, `V9X1`).
+### `public/wasm/` (`979K` total)
+- `sim_core.wasm` (`979K` — fat-LTO + `wasm-opt -O4` build including `GOOD_COUNT=54`, `V9V2`, `V9I1`, `V9K1`, `V9X1`, `V9B1`).
 
 ### `dist/` (`24M` total, `VITE_BASE=/sovereign-atlas/`)
 - `index-*.js` = `751.65 kB` (`206.78 kB` gz), `map-*.js` = `666.71 kB` (`210.95 kB` gz, loaded only on Play / Pick on 3D Globe), `index-*.css` = `300.02 kB` (`54.76 kB` gz), `worker-*.js` = `144.15 kB`, plus 17 lazy-loaded panel/modal/shared chunks.
@@ -96,8 +96,8 @@ All three fail silently when unset (zero 404/console spam) and live outside git:
 
 ## 4. Current State & Open Verification
 
-- **Git status:** Committed locally on `main` ahead of `origin/main` `c613559` (not pushed yet).
-- **Test & build status:** `npx tsc --noEmit` `0` errors; `npm test` `17/17` files (`104/104` tests); `sim-core` release suite `66/66` unit + `11/11` `emergence_and_perf` + `1/1` `varn_wave2` (unchanged by icon/loop/CSS passes); `VITE_BASE=/sovereign-atlas/ npx vite build` clean (`1.32s`, `dist` `24M`).
+- **Git status:** `main` pushed at `origin/main` (`3b785d1`); active branch `feat/next-wave` carries Wave 1 (Comeback Momentum `V9B1`, `warfare.rs` pop-index fix, Battle Skirmish Log).
+- **Test & build status:** `npx tsc --noEmit` `0` errors; `npm test` `17/17` files (`105/105` tests); `sim-core` release suite **`68/68` unit** + `11/11` `emergence_and_perf` (`europe_270_year_benchmark_1667_to_1936` `6.50s`) + `1/1` `varn_wave2`; `VITE_BASE=/sovereign-atlas/ npx vite build` clean (`1.29s`, `index-dUeKk0rm.js` `753.85 kB` / `207.47 kB` gz, `map-Dcc1hGoY.js` `666.71 kB` / `210.95 kB` gz, `index-D7oaLo9d.css` `304.28 kB` / `55.68 kB` gz).
 - **MacBook Air M3 real `rAF` (full HUD France, `1440×900 @ DPR=2`, `consoleErrors: []`):**
   - **High:** overview `4.65×` `60.0 FPS` (`26` draws, down from `345`), mid Alps `13.22×` `58.8 FPS` (`p50/p95: 16.67 ms`, `104` draws), close flat `75.31×` `60.0 FPS`, close tilted `75.31×` `60.0 FPS`, speed5 `75.31×` `60.0 FPS`.
   - **Balanced:** **5/5 locked `60.0 FPS`** (`16.67 ms`, overview `4.65×` `26` draws, down from `300`).

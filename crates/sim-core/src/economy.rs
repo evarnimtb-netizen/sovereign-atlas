@@ -853,7 +853,12 @@ pub fn tick_economy_week(state: &mut SimState) {
             let qual_pool_unskilled = total_pop * 0.14;
             let access_mult = 0.65 + 0.35 * access;
             let decree_prod_mult = if state.state_decree[s] == 2 { 1.12 } else { 1.0 };
-            let base_mult = dev_mult * access_mult * decree_prod_mult;
+            let comeback_prod_mult = if state.country_comeback_weeks.get(owner).copied().unwrap_or(0) > 0 {
+                1.06
+            } else {
+                1.0
+            };
+            let base_mult = dev_mult * access_mult * decree_prod_mult * comeback_prod_mult;
             let owner_laws = country_laws_arr(state, owner);
             let owner_is_cmd = crate::catalog::is_command_economy(owner_laws[2]);
 
@@ -1947,7 +1952,13 @@ pub fn tick_construction_week(state: &mut SimState) {
     }
     for c in 0..nc {
         let scale = 0.6 + 0.4 * state.country_infra_scale[c].clamp(0.4, 1.8);
-        state.country_construction_pts[c] = (state.country_construction_pts[c] * scale).clamp(2.0, 600.0);
+        let comeback_const = if state.country_comeback_weeks.get(c).copied().unwrap_or(0) > 0 {
+            1.12
+        } else {
+            1.0
+        };
+        state.country_construction_pts[c] =
+            (state.country_construction_pts[c] * scale * comeback_const).clamp(2.0, 600.0);
     }
 
     if state.construction_queue.is_empty() {

@@ -266,6 +266,22 @@ pub struct War {
     pub active: bool,
 }
 
+pub const SKIRMISH_LOG_CAP: usize = 12;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SkirmishLogEntry {
+    pub week: u32,
+    pub war_id: u32,
+    pub state_id: u16,
+    pub attacker_id: u16,
+    pub defender_id: u16,
+    pub cas_a: u32,
+    pub cas_b: u32,
+    pub river_penalty_pct: u8,
+    pub captured: bool,
+    pub front_delta_x10: i16,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Theater {
     pub id: u32,
@@ -555,6 +571,8 @@ pub struct SimState {
     pub country_fx_weekly_net: Vec<f32>,
     /// Physical construction material fulfillment ratio (`0.25..1.0`) for Command Economy direct builds.
     pub country_plan_mat_cov: Vec<f32>,
+    /// Remaining weeks of Comeback Momentum after defusing a Stage II crisis or surviving a Stage III climax (`V9B1`).
+    pub country_comeback_weeks: Vec<u16>,
     /// Per-country emergent strategic AI doctrine & compact memory (persisted via optional `V9I1` trailer).
     pub ai_memory: Vec<AiMemory>,
     /// Flat (n_countries * LAW_CATEGORY_COUNT)
@@ -626,6 +644,8 @@ pub struct SimState {
     pub pending_chains: [PendingCrisisChain; MAX_PENDING_CHAINS],
     pub wars: Vec<War>,
     pub theaters: Vec<Theater>,
+    /// Ephemeral ring of recent theater skirmishes & province captures (never serialized).
+    pub skirmish_log: Vec<SkirmishLogEntry>,
     pub construction_queue: Vec<ConstructionItem>,
     pub colonies: Vec<crate::colonization::ColonyCharter>,
     pub notifications: Vec<Notification>,
@@ -799,6 +819,7 @@ impl SimState {
             country_fx_reserve: vec![4_000.0; n_countries],
             country_fx_weekly_net: vec![0.0; n_countries],
             country_plan_mat_cov: vec![1.0; n_countries],
+            country_comeback_weeks: vec![0; n_countries],
             ai_memory: vec![AiMemory::default(); n_countries],
             country_laws: vec![0; n_countries * LAW_CATEGORY_COUNT],
             country_institutions: vec![[1, 1, 1, 0, 0]; n_countries],
@@ -867,6 +888,7 @@ impl SimState {
             pending_chains: [PendingCrisisChain::default(); MAX_PENDING_CHAINS],
             wars: Vec::new(),
             theaters: Vec::new(),
+            skirmish_log: Vec::with_capacity(SKIRMISH_LOG_CAP),
             construction_queue: Vec::new(),
             colonies: Vec::new(),
             notifications: Vec::new(),

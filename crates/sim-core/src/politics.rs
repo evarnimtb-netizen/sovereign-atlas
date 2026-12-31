@@ -914,18 +914,24 @@ pub fn compute_legitimacy_for_mask_with_pidg(
     laws.copy_from_slice(&state.country_laws[law_off..law_off + LAW_CATEGORY_COUNT]);
     let eff = aggregate_law_effects(&laws);
 
-    // 1. Base Mandate (+25..45%)
-    let base_mandate = (0.31 + eff.legitimacy_bonus * 0.48).clamp(0.25, 0.45);
-    let base_hint = match laws[0] {
-        0 => "Monarchical authority & court mandate",
-        1 => "Landed estate & aristocratic charter",
-        2 => "Constitutional assembly mandate",
-        3 => "Civic & mercantile council mandate",
-        5 => "Noble Sejm & Liberum Veto charter",
-        6 => "Serene Doge & Council of Ten stability",
-        7 => "Technocratic Directorate scientific mandate",
-        8 => "Syndicalist Council Commune mandate",
-        _ => "Popular republican mandate",
+    // 1. Base Mandate (+25..45%; +8% while Comeback Momentum is active after resolving a crisis)
+    let comeback_active = state.country_comeback_weeks.get(country_id).copied().unwrap_or(0) > 0;
+    let comeback_bonus = if comeback_active { 0.08 } else { 0.0 };
+    let base_mandate = (0.31 + eff.legitimacy_bonus * 0.48).clamp(0.25, 0.45) + comeback_bonus;
+    let base_hint = if comeback_active {
+        "Includes +8% Comeback Momentum from overcoming a crisis"
+    } else {
+        match laws[0] {
+            0 => "Monarchical authority & court mandate",
+            1 => "Landed estate & aristocratic charter",
+            2 => "Constitutional assembly mandate",
+            3 => "Civic & mercantile council mandate",
+            5 => "Noble Sejm & Liberum Veto charter",
+            6 => "Serene Doge & Council of Ten stability",
+            7 => "Technocratic Directorate scientific mandate",
+            8 => "Syndicalist Council Commune mandate",
+            _ => "Popular republican mandate",
+        }
     };
 
     // Gather ruling IGs from bitmask (bitmask guarantees every IG appears at most once!)
@@ -1119,7 +1125,13 @@ fn compute_legitimacy_total_fast(
         0.0
     };
 
-    (base_mandate + clout_bonus + approval_delta + clash_penalty + tax_penalty).clamp(0.12, 0.98)
+    let comeback_bonus = if state.country_comeback_weeks.get(country_id).copied().unwrap_or(0) > 0 {
+        0.08
+    } else {
+        0.0
+    };
+    (base_mandate + comeback_bonus + clout_bonus + approval_delta + clash_penalty + tax_penalty)
+        .clamp(0.12, 0.98)
 }
 
 /// Computes the exact, transparent 5-factor Government Legitimacy breakdown (`(total, [5 factors])`).
@@ -2357,6 +2369,9 @@ pub fn tick_enactments_month(state: &mut SimState) {
     for cd in &mut state.law_change_cooldown {
         *cd = cd.saturating_sub(4);
     }
+    for cw in &mut state.country_comeback_weeks {
+        *cw = cw.saturating_sub(4);
+    }
     // Auto-resolve any expired referendums/vetoes cleanly
     for c in 0..state.n_countries {
         if c < state.country_votes.len() {
@@ -2970,7 +2985,23 @@ pub fn resolve_event(
                 crate::events::select_stage3_climax(ev.kind, choice_index)
             {
                 enqueue_crisis_chain(state, climax_kind, family, 3, ev.ig_id, delay_wks, reason);
+            } else {
+                // Stage II crisis defused without escalating to Stage III -> grant Comeback Momentum (~6 mo).
+                if country_id < state.country_comeback_weeks.len() {
+                    state.country_comeback_weeks[country_id] =
+                        state.country_comeback_weeks[country_id].max(26);
+                }
+                state.country_legitimacy[country_id] =
+                    (state.country_legitimacy[country_id] + 0.05).clamp(0.12, 0.98);
             }
+        } else {
+            // Stage III climax weathered -> grant major Comeback Momentum (~9 mo).
+            if country_id < state.country_comeback_weeks.len() {
+                state.country_comeback_weeks[country_id] =
+                    state.country_comeback_weeks[country_id].max(40);
+            }
+            state.country_legitimacy[country_id] =
+                (state.country_legitimacy[country_id] + 0.07).clamp(0.12, 0.98);
         }
         state.pending_events.retain(|e| !e.resolved);
         return true;
@@ -3236,5 +3267,58 @@ mod tests {
         assert_eq!(loaded.country_enactments[0].reading, 1);
         assert_eq!(loaded.country_enactments[0].swayed_for_mask, 1 << 3);
         assert_eq!(loaded.country_enactments[0].pressured_mask, 1 << 4);
+    }
+
+    #[test]
+    fn comeback_momentum_grants_decays_boosts_and_roundtrips_v9b1() {
+        let mut st = SimState::new(2, 1, 77);
+        st.state_owner = vec![0, 0];
+        st.country_capital_state = vec![0];
+        st.player_country_id = 0;
+
+        let (_base_leg, base_factors) = compute_legitimacy_breakdown(&st, 0);
+        // 1. Defuse Stage II conciliatory variant (129, choice 0 -> no Stage III climax)
+        let eid1 = st.alloc_id();
+        st.pending_events.push(PendingEvent {
+            id: eid1,
+            country_id: 0,
+            kind: 129,
+            law_category: 1,
+            target_law: 2,
+            ig_id: 2,
+            expires_week: 40,
+            resolved: false,
+        });
+        assert!(resolve_event(&mut st, 0, eid1, 0));
+        assert_eq!(st.country_comeback_weeks[0], 26);
+
+        let (_boosted_leg, factors) = compute_legitimacy_breakdown(&st, 0);
+        assert!((factors[0].delta - (base_factors[0].delta + 0.08)).abs() < 1e-4);
+        assert!(factors[0].hint.contains("Comeback Momentum"));
+
+        // 2. Round-trip V9B1 trailer
+        let bytes = crate::engine::save_full_bytes(&st);
+        let mut loaded = SimState::new(2, 1, 1);
+        crate::engine::load_full_bytes(&mut loaded, &bytes).expect("v9b1 load");
+        assert_eq!(loaded.country_comeback_weeks[0], 26);
+
+        // 3. Monthly decay ticks down by 4 weeks
+        tick_enactments_month(&mut st);
+        assert_eq!(st.country_comeback_weeks[0], 22);
+
+        // 4. Surviving a Stage III climax (140) grants 40 weeks
+        let eid2 = st.alloc_id();
+        st.pending_events.push(PendingEvent {
+            id: eid2,
+            country_id: 0,
+            kind: 140,
+            law_category: 0,
+            target_law: 3,
+            ig_id: 1,
+            expires_week: 60,
+            resolved: false,
+        });
+        assert!(resolve_event(&mut st, 0, eid2, 0));
+        assert_eq!(st.country_comeback_weeks[0], 40);
     }
 }

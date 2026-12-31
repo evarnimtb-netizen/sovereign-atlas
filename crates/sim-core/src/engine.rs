@@ -39,6 +39,7 @@ pub const V9V2_TRAILER_MAGIC: [u8; 4] = *b"V9V2";
 pub const V9I_TRAILER_MAGIC: [u8; 4] = *b"V9I1";
 pub const V9K_TRAILER_MAGIC: [u8; 4] = *b"V9K1";
 pub const V9X_TRAILER_MAGIC: [u8; 4] = *b"V9X1";
+pub const V9B_TRAILER_MAGIC: [u8; 4] = *b"V9B1";
 
 // Command opcodes strictly matching `src/types/commands.ts`
 pub const OP_BUILD: i32 = 1;
@@ -1975,6 +1976,13 @@ pub fn save_full_bytes(state: &SimState) -> Vec<u8> {
         out.extend_from_slice(&state.country_plan_mat_cov.get(c).copied().unwrap_or(1.0).to_le_bytes());
     }
 
+    // Optional Comeback Momentum sub-trailer ("V9B1")
+    out.extend_from_slice(&V9B_TRAILER_MAGIC);
+    out.extend_from_slice(&(state.n_countries as u32).to_le_bytes());
+    for c in 0..state.n_countries {
+        out.extend_from_slice(&state.country_comeback_weeks.get(c).copied().unwrap_or(0).to_le_bytes());
+    }
+
     out
 }
 
@@ -2680,6 +2688,21 @@ pub fn load_full_bytes(state: &mut SimState, bytes: &[u8]) -> Result<(), &'stati
                 state.country_fx_reserve[c] = if fx.is_finite() { fx.max(0.0) } else { 0.0 };
                 state.country_fx_weekly_net[c] = if fx_net.is_finite() { fx_net } else { 0.0 };
                 state.country_plan_mat_cov[c] = if mat.is_finite() { mat.clamp(0.25, 1.0) } else { 1.0 };
+            }
+        }
+    }
+
+    // Optional Comeback Momentum sub-trailer ("V9B1")
+    if off + 8 <= bytes.len() && &bytes[off..off + 4] == &V9B_TRAILER_MAGIC {
+        off += 4;
+        let cnt = read_u32(bytes, &mut off)? as usize;
+        if state.country_comeback_weeks.len() != state.n_countries {
+            state.country_comeback_weeks.resize(state.n_countries, 0);
+        }
+        for c in 0..cnt {
+            let wks = read_u16(bytes, &mut off)?;
+            if c < state.n_countries {
+                state.country_comeback_weeks[c] = wks;
             }
         }
     }

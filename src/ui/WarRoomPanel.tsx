@@ -721,11 +721,64 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
     </div>
   ) : null;
 
+  const skirmishLog = warRoom?.skirmishLog ?? [];
+
+  const skirmishLogSection =
+    skirmishLog.length > 0 ? (
+      <div className="card">
+        <div className="card-title">
+          <span className="pd-row">
+            <span className="pd-icon-badge">
+              <UiIcon name="war" size={20} tone="brass" />
+            </span>
+            <span>Recent Skirmishes ({skirmishLog.length})</span>
+          </span>
+        </div>
+        <div className="col-gap-xs">
+          {skirmishLog.slice(0, 8).map((sk, idx) => {
+            const stName = graph?.states[sk.stateId]?.name ?? `State ${sk.stateId}`;
+            const attName = countries[sk.attackerId]?.name ?? `Realm ${sk.attackerId}`;
+            const defName = countries[sk.defenderId]?.name ?? `Realm ${sk.defenderId}`;
+            return (
+              <div key={`${sk.warId}-${sk.week}-${sk.stateId}-${idx}`} className="row-between building-card">
+                <div className="u-min-w-0">
+                  <div className="pd-row-tight">
+                    <button
+                      type="button"
+                      className="btn-link"
+                      onClick={() => flyToState(sk.stateId)}
+                    >
+                      {stName}
+                    </button>
+                    <span className="dim u-fs-xs num">{sk.year} · Wk {sk.week}</span>
+                    {sk.captured && <span className="badge badge-sage">Captured</span>}
+                    {sk.riverPenaltyPct >= 12 && (
+                      <span className="badge badge-ochre num">River -{sk.riverPenaltyPct}%</span>
+                    )}
+                  </div>
+                  <div className="dim u-fs-xs">
+                    {attName} vs {defName} · Casualties{' '}
+                    <span className="num">{fmtCompact(sk.casA)}</span> /{' '}
+                    <span className="num">{fmtCompact(sk.casB)}</span>
+                  </div>
+                </div>
+                <span className={`badge num ${sk.frontDelta >= 0 ? 'badge-sage' : 'badge-terracotta'}`}>
+                  {sk.frontDelta >= 0 ? '+' : ''}
+                  {sk.frontDelta.toFixed(1)}%
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    ) : null;
+
   return (
     <div className="war-room-root">
       {/* When at war, Active Wars & Strategic Theaters come FIRST (immediately above the fold!) */}
       {hasActiveWars && activeWarsSection}
       {hasActiveWars && strategicTheatersSection}
+      {skirmishLogSection}
 
       {/* Standing Forces Summary & Direct Entity Links */}
       <div className="card">

@@ -440,6 +440,20 @@ export interface TheaterView {
   active: boolean;
 }
 
+export interface SkirmishLogEntry {
+  week: number;
+  year: number;
+  warId: number;
+  stateId: number;
+  attackerId: number;
+  defenderId: number;
+  casA: number;
+  casB: number;
+  riverPenaltyPct: number;
+  captured: boolean;
+  frontDelta: number;
+}
+
 export interface WarRoomView {
   activeWars: Array<{
     warId: number;
@@ -467,6 +481,7 @@ export interface WarRoomView {
     weeklyDrainA: number;
     weeklyDrainB: number;
   };
+  skirmishLog?: SkirmishLogEntry[];
 }
 
 export interface EventChoice {
@@ -587,6 +602,7 @@ export interface BrewingCrisisView {
 
 export interface JournalView {
   countryId: number;
+  comebackWeeks?: number;
   entries: JournalEntryView[];
   brewingCrises?: BrewingCrisisView[];
   chronicle: ChronicleItem[];
