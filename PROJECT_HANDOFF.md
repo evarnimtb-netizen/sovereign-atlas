@@ -12,7 +12,7 @@
 - **Live GitHub Pages:** `https://evarnimtb-netizen.github.io/sovereign-atlas/`
   - Note: subpath stays `/sovereign-atlas/` until the GitHub repo itself is renamed (if renamed, update `VITE_BASE` in `.github/workflows/deploy.yml`).
 - **Local Dev Server:** `npm run dev -- --port 5173 --strictPort` → `http://localhost:5173/`
-- **Desktop Launcher:** Tauri v2 scaffolded in `src-tauri/` + 3-OS GitHub Actions release workflow (`.github/workflows/release-desktop.yml`, triggers on `v*` tags or manual `workflow_dispatch`). No `v0.1.0` tag pushed yet.
+- **Desktop Launcher:** Tauri v2 scaffolded in `src-tauri/` + 3-OS GitHub Actions release workflow (`.github/workflows/release-desktop.yml`, triggers on `v*` tags or manual `workflow_dispatch`). Tagged **`v0.1.0`** to publish desktop preview installers.
 - **Eras / Start Dates:** `1667 · Mercantile Dawn` and `1836 · Age of Steam` (playthrough spans 1667–1936, 28 playable European polities).
 - **Stack:** **Rust/WASM** simulation kernel (`crates/sim-core`) + **Web Worker** bridge + **raw WebGL2** 3D relief globe + **React 19 / TypeScript / Vite 6** UI + **Tauri v2** desktop shell.
 
@@ -317,10 +317,9 @@ git tag v0.1.0 && git push origin v0.1.0
 ## 8. Open Items & Roadmap Backlog
 
 ### Remaining Verification & Polish
-1. **Real-browser `ASTC_4x4`/`BC7` `.ktx2` terrain texture pipeline** via `google-colab` MCP (`scripts/colab/02_meridian_pbr_ktx2_textures.ipynb`) + `src/map/ktx2Loader.ts` (headless Brave lacks compressed-texture extensions, so test on real Safari/Chrome/Tauri).
-2. **Spot-check secondary regions visually** (Lincolnshire `-0.5, 52.8`, Western Thrace / Lake Ohrid `22.8, 41.6`, and actual Venice lagoon coast — note `capture_closeup.mjs`'s `09_venice_coast.png` lands on the Alpine massif south of Bavaria rather than Venice).
-3. **Minor Swiss lake/road edge overlap** spotted in `shots_pass6/03_closeup_flat.png` (pre-existing map-gen geometry).
-4. **Optional `economy.rs` deeper pass** (`Pass 1 + Pass 6` remain ~55% of `World-220c`, now `1.49 ms/wk` total; `Europe-scale` is `0.304 ms/wk`).
+1. **Real-browser `ASTC_4x4`/`BC7` `.ktx2` terrain texture pipeline** via `google-colab` MCP (`scripts/colab/02_meridian_pbr_ktx2_textures.ipynb`) + `scripts/encode-ktx2.sh` (updated for `*.webp`) + `src/map/ktx2Loader.ts` (headless Brave lacks compressed-texture extensions, so test on real Safari/Chrome/Tauri once `.ktx2` files are encoded).
+2. **Minor pre-existing map-gen geometry notes:** Swiss Alpine lake curved edge line in `shots_pass6/03_closeup_flat.png` (`europe-roads.json` itself has zero corridors inside `Como`/`Maggiore`) and one angular coastal facet in the Halkidiki/Thermaic Gulf bay.
+3. **Optional `economy.rs` deeper pass** (`Pass 1 + Pass 6` remain ~55% of `World-220c`, now `1.49 ms/wk` total; `Europe-scale` is `0.304 ms/wk`).
 
 ### Desktop Launcher & Brand Follow-Ups
 - Push tag `v0.1.0` when ready to publish downloadable installers on GitHub Releases.

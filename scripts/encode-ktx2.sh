@@ -23,7 +23,7 @@ fi
 
 mkdir -p "$OUT_DIR"
 
-for src in "$IN_DIR"/*.jpg "$IN_DIR"/*.png; do
+for src in "$IN_DIR"/*.webp "$IN_DIR"/*.jpg "$IN_DIR"/*.png; do
   [ -e "$src" ] || continue
   name="$(basename "${src%.*}")"
   dst="$OUT_DIR/${name}.ktx2"

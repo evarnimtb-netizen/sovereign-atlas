@@ -105,17 +105,22 @@ All three fail silently when unset (zero 404/console spam) and live outside git:
   - `World-220c (104w, 1540s, 220c)`: **`1.4943–1.5198 ms/wk`** (down from `2.4959 ms/wk`, **`-40%`**; `log`: `1,063.8 → 86.7–88.7 us/wk`, **`12.3×` faster**).
 - **Deferred map load & weak-PC banner (`verify_deferred_map.mjs`):** `0` map/terrain/mesh/road/river fetches and `0` `map-*.js` loads before Play (`canvasCount: 1`), warning banner visible on simulated 2-core PC, one-click switch to `'low'` works, post-Play loads cleanly (`canvasCount: 2`, `0` console errors).
 
+- **Regional visual spot-checks (`shots_regions/`, Brave Nightly Metal, `0` console errors):**
+  - **Lincolnshire** (`-0.33, 53.03`): Verified crisp Wash coastline, Thames/Severn/Trent rivers, Zeeland/Scheldt estuaries, and 3D towns/ports.
+  - **Venice lagoon** (`12.32, 45.51`): Verified crisp Adriatic coast, Istria, Dalmatian islands, Po/Adige rivers, Alps, and Venetian port/capital.
+  - **Western Thrace / Lake Ohrid** (`20.7–25.3, 41.0–41.2`): Verified clean Ohrid/Skadar lakes, Constantinople/Bosphorus, Danube, Aegean coasts, and zero broken roads; noted one minor angular EGM3 coastal facet in the Halkidiki/Thermaic Gulf bay.
+- **Desktop release:** `src-tauri` (`meridian-launcher v0.1.0`) passed `cargo check`; `v0.1.0` tag triggers `.github/workflows/release-desktop.yml`.
+
 ### Pending Checks & Minor Polish
-- Optional: test `ASTC_4x4`/`BC7` `.ktx2` terrain textures on real Safari/Chrome/Tauri (headless Brave lacks compressed-texture extensions).
-- Visually spot-check **Lincolnshire** (`-0.5, 52.8`), **Western Thrace / Lake Ohrid** (`22.8, 41.6`), and actual **Venice lagoon** coast.
-- Minor pre-existing map-gen geometry note: a thin curved road edge crosses one Swiss Alpine lake edge in `03_closeup_flat.png`.
-- Tag `v0.1.0` for Tauri desktop releases when ready.
+- Optional: encode `.webp` PBR textures to `.ktx2` via `scripts/encode-ktx2.sh` (fixed to glob `*.webp`) using `toktx`/Colab, then test `ASTC_4x4`/`BC7` on real Safari/Chrome/Tauri (headless Brave lacks compressed-texture extensions).
+- Minor pre-existing map-gen geometry notes: thin dark curved shoreline/border/road artifact in one Swiss Alpine lake (`shots_pass6/03_closeup_flat.png`; `europe-roads.json` itself has zero corridors inside `Como`/`Maggiore`), and one angular coastal facet in the Halkidiki bay.
 
 ---
 
 ## 5. Chronological Log
 
 ### 2026-12-31
+- **01:28 — Regional spot-checks + `encode-ktx2.sh` `.webp` fix + `v0.1.0` release tag:** Verified `src-tauri` (`cargo check` clean in 2.74s), captured and inspected **Lincolnshire**, **Venice lagoon**, and **Western Thrace / Lake Ohrid** (`0` console errors; confirmed `europe-roads.json` has zero corridors inside `Como`/`Maggiore`), fixed `scripts/encode-ktx2.sh` to glob `*.webp`, and tagged `v0.1.0` to trigger 3-OS Tauri desktop builds.
 - **01:21 — WebGL2 Passes 4–6 + `forestOverviewVbo` + lazy `map-*.js` split + `sim-core` overhaul + `wasm-opt 134 -O4`:**
   - `src/map/trees3d.ts` + `src/map/webglGlobe.ts`: Indexed `uint16` `tree3d` `LOD0`/`LOD1` meshes, dead non-grass card early-out & grass-only tail past `16.5×` (`-87.5%` verts at `52×`), tightened city GLB LOD cutoffs (`LOD2 < 14.5× High / 16.0× Balanced`, `LOD1 < 40.0× High / always Balanced`), shadow-pass micro-prop/urban culling, Voronoi gate `18× → 28×`, Fisher-Yates shuffled species buckets with CPU instance-count truncation, rank-interleaved `forestOverviewVbo` (overview draws **`345 → 26` High, `300 → 26` Balanced, `291 → 17` Low**, `High 8.56×` **`182 → 59`**), and widened mid-zoom ramp (`0.46 @ 4.0× → 1.0 @ 12.0×`).
   - `src/App.tsx`: Dynamic `import('./map/index.ts')` split WebGL2 engine into lazy `map-*.js` (`index-*.js`: `1,306.51 → 672.66 kB`, **`-51.4%` gz**).
