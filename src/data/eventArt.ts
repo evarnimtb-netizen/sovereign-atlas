@@ -122,11 +122,31 @@ export const EVENT_KIND_ART: Readonly<Record<number, string>> = {
   108: 'assets/ui/events/evt_rural_electric.webp', // Rural Farm Electrification
   109: 'assets/ui/events/evt_stock_ticker.webp', // Coalition Tabloid Storm
 
-  // Multi-Stage Crisis Chain Stage II Aftermaths (120..=125)
-  120: 'assets/ui/events/evt_bond_mania.webp', // Exchange Panic & Bailout
-  121: 'assets/ui/events/evt_rail_tunnel.webp', // General Strike & Charter
-  122: 'assets/ui/events/evt_radio_broadcast.webp', // Cult of Personality
-  123: 'assets/ui/events/evt_hydro_turbine.webp', // International Exposition
-  124: 'assets/ui/events/evt_dreadnought_guns.webp', // Midnight Mobilization Scare
-  125: 'assets/ui/events/evt_frost_granary.webp', // Emergency Granary & Sanitary Act
+  // Multi-Stage Crisis Chain Stage II Variants (120..=137: 6 families × 3 distinct branches)
+  120: 'assets/ui/events/evt_bond_mania.webp', // Financial A: Exchange Panic & Bailout
+  121: 'assets/ui/events/evt_rail_tunnel.webp', // Labor A: General Strike & Charter
+  122: 'assets/ui/events/evt_radio_broadcast.webp', // Media A: Cult of Personality
+  123: 'assets/ui/events/evt_hydro_turbine.webp', // Showcase A: International Exposition
+  124: 'assets/ui/events/evt_dreadnought_guns.webp', // Frontier A: Midnight Mobilization Scare
+  125: 'assets/ui/events/evt_frost_granary.webp', // Relief A: Emergency Granary & Sanitary Act
+  126: 'assets/ui/events/evt_clipped_coins.webp', // Financial B: Sovereign Bond Walkout
+  127: 'assets/ui/events/evt_tax_ledgers.webp', // Financial C: Clearinghouse Audit & Trials
+  128: 'assets/ui/events/evt_loom_wreckers.webp', // Labor B: Barricades Across Foundry Quarter
+  129: 'assets/ui/events/evt_court_gavel.webp', // Labor C: Guild Arbitration Congress
+  130: 'assets/ui/events/evt_printing_pamphlets.webp', // Media B: Libel War & Rival Dailies
+  131: 'assets/ui/events/evt_spy_blueprints.webp', // Media C: Smuggled Pamphlet Network
+  132: 'assets/ui/events/evt_synthetic_dyes.webp', // Showcase B: Patent War & Leaked Drawings
+  133: 'assets/ui/events/evt_stock_ticker.webp', // Showcase C: Pavilion Overrun Scandal
+  134: 'assets/ui/events/evt_ironclad_turret.webp', // Frontier B: Defective Powder & Contract Inquiry
+  135: 'assets/ui/events/evt_suffrage_sashes.webp', // Frontier C: Neutrality & Peace Congress
+  136: 'assets/ui/events/evt_salt_riot.webp', // Relief B: Queues at the Empty Bakeries
+  137: 'assets/ui/events/evt_plague_flag.webp', // Relief C: Yellow Flags Over the Great Harbor
+
+  // Multi-Stage Crisis Chain Stage III Climaxes (140..=145)
+  140: 'assets/ui/events/evt_stock_ticker.webp', // Financial Climax: Great Clearinghouse Charter
+  141: 'assets/ui/events/evt_auto_assembly.webp', // Labor Climax: National Labor Accord
+  142: 'assets/ui/events/evt_cinema_projector.webp', // Media Climax: Press & Republic Reckoning
+  143: 'assets/ui/events/evt_futurist_salon.webp', // Showcase Climax: Legacy of Grand Exhibition
+  144: 'assets/ui/events/evt_star_fortress.webp', // Frontier Climax: Frontier Convention
+  145: 'assets/ui/events/evt_medical_college.webp', // Relief Climax: Permanent Public Health Act
 };

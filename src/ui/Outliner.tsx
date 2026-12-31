@@ -236,6 +236,37 @@ const OutlinerBody = memo(function OutlinerBody() {
           )}
         </div>
 
+        {/* Brewing Multi-Stage Crisis Chains */}
+        {journal && (journal.brewingCrises?.length ?? 0) > 0 && (
+          <div className="outliner-section">
+            <div className="section-label">
+              <span className="outliner-sec-title">
+                <span className="outliner-sec-icon">
+                  <UiIcon name="warn" size={14} />
+                </span>
+                <span>Crisis Chains</span>
+              </span>
+              <span className="num neg">{journal.brewingCrises!.length}</span>
+            </div>
+            {journal.brewingCrises!.slice(0, 3).map((bc) => (
+              <button
+                key={`${bc.family}-${bc.kind}`}
+                type="button"
+                className="outliner-row"
+                onClick={() => setActiveDrawer('journal', true)}
+                title={`${bc.familyName} · Stage ${bc.stage === 3 ? 'III' : 'II'} (${bc.variantLabel}) — ${bc.pressureHint}`}
+              >
+                <span className="outliner-truncate">
+                  {bc.stage === 3 ? 'III' : 'II'} · {bc.variantLabel}
+                </span>
+                <span className={`num ${bc.tension >= 70 || bc.stage >= 3 ? 'neg' : 'warn-txt'}`}>
+                  {bc.weeksLeft}w · {bc.tension}%
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Active Journal Situations */}
         {journal && journal.entries.some((e) => e.active && !e.completed) && (
           <div className="outliner-section">

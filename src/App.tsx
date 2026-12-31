@@ -364,7 +364,9 @@ const LeftRail = memo(function LeftRail() {
   );
   const eventCount = useStoreSlice((s) => s.politicsView?.pendingEvents.length ?? 0);
   const journalCount = useStoreSlice(
-    (s) => s.journalView?.entries.filter((e) => e.active && !e.completed).length ?? 0,
+    (s) =>
+      (s.journalView?.entries.filter((e) => e.active && !e.completed).length ?? 0) +
+      (s.journalView?.brewingCrises?.length ?? 0),
   );
 
   const badgeFor = (tab: RailTab): number => {

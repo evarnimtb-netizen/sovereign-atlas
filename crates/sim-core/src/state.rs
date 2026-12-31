@@ -165,6 +165,27 @@ impl Default for LawEnactment {
     }
 }
 
+pub const MAX_PENDING_CHAINS: usize = 3;
+
+/// Active brewing Stage II / Stage III multi-stage crisis chain slot.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PendingCrisisChain {
+    /// Event kind (`120..=137` Stage II variants, `140..=145` Stage III climaxes), `0` = empty.
+    pub kind: u8,
+    /// Crisis family (`0`=Financial, `1`=Labor, `2`=Media, `3`=Showcase, `4`=Frontier, `5`=Relief).
+    pub family: u8,
+    /// `2` = Stage II variant, `3` = Stage III climax.
+    pub stage: u8,
+    /// Primary Interest Group (`0..8`).
+    pub ig_id: u8,
+    /// Reason code explaining why this specific variant branched (`0..=7`).
+    pub reason: u8,
+    /// Current tension level (`0..=100`); `>= 75` accelerates countdown and marks Critical.
+    pub tension: u8,
+    pub start_week: u32,
+    pub due_week: u32,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct PendingEvent {
     pub id: u32,
@@ -492,10 +513,8 @@ pub struct SimState {
     /// In-memory ring of last 8 catalog event kinds (never serialized; avoids repeats).
     pub recent_event_kinds: [u8; 8],
     pub recent_event_cursor: u8,
-    /// In-memory multi-stage crisis chain follow-up (never serialized; zero save break).
-    pub pending_chain_kind: u8,
-    pub pending_chain_ig: u8,
-    pub pending_chain_due_week: u32,
+    /// Multi-slot Stage II / Stage III crisis chain queue (persisted via optional `V9S1` trailer).
+    pub pending_chains: [PendingCrisisChain; MAX_PENDING_CHAINS],
     pub wars: Vec<War>,
     pub theaters: Vec<Theater>,
     pub construction_queue: Vec<ConstructionItem>,
@@ -729,9 +748,7 @@ impl SimState {
             pending_events: Vec::new(),
             recent_event_kinds: [0; 8],
             recent_event_cursor: 0,
-            pending_chain_kind: 0,
-            pending_chain_ig: 0,
-            pending_chain_due_week: 0,
+            pending_chains: [PendingCrisisChain::default(); MAX_PENDING_CHAINS],
             wars: Vec::new(),
             theaters: Vec::new(),
             construction_queue: Vec::new(),

@@ -33,6 +33,7 @@ pub const V9C_TRAILER_MAGIC: [u8; 4] = *b"V9C1";
 pub const V9A_TRAILER_MAGIC: [u8; 4] = *b"V9A1";
 pub const V9D_TRAILER_MAGIC: [u8; 4] = *b"V9D1";
 pub const V9W_TRAILER_MAGIC: [u8; 4] = *b"V9W1";
+pub const V9S_TRAILER_MAGIC: [u8; 4] = *b"V9S1";
 
 // Command opcodes strictly matching `src/types/commands.ts`
 pub const OP_BUILD: i32 = 1;
@@ -1838,6 +1839,20 @@ pub fn save_full_bytes(state: &SimState) -> Vec<u8> {
         out.extend_from_slice(&(occ as i16).to_le_bytes());
     }
 
+    // Optional Crisis-Chain sub-trailer ("V9S1"): multi-slot Stage II / Stage III queue
+    out.extend_from_slice(&V9S_TRAILER_MAGIC);
+    out.push(state.pending_chains.len() as u8);
+    for slot in &state.pending_chains {
+        out.push(slot.kind);
+        out.push(slot.family);
+        out.push(slot.stage);
+        out.push(slot.ig_id);
+        out.push(slot.reason);
+        out.push(slot.tension);
+        out.extend_from_slice(&slot.start_week.to_le_bytes());
+        out.extend_from_slice(&slot.due_week.to_le_bytes());
+    }
+
     out
 }
 
@@ -2347,6 +2362,34 @@ pub fn load_full_bytes(state: &mut SimState, bytes: &[u8]) -> Result<(), &'stati
         }
     }
 
+    // Optional Crisis-Chain sub-trailer ("V9S1"): multi-slot Stage II / Stage III queue
+    if off + 5 <= bytes.len() && &bytes[off..off + 4] == &V9S_TRAILER_MAGIC {
+        off += 4;
+        let count = read_u8(bytes, &mut off)? as usize;
+        for i in 0..count {
+            let kind = read_u8(bytes, &mut off)?;
+            let family = read_u8(bytes, &mut off)?;
+            let stage = read_u8(bytes, &mut off)?;
+            let ig_id = read_u8(bytes, &mut off)?;
+            let reason = read_u8(bytes, &mut off)?;
+            let tension = read_u8(bytes, &mut off)?;
+            let start_week = read_u32(bytes, &mut off)?;
+            let due_week = read_u32(bytes, &mut off)?;
+            if i < state.pending_chains.len() {
+                state.pending_chains[i] = crate::state::PendingCrisisChain {
+                    kind,
+                    family,
+                    stage,
+                    ig_id,
+                    reason,
+                    tension,
+                    start_week,
+                    due_week,
+                };
+            }
+        }
+    }
+
     logistics::rebuild_rail_edges(state);
     economy::recompute_aggregates(state);
     trade::rebuild_trade_arcs(state);
@@ -2366,6 +2409,10 @@ mod tests {
         apply_command(&mut st, OP_SET_TAX_RATE, 0, 0, 0.31);
         apply_command(&mut st, OP_ADD_TRADE_ROUTE, 0, 1 | (0 << 16), 14.0);
         apply_command(&mut st, OP_START_LAW_ENACTMENT, 0, 2 | (2 << 8), 0.0);
+        st.pending_chains[0] = crate::state::PendingCrisisChain {
+            kind: 126, family: 0, stage: 2, ig_id: 1, reason: 2, tension: 64,
+            start_week: 4, due_week: 18,
+        };
         let bytes = save_full_bytes(&st);
 
         let mut loaded = SimState::new(6, 2, 1);
@@ -2374,6 +2421,9 @@ mod tests {
         assert_eq!(loaded.trade_routes.len(), 1);
         assert_eq!(loaded.trade_routes[0].volume, 14.0);
         assert!(loaded.country_enactments[0].active);
+        assert_eq!(loaded.pending_chains[0].kind, 126);
+        assert_eq!(loaded.pending_chains[0].tension, 64);
+        assert_eq!(loaded.pending_chains[0].due_week, 18);
     }
 
     #[test]

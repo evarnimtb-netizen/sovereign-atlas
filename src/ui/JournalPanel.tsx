@@ -46,6 +46,7 @@ export const JournalPanel = memo(function JournalPanel() {
 
   const activeEntries = journal.entries.filter((e) => e.active && !e.completed);
   const completedEntries = journal.entries.filter((e) => e.completed);
+  const brewingCrises = journal.brewingCrises ?? [];
 
   const hasQueuedBuild = (inspector?.constructionQueueLen ?? 0) > 0;
   const hasTradeRoute = (market?.routes.length ?? 0) > 0;
@@ -168,6 +169,93 @@ export const JournalPanel = memo(function JournalPanel() {
           ))}
         </div>
       </div>
+
+      {/* Brewing Multi-Stage Crisis Chains */}
+      {brewingCrises.length > 0 && (
+        <div className="card card-brass">
+          <div className="card-title">
+            <span className="journal-card-head-label">
+              <span className="folio-icon-badge">
+                <UiIcon name="radicals" size={22} />
+              </span>
+              <span>Brewing Crisis Chains ({brewingCrises.length})</span>
+            </span>
+            <span className="badge badge-terracotta num">
+              Active Stage II / III
+            </span>
+          </div>
+          <div className="col-gap-sm">
+            {brewingCrises.map((bc) => {
+              const stageLabel = bc.stage === 3 ? 'Stage III · Climax' : 'Stage II · Variant';
+              const toneCls =
+                bc.tension >= 70 || bc.stage >= 3
+                  ? 'badge-terracotta'
+                  : bc.tension >= 45
+                    ? 'badge-ochre'
+                    : 'badge-sage';
+              const fillCls =
+                bc.tension >= 70 || bc.stage >= 3
+                  ? 'is-danger'
+                  : bc.tension >= 45
+                    ? 'tech-meter-fill-brass'
+                    : 'is-sage';
+              const remedyDrawer =
+                bc.family === 0 || bc.family === 3
+                  ? ('market' as const)
+                  : bc.family === 4
+                    ? ('war' as const)
+                    : bc.family === 5
+                      ? ('trade' as const)
+                      : ('politics' as const);
+              const remedyLabel =
+                bc.family === 0 || bc.family === 3
+                  ? 'Economy'
+                  : bc.family === 4
+                    ? 'War Room'
+                    : bc.family === 5
+                      ? 'Trade'
+                      : 'Politics';
+              return (
+                <div key={`${bc.family}-${bc.kind}`} className="building-card">
+                  <div className="row-between">
+                    <strong className="journal-entry-title">
+                      <UiIcon name="warn" size={18} tone="brass" />
+                      <span>{bc.title}</span>
+                    </strong>
+                    <span className={`badge ${toneCls} num`}>
+                      {stageLabel} · {bc.weeksLeft}w
+                    </span>
+                  </div>
+                  <div className="journal-entry-desc">
+                    <strong>{bc.familyName}</strong> — {bc.variantLabel} (triggered by{' '}
+                    <em>{bc.reasonLabel}</em>).
+                  </div>
+                  <div className="row-between u-fs-xs muted">
+                    <span>Tension: <strong className="num">{bc.tension}%</strong></span>
+                    <span>Timeline: <strong className="num">{Math.round(bc.progress)}%</strong></span>
+                  </div>
+                  <div className="meter tech-meter-md">
+                    <div
+                      className={`meter-fill ${fillCls}`}
+                      style={{ width: `${Math.max(4, Math.min(100, bc.tension))}%` }}
+                    />
+                  </div>
+                  <div className="row-between journal-entry-foot">
+                    <span className="dim u-fs-xs">{bc.pressureHint}</span>
+                    <button
+                      type="button"
+                      className="btn btn-xs"
+                      onClick={() => setActiveDrawer(remedyDrawer, true)}
+                    >
+                      Open {remedyLabel} →
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Active Systemic Situations */}
       <div className="card card-brass">

@@ -529,9 +529,27 @@ export interface ChronicleItem {
   summary: string;
 }
 
+export interface BrewingCrisisView {
+  kind: number;
+  family: number;
+  familyName: string;
+  stage: number;
+  title: string;
+  variantLabel: string;
+  reasonLabel: string;
+  pressureHint: string;
+  igId: number;
+  tension: number;
+  startWeek: number;
+  dueWeek: number;
+  weeksLeft: number;
+  progress: number;
+}
+
 export interface JournalView {
   countryId: number;
   entries: JournalEntryView[];
+  brewingCrises?: BrewingCrisisView[];
   chronicle: ChronicleItem[];
 }
 

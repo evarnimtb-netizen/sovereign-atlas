@@ -1,7 +1,7 @@
 # Meridian 1667 — Complete Project Handoff
 
 > Formerly **Sovereign Atlas (1667–1936)**. Rebranded to **Meridian 1667** on 2026-12-29 (`6c51015`).
-> Snapshot taken at **2026-12-31 01:21 CET** on `main` (building on `2aab7a7`: deferred map loading, lazy `map-*.js` split, hardware auto-detection banner, WebGL2 Passes 4–6 + `forestOverviewVbo`, `sim-core` overhaul, and `wasm-opt 134 -O4` `sim_core.wasm`).
+> Snapshot taken at **2026-12-31 19:56 CET** on `main` (HEAD `f4313a1` + uncommitted Stage II branching crisis variants `120..=137`, Stage III climaxes `140..=145`, `V9S1` 3-slot queue, law-debate crisis-starvation fix, and `EventModal` polish).
 
 ---
 
@@ -68,10 +68,10 @@ Map Game/
 │   │   ├── curvedLabels.ts      # Curved country & river labels
 │   │   ├── pickBuffer.ts        # CPU/GPU pick helpers
 │   │   └── realCityCoords.ts    # Real-world European city coordinates
-│   ├── ui/                      # 36 React UI files (8 lazy panels + 6 lazy modals/inspectors behind Suspense)
+│   ├── ui/                      # 32 React UI TSX files (lazy panels/modals behind Suspense)
 │   ├── styles/                  # atlas.css, game-chrome.css, hud-chrome.css, econ-panels.css,
 │   │                            # politics-diplo.css, folios-modals.css
-│   └── tests/                   # 14 Vitest suites (95 tests total, incl. graphicsQuality & uiHygiene)
+│   └── tests/                   # 16 Vitest suites (100 tests total, incl. eventArt, flags, graphicsQuality & uiHygiene)
 ├── scripts/
 │   ├── bake-parcel-sdf.ts       # Pure node:zlib offline baker -> europe-{world-sdf,parcel-map}.png
 │   ├── build-cdlod-tiles.py     # Copernicus GLO-90 COG + river-carved .rg16 CDLOD tile builder
@@ -84,10 +84,10 @@ Map Game/
 │   └── colab/                   # Colab offload notebooks (01..09_*.ipynb) + build_opt_notebooks.py
 ├── public/
 │   ├── assets/models/           # 9 hero Blender .glb kits + 18 LOD1/LOD2 files (1.0M total)
-│   ├── assets/ui/               # 141 WebP UI icons/banners, era frames, meridian-emblem.webp (1.1M total)
-│   ├── maps/                    # Prebuilt EGM3, WCM3, ETM1, WTM1, offline SDF/parcel PNGs, JSONs (11M total <= 12 MB)
+│   ├── assets/ui/               # Packed WebP atlases, 46 bespoke event paintings, flags, emblem (2.6M total)
+│   ├── maps/                    # Prebuilt EGM3, WCM3, 2048 ETM1 (16M), WTM1, SDF/parcel PNGs, JSONs (24M total)
 │   ├── textures/                # 10× 1024px WebP albedo/trim/road + 8× NRAO WebP + env/europe.hdr (4.9M total)
-│   ├── wasm/sim_core.wasm       # Precompiled LTO + wasm-opt 134 -O4 WASM (711 KB, 57 exports)
+│   ├── wasm/sim_core.wasm       # Precompiled fat-LTO + wasm-opt -O4 WASM (856K)
 │   ├── favicon.png              # 64x64 transparent Meridian 1667 icon
 │   └── icon-192.png             # 192x192 web/touch icon
 ├── src-tauri/                   # Tauri v2 standalone desktop crate (not a root Cargo workspace)
@@ -202,23 +202,33 @@ Map Game/
   - `src/ui/LobbyScreen.tsx`, `src/styles/folios-modals.css`: Added themed `.lobby-hw-banner` (`is-warn` amber warning with **Turn on Low-Tier PC** / **Keep Current**, or `is-applied` green confirmation with **Use Balanced** / **Got It**); deepened `.lobby-backdrop`.
   - `src/tests/graphicsQuality.test.ts`: Added 5 unit tests for `classifyHardware`.
 
+### Phase 6 — Diegetic HUD, 100 Events, Dynamic Flags, 2048 Terrain & Multi-Stage Crises (`2026-12-31`)
+- `65092e4` – `79e9cb9` — Packed WebP sprite atlases (`-117` duplicate icons), Cloud Run `server.mjs` (`v0.1.1`), GitHub `README.md` redesign (`5007dba`).
+- `6052553` — Diegetic HUD overhaul (top-bar Construction panel, ornate top-left flag, transparent Outliner, equal-size event plaques), 100 era-gated catalog events + 40+ bespoke paintings, dynamic regime-reactive historical flags, and 2048 terrain upgrade (`europe-terrain.bin` `4M → 16M`).
+- `f4313a1` — *(current `origin/main`)* Pass C folio symmetry, plain-English UX sweep, and initial 6 Stage II crisis chains (`120..=125`).
+- *(uncommitted)* — **Stage II Branching Crisis Variants (`120..=137`) + Stage III Climaxes (`140..=145`) + `V9S1` Queue + Bug/UI Fixes:**
+  - `crates/sim-core/src/{state,events,politics,engine,wasm_api}.rs`: 3-slot `pending_chains` queue persisted via backwards-compatible `V9S1` trailer after `V9W1`; 18 Stage II variants (6 families × 3 branches) + 6 Stage III climaxes; monthly `tick_crisis_chain_tension()` (`tension >= 75` accelerates countdown `-1 wk/mo`); `"brewingCrises"` in `sim_get_journal_json`.
+  - Fixed real gameplay starvation bug in `politics.rs::tick_enactments_month`: due Stage II/III crisis chains previously sat inside `if !en.active`, so they froze indefinitely whenever the player was enacting a law. Moved dispatch ahead of the loop (fires whenever no event modal is open) and covered it in `multi_stage_crisis_queue_branches_and_escalates`.
+  - `src/{types/sim.ts,data/eventArt.ts,tests/eventArt.test.ts,App.tsx}` + `src/ui/{AlertBar,JournalPanel,Outliner,EventModal}.tsx` + `src/styles/{folios-modals,game-chrome}.css`: Per-variant oil paintings, `Chain II` / `Chain III · Climax` badges, `Brewing Crisis` pennant, `JournalPanel` cards with tension meters & remedy links, `Outliner` section, `Goals` rail badge count.
+  - `EventModal` polish verified in headless Brave (`03_live_event_fixed.png`): numeric-sign chip arrows (`↓ Provincial Unrest -1%` green, `↓ Treasury -£1,000` amber, `↑ Provincial Unrest +1%` red), `£1,000` comma grouping, equal-height plaques (`158px × 3`) with centered content (`gapPx: 9`, zero middle blank hole), and tighter vignette/padding (`148px` img) so all 3 plaques + every chip fit above the fold at `1440×900`.
+
 ---
 
-## 4. Measured Performance (Apple Silicon MacBook Air M3 + Brave Nightly CDP, `1440×900 @ DPR=2`)
+## 4. Measured Performance & Footprint
 
-### Full-HUD France Campaign — Real `rAF` Frame Times (`bench_stress_m3.mjs` / `bench_low_pc.mjs`)
+### Historical MacBook Air M3 Baseline (`2aab7a7` — pre-2048 terrain)
 > **Important:** Do **not** trust `window.__SA_PERF__.avgFrameMs` alone — it measures synchronous JS submission (`~1–2 ms`) and hides async Metal GPU stalls. Always measure real `rAF` deltas with `drawCalls > 0`.
 
 | Scenario | Preset | `dpr` | Trees / Draws | Real `rAF` FPS (`avg / p50 / p95 / max`) |
 |---|---|---:|---:|---|
-| `overview_pan_full_hud` | **High** (`2aab7a7`) | `1.0` | `52,000` / `26` | **`60.0 FPS`** (`16.67 / 16.67 / 16.67 / 16.67 ms`) *(was `22.9 FPS` / `43.59 ms` baseline)* |
-| `mid_france_alps_pan` | **High** (`2aab7a7`) | `1.0` | `21,930` / `86` | `51.6 FPS` (`19.38 / 16.67 / 33.33 / 33.34 ms`) |
-| `closeup_land_flat_pan` | **High** (`2aab7a7`) | `1.0` | `4,139` / `75` | **`60.0 FPS`** (`16.67 / 16.67 / 16.67 / 16.67 ms`) |
-| `closeup_land_tilted_pan` | **High** (`2aab7a7`) | `1.25` | `4,139` / `75` | `49.9 FPS` (`20.04 / 16.67 / 33.33 / 33.34 ms`) |
-| `speed5_land_pan` | **High** (`2aab7a7`) | `1.25` | `4,139` / `75` | `48.2 FPS` (`20.74 / 16.67 / 33.33 / 33.34 ms`) |
-| `low_overview_pan` | **Low-Tier PC** (`2aab7a7`) | `0.85` | `52,000` / `17` | **`60.0 FPS`** (`16.67 / 16.67 / 16.67 / 16.67 ms`) |
-| `low_mid_pan` | **Low-Tier PC** (`2aab7a7`) | `0.85` | `10,275` / `65` | **`60.0 FPS`** (`16.67 / 16.67 / 16.67 / 16.67 ms`) |
-| `low_closeup_pan` | **Low-Tier PC** (`2aab7a7`) | `0.85` | `999` / `38` | **`60.0 FPS`** (`16.67 / 16.67 / 16.67 / 16.67 ms`) |
+| `overview_pan_full_hud` | **High** (`2aab7a7`) | `1.0` | `52,000` / `26` | **`60.0 FPS`** (`16.67 ms`) |
+| `mid_france_alps_pan` | **High** (`2aab7a7`) | `1.0` | `21,930` / `86` | `51.6 FPS` (`19.38 ms`) |
+| `closeup_land_flat_pan` | **High** (`2aab7a7`) | `1.0` | `4,139` / `75` | **`60.0 FPS`** (`16.67 ms`) |
+| `closeup_land_tilted_pan` | **High** (`2aab7a7`) | `1.25` | `4,139` / `75` | `49.9 FPS` (`20.04 ms`) |
+| `speed5_land_pan` | **High** (`2aab7a7`) | `1.25` | `4,139` / `75` | `48.2 FPS` (`20.74 ms`) |
+| `low_overview/mid/close` | **Low-Tier PC** (`2aab7a7`) | `0.85` | `52k/10k/999` | **`60.0 FPS`** (`16.67 ms`) |
+
+- **Current spot-check (`2026-12-31`, `verify_stage2.mjs`, Brave Metal `1440×900`, `1s` post-load):** `overview_raf: 26.4–27.0 FPS` (`37–38 ms`, initial uncached settle; earlier run hit `54.5 FPS`). Needs a clean steady-state re-benchmark across High / Balanced / Low post-`6052553` 2048 terrain!
 
 - **Deferred Map Load Check (`verify_deferred_map.mjs`, simulated 2-core weak PC):**
   - Before Play: `canvasCount: 1`, `hasPerf: false`, **`0`** terrain/mesh/road/river fetches, amber weak-PC banner visible (`lobby-hw-banner is-warn`).
@@ -236,13 +246,13 @@ Map Game/
 | **Europe 270y** (`1667→1936, 14,040w`) | `4,898.3 ms` (`0.3489 ms/wk`) | **`4,324.7 ms` (`0.3080 ms/wk`)** | **`-11.7%`** (`ratio=0.63x`) |
 | **Europe-scale total** (`520w, 291s, 28c`) | `0.3355 ms/wk` | **`0.3224 ms/wk`** | **`-3.9%`** |
 
-### On-Disk Footprint
-- `public/maps`: **`11M`** (`<= 12 MB` budget)
+### On-Disk Footprint (Measured `2026-12-31`)
+- `public/maps`: **`24M`** (`europe-terrain.bin` `16M` 2048px, `europe-globe-mesh.bin` `3.6M`, `world-terrain.bin` `2.0M`, `europe-world-sdf.png` `1.1M`, `europe-parcel-map.png` `152K`)
 - `public/textures`: **`4.9M`** (10× WebP + 8× NRAO WebP + `1.4M` `europe.hdr`)
-- `public/assets/ui`: **`1.2M`** (packed `atlas-cards.webp` + `atlas-rail.webp`, Retina emblem, repaired frames/textures, `tex-parchment.webp`, `wax-seal-meridian.webp`, 6 Canaletto event banners)
+- `public/assets/ui`: **`2.6M`** (packed atlases, emblem, frames, 46 bespoke event paintings)
 - `public/assets/models`: **`1.0M`** (9 hero `.glb` + 18 `LOD1/LOD2` `.glb`)
-- `public/wasm`: **`710K`** (`sim_core.wasm` = `727,502 B`)
-- `dist/`: **`21M`** (`index-*.js` = `678.72 kB` / `190.22 kB` gz, `map-*.js` = `638.71 kB` / `201.45 kB` gz, `index-*.css` = `253.55 kB` / `46.35 kB` gz, `worker-*.js` = `129.00 kB`, plus 16 lazy/shared chunks)
+- `public/wasm`: **`856K`** (`sim_core.wasm`, fat-LTO + `wasm-opt -O4`)
+- `dist/`: **`36M`** (`index-*.js` = `700.35 kB` / `195.63 kB` gz, `map-*.js` = `645.48 kB` / `204.09 kB` gz, `index-*.css` = `287.35 kB` / `52.55 kB` gz, `worker-*.js` = `130.18 kB`)
 
 - Note: `gl.finish()` is a no-op under ANGLE/Metal; for per-pass GPU timings use `EXT_disjoint_timer_query_webgl2` or A/B skip tests measuring real `rAF` deltas.
 - `SAMPLE_ALPHA_TO_COVERAGE` requires `antialias: true` in WebGL2 (keep it on when `qMeta.msaa === true`).
@@ -261,7 +271,7 @@ Map Game/
    - Bits `0..5` (`0..63`) = `govLaw + 1` (`1..9` cartographic territory patterns in `LOCATIONS_FS`)
    - Decoded via `flat out int vStateMeta` (zero interpolation bleed, zero extra texture bindings).
 4. **Fiscal Constants (`crates/sim-core/src/economy.rs`):** `FISCAL_SCALE = 0.50`, `CASH_PER_CONST_PT = 20.0`.
-5. **Backwards-Compatible Save Trailer Stack:** `EXT1` → `V9D1` (decrees, free ports, 5 institutions, cultural leader pools, theater meta) → `V9W1` (mobilization, `mob_progress`, `state_occupied_by`).
+5. **Backwards-Compatible Save Trailer Stack:** `EXT1` → `V9D1` (decrees, free ports, 5 institutions, cultural leader pools, theater meta) → `V9W1` (mobilization, `mob_progress`, `state_occupied_by`) → `V9S1` (3-slot `pending_chains` crisis queue).
 6. **Subpath Asset Rule:** Every runtime URL in `src/` must use `${import.meta.env.BASE_URL}...` (and `%BASE_URL%` in `index.html`). Tested by `src/tests/deploySubpath.test.ts`.
 7. **Rust Stress Test Flag:** Run Cargo tests with `-- --test-threads=1` so `worldwide_220_country_stress_benchmark` (`<= 0.15 ms/wk`) does not flake under CPU contention.
 8. **No `SharedArrayBuffer` / `Atomics` / service workers:** Tauri v2's `tauri://localhost` protocol works out of the box with zero COOP/COEP hacks.
@@ -308,30 +318,29 @@ git tag v0.1.0 && git push origin v0.1.0
 
 ## 7. Git & Unpushed State
 
-- **Branch:** `main` (pushed `4b870e1` + tag `v0.1.0`; uncommitted UI atlas wiring, duplicate icon removal, `.topbar-hint`/`.event-dropcap` fixes, and doc refresh).
-- **Colab runtimes:** None active (`list_runtimes` verified `{}`).
+- **Branch:** `main` at **`f4313a1`** (`origin/main` synced).
+- **Uncommitted changes:** Stage II branching crisis variants (`120..=137`), Stage III climaxes (`140..=145`), `V9S1` 3-slot queue + law-debate starvation fix, `AlertBar`/`JournalPanel`/`Outliner`/`EventModal` UI + CSS polish, rebuilt `public/wasm/sim_core.wasm` (`856K`), `DATA_LOG.md`, and `PROJECT_HANDOFF.md`.
+- **Colab runtimes:** None active.
 - **Background servers:** None running.
 
 ---
 
 ## 8. Open Items & Roadmap Backlog
 
-### Remaining Verification & Polish
-1. **Real-browser `ASTC_4x4`/`BC7` `.ktx2` terrain texture pipeline** via `google-colab` MCP (`scripts/colab/02_meridian_pbr_ktx2_textures.ipynb`) + `scripts/encode-ktx2.sh` (updated for `*.webp`) + `src/map/ktx2Loader.ts` (headless Brave lacks compressed-texture extensions, so test on real Safari/Chrome/Tauri once `.ktx2` files are encoded).
-2. **Minor pre-existing map-gen geometry notes:** Swiss Alpine lake curved edge line in `shots_pass6/03_closeup_flat.png` (`europe-roads.json` itself has zero corridors inside `Como`/`Maggiore`) and one angular coastal facet in the Halkidiki/Thermaic Gulf bay.
-3. **Optional `economy.rs` deeper pass** (`Pass 1 + Pass 6` remain ~55% of `World-220c`, now `1.49 ms/wk` total; `Europe-scale` is `0.304 ms/wk`).
+### Immediate Next Steps (Recommended Order)
+1. **Commit & push Stage II/III batch** once verified (`f4313a1` → new commit).
+2. **Steady-state FPS & payload audit post-2048 terrain (`6052553`):** `dist/` grew `21M → 36M` (`europe-terrain.bin` `4M → 16M`) and uncached overview `rAF` dipped to `26–54 FPS` in `verify_stage2.mjs`. Re-benchmark settled High / Balanced / Low on M3, compress or stream `europe-terrain.bin` (quantized uint16/gzip or tier `Low` down), and confirm `60 FPS` steady-state.
+3. **Live Stage II/III UI end-to-end check:** Deterministically trigger one Stage I catalyst → Stage II variant → `Brewing Crisis Chains` card in `JournalPanel` + `AlertBar` pennant + `Outliner` row + `Chain II` event modal screenshot in Brave (not yet seen rendered in-browser).
+4. **Mid/late-game depth & player agency:**
+   - Deeper warfare: regiments visibly marching along roads/frontlines, naval blockades / amphibious invasions, battle skirmish log, multi-province peace deal builder.
+   - Economy/diplo polish: diplomatic plays / crisis congresses leveraging the new Stage II/III chain state, frontier/colonizable provinces.
+   - Balance sweep: multi-seed 270-year run (1667–1936) via `google-colab` MCP (`VARIANT_CPU`) to tune crisis frequencies, inflation, and late-game pacing.
 
-### Desktop Launcher & Brand Follow-Ups
-- Push tag `v0.1.0` when ready to publish downloadable installers on GitHub Releases.
-- Optionally rename the GitHub repo `sovereign-atlas` → `meridian-1667` (and update `VITE_BASE` in `.github/workflows/deploy.yml`).
-- Unsigned macOS/Windows builds show Gatekeeper / SmartScreen warnings until code-signed.
-
-### Future Feature Backlog (Not Yet Built)
-- Further close-up urban/coastal polish: adjust `capture_closeup.mjs` pan distance to actually frame Venice lagoon; audit hillside `farmstead`/`huntingShack` plinth heights; optional spatial chunk frustum culling for `cityBatches` if city density increases.
-- Deeper warfare: naval blockades / amphibious invasions, regiments visibly marching along roads/frontlines, battle skirmish log, multi-province peace deal builder.
-- Empty / colonizable frontier provinces system (Africa/frontier colonization limit modifiers).
-- Multi-seed 270-year balance sweeps via `google-colab` MCP (`VARIANT_CPU`).
-- Evaluate WKWebView (macOS) & WebKitGTK (Linux) WebGL2 FPS once the first Tauri `.dmg`/`.AppImage` build is produced.
+### Graphics, Assets & Platform Follow-Ups
+- Real-browser `ASTC_4x4`/`BC7` `.ktx2` terrain texture pipeline (`scripts/colab/02_meridian_pbr_ktx2_textures.ipynb`, `scripts/encode-ktx2.sh`, `src/map/ktx2Loader.ts`).
+- Minor map-gen geometry notes: Swiss Alpine lake curved shoreline artifact and Halkidiki bay facet.
+- Optional `economy.rs` deeper pass (`Pass 1 + Pass 6` remain the largest share of `World-220c`).
+- Desktop launcher follow-ups: verify `v0.1.1` / next tag Tauri builds, WKWebView/WebKitGTK FPS, optional repo rename `sovereign-atlas` → `meridian-1667`, code-signing.
 
 ---
 

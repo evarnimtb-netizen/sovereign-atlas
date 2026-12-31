@@ -2000,6 +2000,96 @@ pub fn trigger_journal_decision(
     true
 }
 
+/// Helper to enqueue a Stage II variant or Stage III climax into the player's fixed 3-slot queue.
+/// Avoids duplicating an already-brewing crisis family (upgrades tension if already present).
+pub fn enqueue_crisis_chain(
+    state: &mut SimState,
+    kind: u8,
+    family: u8,
+    stage: u8,
+    ig_id: u8,
+    delay_wks: u32,
+    reason: u8,
+) -> bool {
+    let now = state.total_weeks;
+    let init_tension: u8 = if stage >= 3 { 62 } else if reason == 1 || reason == 2 || reason == 5 { 54 } else { 38 };
+    // Avoid duplicate family: if already brewing in lower stage, promote or heat tension.
+    for slot in &mut state.pending_chains {
+        if slot.kind != 0 && slot.family == family {
+            if stage > slot.stage {
+                slot.kind = kind;
+                slot.stage = stage;
+                slot.reason = reason;
+                slot.tension = slot.tension.saturating_add(16).min(100);
+                slot.start_week = now;
+                slot.due_week = now.saturating_add(delay_wks);
+                return true;
+            }
+            slot.tension = slot.tension.saturating_add(12).min(100);
+            return false;
+        }
+    }
+    if let Some(empty) = state.pending_chains.iter_mut().find(|s| s.kind == 0) {
+        *empty = crate::state::PendingCrisisChain {
+            kind,
+            family,
+            stage,
+            ig_id: ig_id.min((IG_COUNT - 1) as u8),
+            reason,
+            tension: init_tension,
+            start_week: now,
+            due_week: now.saturating_add(delay_wks),
+        };
+        return true;
+    }
+    false
+}
+
+/// Updates tension on brewing crisis chains each month from real realm conditions.
+fn tick_crisis_chain_tension(state: &mut SimState, player_c: usize) {
+    if player_c >= state.n_countries {
+        return;
+    }
+    let debt_gdp = state.country_debt[player_c] / state.country_gdp[player_c].max(1.0);
+    let infl = state.country_inflation[player_c];
+    let leg = state.country_legitimacy[player_c];
+    let grain_p = state.mkt_price[SimState::mkt_idx(player_c, GOOD_GRAIN)];
+    let grain_base = GOODS[GOOD_GRAIN].base_price;
+    let at_war = state.wars.iter().any(|w| {
+        w.active && (w.attacker_id == player_c as u16 || w.defender_id == player_c as u16)
+    });
+    let mut unrest_sum = 0.0f32;
+    let mut unrest_cnt = 0u32;
+    for s in 0..state.n_states {
+        if state.state_owner[s] == player_c as i32 {
+            unrest_sum += state.state_unrest[s];
+            unrest_cnt += 1;
+        }
+    }
+    let avg_unrest = if unrest_cnt == 0 { 0.0 } else { unrest_sum / unrest_cnt as f32 };
+    let tax_strain = state.country_tax_rate[player_c] > 0.34;
+
+    for slot in &mut state.pending_chains {
+        if slot.kind == 0 {
+            continue;
+        }
+        let delta: i16 = match slot.family {
+            0 => if debt_gdp >= 0.45 || infl >= 0.04 { 7 } else if debt_gdp < 0.25 && infl < 0.02 { -5 } else { 1 },
+            1 => if avg_unrest >= 0.12 || tax_strain { 8 } else if avg_unrest < 0.06 { -5 } else { 1 },
+            2 => if leg < 0.50 || avg_unrest >= 0.12 { 7 } else if leg > 0.68 { -5 } else { 1 },
+            3 => if debt_gdp >= 0.40 || infl >= 0.03 { 6 } else if debt_gdp < 0.22 { -4 } else { 0 },
+            4 => if at_war || avg_unrest >= 0.15 { 8 } else { -4 },
+            _ => if grain_p > grain_base * 1.25 || avg_unrest >= 0.10 { 8 } else if grain_p <= grain_base * 1.05 && avg_unrest < 0.06 { -5 } else { 1 },
+        };
+        let next_t = (slot.tension as i16 + delta).clamp(8, 100) as u8;
+        slot.tension = next_t;
+        // Critical tension accelerates the crisis countdown by 1 extra week per month!
+        if next_t >= 75 && slot.due_week > state.total_weeks + 1 {
+            slot.due_week -= 1;
+        }
+    }
+}
+
 /// Advances active 3-stage law enactments and spawns emergent dilemma events.
 pub fn tick_enactments_month(state: &mut SimState) {
     let now = state.total_weeks;
@@ -2010,30 +2100,42 @@ pub fn tick_enactments_month(state: &mut SimState) {
     }
     state.pending_events.retain(|ev| !ev.resolved);
 
+    let player_c = state.player_country_id as usize;
+    tick_crisis_chain_tension(state, player_c);
+
+    // Fire due Stage II / III crisis chains for the player even while a law enactment is active,
+    // whenever no event is already awaiting a response.
+    if player_c < state.n_countries
+        && !state.pending_events.iter().any(|e| e.country_id == player_c as u16)
+    {
+        if let Some(ci) = state
+            .pending_chains
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.kind >= crate::events::EVENT_CHAIN_FIRST_KIND && now >= s.due_week)
+            .max_by_key(|(_, s)| (s.stage, s.tension))
+            .map(|(i, _)| i)
+        {
+            let slot = state.pending_chains[ci];
+            state.pending_chains[ci] = crate::state::PendingCrisisChain::default();
+            let eid = state.alloc_id();
+            state.pending_events.push(PendingEvent {
+                id: eid,
+                country_id: player_c as u16,
+                kind: slot.kind,
+                law_category: slot.family,
+                target_law: slot.stage,
+                ig_id: slot.ig_id.min((IG_COUNT - 1) as u8),
+                expires_week: now + 28,
+                resolved: false,
+            });
+        }
+    }
+
     for c in 0..state.n_countries {
         let mut en = state.country_enactments[c];
         if !en.active {
             if (c as u16) == state.player_country_id
-                && !state.pending_events.iter().any(|e| e.country_id == c as u16)
-                && state.pending_chain_kind >= crate::events::EVENT_CHAIN_FIRST_KIND
-                && now >= state.pending_chain_due_week
-            {
-                let ckind = state.pending_chain_kind;
-                let cig = state.pending_chain_ig.min((IG_COUNT - 1) as u8);
-                state.pending_chain_kind = 0;
-                state.pending_chain_due_week = 0;
-                let eid = state.alloc_id();
-                state.pending_events.push(PendingEvent {
-                    id: eid,
-                    country_id: c as u16,
-                    kind: ckind,
-                    law_category: 0,
-                    target_law: 0,
-                    ig_id: cig,
-                    expires_week: now + 26,
-                    resolved: false,
-                });
-            } else if (c as u16) == state.player_country_id
                 && !state.pending_events.iter().any(|e| e.country_id == c as u16)
                 && state.rng.next_f32() < 0.068
             {
@@ -2208,11 +2310,17 @@ pub fn resolve_event(
     let ig_idx = SimState::ig_idx(country_id, (ev.ig_id as usize).min(IG_COUNT - 1));
     if let Some(tpl) = crate::events::find_template(ev.kind) {
         crate::events::apply_catalog_event_choice(state, country_id, tpl, ev.ig_id, choice_index);
-        if state.pending_chain_kind == 0 && ev.kind < crate::events::EVENT_CHAIN_FIRST_KIND {
-            if let Some((next_kind, delay_wks)) = crate::events::chain_followup_for(ev.kind, choice_index) {
-                state.pending_chain_kind = next_kind;
-                state.pending_chain_ig = ev.ig_id;
-                state.pending_chain_due_week = state.total_weeks.saturating_add(delay_wks);
+        if ev.kind < crate::events::EVENT_CHAIN_FIRST_KIND {
+            if let Some((next_kind, family, delay_wks, reason)) =
+                crate::events::select_stage2_variant(state, country_id, ev.kind, choice_index)
+            {
+                enqueue_crisis_chain(state, next_kind, family, 2, ev.ig_id, delay_wks, reason);
+            }
+        } else if ev.kind < crate::events::EVENT_CLIMAX_FIRST_KIND {
+            if let Some((climax_kind, family, delay_wks, reason)) =
+                crate::events::select_stage3_climax(ev.kind, choice_index)
+            {
+                enqueue_crisis_chain(state, climax_kind, family, 3, ev.ig_id, delay_wks, reason);
             }
         }
         state.pending_events.retain(|e| !e.resolved);
@@ -2312,5 +2420,41 @@ mod tests {
         tick_journal_month(&mut st);
         assert!(st.journal_entries.iter().any(|j| j.template_id == 0 && j.active));
         assert!(trigger_journal_decision(&mut st, 0, 0, 0));
+    }
+
+    #[test]
+    fn multi_stage_crisis_queue_branches_and_escalates() {
+        let mut st = SimState::new(2, 1, 77);
+        st.state_owner = vec![0, 0];
+        st.player_country_id = 0;
+        st.country_gdp[0] = 1000.0;
+        st.country_debt[0] = 600.0;
+        // Stage I financial event (23) -> Credit Squeeze variant (126) due to debt strain
+        let e1 = st.alloc_id();
+        st.pending_events.push(PendingEvent {
+            id: e1, country_id: 0, kind: 23, law_category: 0, target_law: 0, ig_id: 1,
+            expires_week: 20, resolved: false,
+        });
+        assert!(resolve_event(&mut st, 0, e1, 0));
+        assert_eq!(st.pending_chains[0].kind, 126);
+        assert_eq!(st.pending_chains[0].stage, 2);
+        // Also queue a Labor crisis simultaneously (proves multi-slot works!)
+        assert!(enqueue_crisis_chain(&mut st, 128, 1, 2, 2, 12, 1));
+        assert_eq!(st.pending_chains[1].kind, 128);
+        // Verify a due crisis chain still fires even when a law enactment is active!
+        st.country_enactments[0].active = true;
+        st.country_enactments[0].category = 0;
+        st.country_enactments[0].target_law = 1;
+        // Advance clock to fire Stage II event 128 (higher tension / earlier due)
+        st.total_weeks = 16;
+        tick_enactments_month(&mut st);
+        assert_eq!(st.pending_events.len(), 1);
+        let stage2_ev = st.pending_events[0];
+        assert!(stage2_ev.kind == 126 || stage2_ev.kind == 128);
+        // Escalating choice on 128 (choice 0) or 126 (choice 2) schedules Stage III climax
+        let choice = if stage2_ev.kind == 128 { 0 } else { 2 };
+        let expected_climax = if stage2_ev.kind == 128 { 141 } else { 140 };
+        assert!(resolve_event(&mut st, 0, stage2_ev.id, choice));
+        assert!(st.pending_chains.iter().any(|s| s.kind == expected_climax && s.stage == 3));
     }
 }

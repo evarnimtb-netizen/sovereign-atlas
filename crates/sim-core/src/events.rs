@@ -7,7 +7,9 @@ use crate::state::SimState;
 pub const EVENT_CATALOG_FIRST_KIND: u8 = 10;
 pub const EVENT_CATALOG_COUNT: usize = 100;
 pub const EVENT_CHAIN_FIRST_KIND: u8 = 120;
-pub const EVENT_CHAIN_COUNT: usize = 6;
+pub const EVENT_CHAIN_COUNT: usize = 18;
+pub const EVENT_CLIMAX_FIRST_KIND: u8 = 140;
+pub const EVENT_CLIMAX_COUNT: usize = 6;
 
 /// Visual theme key forwarded to `EventModal.tsx` (maps to existing Canaletto oil-painting banners).
 pub const THEME_COURT: &str = "court";
@@ -1734,9 +1736,692 @@ pub const CRISIS_CHAIN_TEMPLATES: [EventTemplate; EVENT_CHAIN_COUNT] = [
             ),
         ],
     },
+    // ======================= STAGE II VARIANT B & C EXPANSION (kinds 126..=137) =======================
+    // Family 0: Financial Panic — Variant B (Credit Squeeze) & Variant C (Speculators' Tribunal)
+    EventTemplate {
+        kind: 126, min_year: 1667, max_year: 1936, preferred_ig: 1, highlights_leader: true,
+        theme: THEME_COURT, kicker: "Crisis Chain · Stage II · Credit Squeeze",
+        title: "The Sovereign Bond Walkout",
+        prose: "With public debt already heavy, domestic bondholders refuse to roll over short-dated treasury notes without steep interest premiums. The finance ministry faces an empty auction room.",
+        choices: [
+            ch(
+                "Pledge Customs Duties as Collateral",
+                "Calm bond buyers immediately at lower future revenue",
+                "Guarantee bond coupons directly from port customs receipts.",
+                eff(-14000.0, 3000.0, 0.04, -6.0, 8.0, 0.0, -0.018, -0.02, 0.0, 0.14, 0.018, 0, -0.06, 0.06, 2),
+            ),
+            ch(
+                "Issue Patriotic Forced Loans",
+                "Refill the vault while angering wealthy creditors",
+                "Mandate bond subscriptions across chartered houses and peers.",
+                eff(18000.0, -9000.0, -0.05, 14.0, -6.0, 0.0, 0.012, 0.05, 0.0, -0.20, -0.024, 2, 0.10, -0.06, 0),
+            ),
+            ch(
+                "Suspend Sinking-Fund Payments",
+                "Preserve cash flow, dent prestige and market trust",
+                "Buy one fiscal year to stabilize domestic production first.",
+                eff(8000.0, -4000.0, -0.03, 0.0, -12.0, 0.0, 0.018, 0.03, 0.0, -0.10, -0.012, 5, 0.06, 0.0, 0),
+            ),
+        ],
+    },
+    EventTemplate {
+        kind: 127, min_year: 1667, max_year: 1936, preferred_ig: 3, highlights_leader: true,
+        theme: THEME_GUILDHALL, kicker: "Crisis Chain · Stage II · Speculators' Tribunal",
+        title: "The Clearinghouse Audit & Trials",
+        prose: "Sworn auditors have unsealed double ledgers naming directors, brokers, and well-placed deputies behind last season's bubble. Crowds pack the gallery awaiting a precedent.",
+        choices: [
+            ch(
+                "Open Public Trials & Claw Back Gains",
+                "High legitimacy and treasury fines, anger finance elite",
+                "Try every syndicate officer in open court and seize tainted profits.",
+                eff(12000.0, -5000.0, 0.08, 8.0, 12.0, 0.0, -0.010, -0.05, 0.004, 0.16, 0.022, 1, -0.18, 0.10, 1),
+            ),
+            ch(
+                "Create a Permanent Banking Board",
+                "Steady credit rules and moderate reform trust",
+                "Replace ad-hoc trials with statutory audits and reserve caps.",
+                eff(-4500.0, 4000.0, 0.05, 6.0, 8.0, 8.0, -0.015, -0.02, 0.003, 0.10, 0.012, 1, 0.04, 0.08, 2),
+            ),
+            ch(
+                "Settle Quietly Through Fines",
+                "Quick cash settlement with lingering public suspicion",
+                "Avoid collapsing major houses by accepting sealed restitutions.",
+                eff(6500.0, 2500.0, -0.04, -4.0, -4.0, 0.0, 0.004, 0.04, 0.0, -0.12, -0.015, 1, 0.14, -0.04, 0),
+            ),
+        ],
+    },
+    // Family 1: Labor Showdown — Variant B (Barricades) & Variant C (Arbitration Congress)
+    EventTemplate {
+        kind: 128, min_year: 1667, max_year: 1936, preferred_ig: 2, highlights_leader: true,
+        theme: THEME_MILITARY, kicker: "Crisis Chain · Stage II · Urban Showdown",
+        title: "Barricades Across the Foundry Quarter",
+        prose: "After the earlier crackdown, anger hardened overnight. Carts, timber beams, and cobblestones now block every bridge into the foundry wards as rumors fly of armed militia clashes.",
+        choices: [
+            ch(
+                "Declare Emergency Curfew & Clear Bridges",
+                "Restore control swiftly at severe unrest and legitimacy loss",
+                "Send cavalry and infantry before dusk to reopen the ironworks.",
+                eff(-4000.0, 2000.0, -0.09, 18.0, -10.0, 0.0, 0.0, 0.12, 0.0, -0.28, -0.028, 6, 0.18, 0.08, 4),
+            ),
+            ch(
+                "Offer General Amnesty & Parley",
+                "De-escalate bloodshed with costly concessions",
+                "Pull troops back from the squares and meet elected ward stewards.",
+                eff(-14000.0, -3000.0, 0.06, -8.0, 6.0, 0.0, 0.008, -0.10, 0.003, 0.22, 0.032, 6, -0.14, 0.12, 3),
+            ),
+            ch(
+                "Isolate & Starve Out the Barricades",
+                "Lower casualties but stall production and swell resentment",
+                "Hold the outer cordons until supply exhaustion ends the standoff.",
+                eff(-7000.0, -6000.0, -0.03, 8.0, -4.0, 0.0, 0.004, 0.04, 0.0, -0.14, -0.014, 1, 0.06, 0.0, 0),
+            ),
+        ],
+    },
+    EventTemplate {
+        kind: 129, min_year: 1667, max_year: 1936, preferred_ig: 4, highlights_leader: false,
+        theme: THEME_GUILDHALL, kicker: "Crisis Chain · Stage II · Civic Bargaining",
+        title: "The Guild Arbitration Congress",
+        prose: "Building on your conciliatory response, delegates from masters, stewards, and civic jurists assemble in the town hall to draft permanent wage scales and apprenticeship rules.",
+        choices: [
+            ch(
+                "Ratify Binding Arbitration Councils",
+                "Cut unrest sharply and stabilize long-term output",
+                "Require joint hearings before any lockout or strike may proceed.",
+                eff(-9000.0, 3500.0, 0.07, 4.0, 12.0, 6.0, -0.006, -0.08, 0.006, 0.18, 0.022, 1, 0.08, 0.06, 1),
+            ),
+            ch(
+                "Back Master-Led Shop Rules",
+                "Boost private capital while disappointing workers",
+                "Preserve employer discretion over piece-rates and hiring rosters.",
+                eff(1500.0, 7500.0, -0.02, 6.0, 2.0, 4.0, -0.004, 0.05, 0.0, -0.14, -0.018, 1, 0.18, 0.0, 0),
+            ),
+            ch(
+                "Fund Technical Safety Inspectorates",
+                "Balanced reform boosting literacy and innovation",
+                "Appoint trained engineers to enforce boiler and ventilation standards.",
+                eff(-6500.0, 1500.0, 0.04, 2.0, 8.0, 12.0, 0.0, -0.05, 0.008, 0.12, 0.014, 3, 0.12, 0.0, 0),
+            ),
+        ],
+    },
+    // Family 2: Media Phenomenon — Variant B (Libel War) & Variant C (Underground Press)
+    EventTemplate {
+        kind: 130, min_year: 1667, max_year: 1936, preferred_ig: 3, highlights_leader: true,
+        theme: THEME_OBSERVATORY, kicker: "Crisis Chain · Stage II · Press War",
+        title: "The Libel War & Rival Dailies",
+        prose: "Competing publishers now wage open warfare with caricatures, leaked drafts, and paid rumors. Readers flock to whichever paper prints the sharpest attack on the cabinet.",
+        choices: [
+            ch(
+                "Enforce a Right-of-Reply Statute",
+                "Cool libel storms while preserving open circulation",
+                "Require rival papers to print verified corrections on page one.",
+                eff(-2500.0, 0.0, 0.05, 4.0, 8.0, 6.0, 0.0, -0.04, 0.006, 0.12, 0.014, 4, 0.06, 0.08, 3),
+            ),
+            ch(
+                "Fund a Semi-Official Gazette",
+                "Counter hostile ink with loyal headlines",
+                "Subsidize respected editors to frame cabinet achievements favorably.",
+                eff(-9500.0, 0.0, 0.03, 8.0, 4.0, 0.0, 0.0, 0.01, 0.0, -0.08, 0.024, 3, -0.10, 0.14, 1),
+            ),
+            ch(
+                "Levy Heavy Libel Damages in Court",
+                "Silence the boldest critics, invite backlash",
+                "Use courts to bankrupt reckless pamphlets and frighten printers.",
+                eff(4500.0, -1500.0, -0.04, 12.0, -8.0, -2.0, 0.0, 0.05, -0.002, -0.18, -0.026, 0, 0.12, -0.08, 0),
+            ),
+        ],
+    },
+    EventTemplate {
+        kind: 131, min_year: 1667, max_year: 1936, preferred_ig: 3, highlights_leader: true,
+        theme: THEME_COURT, kicker: "Crisis Chain · Stage II · Underground Press",
+        title: "The Smuggled Pamphlet Network",
+        prose: "Forbidden tracts printed across the border now circulate inside bread crates and coat linings. Every seizure only doubles demand and turns anonymous authors into folk heroes.",
+        choices: [
+            ch(
+                "Relax Censorship & Co-Opt Editors",
+                "Deflate radical mystique at cost of authority",
+                "Bring banned writers into licensed salons under ordinary law.",
+                eff(-1500.0, 0.0, 0.05, -10.0, 10.0, 10.0, 0.0, -0.06, 0.010, 0.20, 0.028, 7, -0.12, 0.10, 3),
+            ),
+            ch(
+                "Tighten Border & Postal Inspections",
+                "Curb smuggling slowly while raising policing costs",
+                "Station clerks at every coach depot and river crossing.",
+                eff(-8500.0, -2000.0, -0.02, 14.0, -4.0, -2.0, 0.0, 0.04, -0.002, -0.14, -0.020, 7, 0.12, 0.0, 0),
+            ),
+            ch(
+                "Commission Patriotic Broadsheets",
+                "Compete for readers without extra police sweeps",
+                "Distribute free illustrated almanacs celebrating realm history.",
+                eff(-5500.0, 0.0, 0.03, 4.0, 8.0, 2.0, 0.0, -0.02, 0.004, 0.04, 0.008, 0, 0.08, 0.06, 0),
+            ),
+        ],
+    },
+    // Family 3: World Showcase — Variant B (Patent War) & Variant C (Cost Overrun Audit)
+    EventTemplate {
+        kind: 132, min_year: 1667, max_year: 1936, preferred_ig: 1, highlights_leader: false,
+        theme: THEME_FOUNDRY, kicker: "Crisis Chain · Stage II · Patent Dispute",
+        title: "The Patent War & Leaked Drawings",
+        prose: "Foreign delegates at our technical showcase stand accused of sketching proprietary valves and turbine blades. Domestic inventors demand swift legal protection before copies flood export markets.",
+        choices: [
+            ch(
+                "Enact a Modern Patent & Prize Office",
+                "Huge innovation surge and industrialist loyalty",
+                "Grant ironclad domestic monopolies alongside public inventor stipends.",
+                eff(-7000.0, 9000.0, 0.04, 4.0, 12.0, 26.0, 0.0, -0.01, 0.006, 0.18, 0.022, 3, 0.12, 0.0, 0),
+            ),
+            ch(
+                "Open Drawings for Licensing Fees",
+                "Convert rivalry into fast treasury and investment royalties",
+                "Set standard royalty rates allowing rival workshops to build legally.",
+                eff(9500.0, 6000.0, 0.02, 0.0, 8.0, 12.0, -0.004, -0.01, 0.004, 0.10, 0.012, 3, 0.06, 0.0, 0),
+            ),
+            ch(
+                "Expel Accused Foreign Agents",
+                "Win national pride at prestige and diplomatic friction",
+                "Seal exhibition halls and tighten engineering clearance rules.",
+                eff(-2000.0, -2000.0, 0.02, 10.0, -8.0, 4.0, 0.0, 0.01, 0.0, -0.06, -0.008, 6, 0.14, 0.0, 0),
+            ),
+        ],
+    },
+    EventTemplate {
+        kind: 133, min_year: 1667, max_year: 1936, preferred_ig: 4, highlights_leader: false,
+        theme: THEME_OBSERVATORY, kicker: "Crisis Chain · Stage II · Budget Reckoning",
+        title: "The Pavilion Overrun Scandal",
+        prose: "Architects return to parliament requesting emergency funds to finish the grand exhibition halls before opening day. Opposition deputies call the project a gilded white elephant.",
+        choices: [
+            ch(
+                "Cover the Overrun & Finish in Splendor",
+                "Steep treasury hit for massive prestige and tourism",
+                "Complete every glass dome and fountain ahead of foreign guests.",
+                eff(-18000.0, 8000.0, 0.02, 0.0, 30.0, 10.0, 0.008, -0.03, 0.004, 0.12, 0.015, 0, -0.08, 0.0, 0),
+            ),
+            ch(
+                "Scale Back to Permanent Workshops",
+                "Lower cost while keeping useful buildings after closing",
+                "Cancel ornamental towers and finish solid halls for future schools.",
+                eff(-5000.0, 5000.0, 0.04, 4.0, 10.0, 14.0, -0.004, -0.02, 0.006, 0.10, 0.012, 3, 0.10, 0.0, 0),
+            ),
+            ch(
+                "Force Private Syndicates to Pay",
+                "Spare the treasury, cool investor enthusiasm",
+                "Charge sponsors and exhibitors the balance of construction bills.",
+                eff(4000.0, -7000.0, 0.01, 6.0, -6.0, 0.0, -0.006, 0.02, 0.0, -0.14, -0.018, 1, -0.12, 0.0, 0),
+            ),
+        ],
+    },
+    // Family 4: Frontier Tension — Variant B (Procurement Scandal) & Variant C (Peace League)
+    EventTemplate {
+        kind: 134, min_year: 1667, max_year: 1936, preferred_ig: 6, highlights_leader: true,
+        theme: THEME_MILITARY, kicker: "Crisis Chain · Stage II · Arsenal Scandal",
+        title: "The Defective Powder & Contract Inquiry",
+        prose: "Emergency frontier readiness drills uncovered damp powder kegs, brittle steel barrels, and inflated invoices from well-connected contractors. Officers are furious.",
+        choices: [
+            ch(
+                "Court-Martial Contractors & Reform Yards",
+                "Restore real readiness and legitimacy, upset industrialists",
+                "Seize faulty stock and build audited state-run proof houses.",
+                eff(5000.0, -4000.0, 0.07, 10.0, 12.0, 8.0, -0.004, -0.03, 0.0, 0.20, 0.022, 1, -0.16, 0.14, 4),
+            ),
+            ch(
+                "Replace Stock Quietly with Fresh Bids",
+                "Quickly fix supplies without sparking cabinet collapse",
+                "Issue new competitive tenders while suppressing dramatic leaks.",
+                eff(-11000.0, 2000.0, 0.01, 4.0, 4.0, 4.0, 0.002, 0.0, 0.0, 0.06, 0.008, 1, 0.04, 0.04, 0),
+            ),
+            ch(
+                "Shield Ministry Allies from Inquiry",
+                "Save short-term coalition peace, risk unrest and prestige",
+                "Blame damp coastal weather and close the file quietly.",
+                eff(-3000.0, 4000.0, -0.07, -4.0, -12.0, 0.0, 0.004, 0.06, 0.0, -0.22, -0.022, 1, 0.14, -0.12, 0),
+            ),
+        ],
+    },
+    EventTemplate {
+        kind: 135, min_year: 1667, max_year: 1936, preferred_ig: 3, highlights_leader: false,
+        theme: THEME_COURT, kicker: "Crisis Chain · Stage II · Peace Movement",
+        title: "The Neutrality & Peace Congress",
+        prose: "Merchants, clergy, and scholars unite in a massive call for permanent arbitration treaties and lower armaments spending, challenging the officer corps' expansion plans.",
+        choices: [
+            ch(
+                "Sponsor the Arbitration Charter",
+                "Strong prestige, lower unrest, boosted investment, upset officers",
+                "Commit the realm to formal cooling-off mediators before war.",
+                eff(-2500.0, 9000.0, 0.06, -4.0, 18.0, 6.0, -0.010, -0.07, 0.006, 0.18, 0.020, 6, -0.18, 0.0, 0),
+            ),
+            ch(
+                "Cut Only Luxury Naval Estimates",
+                "Modest savings while maintaining core defense",
+                "Trim ceremonial squadrons and keep border forts fully manned.",
+                eff(7500.0, 3500.0, 0.02, 0.0, 6.0, 0.0, -0.004, -0.02, 0.0, 0.04, 0.006, 6, -0.06, 0.0, 0),
+            ),
+            ch(
+                "Reject Neutrality as Dangerous Weakness",
+                "Rally officers and hardliners at higher treasury tension",
+                "Double down on deterrence while warning citizens of rival schemes.",
+                eff(-6000.0, -2000.0, -0.02, 10.0, 6.0, 4.0, 0.006, 0.05, 0.0, -0.14, -0.016, 6, 0.20, 0.0, 0),
+            ),
+        ],
+    },
+    // Family 5: Relief Charter — Variant B (Urban Bread Line) & Variant C (Harbor Quarantine)
+    EventTemplate {
+        kind: 136, min_year: 1667, max_year: 1936, preferred_ig: 5, highlights_leader: false,
+        theme: THEME_AGRARIAN, kicker: "Crisis Chain · Stage II · Bread Shortage",
+        title: "Queues at the Empty Bakeries",
+        prose: "With grain prices stubbornly high and earlier warnings unheeded, dawn queues stretch down whole avenues. Local prefects warn that one broken shopfront could ignite a citywide riot.",
+        choices: [
+            ch(
+                "Import Emergency Grain by State Ships",
+                "Rapidly cool unrest and inflation at heavy fiscal cost",
+                "Charter foreign hulls at premium rates to flood urban bakeries.",
+                eff(-21000.0, 0.0, 0.06, 0.0, 6.0, 0.0, -0.024, -0.11, 0.0, 0.22, 0.024, 1, 0.04, 0.0, 0),
+            ),
+            ch(
+                "Issue Ration Cards & Civic Soup Kitchens",
+                "Contain panic steadily with lower cash outflow",
+                "Ensure every household receives a fixed loaf until harvest.",
+                eff(-8500.0, -2000.0, 0.03, 6.0, 2.0, 0.0, -0.010, -0.06, 0.002, 0.12, 0.014, 1, -0.06, 0.0, 0),
+            ),
+            ch(
+                "Send Troops to Guard Private Warehouses",
+                "Protect merchant stock while risking violent backlash",
+                "Enforce property rights against crowds demanding seized grain.",
+                eff(1500.0, 3500.0, -0.08, 14.0, -8.0, 0.0, 0.012, 0.11, 0.0, -0.24, -0.024, 1, 0.14, 0.0, 0),
+            ),
+        ],
+    },
+    EventTemplate {
+        kind: 137, min_year: 1667, max_year: 1936, preferred_ig: 1, highlights_leader: false,
+        theme: THEME_MARITIME, kicker: "Crisis Chain · Stage II · Quarantine Crisis",
+        title: "Yellow Flags Over the Great Harbor",
+        prose: "Fever cases aboard incoming merchantmen force magistrates to weigh a strict port quarantine. Physicians plead for containment while shipping houses watch idle cargoes rot.",
+        choices: [
+            ch(
+                "Enforce Full 40-Day Port Quarantine",
+                "Protect inland health and unrest at steep trade cost",
+                "Anchor suspect hulls outside the mole and disinfect every manifest.",
+                eff(-9500.0, -7500.0, 0.05, 8.0, 6.0, 4.0, 0.008, -0.07, 0.006, -0.14, -0.018, 3, 0.16, 0.0, 0),
+            ),
+            ch(
+                "Build Floating Lazaretto Inspection Stations",
+                "Balanced medical science and steady harbor flow",
+                "Fund rapid physician boarding teams to clear healthy vessels fast.",
+                eff(-13000.0, 1500.0, 0.06, 4.0, 12.0, 14.0, -0.002, -0.06, 0.008, 0.12, 0.016, 3, 0.18, 0.0, 0),
+            ),
+            ch(
+                "Keep Quays Open to Protect Freight",
+                "Preserve commerce now, risk sharp unrest and illness",
+                "Refuse delays that drive merchants toward rival free ports.",
+                eff(4000.0, 6500.0, -0.06, -4.0, -6.0, 0.0, 0.004, 0.09, -0.004, 0.16, 0.018, 5, -0.20, 0.0, 0),
+            ),
+        ],
+    },
 ];
 
-/// Returns `(chain_stage2_kind, delay_weeks)` when a Stage I event choice triggers a follow-up crisis chain.
+/// Stage III Climax / Resolution Events (`kind = 140..=145`) triggered if a Stage II crisis escalates.
+pub const CRISIS_CLIMAX_TEMPLATES: [EventTemplate; EVENT_CLIMAX_COUNT] = [
+    EventTemplate {
+        kind: 140, min_year: 1667, max_year: 1936, preferred_ig: 1, highlights_leader: true,
+        theme: THEME_COURT, kicker: "Crisis Chain · Stage III · Climax",
+        title: "The Great Clearinghouse Charter",
+        prose: "Months of financial turbulence culminate in one decisive parliamentary session. The charter signed tonight will define your realm's currency, banking trust, and credit standing for a generation.",
+        choices: [
+            ch(
+                "Establish an Independent Central Bank",
+                "Permanent stability, prestige, and lower inflation",
+                "Insulate the currency from short-term politics and speculative waves.",
+                eff(-12000.0, 10000.0, 0.09, 6.0, 22.0, 10.0, -0.032, -0.06, 0.006, 0.14, 0.020, 3, 0.12, 0.12, 2),
+            ),
+            ch(
+                "Nationalize Key Clearinghouses",
+                "Strong state control and funds, shake private capital",
+                "Bring credit allocation directly under treasury oversight.",
+                eff(14000.0, -10000.0, 0.02, 16.0, 4.0, 4.0, -0.014, -0.02, 0.0, -0.20, -0.026, 2, 0.16, 0.06, 1),
+            ),
+            ch(
+                "Restore Free-Banking Laissez-Faire",
+                "Big private capital rebound at recurring volatility risk",
+                "Remove emergency limits and let private banks compete freely.",
+                eff(2000.0, 16000.0, -0.02, -6.0, 6.0, 6.0, 0.016, 0.04, 0.0, 0.22, 0.026, 2, -0.14, 0.0, 0),
+            ),
+        ],
+    },
+    EventTemplate {
+        kind: 141, min_year: 1667, max_year: 1936, preferred_ig: 2, highlights_leader: true,
+        theme: THEME_GUILDHALL, kicker: "Crisis Chain · Stage III · Climax",
+        title: "The National Labor Accord",
+        prose: "After strikes, lockouts, and heated debates across every foundry town, leaders from both sides await one lasting settlement to close the labor crisis for good.",
+        choices: [
+            ch(
+                "Sign the Grand Social Compact",
+                "Slash unrest permanently and win strong legitimacy",
+                "Pair legal wage boards with modern factory safety protections.",
+                eff(-18000.0, 4000.0, 0.10, 0.0, 18.0, 8.0, -0.004, -0.14, 0.010, 0.24, 0.028, 1, 0.02, 0.14, 3),
+            ),
+            ch(
+                "Enforce a Corporatist Guild Peace",
+                "High authority and stable output under strict law",
+                "Replace independent unions with mandatory state-chartered syndicates.",
+                eff(-6000.0, 8000.0, 0.02, 18.0, 4.0, 4.0, -0.008, -0.06, 0.0, -0.10, -0.014, 6, 0.16, 0.06, 1),
+            ),
+            ch(
+                "Proclaim Martial Labor Discipline",
+                "Short-term profits at deep popular alienation",
+                "Break remaining committees and prioritize industrial quotas.",
+                eff(4000.0, 12000.0, -0.10, 22.0, -12.0, 0.0, -0.006, 0.12, 0.0, -0.30, -0.030, 1, 0.20, 0.0, 0),
+            ),
+        ],
+    },
+    EventTemplate {
+        kind: 142, min_year: 1667, max_year: 1936, preferred_ig: 3, highlights_leader: true,
+        theme: THEME_OBSERVATORY, kicker: "Crisis Chain · Stage III · Climax",
+        title: "The Press & Republic Reckoning",
+        prose: "What began as viral pamphlets and rival headlines now forces a permanent decision on how public opinion, press freedom, and charismatic leaders shape the state.",
+        choices: [
+            ch(
+                "Guarantee Constitutional Press Freedom",
+                "Boost literacy, prestige, and legitimacy sharply",
+                "Shield independent reporting as a vital check on every ministry.",
+                eff(-4000.0, 2000.0, 0.09, -8.0, 20.0, 16.0, 0.0, -0.09, 0.014, 0.22, 0.026, 7, -0.08, 0.12, 3),
+            ),
+            ch(
+                "Create a Public Information Council",
+                "Balance guidance and authority with moderate calm",
+                "Keep licensed dailies open beneath an official press charter.",
+                eff(-7000.0, 0.0, 0.04, 12.0, 6.0, 4.0, 0.0, -0.03, 0.004, 0.04, 0.006, 0, 0.08, 0.10, 1),
+            ),
+            ch(
+                "Centralize All Papers Under the Crown",
+                "Maximum authority and loyal leader hype at unrest cost",
+                "Fold private sheets into one state publishing syndicate.",
+                eff(-9000.0, -3000.0, -0.05, 22.0, -8.0, -6.0, 0.0, 0.07, -0.004, -0.22, -0.026, 6, 0.14, 0.20, 0),
+            ),
+        ],
+    },
+    EventTemplate {
+        kind: 143, min_year: 1667, max_year: 1936, preferred_ig: 3, highlights_leader: false,
+        theme: THEME_FOUNDRY, kicker: "Crisis Chain · Stage III · Climax",
+        title: "Legacy of the Grand Exhibition",
+        prose: "As foreign envoys prepare to depart, your cabinet decides what endures from the grand showcase: a permanent science institute, an export exchange, or a fiscal dividend.",
+        choices: [
+            ch(
+                "Found a Royal Institute of Technology",
+                "Huge lasting research surge and literacy gain",
+                "Convert the main glass hall into laboratories and lecture theaters.",
+                eff(-14000.0, 6000.0, 0.06, 0.0, 26.0, 32.0, 0.0, -0.05, 0.012, 0.20, 0.024, 1, 0.10, 0.0, 0),
+            ),
+            ch(
+                "Turn Halls into a Permanent Trade Fair",
+                "Massive investment capital and prestige dividend",
+                "Host annual continental auctions for tools, cloth, and engines.",
+                eff(-6000.0, 20000.0, 0.04, 0.0, 20.0, 12.0, -0.006, -0.03, 0.004, 0.18, 0.020, 4, 0.14, 0.0, 0),
+            ),
+            ch(
+                "Auction Grounds to Repay Public Debt",
+                "Strong cash return with modest lingering prestige",
+                "Sell exhibition plots to developers and replenish the vault.",
+                eff(18000.0, 4000.0, 0.02, 0.0, 6.0, 0.0, -0.012, 0.0, 0.0, -0.06, -0.008, 0, 0.06, 0.0, 0),
+            ),
+        ],
+    },
+    EventTemplate {
+        kind: 144, min_year: 1667, max_year: 1936, preferred_ig: 6, highlights_leader: true,
+        theme: THEME_MILITARY, kicker: "Crisis Chain · Stage III · Climax",
+        title: "The Frontier Convention",
+        prose: "After months of alerts, arsenal audits, and diplomatic friction, Europe waits to see whether your realm seals a lasting defensive doctrine or signs a landmark frontier peace.",
+        choices: [
+            ch(
+                "Ratify the General Staff Doctrine",
+                "Strong military prestige and disciplined officer loyalty",
+                "Modernize command, supply lines, and coastal fortifications.",
+                eff(-16000.0, 2000.0, 0.05, 12.0, 24.0, 14.0, 0.004, -0.02, 0.0, 0.24, 0.024, 1, -0.04, 0.16, 4),
+            ),
+            ch(
+                "Sign the Frontier Neutrality Treaty",
+                "Cool unrest, boost trade confidence and global standing",
+                "Demilitarize disputed crossings under mutual observer teams.",
+                eff(-4000.0, 14000.0, 0.08, -2.0, 22.0, 6.0, -0.014, -0.08, 0.004, -0.08, -0.012, 1, 0.20, 0.08, 3),
+            ),
+            ch(
+                "Hold Armed Parity Without Treaties",
+                "Balanced sovereignty with modest cash savings",
+                "Maintain flexible reserves while keeping foreign hands off borders.",
+                eff(4000.0, 4000.0, 0.02, 6.0, 8.0, 4.0, -0.004, -0.02, 0.0, 0.08, 0.008, 3, 0.04, 0.04, 0),
+            ),
+        ],
+    },
+    EventTemplate {
+        kind: 145, min_year: 1667, max_year: 1936, preferred_ig: 5, highlights_leader: false,
+        theme: THEME_AGRARIAN, kicker: "Crisis Chain · Stage III · Climax",
+        title: "The Permanent Public Health Act",
+        prose: "The prolonged strain on food supply and urban clinics reaches its final reading. Passing a permanent charter promises safer cities and full granaries across future generations.",
+        choices: [
+            ch(
+                "Enact Universal Sanitation & Granaries",
+                "Major calm, literacy, legitimacy, and steady inflation",
+                "Establish permanent municipal reserves and clean-water boards.",
+                eff(-19000.0, 6000.0, 0.10, 2.0, 18.0, 10.0, -0.018, -0.14, 0.014, 0.22, 0.022, 3, 0.16, 0.0, 0),
+            ),
+            ch(
+                "Charter Regional Insurance Guilds",
+                "Lower state cost with strong local merchant buy-in",
+                "Pool funds from parishes, masters, and port towns.",
+                eff(-7000.0, 8000.0, 0.06, 2.0, 10.0, 4.0, -0.008, -0.07, 0.006, 0.14, 0.014, 7, 0.14, 0.0, 0),
+            ),
+            ch(
+                "Keep Emergency Powers Temporary",
+                "Save treasury now, risk future unrest flare-ups",
+                "Sunset relief taxes once prices return to seasonal norms.",
+                eff(6000.0, 4000.0, -0.04, 6.0, -4.0, 0.0, 0.006, 0.05, 0.0, -0.12, -0.014, 1, 0.10, 0.0, 0),
+            ),
+        ],
+    },
+];
+
+/// Returns the crisis family (`0..=5`) for any Stage II (`120..=137`) or Stage III (`140..=145`) event.
+pub fn crisis_family_for_kind(kind: u8) -> Option<u8> {
+    match kind {
+        120 | 126 | 127 | 140 => Some(0), // Financial
+        121 | 128 | 129 | 141 => Some(1), // Labor
+        122 | 130 | 131 | 142 => Some(2), // Media
+        123 | 132 | 133 | 143 => Some(3), // Showcase
+        124 | 134 | 135 | 144 => Some(4), // Frontier
+        125 | 136 | 137 | 145 => Some(5), // Relief
+        _ => None,
+    }
+}
+
+pub fn crisis_family_name(family: u8) -> &'static str {
+    match family {
+        0 => "Financial Panic",
+        1 => "Labor Showdown",
+        2 => "Media Storm",
+        3 => "World Showcase",
+        4 => "Frontier Tension",
+        _ => "Relief & Health",
+    }
+}
+
+pub fn crisis_variant_label(kind: u8) -> &'static str {
+    match kind {
+        120 => "Liquidity Run",
+        126 => "Credit Squeeze",
+        127 => "Speculators' Tribunal",
+        121 => "General Strike",
+        128 => "Urban Barricades",
+        129 => "Arbitration Congress",
+        122 => "Cult of Personality",
+        130 => "Press Libel War",
+        131 => "Underground Press",
+        123 => "Grand Exposition",
+        132 => "Patent Dispute",
+        133 => "Budget Reckoning",
+        124 => "Mobilization Scare",
+        134 => "Arsenal Scandal",
+        135 => "Peace Congress",
+        125 => "Granary & Health Bill",
+        136 => "Bread Line Crisis",
+        137 => "Harbor Quarantine",
+        140..=145 => "Climax Resolution",
+        _ => "Aftermath",
+    }
+}
+
+pub fn crisis_reason_label(reason: u8) -> &'static str {
+    match reason {
+        0 => "Direct Escalation",
+        1 => "High Unrest",
+        2 => "Debt Strain",
+        3 => "Conciliation Path",
+        4 => "High Inflation",
+        5 => "Active War",
+        6 => "Press Crackdown",
+        7 => "Reform Audit",
+        _ => "Chain Aftermath",
+    }
+}
+
+pub fn crisis_pressure_hint(family: u8) -> &'static str {
+    match family {
+        0 => "Debt > 45% of GDP or inflation > 4% raises tension",
+        1 => "Average unrest > 12% or harsh tax raises tension",
+        2 => "Low legitimacy (< 50%) or unrest > 12% raises tension",
+        3 => "Debt > 40% of GDP or inflation > 3% raises tension",
+        4 => "Active wars or unrest > 15% raise tension",
+        _ => "High grain prices or unrest > 10% raise tension",
+    }
+}
+
+fn avg_country_unrest(state: &SimState, country_id: usize) -> f32 {
+    let mut sum = 0.0f32;
+    let mut count = 0u32;
+    for s in 0..state.n_states {
+        if state.state_owner[s] == country_id as i32 {
+            sum += state.state_unrest[s];
+            count += 1;
+        }
+    }
+    if count == 0 { 0.0 } else { sum / count as f32 }
+}
+
+/// Branching Stage II selector: picks one of 3 distinct Stage II variants per crisis family
+/// based on the player's Stage I choice AND live realm conditions.
+/// Returns `(stage2_kind, family, delay_weeks, reason_code)`.
+pub fn select_stage2_variant(
+    state: &SimState,
+    country_id: usize,
+    stage1_kind: u8,
+    choice_index: u8,
+) -> Option<(u8, u8, u32, u8)> {
+    let debt_gdp = if country_id < state.n_countries {
+        state.country_debt[country_id] / state.country_gdp[country_id].max(1.0)
+    } else {
+        0.0
+    };
+    let infl = if country_id < state.n_countries {
+        state.country_inflation[country_id]
+    } else {
+        0.0
+    };
+    let leg = if country_id < state.n_countries {
+        state.country_legitimacy[country_id]
+    } else {
+        0.65
+    };
+    let unrest = avg_country_unrest(state, country_id);
+    let at_war = state.wars.iter().any(|w| {
+        w.active && (w.attacker_id == country_id as u16 || w.defender_id == country_id as u16)
+    });
+
+    match stage1_kind {
+        // Family 0: Financial Panic
+        18 | 23 | 27 | 41 | 56 | 58 | 77 | 105 if choice_index != 2 => {
+            if debt_gdp >= 0.40 || infl >= 0.04 {
+                Some((126, 0, 14, if debt_gdp >= 0.40 { 2 } else { 4 }))
+            } else if choice_index == 1 || stage1_kind == 18 || stage1_kind == 56 {
+                Some((127, 0, 16, 7))
+            } else {
+                Some((120, 0, 16, 0))
+            }
+        }
+        // Family 1: Labor Showdown
+        38 | 59 | 69 | 72 | 80 | 84 | 96 if choice_index == 0 || choice_index == 2 => {
+            if choice_index == 2 || unrest >= 0.16 {
+                Some((128, 1, 13, 1))
+            } else if choice_index == 0 && leg >= 0.50 {
+                Some((129, 1, 15, 3))
+            } else {
+                Some((121, 1, 14, 0))
+            }
+        }
+        // Family 2: Media Phenomenon
+        10 | 11 | 22 | 33 | 34 | 35 | 45 | 73 | 93 | 109 if choice_index == 0 => {
+            if leg < 0.52 || unrest >= 0.15 {
+                Some((131, 2, 16, 6))
+            } else if stage1_kind == 10 || stage1_kind == 73 || stage1_kind == 109 {
+                Some((130, 2, 15, 0))
+            } else {
+                Some((122, 2, 18, 0))
+            }
+        }
+        // Family 3: World Showcase
+        12 | 25 | 31 | 37 | 44 | 51 | 79 | 90 | 92 | 94 | 95 | 104 | 106 | 108 if choice_index == 0 => {
+            if debt_gdp >= 0.35 || state.country_treasury.get(country_id).copied().unwrap_or(0.0) < 0.0 {
+                Some((133, 3, 17, 2))
+            } else if stage1_kind == 31 || stage1_kind == 44 || stage1_kind == 79 || stage1_kind == 94 {
+                Some((132, 3, 16, 7))
+            } else {
+                Some((123, 3, 20, 0))
+            }
+        }
+        // Family 4: Frontier Tension
+        29 | 46 | 48 | 53 | 82 | 99 | 107 if choice_index == 0 => {
+            if at_war || unrest >= 0.18 {
+                Some((134, 4, 13, if at_war { 5 } else { 1 }))
+            } else if leg >= 0.62 && (stage1_kind == 53 || stage1_kind == 82) {
+                Some((135, 4, 16, 3))
+            } else {
+                Some((124, 4, 14, 0))
+            }
+        }
+        // Family 5: Relief & Health
+        14 | 26 | 32 | 52 | 61 | 65 | 86 | 103 if choice_index == 0 || choice_index == 2 => {
+            if choice_index == 2 && unrest >= 0.12 {
+                Some((136, 5, 13, 1))
+            } else if stage1_kind == 26 || stage1_kind == 52 || stage1_kind == 65 || stage1_kind == 103 {
+                Some((137, 5, 15, 0))
+            } else {
+                Some((125, 5, 15, 3))
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Optional Stage III Climax trigger when a Stage II choice leaves a crisis unresolved or escalated.
+/// Returns `(stage3_kind, family, delay_weeks, reason_code)`.
+pub fn select_stage3_climax(stage2_kind: u8, choice_index: u8) -> Option<(u8, u8, u32, u8)> {
+    let family = crisis_family_for_kind(stage2_kind)?;
+    if stage2_kind >= EVENT_CLIMAX_FIRST_KIND {
+        return None;
+    }
+    // Choice 2 (hardline / unmitigated risk) or choice 0 on bold showcase/escalation triggers Stage III climax.
+    let escalates = match family {
+        0 => choice_index == 2 || (stage2_kind == 126 && choice_index == 1),
+        1 => choice_index == 2 || (stage2_kind == 128 && choice_index == 0),
+        2 => choice_index == 0 || choice_index == 2,
+        3 => choice_index == 0,
+        4 => choice_index == 0 || (stage2_kind == 134 && choice_index == 2),
+        5 => choice_index == 2 || (stage2_kind == 136 && choice_index == 2),
+        _ => false,
+    };
+    if !escalates {
+        return None;
+    }
+    let reason = if choice_index == 2 { 0 } else { 1 };
+    Some((EVENT_CLIMAX_FIRST_KIND + family, family, 18, reason))
+}
+
+/// Backwards-compatible wrapper returning the default `(chain_stage2_kind, delay_weeks)`.
 pub fn chain_followup_for(kind: u8, choice_index: u8) -> Option<(u8, u32)> {
     match kind {
         18 | 23 | 27 | 41 | 56 | 58 | 77 | 105 if choice_index != 2 => Some((120, 16)),
@@ -1750,6 +2435,10 @@ pub fn chain_followup_for(kind: u8, choice_index: u8) -> Option<(u8, u32)> {
 }
 
 pub fn find_template(kind: u8) -> Option<&'static EventTemplate> {
+    if kind >= EVENT_CLIMAX_FIRST_KIND {
+        let idx = (kind - EVENT_CLIMAX_FIRST_KIND) as usize;
+        return CRISIS_CLIMAX_TEMPLATES.get(idx);
+    }
     if kind >= EVENT_CHAIN_FIRST_KIND {
         let cidx = (kind - EVENT_CHAIN_FIRST_KIND) as usize;
         return CRISIS_CHAIN_TEMPLATES.get(cidx);
@@ -1945,13 +2634,30 @@ mod tests {
 
     #[test]
     fn crisis_chain_templates_schedule_and_resolve_cleanly() {
-        assert_eq!(CRISIS_CHAIN_TEMPLATES.len(), 6);
+        assert_eq!(CRISIS_CHAIN_TEMPLATES.len(), 18);
+        assert_eq!(CRISIS_CLIMAX_TEMPLATES.len(), 6);
         for (i, tpl) in CRISIS_CHAIN_TEMPLATES.iter().enumerate() {
             let expected_kind = EVENT_CHAIN_FIRST_KIND + i as u8;
             assert_eq!(tpl.kind, expected_kind);
             assert!(find_template(expected_kind).is_some());
+            assert!(crisis_family_for_kind(expected_kind).is_some());
             assert!(!category_for(tpl).is_empty());
             let mut tmp = SimState::new(2, 1, 91 + i as u64);
+            tmp.state_owner[0] = 0;
+            tmp.state_owner[1] = 0;
+            for ci in 0..3u8 {
+                apply_catalog_event_choice(&mut tmp, 0, tpl, tpl.preferred_ig.min(7), ci);
+                assert!(tmp.country_treasury[0].is_finite());
+                let sum: f32 = (0..IG_COUNT).map(|g| tmp.ig_clout[g]).sum();
+                assert!((sum - 1.0).abs() < 1e-4);
+            }
+        }
+        for (i, tpl) in CRISIS_CLIMAX_TEMPLATES.iter().enumerate() {
+            let expected_kind = EVENT_CLIMAX_FIRST_KIND + i as u8;
+            assert_eq!(tpl.kind, expected_kind);
+            assert!(find_template(expected_kind).is_some());
+            assert_eq!(crisis_family_for_kind(expected_kind), Some(i as u8));
+            let mut tmp = SimState::new(2, 1, 151 + i as u64);
             tmp.state_owner[0] = 0;
             tmp.state_owner[1] = 0;
             for ci in 0..3u8 {
@@ -1967,5 +2673,20 @@ mod tests {
         assert_eq!(chain_followup_for(37, 0), Some((123, 20)));
         assert_eq!(chain_followup_for(99, 0), Some((124, 14)));
         assert_eq!(chain_followup_for(61, 0), Some((125, 15)));
+
+        // Verify live-state branching picks distinct Stage II variants
+        let mut st = SimState::new(2, 1, 333);
+        st.state_owner = vec![0, 0];
+        st.country_gdp[0] = 1000.0;
+        st.country_debt[0] = 600.0;
+        assert_eq!(select_stage2_variant(&st, 0, 23, 0).map(|t| t.0), Some(126)); // Credit Squeeze
+        st.country_debt[0] = 0.0;
+        assert_eq!(select_stage2_variant(&st, 0, 23, 1).map(|t| t.0), Some(127)); // Speculators' Tribunal
+        assert_eq!(select_stage2_variant(&st, 0, 23, 0).map(|t| t.0), Some(120)); // Liquidity Run
+        assert_eq!(select_stage2_variant(&st, 0, 38, 2).map(|t| t.0), Some(128)); // Urban Barricades
+        st.country_legitimacy[0] = 0.72;
+        assert_eq!(select_stage2_variant(&st, 0, 38, 0).map(|t| t.0), Some(129)); // Arbitration Congress
+        assert_eq!(select_stage3_climax(128, 0).map(|t| t.0), Some(141)); // Labor Accord Climax
+        assert_eq!(select_stage3_climax(129, 0), None); // Conciliatory resolves without Stage III
     }
 }

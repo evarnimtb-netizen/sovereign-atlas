@@ -1489,7 +1489,7 @@
 }
 
 .event-vignette-img {
-  height: 176px !important;
+  height: 148px !important;
   transition: transform 0.25s ease;
 }
 
@@ -1511,18 +1511,19 @@
   width: 100% !important;
   height: 100% !important;
   display: flex !important;
-  align-items: stretch !important;
+  align-items: center !important;
 }
 
 .atlas-shell .event-plaque-body {
   display: flex !important;
   flex-direction: column !important;
+  justify-content: center !important;
   height: 100% !important;
 }
 
 .atlas-shell .event-effects-row {
-  margin-top: auto !important;
-  padding-top: 4px;
+  margin-top: 4px !important;
+  padding-top: 0;
 }
 
 .event-banner-overlay {

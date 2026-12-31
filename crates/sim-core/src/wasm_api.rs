@@ -2046,6 +2046,48 @@ pub extern "C" fn sim_get_journal_json(country_id: u32) -> u32 {
         push_json_str(&mut out, dec);
         out.push('}');
     }
+    out.push_str("],\"brewingCrises\":[");
+    if c == s.player_country_id as usize {
+        let mut first_bc = true;
+        for slot in &s.pending_chains {
+            if slot.kind == 0 {
+                continue;
+            }
+            let Some(tpl) = crate::events::find_template(slot.kind) else {
+                continue;
+            };
+            if !first_bc { out.push(','); }
+            first_bc = false;
+            let span = slot.due_week.saturating_sub(slot.start_week).max(1) as f32;
+            let elapsed = s.total_weeks.saturating_sub(slot.start_week) as f32;
+            let prog = (elapsed / span * 100.0).clamp(0.0, 100.0);
+            let weeks_left = slot.due_week.saturating_sub(s.total_weeks);
+            let _ = write!(
+                out,
+                "{{\"kind\":{},\"family\":{},\"familyName\":",
+                slot.kind, slot.family
+            );
+            push_json_str(&mut out, crate::events::crisis_family_name(slot.family));
+            let _ = write!(out, ",\"stage\":{},\"title\":", slot.stage);
+            push_json_str(&mut out, tpl.title);
+            out.push_str(",\"variantLabel\":");
+            push_json_str(&mut out, crate::events::crisis_variant_label(slot.kind));
+            out.push_str(",\"reasonLabel\":");
+            push_json_str(&mut out, crate::events::crisis_reason_label(slot.reason));
+            out.push_str(",\"pressureHint\":");
+            push_json_str(&mut out, crate::events::crisis_pressure_hint(slot.family));
+            let _ = write!(
+                out,
+                ",\"igId\":{},\"tension\":{},\"startWeek\":{},\"dueWeek\":{},\"weeksLeft\":{},\"progress\":{:.1}}}",
+                slot.ig_id,
+                slot.tension,
+                slot.start_week,
+                slot.due_week,
+                weeks_left,
+                f(prog)
+            );
+        }
+    }
     out.push_str("],\"chronicle\":[");
     for (i, ch) in s.chronicle.iter().rev().take(32).enumerate() {
         if i > 0 { out.push(','); }

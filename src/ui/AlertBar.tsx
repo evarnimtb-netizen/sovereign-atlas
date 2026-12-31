@@ -306,6 +306,7 @@ const AlertBarInner = memo(function AlertBarInner({
   const market = useStoreSlice((s) => s.marketView);
   const politics = useStoreSlice((s) => s.politicsView);
   const techView = useStoreSlice((s) => s.techTreeView);
+  const journal = useStoreSlice((s) => s.journalView);
   const warCount = useStoreSlice((s) => s.warRoomView?.activeWars.length ?? 0);
   const activeLens = useStoreSlice((s) => s.activeLens);
 
@@ -578,6 +579,37 @@ const AlertBarInner = memo(function AlertBarInner({
       })),
       actionLabel: 'Open Event',
       onAction: () => openPendingEvent(firstEv.eventId),
+    });
+  }
+
+  // 7c. Brewing Multi-Stage Crisis Chains (Stage II Variants & Stage III Climaxes)
+  const brewingCrises = journal?.brewingCrises ?? [];
+  if (brewingCrises.length > 0) {
+    const worst = brewingCrises.reduce((a, b) =>
+      b.tension > a.tension || (b.tension === a.tension && b.weeksLeft < a.weeksLeft) ? b : a,
+    );
+    const isCritical = worst.tension >= 70 || worst.weeksLeft <= 4 || worst.stage >= 3;
+    alerts.push({
+      key: 'brewing_crisis',
+      title:
+        brewingCrises.length === 1
+          ? `Stage ${worst.stage === 3 ? 'III' : 'II'} Crisis: ${worst.variantLabel}`
+          : `${brewingCrises.length} Brewing Crisis Chains`,
+      summary: `${worst.title} (${worst.reasonLabel}) hits in ${worst.weeksLeft}w · ${worst.tension}% tension.`,
+      impact: worst.pressureHint,
+      severity: isCritical ? 'critical' : 'warning',
+      icon: 'activists',
+      count: brewingCrises.length > 1 ? brewingCrises.length : undefined,
+      details: brewingCrises.map((bc) => ({
+        label: `${bc.stage === 3 ? 'III' : 'II'} · ${bc.title}`,
+        value: `${bc.weeksLeft}w · ${bc.tension}%`,
+        tone: bc.tension >= 70 || bc.stage >= 3 ? ('neg' as const) : ('warn' as const),
+      })),
+      actionLabel: 'Open Journal',
+      onAction: () => {
+        setActiveAlertPopover(null);
+        setActiveDrawer('journal', true);
+      },
     });
   }
 

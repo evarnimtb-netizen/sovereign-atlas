@@ -27,6 +27,21 @@ interface ResolvedPlaque {
   extraCommands?: SimCommand[];
 }
 
+function formatEffectLabel(raw: string): string {
+  return raw.replace(/£(\d{4,})\b/g, (_m, digits: string) =>
+    `£${Number(digits).toLocaleString('en-US')}`,
+  );
+}
+
+function chipIconForEffect(label: string, tone: TooltipEffectChip['tone']): UiIconName {
+  if (/(?:^|\s)-\s*£?\d/.test(label)) return 'arrow-down';
+  if (/(?:^|\s)\+\s*£?\d/.test(label)) return 'arrow-up';
+  if (label.includes('→')) return 'check';
+  if (tone === 'pos') return 'arrow-up';
+  if (tone === 'neg') return 'arrow-down';
+  return 'warn';
+}
+
 const PLAQUE_ICON_MAP: Readonly<Record<PlaqueEmblem, UiIconName>> = {
   seal: 'prestige',
   coin: 'treasury',
@@ -242,13 +257,13 @@ function buildEventFolio(
       plaques: event.choices.map((ch, idx) => {
         const structuredEffects: TooltipEffectChip[] =
           ch.effects && ch.effects.length > 0
-            ? ch.effects.map((ef) => ({ label: ef.label, tone: ef.tone }))
+            ? ch.effects.map((ef) => ({ label: formatEffectLabel(ef.label), tone: ef.tone }))
             : ch.effectHint
                 .split(',')
                 .map((part) => part.trim())
                 .filter(Boolean)
                 .map((lbl) => ({
-                  label: lbl,
+                  label: formatEffectLabel(lbl),
                   tone: lbl.startsWith('-') ? ('neg' as const) : lbl.startsWith('+') ? ('pos' as const) : ('warn' as const),
                 }));
         return {
@@ -640,9 +655,21 @@ export const EventModal = memo(function EventModal() {
   const categoryLabel = event.category ?? fallbackCategoryForTheme(theme);
   const bannerVariant = event.bannerVariant ?? ((event.kind * 5 + event.eventId) % 8);
   const chronicleSerial =
-    event.kind >= 120 ? event.kind - 119 : event.kind >= 10 ? event.kind - 9 : (event.kind % 4) + 1;
+    event.kind >= 140
+      ? event.kind - 139
+      : event.kind >= 120
+        ? event.kind - 119
+        : event.kind >= 10
+          ? event.kind - 9
+          : (event.kind % 4) + 1;
   const serialPrefix =
-    event.kind >= 120 ? 'Chain II' : event.kind >= 10 ? 'Chronicle' : 'Decree';
+    event.kind >= 140
+      ? 'Chain III · Climax'
+      : event.kind >= 120
+        ? 'Chain II'
+        : event.kind >= 10
+          ? 'Chronicle'
+          : 'Decree';
 
   const folio = buildEventFolio(
     event,
@@ -763,8 +790,7 @@ export const EventModal = memo(function EventModal() {
                     <div className="event-effects-row">
                       {plaque.effects.map((ef, idx) => {
                         const tone = ef.tone ?? 'warn';
-                        const chipIcon: UiIconName =
-                          tone === 'pos' ? 'arrow-up' : tone === 'neg' ? 'arrow-down' : 'warn';
+                        const chipIcon = chipIconForEffect(ef.label, tone);
                         return (
                           <span key={idx} className={`event-effect-chip tone-${tone}`}>
                             <UiIcon name={chipIcon} size={16} />

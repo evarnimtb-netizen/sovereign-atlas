@@ -33,9 +33,16 @@ describe('EVENT_KIND_ART bespoke oil painting coverage', () => {
       uniqueFiles.add(rel);
     }
 
-    for (let k = 120; k <= 125; k++) {
+    for (let k = 120; k <= 137; k++) {
       const rel = EVENT_KIND_ART[k];
-      expect(rel, `missing art for crisis chain event kind=${k}`).toBeTruthy();
+      expect(rel, `missing art for crisis chain Stage II variant kind=${k}`).toBeTruthy();
+      expect(fs.existsSync(path.join(publicDir, rel)), `missing file: ${rel}`).toBe(true);
+      uniqueFiles.add(rel);
+    }
+
+    for (let k = 140; k <= 145; k++) {
+      const rel = EVENT_KIND_ART[k];
+      expect(rel, `missing art for crisis chain Stage III climax kind=${k}`).toBeTruthy();
       expect(fs.existsSync(path.join(publicDir, rel)), `missing file: ${rel}`).toBe(true);
       uniqueFiles.add(rel);
     }
