@@ -606,4 +606,26 @@ describe('Map data CI invariants (europe-graph, europe-locations, europe-globe-m
       ).toBeGreaterThan(seaLevel);
     }
   });
+
+  it('scales grain and fiber district caps to real-world agricultural potential (chernozem > alpine/micro)', async () => {
+    const { graph } = await loadMapArtifacts();
+    const byName = new Map(graph.states.map((s) => [s.name, s]));
+
+    for (const s of graph.states) {
+      expect(s.resources.grainCap).toBeGreaterThanOrEqual(2);
+      expect(s.resources.grainCap).toBeLessThanOrEqual(64);
+      expect(s.resources.fiberCap).toBeGreaterThanOrEqual(1);
+      expect(s.resources.fiberCap).toBeLessThanOrEqual(36);
+    }
+
+    const zap = byName.get('Zaporizhzhia')!;
+    const pol = byName.get('Poltava')!;
+    const hun = byName.get('Central Hungary')!;
+    const tyr = byName.get('Tyrol')!;
+    const ven = byName.get('Venice')!;
+    expect(zap.resources.grainCap).toBeGreaterThanOrEqual(45);
+    expect(pol.resources.grainCap).toBeGreaterThanOrEqual(35);
+    expect(hun.resources.grainCap).toBeGreaterThan(tyr.resources.grainCap * 3);
+    expect(zap.resources.grainCap).toBeGreaterThan(ven.resources.grainCap * 10);
+  });
 });

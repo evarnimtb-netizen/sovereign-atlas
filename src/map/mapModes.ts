@@ -448,23 +448,27 @@ export function computeRichestResource(res: StateResourceCaps): {
   index: number;
   strength: number;
 } {
+  // Grain (2..64) and fiber (1..36) reflect real arable district scale, while extractive
+  // resources stay on 0..12 — normalize agri down to the same visual index before picking.
+  const normGrain = res.grainCap / 3.2;
+  const normFiber = res.fiberCap / 2.0;
   const weighted = [
-    res.grainCap * 0.85,
+    normGrain * 0.85,
     res.woodCap * 0.92,
     res.coalCap * 1.28,
     res.ironCap * 1.25,
-    res.fiberCap * 1.05,
+    normFiber * 1.05,
     res.oilCap * 1.45,
   ];
   let bestIdx = 0;
   let bestVal = weighted[0];
-  let rawBest = res.grainCap;
+  let rawBest = normGrain;
   const raws = [
-    res.grainCap,
+    normGrain,
     res.woodCap,
     res.coalCap,
     res.ironCap,
-    res.fiberCap,
+    normFiber,
     res.oilCap,
   ];
   for (let i = 1; i < 6; i++) {
@@ -474,7 +478,7 @@ export function computeRichestResource(res: StateResourceCaps): {
       rawBest = raws[i];
     }
   }
-  return { index: bestIdx, strength: clamp01(rawBest / 9.5) };
+  return { index: bestIdx, strength: clamp01(rawBest / 12.0) };
 }
 
 /** Sensible initial geographic tint before the first WASM snapshot arrives. */

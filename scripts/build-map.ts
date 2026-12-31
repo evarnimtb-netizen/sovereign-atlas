@@ -14,6 +14,7 @@ import {
   type HistoricalRegionDef,
   type LandZone,
 } from './historicalRegions.ts';
+import { computeAgriPotential } from './agriPotential.ts';
 import type {
   EdgeKind,
   EuropeGraphData,
@@ -3538,22 +3539,21 @@ function buildEuropeV4(context50mInEtmMp: MultiPolygon = []) {
 
   // ---- 4. Group Locations into Authentic Historical European States (HISTORICAL_REGIONS) ----
   // Barrier-aware multi-anchor assignment + strict land contiguity enforcement (ZERO split states!).
-  function buildStateResources(members: LocationNode[]): StateResourceCaps {
-    let g = 0, w = 0, c = 0, ir = 0, f = 0, o = 0;
+  function buildStateResources(members: LocationNode[], hasRiver: boolean, isCoastal: boolean): StateResourceCaps {
+    let w = 0, c = 0, ir = 0, o = 0;
     for (const m of members) {
-      if (m.rgoGoodId === 0) g += 2.2;
-      else if (m.rgoGoodId === 1) w += 2.2;
+      if (m.rgoGoodId === 1) w += 2.2;
       else if (m.rgoGoodId === 2) c += 2.6;
       else if (m.rgoGoodId === 3) ir += 2.6;
-      else if (m.rgoGoodId === 4) f += 2.2;
       else if (m.rgoGoodId === 5) o += 2.6;
     }
+    const agri = computeAgriPotential(members, hasRiver, isCoastal);
     return {
-      grainCap: Math.min(12, Math.max(3, Math.round(g + members.length * 0.6))),
+      grainCap: agri.grainCap,
       woodCap: Math.min(12, Math.max(2, Math.round(w + members.length * 0.5))),
       coalCap: Math.min(12, Math.round(c)),
       ironCap: Math.min(12, Math.round(ir + (members.length >= 4 ? 1 : 0))),
-      fiberCap: Math.min(12, Math.max(2, Math.round(f + members.length * 0.4))),
+      fiberCap: agri.fiberCap,
       oilCap: Math.min(12, Math.round(o)),
     };
   }
@@ -3794,7 +3794,7 @@ function buildEuropeV4(context50mInEtmMp: MultiPolygon = []) {
       coastal: isCoastal,
       harborQuality: Number(members.reduce((mx, m) => Math.max(mx, m.harborQuality), 0).toFixed(2)),
       riverId,
-      resources: buildStateResources(members),
+      resources: buildStateResources(members, riverId !== null, isCoastal),
       initialCountryId: reg.owner1667,
       isCityState: Boolean(reg.isSovereignCityState || reg.isHubCity),
       locationIds: group,
