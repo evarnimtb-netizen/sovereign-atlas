@@ -85,24 +85,236 @@ export const GRAPHICS_QUALITY_META: Record<GraphicsQuality, GraphicsQualityMeta>
   },
 };
 
-export function detectDefaultGraphicsQuality(): GraphicsQuality {
-  if (typeof document === 'undefined') return 'high';
+export interface HardwareFacts {
+  webgl2: boolean;
+  renderer: string | null;
+  maxTextureSize: number;
+  maxRenderbufferSize: number;
+  maxTextureImageUnits: number;
+  maxVertexUniformVectors: number;
+  cores: number | null;
+  memoryGb: number | null;
+}
+
+export interface HardwareProfile extends HardwareFacts {
+  recommended: GraphicsQuality;
+  /** True when the device is likely too weak for High/Balanced and Low-Tier PC is recommended. */
+  isWeak: boolean;
+  /** Short, player-facing explanation of why a lower preset is recommended (or null for High). */
+  reason: string | null;
+}
+
+const SOFTWARE_RENDERER_RE =
+  /swiftshader|llvmpipe|software|mesa offscreen|microsoft basic render|angle.*basic render|\bwarp\b/i;
+
+// Known legacy/entry-level GPUs that struggle with the full 3D diorama even at reduced DPR.
+// Explicitly avoids matching Apple M-series ("Apple M1/M2/M3/M4") or generic Safari "Apple GPU".
+const WEAK_GPU_RE =
+  /intel.*\b(hd graphics\s*(2\d{3}|3\d{3}|4\d{3}|5[0-5]\d{2}|gma)|gma\s*\d+|bay\s*trail|cherry\s*trail|apollo\s*lake|gemini\s*lake|jasper\s*lake|atom)\b|\bintel\(r\)\s*hd\s*graphics\s*$|radeon\s*(r[2-5]\b|hd\s*[2-7]\d{3}\b)|geforce\s*(gt\s*(2\d{2}|3\d{2}|4\d{2}|5\d{2}|6\d{2}|7[0-4]0)\b|(8[1-4]0|9[1-4]0)m\b|nvs\b|ion\b|\b[6-9]\d{3}\s*gt?\b)|mali-(4\d\d|t[6-8]\d\d|g31|g51|g52)\b|adreno\s*(2\d\d|3\d\d|4\d\d|5\d\d)\b|powervr|videocore/i;
+
+// Modest integrated / laptop GPUs that run smoothly on Balanced without needing Low-Tier PC warnings.
+const MODEST_GPU_RE =
+  /intel.*\b(uhd\s*graphics|iris(\s*(plus|pro|xe))?|hd graphics\s*6\d{2})\b|radeon\s*(vega\s*[3-8]\b|\(tm\)\s*graphics\b|\bgraphics\b(?!.*\brx\b))|geforce\s*mx\d{3}\b/i;
+
+/** Pure hardware classification helper (easy to unit-test without a real GPU). */
+export function classifyHardware(facts: HardwareFacts): HardwareProfile {
+  const rendererStr = (facts.renderer ?? '').trim();
+
+  if (!facts.webgl2) {
+    return {
+      ...facts,
+      recommended: 'low',
+      isWeak: true,
+      reason: 'WebGL2 is unavailable on this browser or GPU',
+    };
+  }
+
+  if (rendererStr && SOFTWARE_RENDERER_RE.test(rendererStr)) {
+    return {
+      ...facts,
+      recommended: 'low',
+      isWeak: true,
+      reason: 'Software graphics rendering detected (no hardware GPU)',
+    };
+  }
+
+  if (
+    facts.maxTextureSize < 4096 ||
+    facts.maxRenderbufferSize < 4096 ||
+    facts.maxTextureImageUnits < 16 ||
+    facts.maxVertexUniformVectors < 256
+  ) {
+    return {
+      ...facts,
+      recommended: 'low',
+      isWeak: true,
+      reason: 'Limited GPU texture or shader capacity detected',
+    };
+  }
+
+  if (rendererStr && WEAK_GPU_RE.test(rendererStr)) {
+    return {
+      ...facts,
+      recommended: 'low',
+      isWeak: true,
+      reason: 'Older or entry-level integrated GPU detected',
+    };
+  }
+
+  if (facts.memoryGb !== null && facts.memoryGb <= 2) {
+    return {
+      ...facts,
+      recommended: 'low',
+      isWeak: true,
+      reason: `Low system memory detected (${facts.memoryGb} GB)`,
+    };
+  }
+
+  if (facts.cores !== null && facts.cores <= 2) {
+    return {
+      ...facts,
+      recommended: 'low',
+      isWeak: true,
+      reason: `Low CPU core count detected (${facts.cores} cores)`,
+    };
+  }
+
+  if (
+    facts.memoryGb !== null &&
+    facts.memoryGb <= 4 &&
+    facts.cores !== null &&
+    facts.cores <= 4
+  ) {
+    return {
+      ...facts,
+      recommended: 'low',
+      isWeak: true,
+      reason: `Limited memory and CPU (${facts.memoryGb} GB RAM, ${facts.cores} cores)`,
+    };
+  }
+
+  if (facts.memoryGb !== null && facts.memoryGb <= 4) {
+    return {
+      ...facts,
+      recommended: 'balanced',
+      isWeak: false,
+      reason: `Modest system memory (${facts.memoryGb} GB RAM) — Balanced recommended`,
+    };
+  }
+
+  if (rendererStr && MODEST_GPU_RE.test(rendererStr)) {
+    return {
+      ...facts,
+      recommended: 'balanced',
+      isWeak: false,
+      reason: 'Integrated or laptop GPU detected — Balanced recommended',
+    };
+  }
+
+  return {
+    ...facts,
+    recommended: 'high',
+    isWeak: false,
+    reason: null,
+  };
+}
+
+let cachedProfile: HardwareProfile | null = null;
+
+/** Lightweight, one-shot hardware probe. Does NOT load the map or leak a WebGL context. */
+export function detectHardwareProfile(): HardwareProfile {
+  if (cachedProfile) return cachedProfile;
+
+  const nav = typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }) : null;
+  const cores =
+    nav && typeof nav.hardwareConcurrency === 'number' && Number.isFinite(nav.hardwareConcurrency)
+      ? nav.hardwareConcurrency
+      : null;
+  const memoryGb =
+    nav && typeof nav.deviceMemory === 'number' && Number.isFinite(nav.deviceMemory)
+      ? nav.deviceMemory
+      : null;
+
+  if (typeof document === 'undefined') {
+    cachedProfile = classifyHardware({
+      webgl2: true,
+      renderer: null,
+      maxTextureSize: 8192,
+      maxRenderbufferSize: 8192,
+      maxTextureImageUnits: 16,
+      maxVertexUniformVectors: 1024,
+      cores,
+      memoryGb,
+    });
+    return cachedProfile;
+  }
+
   try {
     const probe = document.createElement('canvas');
+    probe.width = 1;
+    probe.height = 1;
     const gl = probe.getContext('webgl2', { powerPreference: 'low-power' });
-    if (!gl) return 'low';
-    const maxTex = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 0;
+    if (!gl) {
+      cachedProfile = classifyHardware({
+        webgl2: false,
+        renderer: null,
+        maxTextureSize: 0,
+        maxRenderbufferSize: 0,
+        maxTextureImageUnits: 0,
+        maxVertexUniformVectors: 0,
+        cores,
+        memoryGb,
+      });
+      return cachedProfile;
+    }
+
+    const maxTextureSize = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 0;
+    const maxRenderbufferSize = Number(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)) || 0;
+    const maxTextureImageUnits = Number(gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS)) || 0;
+    const maxVertexUniformVectors = Number(gl.getParameter(gl.MAX_VERTEX_UNIFORM_VECTORS)) || 0;
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-    const rendererStr = String(
+    const renderer = String(
       dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
     );
-    const isSoftware = /swiftshader|llvmpipe|software|mesa offscreen/i.test(rendererStr);
     gl.getExtension('WEBGL_lose_context')?.loseContext();
-    if (isSoftware || maxTex < 4096) return 'low';
+
+    cachedProfile = classifyHardware({
+      webgl2: true,
+      renderer,
+      maxTextureSize,
+      maxRenderbufferSize,
+      maxTextureImageUnits,
+      maxVertexUniformVectors,
+      cores,
+      memoryGb,
+    });
+    return cachedProfile;
   } catch {
-    return 'high';
+    cachedProfile = classifyHardware({
+      webgl2: true,
+      renderer: null,
+      maxTextureSize: 8192,
+      maxRenderbufferSize: 8192,
+      maxTextureImageUnits: 16,
+      maxVertexUniformVectors: 1024,
+      cores,
+      memoryGb,
+    });
+    return cachedProfile;
   }
-  return 'high';
+}
+
+export function detectDefaultGraphicsQuality(): GraphicsQuality {
+  return detectHardwareProfile().recommended;
+}
+
+export function hasSavedGraphicsQuality(): boolean {
+  try {
+    const raw = localStorage.getItem(GRAPHICS_QUALITY_STORAGE_KEY);
+    return raw === 'high' || raw === 'balanced' || raw === 'low';
+  } catch {
+    return false;
+  }
 }
 
 export function loadGraphicsQuality(): GraphicsQuality {

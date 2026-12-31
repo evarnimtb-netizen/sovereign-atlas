@@ -454,7 +454,7 @@ fn dijkstra_cached(
     dist[source] = 0.0;
     heap.push(0.0, source as u16);
 
-    dijkstra_relax_heap_with_parent(state, target, edge_costs, dist, parent, heap);
+    dijkstra_relax_heap_with_parent(state, target, edge_costs, dist, parent, heap, 0.0);
 }
 
 /// Core Dijkstra heap-relaxation loop tracking SPT parent pointers for Ramalingam-Reps repair.
@@ -466,6 +466,7 @@ fn dijkstra_relax_heap_with_parent(
     dist: &mut [f32],
     parent: &mut [u16],
     heap: &mut FastMinHeap,
+    min_rel_gain: f32,
 ) {
     let n = state.n_states;
     let adj_off = &state.adj_offset;
@@ -487,8 +488,14 @@ fn dijkstra_relax_heap_with_parent(
             if v >= n {
                 continue;
             }
+            let dv = dist[v];
             let next = cost + edge_costs[adj_ei[ei]];
-            if next < dist[v] {
+            let thresh = if min_rel_gain > 0.0 && dv.is_finite() {
+                (dv * min_rel_gain).max(0.01)
+            } else {
+                0.0
+            };
+            if next + thresh < dv {
                 dist[v] = next;
                 parent[v] = node;
                 heap.push(next, v as u16);
@@ -852,17 +859,20 @@ pub fn recompute_logistics_if_dirty(state: &mut SimState) {
                     // decreased edges that strictly improve `d_slice`. Touches only the small
                     // downstream cone (typically 0..15 nodes instead of all `ns` nodes)!
                     heap.clear();
+                    let dec_rel_gain = if use_cohort_stagger { 0.015 } else { 0.0 };
                     for &(u, v, new_w) in decreased_edges.iter() {
                         let uu = u as usize;
                         let vv = v as usize;
                         let du = d_slice[uu];
                         let dv = d_slice[vv];
-                        if du + new_w < dv {
+                        let tv = if dec_rel_gain > 0.0 && dv.is_finite() { (dv * dec_rel_gain).max(0.015) } else { 0.0 };
+                        let tu = if dec_rel_gain > 0.0 && du.is_finite() { (du * dec_rel_gain).max(0.015) } else { 0.0 };
+                        if du + new_w + tv < dv {
                             let nd = du + new_w;
                             d_slice[vv] = nd;
                             p_slice[vv] = u;
                             heap.push(nd, v);
-                        } else if dv + new_w < du {
+                        } else if dv + new_w + tu < du {
                             let nd = dv + new_w;
                             d_slice[uu] = nd;
                             p_slice[uu] = v;
@@ -873,7 +883,7 @@ pub fn recompute_logistics_if_dirty(state: &mut SimState) {
                         state.country_ship_cost[c] = country_ship_cost_cache[c];
                         continue;
                     }
-                    dijkstra_relax_heap_with_parent(state, None, edge_costs, d_slice, p_slice, heap);
+                    dijkstra_relax_heap_with_parent(state, None, edge_costs, d_slice, p_slice, heap, dec_rel_gain);
                 } else if can_incremental {
                     // Exact Ramalingam-Reps dynamic SPT repair:
                     // Check O(1) parent pointers for each increased edge; invalidate ONLY the
@@ -1001,6 +1011,7 @@ pub fn recompute_logistics_if_dirty(state: &mut SimState) {
                                 d_slice,
                                 p_slice,
                                 heap,
+                                0.0,
                             );
                         }
                     }

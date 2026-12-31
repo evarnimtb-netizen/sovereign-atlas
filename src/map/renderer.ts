@@ -1875,9 +1875,9 @@ export class GlobeRenderer {
             neuralNraoCount: st.neuralNraoCount,
           });
         }
-        (window as unknown as { __SA_PERF__?: typeof pt & { seasonPhase?: number; dpr?: number; quality?: GraphicsQuality } }).__SA_PERF__ = Object.assign(
+        (window as unknown as { __SA_PERF__?: typeof pt & { seasonPhase?: number; dpr?: number; zoomRatio?: number; quality?: GraphicsQuality } }).__SA_PERF__ = Object.assign(
           pt,
-          { seasonPhase: Number(this.currentSeasonPhase.toFixed(3)), dpr: Number(this.dpr.toFixed(2)), quality: this.graphicsQuality },
+          { seasonPhase: Number(this.currentSeasonPhase.toFixed(3)), dpr: Number(this.dpr.toFixed(2)), zoomRatio: Number(zoomRatio.toFixed(2)), quality: this.graphicsQuality },
         );
       }
     }

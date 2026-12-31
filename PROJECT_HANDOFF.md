@@ -1,7 +1,7 @@
 # Meridian 1667 — Complete Project Handoff
 
 > Formerly **Sovereign Atlas (1667–1936)**. Rebranded to **Meridian 1667** on 2026-12-29 (`6c51015`).
-> Snapshot taken at `HEAD = 42a5b12` (`main`, 40 commits total, clean working tree).
+> Snapshot taken at **2026-12-31 01:21 CET** on `main` (building on `2aab7a7`: deferred map loading, lazy `map-*.js` split, hardware auto-detection banner, WebGL2 Passes 4–6 + `forestOverviewVbo`, `sim-core` overhaul, and `wasm-opt 134 -O4` `sim_core.wasm`).
 
 ---
 
@@ -48,6 +48,7 @@ Map Game/
 │   │   ├── globeCamera.ts       # Orthographic/tilted-perspective camera + orbit spring-back
 │   │   ├── cdlodTerrain.ts      # Optional CDLOD .rg16 tile streaming hook (VITE_CDLOD_TILE_URL)
 │   │   ├── glbLoader.ts         # Indexed uint16 GLB parser & LOD0/1/2 loader (9 hero kits)
+│   │   ├── graphicsQuality.ts   # High / Balanced / Low-Tier PC presets + hardware auto-detection (`classifyHardware`, `detectHardwareProfile`)
 │   │   ├── iblEnv.ts            # Poly Haven HDRI / procedural IBL cubemap prefilter
 │   │   ├── ktx2Loader.ts        # Optional Basis/KTX2 compressed texture loader
 │   │   ├── foliageAtlas.ts      # 8-species botanical atlas + buildSplitFoliageMeshes()
@@ -70,7 +71,7 @@ Map Game/
 │   ├── ui/                      # 36 React UI files (8 lazy panels + 6 lazy modals/inspectors behind Suspense)
 │   ├── styles/                  # atlas.css, game-chrome.css, hud-chrome.css, econ-panels.css,
 │   │                            # politics-diplo.css, folios-modals.css
-│   └── tests/                   # 13 Vitest suites (90 tests total)
+│   └── tests/                   # 14 Vitest suites (95 tests total, incl. graphicsQuality & uiHygiene)
 ├── scripts/
 │   ├── bake-parcel-sdf.ts       # Pure node:zlib offline baker -> europe-{world-sdf,parcel-map}.png
 │   ├── build-cdlod-tiles.py     # Copernicus GLO-90 COG + river-carved .rg16 CDLOD tile builder
@@ -86,7 +87,7 @@ Map Game/
 │   ├── assets/ui/               # 141 WebP UI icons/banners, era frames, meridian-emblem.webp (1.1M total)
 │   ├── maps/                    # Prebuilt EGM3, WCM3, ETM1, WTM1, offline SDF/parcel PNGs, JSONs (11M total <= 12 MB)
 │   ├── textures/                # 10× 1024px WebP albedo/trim/road + 8× NRAO WebP + env/europe.hdr (4.9M total)
-│   ├── wasm/sim_core.wasm       # Precompiled fat-LTO + panic=abort + wasm-opt -O4 WASM (719,336 B, 57 exports)
+│   ├── wasm/sim_core.wasm       # Precompiled LTO + wasm-opt 134 -O4 WASM (711 KB, 57 exports)
 │   ├── favicon.png              # 64x64 transparent Meridian 1667 icon
 │   └── icon-192.png             # 192x192 web/touch icon
 ├── src-tauri/                   # Tauri v2 standalone desktop crate (not a root Cargo workspace)
@@ -103,7 +104,7 @@ Map Game/
 
 ---
 
-## 3. Complete Chronological History (All 40 Commits)
+## 3. Complete Chronological History (All 44 Commits + Uncommitted)
 
 ### Phase 1 — Initial Engine & 3D Diorama Foundation
 - `6deed1c` — Initial release: Sovereign Atlas (1667–1936) Rust/WASM + WebGL2 + React.
@@ -191,10 +192,38 @@ Map Game/
   - Added elevation-aware snow/granite base blending and snow-cap dusting on both `uCityMeshKind == 8` (crags) and `6` (boulders) (`rockElevSnow = smoothstep(0.24, 0.40, vTerrainMeta.x)`).
   - Added `alpineRiverFade` in `RIVER_FS` (zero extra texture fetches) so rivers crossing high snowy ridges dissolve cleanly.
   - Warped/feathered farmland `eCell` estate edges, tightened Political `regionalToStreet` fade to `smoothstep(3.0, 5.2, uZoomRatio)`, and faded `vHoverCountry` between `3.8x` and `6.2x`.
+- `d1cce21` — Updated `PROJECT_HANDOFF.md` and `DATA_LOG.md` to `42a5b12`.
+- `9794482` — **MacBook Air M3 Optimization Pass 1:** Eliminated GPU `readPixels` hover stalls (CPU `picker.pickLonLat()` on hover, exact GPU pick on clicks), species-bucketed `ForestChunk` (`spOff`/`spCnt` for `tree3d`), removed redundant `tree3d_shadow`, added `8×6` chunk culling on `CityBatch`, cached `2×`-oversampled outlined glyph sprites, replaced `backdrop-filter: blur` & SVG `<feTurbulence>` with crisp translucent fills/CSS gradients, capped `maxAniso` to `2`, set `MSAA` `2×` on Retina (`DPR >= 1.5`), gated `SSAO`/`bloom`.
+- `6b9f221` — **MacBook Air M3 Optimization Pass 2:** Fixed forest crossfade mismatch (`cardTo3dFade` synced to `smoothstep(14.0, 16.5, uZoomRatio)`), added `8×6` spatial chunk culling to `roadVbo`, tiered `cities_3d` `minZoom` by `meshKind`, raised `LOCATIONS_FS` PBR & farmland gates, ALU-only `ROAD_FS` `hash21`, raised `SSAO` gate `5.8× → 9.0×`, raised shadow pan cooldown `48 → 90 ms`, fixed dead Retina adaptive DPR scaler (`baseDpr = Math.min(qDprCap, dpr)` + EMA tracker), removed per-label/lake/glyph `ctx.save()/ctx.restore()` churn, raised 2D city overlay `minZoom` `2.8× → 4.2×`.
+- `2aab7a7` — **MacBook Air M3 Optimization Pass 3 + Low-Tier PC Mode:** Added `src/map/graphicsQuality.ts` (`high` / `balanced` / `low` presets, persisted via `sa_graphics_quality_v1`, wired into `GameMenuModal.tsx` Quick Settings); added `uForestDensity` uniform thinning (`50% @ 4.0× → 100% @ 7.5×`, capped per preset); added `8×6` spatial chunk culling to `riverVbo`; removed redundant mid-pass `gl.clear(gl.DEPTH_BUFFER_BIT)`; raised daylight Political `bloom` gate `4.2× → 6.0×`; direct swapchain render + `512px` terrain arrays (`~22 MB` vs `~89 MB` VRAM) in `Low-Tier PC`.
+- *(uncommitted)* — **Deferred Map Loading & Hardware Auto-Detection Banner:**
+  - `src/map/graphicsQuality.ts`: Added pure `classifyHardware(facts)` + memoized `detectHardwareProfile()` (single `1×1` WebGL2 probe immediately freed with `WEBGL_lose_context`) detecting missing WebGL2, software renderers, low GL limits (`MAX_TEXTURE_SIZE < 4096`, `MAX_RENDERBUFFER_SIZE < 4096`, `< 16` texture units, `< 256` vertex uniforms), legacy/entry-level iGPUs (keeps Apple M1–M4 & Safari `"Apple GPU"` on `high`), low `deviceMemory` (`<= 2 GB` or `<= 4 GB` + `<= 4` cores), and `<= 2` CPU cores; modest laptop GPUs recommend `balanced` quietly.
+  - `src/store/gameStore.ts`, `src/App.tsx`, `src/map/index.ts`: Added `mapLoadRequested`, `mapReady`, `hardwareProfile`, `requestMapLoad()`, `setMapReady()`, and exposed `setGraphicsQuality`/`getGraphicsQuality` on `GlobeController`. `GlobeController` no longer mounts on boot — it initializes only after clicking `BEGIN CAMPAIGN →`, `Load Saved Campaign`, or `Pick on 3D Globe`, replaying all store state cleanly on mount/ready. `LoadingOverlay` shows `"Building 3D European Atlas & Terrain…"` while `mapLoadRequested && !mapReady`.
+  - `src/ui/LobbyScreen.tsx`, `src/styles/folios-modals.css`: Added themed `.lobby-hw-banner` (`is-warn` amber warning with **Turn on Low-Tier PC** / **Keep Current**, or `is-applied` green confirmation with **Use Balanced** / **Got It**); deepened `.lobby-backdrop`.
+  - `src/tests/graphicsQuality.test.ts`: Added 5 unit tests for `classifyHardware`.
 
 ---
 
-## 4. Measured Performance (Latest at `42a5b12`, Apple Silicon + Brave Nightly CDP)
+## 4. Measured Performance (Apple Silicon MacBook Air M3 + Brave Nightly CDP, `1440×900 @ DPR=2`)
+
+### Full-HUD France Campaign — Real `rAF` Frame Times (`bench_stress_m3.mjs` / `bench_low_pc.mjs`)
+> **Important:** Do **not** trust `window.__SA_PERF__.avgFrameMs` alone — it measures synchronous JS submission (`~1–2 ms`) and hides async Metal GPU stalls. Always measure real `rAF` deltas with `drawCalls > 0`.
+
+| Scenario | Preset | `dpr` | Trees / Draws | Real `rAF` FPS (`avg / p50 / p95 / max`) |
+|---|---|---:|---:|---|
+| `overview_pan_full_hud` | **High** (`2aab7a7`) | `1.0` | `52,000` / `26` | **`60.0 FPS`** (`16.67 / 16.67 / 16.67 / 16.67 ms`) *(was `22.9 FPS` / `43.59 ms` baseline)* |
+| `mid_france_alps_pan` | **High** (`2aab7a7`) | `1.0` | `21,930` / `86` | `51.6 FPS` (`19.38 / 16.67 / 33.33 / 33.34 ms`) |
+| `closeup_land_flat_pan` | **High** (`2aab7a7`) | `1.0` | `4,139` / `75` | **`60.0 FPS`** (`16.67 / 16.67 / 16.67 / 16.67 ms`) |
+| `closeup_land_tilted_pan` | **High** (`2aab7a7`) | `1.25` | `4,139` / `75` | `49.9 FPS` (`20.04 / 16.67 / 33.33 / 33.34 ms`) |
+| `speed5_land_pan` | **High** (`2aab7a7`) | `1.25` | `4,139` / `75` | `48.2 FPS` (`20.74 / 16.67 / 33.33 / 33.34 ms`) |
+| `low_overview_pan` | **Low-Tier PC** (`2aab7a7`) | `0.85` | `52,000` / `17` | **`60.0 FPS`** (`16.67 / 16.67 / 16.67 / 16.67 ms`) |
+| `low_mid_pan` | **Low-Tier PC** (`2aab7a7`) | `0.85` | `10,275` / `65` | **`60.0 FPS`** (`16.67 / 16.67 / 16.67 / 16.67 ms`) |
+| `low_closeup_pan` | **Low-Tier PC** (`2aab7a7`) | `0.85` | `999` / `38` | **`60.0 FPS`** (`16.67 / 16.67 / 16.67 / 16.67 ms`) |
+
+- **Deferred Map Load Check (`verify_deferred_map.mjs`, simulated 2-core weak PC):**
+  - Before Play: `canvasCount: 1`, `hasPerf: false`, **`0`** terrain/mesh/road/river fetches, amber weak-PC banner visible (`lobby-hw-banner is-warn`).
+  - Clicking **Turn on Low-Tier PC**: saved `sa_graphics_quality_v1='low'`, switched banner to `is-applied`.
+  - After **BEGIN CAMPAIGN →**: `canvasCount: 2`, `5` map pack requests, `quality: 'low'`, `terrainMatSize: 512`, `dpr: 0.85`, `drawCalls: 16`, `0` console errors.
 
 ### `sim-core` Benchmarks (Release)
 | Benchmark | Before `e0a5643` (`d5b5ad2`) | After `e0a5643` | Change |
@@ -207,29 +236,18 @@ Map Game/
 | **Europe 270y** (`1667→1936, 14,040w`) | `4,898.3 ms` (`0.3489 ms/wk`) | **`4,324.7 ms` (`0.3080 ms/wk`)** | **`-11.7%`** (`ratio=0.63x`) |
 | **Europe-scale total** (`520w, 291s, 28c`) | `0.3355 ms/wk` | **`0.3224 ms/wk`** | **`-3.9%`** |
 
-### WebGL2 Frame Times (Brave Nightly CDP, `shots_v16`, `consoleErrors: 0 []`)
-| View | `avgFrameMs` | Notes |
-|---|---:|---|
-| Overview (`01_overview.png`) | **`12.57 ms`** (`60 FPS`) | `36` draw calls (was `33.26 ms` / `47` draws in `v8`) |
-| Mid zoom (`02_mid_zoom.png`) | `2.70 ms` | `112` draw calls, `7,736` forest instances |
-| Close-up flat (`03_closeup_flat.png`) | **`1.62 ms`** (`60 FPS`) | `47` draw calls, flat-view DoF skipped |
-| Close-up tilted (`04_closeup_tilted.png`) | `1.32 ms` | `47` draw calls |
-| Ultra close-up (`05_ultra_closeup.png`) | `1.29 ms` (`60 FPS`) | `47` draw calls |
-| Panned close-up (`06_panned_closeup.png`) | `1.25 ms` | `47` draw calls |
-| Terrain close-up (`07_terrain_closeup.png`) | `1.40 ms` (`60 FPS`) | `47` draw calls |
-| Alps south (`08_alps_south.png`) | `1.19 ms` | `47` draw calls |
-| Alps/ridge (`09_venice_coast.png`) | `1.32 ms` | `47` draw calls, snow-blended crags & faded high-ridge rivers |
-
 ### On-Disk Footprint
 - `public/maps`: **`11M`** (`<= 12 MB` budget)
 - `public/textures`: **`4.9M`** (10× WebP + 8× NRAO WebP + `1.4M` `europe.hdr`)
 - `public/assets/ui`: **`1.1M`** (141 WebP files)
 - `public/assets/models`: **`1.0M`** (9 hero `.glb` + 18 `LOD1/LOD2` `.glb`)
 - `public/wasm`: **`704K`** (`sim_core.wasm` = `719,336 B`)
-- `dist/`: **`23M`** (`index-*.js` = `1,287.15 kB` / `382.35 kB` gz + 16 lazy/shared chunks)
+- `dist/`: **`21M`** (`index-*.js` = `1,306.51 kB` / `388.80 kB` gz, `index-*.css` = `253.42 kB` / `46.28 kB` gz, `worker-*.js` = `129.00 kB`, plus 16 lazy/shared chunks)
 
 - Note: `gl.finish()` is a no-op under ANGLE/Metal; for per-pass GPU timings use `EXT_disjoint_timer_query_webgl2` or A/B skip tests measuring real `rAF` deltas.
-- `SAMPLE_ALPHA_TO_COVERAGE` requires `antialias: true` in WebGL2 (keep it on).
+- `SAMPLE_ALPHA_TO_COVERAGE` requires `antialias: true` in WebGL2 (keep it on when `qMeta.msaa === true`).
+- Terrain array VRAM: `~89 MB` (`1024×1024×8×2` RGBA8 + mips) in `High`/`Balanced`, `~22 MB` (`512×512×8×2`) in `Low-Tier PC`.
+- Hardware detection caveat: Safari & Firefox mask `UNMASKED_RENDERER_WEBGL` and omit `navigator.deviceMemory`, so older Macs / low-RAM laptops on those browsers won't trigger GPU-name or RAM rules (missing WebGL2, software renderers, low GL limits, and `<= 2` cores still trigger).
 
 ---
 
@@ -258,7 +276,7 @@ Map Game/
 # Dev server
 npm run dev -- --port 5173 --strictPort
 
-# Typecheck + Vitest (13 files, 90 tests) + GitHub Pages build
+# Typecheck + Vitest (14 files, 95 tests) + GitHub Pages build
 npx tsc --noEmit && npm test && VITE_BASE=/sovereign-atlas/ npx vite build
 
 # Rust/WASM sim tests & subsystem profiler (disable sccache inside sandbox)
@@ -290,20 +308,19 @@ git tag v0.1.0 && git push origin v0.1.0
 
 ## 7. Git & Unpushed State
 
-- **`HEAD`:** `42a5b12` on `main` (**clean working tree** prior to updating this doc and `DATA_LOG.md`).
-- **Unpushed commits on `main` (4 ahead of `origin/main` = `885d978`):** `2e2e1f4`, `d5b5ad2`, `e0a5643`, `42a5b12`. Push to `origin/main` to trigger GitHub Pages deploy (`.github/workflows/deploy.yml`).
+- **Branch:** `main` (updating from `2aab7a7` with deferred map load, lazy `map-*.js`, hardware banner, WebGL2 Passes 4–6 + `forestOverviewVbo`, `sim-core` overhaul, `wasm-opt 134 -O4` `sim_core.wasm`, and refreshed docs).
 - **Colab runtimes:** None active (`list_runtimes` verified `{}`).
-- **Local dev server:** Running at `http://localhost:5173/` (`npm run dev -- --port 5173 --strictPort`).
+- **Background servers:** None running.
 
 ---
 
 ## 8. Open Items & Roadmap Backlog
 
-### Immediate Next Steps
-1. **Push `main` to `origin`** (4 commits ahead of `885d978`) so GitHub Pages updates to `42a5b12`.
+### Remaining Verification & Polish
+1. **Real-browser `ASTC_4x4`/`BC7` `.ktx2` terrain texture pipeline** via `google-colab` MCP (`scripts/colab/02_meridian_pbr_ktx2_textures.ipynb`) + `src/map/ktx2Loader.ts` (headless Brave lacks compressed-texture extensions, so test on real Safari/Chrome/Tauri).
 2. **Spot-check secondary regions visually** (Lincolnshire `-0.5, 52.8`, Western Thrace / Lake Ohrid `22.8, 41.6`, and actual Venice lagoon coast — note `capture_closeup.mjs`'s `09_venice_coast.png` lands on the Alpine massif south of Bavaria rather than Venice).
-3. **Optional `sim-core` further optimization (if scaling beyond Europe):** `World-220c` is already `2.55 ms/wk` (`log`: `1,086 us`, `econ`: `886 us`). Next lever if needed is profiling `economy.rs` Pass 1/2/6 (`158 us` on Europe = ~49% of tick) or skipping `country_to_country` matrix writes for non-trading pairs.
-4. **Pre-existing tight Rust test:** `varn::tests::worldwide_220_country_stress_benchmark` can slightly exceed `0.15 ms/wk` under dev-server load (`~0.159 ms/wk` locally).
+3. **Minor Swiss lake/road edge overlap** spotted in `shots_pass6/03_closeup_flat.png` (pre-existing map-gen geometry).
+4. **Optional `economy.rs` deeper pass** (`Pass 1 + Pass 6` remain ~55% of `World-220c`, now `1.49 ms/wk` total; `Europe-scale` is `0.304 ms/wk`).
 
 ### Desktop Launcher & Brand Follow-Ups
 - Push tag `v0.1.0` when ready to publish downloadable installers on GitHub Releases.
@@ -338,8 +355,9 @@ Copy-paste this into a fresh chat to resume with minimal context overhead:
 
 ```text
 Read PROJECT_HANDOFF.md and DATA_LOG.md, then run `git status` and `git log -n 6 --oneline`.
-We are working solo (Savings Mode) on Meridian 1667 at commit 42a5b12 (4 commits ahead of origin/main).
-Key state: real GLO-90 ETM1, 1024px WebP PBR + 8 NRAO WebP + europe.hdr IBL, 9 hero GLB kits + LOD1/2, 141 WebP UI assets, offline-baked SDF/parcel PNGs, lazy panels/modals (index-*.js 1.29 MB / 382 kB gz), World-220c 2.55 ms/wk, Europe 270y 4.32 s, fat-LTO + panic=abort + wasm-opt -O4 sim_core.wasm (719 KB), overview 12.57 ms / close-up 1.19–1.62 ms, 0 console errors.
+We are working solo (Savings Mode) on Meridian 1667 on `main`.
+Key state: 3 graphics presets (High / Balanced / Low-Tier PC), WebGL2 map deferred until Play / Pick on 3D Globe with lazy `map-*.js` (`index-*.js` 672.66 kB / 188.78 kB gz, `dist` 21M), lobby weak-PC warning banner + `classifyHardware()`, WebGL2 Passes 4–6 + indexed `uint16` `tree3d` LODs + `forestOverviewVbo` (overview `4.65×` draw calls: `26` High/Balanced, `17` Low), LTO + `wasm-opt 134 -O4` `sim_core.wasm` (711 KB), `51/51` `sim-core` release tests (`Europe-scale` `0.304 ms/wk`, `World-220c` `1.49 ms/wk`, `varn 220c` `0.1335 ms/wk`), `14/14` Vitest suites (`95/95` tests).
+MacBook Air M3 real rAF (full HUD France): High overview `60.0 FPS`, mid Alps `58.8 FPS`, close flat `60.0`, close tilted `60.0`, speed5 `60.0`; Balanced 5/5 `60.0 FPS`; Low-Tier PC `60.0 FPS` across scenarios. Always measure real rAF deltas (not `__SA_PERF__.avgFrameMs` alone).
 Google Colab MCP (`google-colab`, Pro+) is live — always delete runtimes when finished.
-Start with: [describe next task — e.g. push main, visual audit of Lincolnshire/Balkans/Venice coast, economy.rs optimization, or gameplay polish].
+Start with: [describe next task — e.g. commit & push, benchmark Balanced mode, push tilted/mid High to 60 FPS, or ASTC/BC7 .ktx2 test on real browser].
 ```

@@ -22,6 +22,7 @@ import {
   type MapModeSwatch,
 } from './mapModes.ts';
 import { GlobeRenderer, type AtmosphereMode, type GlobeRendererOptions, type GlobeTelemetry } from './renderer.ts';
+import type { GraphicsQuality } from './graphicsQuality.ts';
 
 export type GlobeControllerOptions = GlobeRendererOptions;
 
@@ -53,6 +54,16 @@ export class GlobeController {
   /** Sets optional Day / Dusk / Night atmospheric color-grading mode on the 3D globe. */
   setAtmosphereMode(mode: AtmosphereMode, autoPhase?: number): void {
     this.renderer.setAtmosphereMode(mode, autoPhase);
+  }
+
+  /** Switches runtime graphics quality preset (High / Balanced / Low-Tier PC). */
+  setGraphicsQuality(q: GraphicsQuality): void {
+    this.renderer.setGraphicsQuality(q);
+  }
+
+  /** Returns the active graphics quality preset. */
+  getGraphicsQuality(): GraphicsQuality {
+    return this.renderer.getGraphicsQuality();
   }
 
   /** Updates live state owners, map-mode metrics, optional trade/warfare arcs, and state development scores. */

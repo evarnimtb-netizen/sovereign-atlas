@@ -3,8 +3,8 @@
 > Live inventory of assets, offline pipelines, external hooks, compute capabilities, and session decisions.
 > **Maintenance rule:** Update this file once before a chat export or handoff (as a summary of the whole chat and current on-disk state) — not after every answer.
 
-- **Last updated:** 2026-12-30 22:02 CET
-- **Git `HEAD`:** `42a5b12` (`main`, 4 commits ahead of `origin/main` `885d978`; clean working tree prior to doc update)
+- **Last updated:** 2026-12-31 01:21 CET
+- **Git `HEAD`:** Pending commit on `main` (building on `2aab7a7`)
 - **Repo budget:** Keep `public/maps/` ≤ `12 MB` (currently **`11M`**; heavy DEM tiles stay outside git on CDN/R2).
 
 ---
@@ -39,11 +39,11 @@
 ### `public/assets/ui/` (`1.1M` total — 141 WebP files)
 - All UI icons, portraits, banners, era frames, and `meridian-emblem.webp` converted to WebP (`-77.0%`: `3,689 KB → 849 KB` raw).
 
-### `public/wasm/` (`704K` total)
-- `sim_core.wasm` (`719,336 B` / `702K`, `gz 267,190 B`, `57` exports — built via headless `google-colab` MCP with `CARGO_PROFILE_RELEASE_LTO=fat`, `opt-level=3`, `codegen-units=1`, `panic=abort`, and Binaryen `wasm-opt -O4 --strip-debug --vacuum`).
+### `public/wasm/` (`711K` total)
+- `sim_core.wasm` (`711 KB`, `57` exports — built locally with `opt-level=3`, `lto=true`, `codegen-units=1`, `strip="symbols"`, and Homebrew Binaryen `wasm-opt 134 -O4 --enable-bulk-memory-opt --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --strip-debug`).
 
-### `dist/` (`23M` total, `VITE_BASE=/sovereign-atlas/`)
-- `index-*.js` = `1,287.15 kB` (`382.35 kB` gz), `index-*.css` = `252.31 kB` (`46.17 kB` gz), `worker-*.js` = `129.00 kB`, plus 16 lazy-loaded panel/modal/shared chunks.
+### `dist/` (`21M` total, `VITE_BASE=/sovereign-atlas/`)
+- `index-*.js` = `672.66 kB` (`188.78 kB` gz, **`-51.4%` gz** after lazy `map-*.js` split), `map-*.js` = `638.71 kB` (`201.45 kB` gz, loaded only on Play / Pick on 3D Globe), `index-*.css` = `253.42 kB` (`46.28 kB` gz), `worker-*.js` = `129.00 kB`, plus 16 lazy-loaded panel/modal/shared chunks.
 
 ### `scripts/`
 - `bake-parcel-sdf.ts` (`5.1K`) — pure `node:zlib` offline baker for `europe-{world-sdf,parcel-map}.png`
@@ -57,8 +57,8 @@
 - `types.d.ts` (`1.2K`)
 - `colab/` — `01..09_*.ipynb` + `build_opt_notebooks.py`
 
-### `src/tests/` (13 Vitest suites)
-`bridgeDockMeshes`, `camera`, `cityBlocks`, `deploySubpath`, `mapInvariants`, `monuments`, `parcelSdf`, `proceduralWorldGraph`, `roads`, `uiHygiene`, `uiIconsAndTokens`, `v3Parity`, `wasmIntegration`.
+### `src/tests/` (14 Vitest suites, 95 tests)
+`bridgeDockMeshes`, `camera`, `cityBlocks`, `deploySubpath`, `graphicsQuality`, `mapInvariants`, `monuments`, `parcelSdf`, `proceduralWorldGraph`, `roads`, `uiHygiene`, `uiIconsAndTokens`, `v3Parity`, `wasmIntegration`.
 
 ---
 
@@ -78,7 +78,7 @@ All three fail silently when unset (zero 404/console spam) and live outside git:
 
 ## 3. Compute & Toolchain Matrix (Local Mac vs. Google Colab)
 
-- **Available locally:** `node`, `tsx`, `cargo`/`rustc`, `ffmpeg`, `cwebp`/`dwebp`/`img2webp`/`webpmux`, `sips`, `uv`/`uvx`, `python3` (requires `DEVELOPER_DIR=/Library/Developer/CommandLineTools`), Brave Nightly CDP.
+- **Available locally:** `node`, `tsx`, `cargo`/`rustc`, `wasm-opt` (`binaryen 134`), `ffmpeg`, `cwebp`/`dwebp`/`img2webp`/`webpmux`, `sips`, `uv`/`uvx`, `python3` (requires `DEVELOPER_DIR=/Library/Developer/CommandLineTools`), Brave Nightly CDP.
 - **Missing locally (offload to Google Colab):** `rasterio`, `shapely`, `scipy`, `PIL`, `blender`, `toktx`, `basisu`, `gltf-transform`, `gdalinfo`.
 
 - **Headless Colab MCP (`google-colab`):** Live and authenticated (`SUBSCRIPTION_TIER_PRO_PLUS`, `https://colaboratory.googleapis.com/mcp`). Active runtimes: **none** (`list_runtimes` = `{}`).
@@ -94,22 +94,40 @@ All three fail silently when unset (zero 404/console spam) and live outside git:
 
 ## 4. Current State & Open Verification
 
-- **Git status:** Clean at `42a5b12` (`4` commits ahead of `origin/main` `885d978`: `2e2e1f4`, `d5b5ad2`, `e0a5643`, `42a5b12`) prior to this doc update.
-- **Test & build status:** `npx tsc --noEmit` `0` errors; `npm test` `13/13` files (`90/90` tests); `VITE_BASE=/sovereign-atlas/ npx vite build` clean (`23M`); Rust `logistics::tests` `2/2`, `deterministic_runs_are_bit_identical` passed, `europe_270_year_benchmark_1667_to_1936` passed (`4,324.7 ms`).
-- **Visual/frame-time check (`shots_v16`):** `0` console errors; overview `12.57 ms` (`36` draws, `60 FPS`), mid zoom `2.70 ms`, close-up `1.19–1.62 ms`. All 9 GLBs, `europe.hdr` IBL, and 8 neural NRAO layers loaded.
+- **Git status:** Ready to commit & push to `origin/main` (deferred map loading + hardware banner + WebGL2 Passes 4–6 + `forestOverviewVbo` + `sim-core` optimizations + `wasm-opt 134 -O4` `sim_core.wasm`).
+- **Test & build status:** `npx tsc --noEmit` `0` errors; `npm test` `14/14` files (`95/95` tests); `sim-core` release suite `51/51` passed (`varn 220-country stress: 0.1335 ms/wk`); `VITE_BASE=/sovereign-atlas/ npx vite build` clean (`21M`).
+- **MacBook Air M3 real `rAF` (full HUD France, `1440×900 @ DPR=2`, `consoleErrors: []`):**
+  - **High:** overview `4.65×` `60.0 FPS` (`26` draws, down from `345`), mid Alps `13.22×` `58.8 FPS` (`p50/p95: 16.67 ms`, `104` draws), close flat `75.31×` `60.0 FPS`, close tilted `75.31×` `60.0 FPS`, speed5 `75.31×` `60.0 FPS`.
+  - **Balanced:** **5/5 locked `60.0 FPS`** (`16.67 ms`, overview `4.65×` `26` draws, down from `300`).
+  - **Low-Tier PC:** overview `4.65×` **`60.0 FPS`** (`17` draws, down from `291`, `terrainMatSize: 512`, `dpr: 0.85`).
+- **`sim-core` clean release profiler (MacBook Air M3):**
+  - `Europe-scale (520w, 291s, 28c)`: `0.3043 ms/wk` (`econ=139.5us`, `varn=85.0us`, `pol=30.2us`, `log=22.8us`).
+  - `World-220c (104w, 1540s, 220c)`: **`1.4943–1.5198 ms/wk`** (down from `2.4959 ms/wk`, **`-40%`**; `log`: `1,063.8 → 86.7–88.7 us/wk`, **`12.3×` faster**).
+- **Deferred map load & weak-PC banner (`verify_deferred_map.mjs`):** `0` map/terrain/mesh/road/river fetches and `0` `map-*.js` loads before Play (`canvasCount: 1`), warning banner visible on simulated 2-core PC, one-click switch to `'low'` works, post-Play loads cleanly (`canvasCount: 2`, `0` console errors).
 
 ### Pending Checks & Minor Polish
-- Push `main` to `origin` to publish `2e2e1f4..42a5b12` on GitHub Pages.
-- Visually spot-check **Lincolnshire** (`-0.5, 52.8`), **Western Thrace / Lake Ohrid** (`22.8, 41.6`), and actual **Venice lagoon** coast (note `capture_closeup.mjs`'s `09_venice_coast.png` lands on the Alps south of Bavaria).
-- Optional: lower retaining-plinth height / `vertK` on hillside `farmstead` (mesh `23`) & `huntingShack` (mesh `24`).
-- Optional: investigate `economy.rs` Pass 1/2/6 (`~158 us` on Europe, `~886 us` on World-220c) if pushing `sim-core` further, and check `varn::tests::worldwide_220_country_stress_benchmark` (`~0.159 ms/wk` vs `0.15` budget under dev-server load).
+- Optional: test `ASTC_4x4`/`BC7` `.ktx2` terrain textures on real Safari/Chrome/Tauri (headless Brave lacks compressed-texture extensions).
+- Visually spot-check **Lincolnshire** (`-0.5, 52.8`), **Western Thrace / Lake Ohrid** (`22.8, 41.6`), and actual **Venice lagoon** coast.
+- Minor pre-existing map-gen geometry note: a thin curved road edge crosses one Swiss Alpine lake edge in `03_closeup_flat.png`.
+- Tag `v0.1.0` for Tauri desktop releases when ready.
 
 ---
 
 ## 5. Chronological Log
 
+### 2026-12-31
+- **01:21 — WebGL2 Passes 4–6 + `forestOverviewVbo` + lazy `map-*.js` split + `sim-core` overhaul + `wasm-opt 134 -O4`:**
+  - `src/map/trees3d.ts` + `src/map/webglGlobe.ts`: Indexed `uint16` `tree3d` `LOD0`/`LOD1` meshes, dead non-grass card early-out & grass-only tail past `16.5×` (`-87.5%` verts at `52×`), tightened city GLB LOD cutoffs (`LOD2 < 14.5× High / 16.0× Balanced`, `LOD1 < 40.0× High / always Balanced`), shadow-pass micro-prop/urban culling, Voronoi gate `18× → 28×`, Fisher-Yates shuffled species buckets with CPU instance-count truncation, rank-interleaved `forestOverviewVbo` (overview draws **`345 → 26` High, `300 → 26` Balanced, `291 → 17` Low**, `High 8.56×` **`182 → 59`**), and widened mid-zoom ramp (`0.46 @ 4.0× → 1.0 @ 12.0×`).
+  - `src/App.tsx`: Dynamic `import('./map/index.ts')` split WebGL2 engine into lazy `map-*.js` (`index-*.js`: `1,306.51 → 672.66 kB`, **`-51.4%` gz**).
+  - `crates/sim-core/src/{logistics,economy,varn}.rs`: `1.5%` cohort-stagger gradual decrease deadband (`World-220c log`: **`1,063.8 → 86.7 us/wk`**, `12.3×` faster; total tick **`2.4959 → 1.4943 ms/wk`**, `-40%`); `economy.rs` `CountryTickParams`, `inv_price_ratio`, 25-good tech-cached CPI dot product, inline Pass 5 (`-41% to -46%`), compile-time `PM_WAGE_BILL_PER_LVL` & `SERVICE_VA_PER_EFF`, zero-div full-staffing fast path (`Europe econ`: **`153.8 → 139.5 us/wk`**, `-9.3%`); `varn.rs` `VarnScratch` + stack cohort cache + zero-save ephemeral `dev_cache` (`worldwide_220_country_stress_benchmark`: **`0.2069 → 0.1335 ms/wk` [PASS]**, `-35.5%`).
+  - Installed `binaryen` (`wasm-opt 134`) via Homebrew; rebuilt `public/wasm/sim_core.wasm` (**`719 KB → 711 KB`**).
+
 ### 2026-12-30
-- **22:02 — Updated `DATA_LOG.md` & `PROJECT_HANDOFF.md` for `HEAD = 42a5b12`:** Recorded exact on-disk asset sizes, Colab MCP rebuild, `sim-core` and WebGL2 benchmarks, and open follow-ups.
+- **23:35 — Deferred map loading + hardware auto-detection banner (uncommitted):** Added `classifyHardware()` + memoized `detectHardwareProfile()` in `graphicsQuality.ts`; deferred `GlobeController` creation & `init()` until `BEGIN CAMPAIGN →` / `Load Saved Campaign` / `Pick on 3D Globe`; added `.lobby-hw-banner` recommendation/confirmation UI in `LobbyScreen.tsx`; added `graphicsQuality.test.ts` (5 tests). Verified via `tsc`, `vite build`, `npm test` (`14/14`, `95/95`), and `verify_deferred_map.mjs` (`0` map fetches before Play, `0` console errors).
+- **`2aab7a7` — M3 Pass 3 + Low-Tier PC Mode:** Created `src/map/graphicsQuality.ts` (`high`/`balanced`/`low`, `sa_graphics_quality_v1`, `GameMenuModal` Quick Settings row); added `uForestDensity` thinning; chunk-culled `riverVbo`; removed redundant mid-pass `gl.clear(gl.DEPTH_BUFFER_BIT)`; raised daylight Political bloom gate `4.2× → 6.0×`; direct swapchain render + `512px` terrain arrays in Low-Tier PC (`60.0 FPS` across overview/mid/close-up).
+- **`6b9f221` — M3 Pass 2:** Fixed forest crossfade mismatch (`14.0..16.5`); chunk-culled `roadVbo`; tiered `cities_3d` `minZoom`; raised PBR/farmland/SSAO gates; ALU-only `ROAD_FS` hash; fixed dead Retina adaptive DPR scaler + EMA tracker; slimmed Canvas2D (`save`/`clip`/`restore`).
+- **`9794482` — M3 Pass 1:** Eliminated GPU `readPixels` hover stalls; species-bucketed `ForestChunk`; removed redundant `tree3d_shadow`; chunk-culled `CityBatch`; cached `2×` glyph sprites; removed `backdrop-filter: blur` & SVG `<feTurbulence>`; capped `maxAniso` to `2`; `MSAA 2×` on Retina.
+- **`d1cce21` — Updated `PROJECT_HANDOFF.md` and `DATA_LOG.md` to `42a5b12`.**
 - **`42a5b12` — Close-up visual fixes (`webglGlobe.ts`):** Smoothed hard `bio > 0.56` meadow→woodland PBR snap (`smoothstep(0.36, 0.72, bio)`), added elevation-aware snow/granite base blending + snow-cap dusting on crags (`8`) and boulders (`6`), added `alpineRiverFade` in `RIVER_FS`, warped/feathered farmland `eCell` borders, tightened Political `regionalToStreet` fade (`3.0..5.2`), and faded `vHoverCountry` (`3.8..6.2`). Verified in `shots_v16` (`0` console errors).
 - **`e0a5643` — Deep optimization pass:** `politics.rs` (`compute_legitimacy_total_fast`, `pol` `-79.9%` on World-220c), `budget.rs` (`O(ns)` `decree_expense`, `bud` `-72.3%`), `logistics.rs` (`state_infra_fx`, Ramalingam–Reps `spt_parent` repair, `rail_sig` skip, `prev_d_cap` cache, 4-cohort stagger for `nc > 40` pure decreases, `log` `-44.5%`), `economy.rs` (`access >= 0.9999` short-circuit). World-220c total **`4.3139 → 2.5501 ms/wk` (`-40.9%`)**; Europe 270y **`4,898.3 → 4,324.7 ms`**. Rebuilt `sim_core.wasm` via headless `google-colab` MCP (`fat` LTO + `panic=abort` + `wasm-opt -O4`: `719,336 B`, `gz 267,190 B`). Converted 10 active `public/textures/*.jpg` to WebP & deleted unused `terrain_farmland.jpg` (`7.2M → 4.9M`); reused `forestVisSpans`; gated flat-view DoF; lazy-loaded 6 more UI modals (`index-*.js` `1.42 → 1.29 MB`, `dist/` `26M → 23M`).
 - **`d5b5ad2` — Logistics deadband + era-masked econ + offline SDF/parcel PNGs:** `O(T+S)` blockade scan, 2% relative edge deadband, era-masked `v3_price()` skip, pure `node:zlib` `scripts/bake-parcel-sdf.ts` (`europe-world-sdf.png` `275K`, `europe-parcel-map.png` `44K`, skipping `~86 ms` CPU boot bake).

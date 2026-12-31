@@ -27,9 +27,11 @@ import { GOOD_COUNT } from '../data/goods.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
 import { ATLAS_SKIN_ORDER, type AtlasSkinPreference } from '../ui/skinResolver.ts';
 import {
+  detectHardwareProfile,
   loadGraphicsQuality,
   saveGraphicsQuality,
   type GraphicsQuality,
+  type HardwareProfile,
 } from '../map/graphicsQuality.ts';
 import {
   isSfxMuted,
@@ -119,6 +121,11 @@ export interface GameStoreState {
   error: string | null;
 
   inLobby: boolean;
+  /** True once the player clicks Play (or Pick on 3D Globe), gating heavy WebGL2 map loading. */
+  mapLoadRequested: boolean;
+  /** True once GlobeController finishes initializing terrain packs, meshes, and shaders. */
+  mapReady: boolean;
+  hardwareProfile: HardwareProfile;
   bookmark: BookmarkId;
   sfxMuted: boolean;
   autoPauseOnEvents: boolean;
@@ -293,6 +300,9 @@ let state: GameStoreState = {
   error: null,
 
   inLobby: true,
+  mapLoadRequested: false,
+  mapReady: false,
+  hardwareProfile: detectHardwareProfile(),
   bookmark: '1667',
   sfxMuted: isSfxMuted(),
   autoPauseOnEvents: loadAutoPausePref(),
@@ -935,9 +945,19 @@ export function setBookmark(bookmark: BookmarkId) {
   }
 }
 
+export function requestMapLoad() {
+  if (state.mapLoadRequested) return;
+  setState({ mapLoadRequested: true });
+}
+
+export function setMapReady(mapReady: boolean) {
+  if (state.mapReady === mapReady) return;
+  setState({ mapReady });
+}
+
 export function startCampaign() {
   playDiplomaticChime();
-  setState({ inLobby: false, activeDrawer: 'state' });
+  setState({ inLobby: false, mapLoadRequested: true, activeDrawer: 'state' });
   setSpeed(1, true);
   refreshActivePanelViews();
 }

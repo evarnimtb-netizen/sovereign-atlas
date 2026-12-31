@@ -132,10 +132,23 @@ export function buildPine3dMesh(): UnitMeshData {
   const b = new TreeBuilder();
   const addSpruce = (ox: number, oy: number, s: number, rot: number): void => {
     b.trunk(ox, oy, -0.06, 0.42 * s, 0.08 * s, 0.03 * s, 5);
-    b.coneTier(ox, oy, 0.24 * s, 0.72 * s, 0.42 * s, 7, rot, 2, 0.04 * s);
-    b.coneTier(ox, oy, 0.46 * s, 0.94 * s, 0.34 * s, 7, rot + 0.45, 2, 0.03 * s);
-    b.coneTier(ox, oy, 0.68 * s, 1.12 * s, 0.25 * s, 6, rot + 0.9, 1, 0.02 * s);
-    b.coneTier(ox, oy, 0.88 * s, 1.28 * s, 0.16 * s, 6, rot + 1.35, 1, 0.01 * s);
+    b.coneTier(ox, oy, 0.24 * s, 0.72 * s, 0.42 * s, 6, rot, 2, 0.04 * s);
+    b.coneTier(ox, oy, 0.48 * s, 0.98 * s, 0.32 * s, 6, rot + 0.5, 2, 0.03 * s);
+    b.coneTier(ox, oy, 0.74 * s, 1.26 * s, 0.22 * s, 5, rot + 1.0, 1, 0.02 * s);
+  };
+  addSpruce(0.0, 0.02, 1.0, 0.1);
+  addSpruce(-0.46, -0.26, 0.80, 1.1);
+  addSpruce(0.42, -0.28, 0.74, 2.3);
+  return b.build();
+}
+
+/** Lean LOD1 conifer clump for mid-close tabletop zoom (14x..26x & Balanced). */
+export function buildPine3dLod1Mesh(): UnitMeshData {
+  const b = new TreeBuilder();
+  const addSpruce = (ox: number, oy: number, s: number, rot: number): void => {
+    b.trunk(ox, oy, -0.06, 0.38 * s, 0.08 * s, 0.03 * s, 4);
+    b.coneTier(ox, oy, 0.24 * s, 0.82 * s, 0.42 * s, 5, rot, 2, 0.03 * s);
+    b.coneTier(ox, oy, 0.58 * s, 1.24 * s, 0.28 * s, 5, rot + 0.6, 1, 0.02 * s);
   };
   addSpruce(0.0, 0.02, 1.0, 0.1);
   addSpruce(-0.46, -0.26, 0.80, 1.1);
@@ -149,10 +162,24 @@ export function buildPine3dMesh(): UnitMeshData {
 export function buildOak3dMesh(): UnitMeshData {
   const b = new TreeBuilder();
   const addOak = (ox: number, oy: number, s: number): void => {
-    b.trunk(ox, oy, -0.06, 0.50 * s, 0.11 * s, 0.055 * s, 6);
-    b.crownLobe(ox, oy, 0.72 * s, 0.44 * s, 0.42 * s, 0.32 * s, 7, 3, 1);
-    b.crownLobe(ox - 0.22 * s, oy + 0.12 * s, 0.62 * s, 0.30 * s, 0.28 * s, 0.24 * s, 6, 3, 2);
-    b.crownLobe(ox + 0.24 * s, oy - 0.08 * s, 0.60 * s, 0.28 * s, 0.27 * s, 0.23 * s, 6, 3, 1);
+    b.trunk(ox, oy, -0.06, 0.50 * s, 0.11 * s, 0.055 * s, 5);
+    b.crownLobe(ox, oy, 0.72 * s, 0.44 * s, 0.42 * s, 0.32 * s, 6, 3, 1);
+    b.crownLobe(ox - 0.22 * s, oy + 0.12 * s, 0.62 * s, 0.30 * s, 0.28 * s, 0.24 * s, 5, 2, 2);
+    b.crownLobe(ox + 0.24 * s, oy - 0.08 * s, 0.60 * s, 0.28 * s, 0.27 * s, 0.23 * s, 5, 2, 1);
+  };
+  addOak(0.0, 0.04, 1.0);
+  addOak(-0.48, -0.22, 0.76);
+  addOak(0.44, -0.24, 0.72);
+  return b.build();
+}
+
+/** Lean LOD1 oak clump (~3.5x fewer triangles at tabletop zoom while preserving multi-tree silhouette). */
+export function buildOak3dLod1Mesh(): UnitMeshData {
+  const b = new TreeBuilder();
+  const addOak = (ox: number, oy: number, s: number): void => {
+    b.trunk(ox, oy, -0.06, 0.48 * s, 0.11 * s, 0.055 * s, 4);
+    b.crownLobe(ox, oy, 0.70 * s, 0.45 * s, 0.43 * s, 0.33 * s, 5, 2, 1);
+    b.crownLobe(ox - 0.20 * s, oy + 0.10 * s, 0.60 * s, 0.29 * s, 0.28 * s, 0.24 * s, 4, 2, 2);
   };
   addOak(0.0, 0.04, 1.0);
   addOak(-0.48, -0.22, 0.76);
@@ -166,9 +193,23 @@ export function buildOak3dMesh(): UnitMeshData {
 export function buildCypress3dMesh(): UnitMeshData {
   const b = new TreeBuilder();
   const addCypress = (ox: number, oy: number, s: number, rot: number): void => {
-    b.trunk(ox, oy, -0.06, 0.30 * s, 0.06 * s, 0.03 * s, 5);
-    b.crownLobe(ox, oy, 0.68 * s, 0.20 * s, 0.20 * s, 0.46 * s, 7, 4, 2);
-    b.coneTier(ox, oy, 0.88 * s, 1.38 * s, 0.18 * s, 6, rot, 1, 0.01 * s);
+    b.trunk(ox, oy, -0.06, 0.30 * s, 0.06 * s, 0.03 * s, 4);
+    b.crownLobe(ox, oy, 0.68 * s, 0.20 * s, 0.20 * s, 0.46 * s, 6, 3, 2);
+    b.coneTier(ox, oy, 0.88 * s, 1.38 * s, 0.18 * s, 5, rot, 1, 0.01 * s);
+  };
+  addCypress(0.0, 0.02, 1.04, 0.2);
+  addCypress(-0.34, -0.18, 0.84, 1.4);
+  addCypress(0.32, -0.16, 0.78, 2.5);
+  return b.build();
+}
+
+/** Lean LOD1 cypress cluster for mid-close tabletop zoom. */
+export function buildCypress3dLod1Mesh(): UnitMeshData {
+  const b = new TreeBuilder();
+  const addCypress = (ox: number, oy: number, s: number, rot: number): void => {
+    b.trunk(ox, oy, -0.06, 0.28 * s, 0.06 * s, 0.03 * s, 4);
+    b.crownLobe(ox, oy, 0.68 * s, 0.21 * s, 0.21 * s, 0.46 * s, 5, 2, 2);
+    b.coneTier(ox, oy, 0.88 * s, 1.36 * s, 0.18 * s, 4, rot, 1, 0.01 * s);
   };
   addCypress(0.0, 0.02, 1.04, 0.2);
   addCypress(-0.34, -0.18, 0.84, 1.4);

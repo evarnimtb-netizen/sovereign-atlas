@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BUILDINGS } from './data/buildings.ts';
-import { GlobeController } from './map/index.ts';
+import type { GlobeController } from './map/index.ts';
 import { CommandOpcode } from './types/commands.ts';
 import type { BookmarkId, ParadoxMapMode } from './types/sim.ts';
 import {
@@ -25,6 +25,7 @@ import {
   setGlobeMapMode,
   setGlobeTelemetry,
   setHoveredLocation,
+  setMapReady,
   setSelectedLocation,
   setSpeed,
   toggleDebugOverlay,
@@ -200,24 +201,28 @@ const GlobeWarRoomSync = memo(function GlobeWarRoomSync({
 }: {
   globeRef: React.RefObject<GlobeController | null>;
 }) {
+  const mapReady = useStoreSlice((s) => s.mapReady);
   const countriesCompact = useStoreSlice((s) => s.snapshot?.countriesCompact ?? null);
   const warRoomView = useStoreSlice((s) => s.warRoomView);
   const occupiedStateIds = useStoreSlice((s) => s.snapshot?.occupiedStateIds ?? null);
   const playerCountryId = useStoreSlice((s) => s.snapshot?.country.countryId ?? -1);
   const playerGovLaw = useStoreSlice((s) => s.snapshot?.country.laws?.[0] ?? -1);
   useEffect(() => {
+    if (!mapReady) return;
     globeRef.current?.setWarRoom(warRoomView, countriesCompact);
-  }, [globeRef, warRoomView, countriesCompact]);
+  }, [globeRef, mapReady, warRoomView, countriesCompact]);
   useEffect(() => {
+    if (!mapReady) return;
     if (occupiedStateIds) {
       globeRef.current?.setOccupiedStates(occupiedStateIds);
     }
-  }, [globeRef, occupiedStateIds]);
+  }, [globeRef, mapReady, occupiedStateIds]);
   useEffect(() => {
+    if (!mapReady) return;
     if (playerCountryId >= 0 && playerGovLaw >= 0) {
       globeRef.current?.setCountryGovernance(playerCountryId, playerGovLaw);
     }
-  }, [globeRef, playerCountryId, playerGovLaw]);
+  }, [globeRef, mapReady, playerCountryId, playerGovLaw]);
   return null;
 });
 
@@ -439,10 +444,13 @@ const ToastStack = memo(function ToastStack() {
 
 const LoadingOverlay = memo(function LoadingOverlay() {
   const ready = useStoreSlice((s) => s.ready);
+  const mapLoadRequested = useStoreSlice((s) => s.mapLoadRequested);
+  const mapReady = useStoreSlice((s) => s.mapReady);
   const status = useStoreSlice((s) => s.loadingStatus);
   const error = useStoreSlice((s) => s.error);
 
-  if (ready) return null;
+  const loadingMap = mapLoadRequested && !mapReady;
+  if (ready && !loadingMap) return null;
 
   return (
     <div className="atlas-loading">
@@ -461,7 +469,9 @@ const LoadingOverlay = memo(function LoadingOverlay() {
       ) : (
         <>
           <div className="atlas-spinner" />
-          <div className="atlas-loading-sub">{status}</div>
+          <div className="atlas-loading-sub">
+            {ready && loadingMap ? 'Building 3D European Atlas & Terrain…' : status}
+          </div>
         </>
       )}
     </div>
@@ -481,6 +491,7 @@ export function App() {
   const selectedStateId = useStoreSlice((s) => s.selectedStateId);
   const playerCountryId = useStoreSlice((s) => s.playerCountryId);
   const inLobby = useStoreSlice((s) => s.inLobby);
+  const mapLoadRequested = useStoreSlice((s) => s.mapLoadRequested);
   const atmosphereMode = useStoreSlice((s) => s.atmosphereMode);
   const graphicsQuality = useStoreSlice((s) => s.graphicsQuality);
   const year = useStoreSlice((s) => s.clock.year);
@@ -525,107 +536,132 @@ export function App() {
     if (inLobby) setMenuOpen(false);
   }, [inLobby]);
 
-  // Mount GlobeController once on the isolated canvas, immune to 10 Hz HUD ticks
+  // Defer WebGL2 map bundle download & initialization until the player clicks Play (or Pick on 3D Globe).
   useEffect(() => {
+    if (!mapLoadRequested) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const controller = new GlobeController(canvas, {
-      mapBaseUrl: `${BASE_URL}maps`,
-      initialMode: 'political',
-      onSelectLocation: (locId, stateId) => {
-        const loc = locId !== null ? controller.getLocationMeta(locId) : null;
-        setSelectedLocation(loc, stateId);
-      },
-      onHoverLocation: (locId, stateId) => {
-        const loc = locId !== null ? controller.getLocationMeta(locId) : null;
-        setHoveredLocation(loc, stateId);
-      },
-      onFps: (fps) => {
-        setGlobeFps(fps);
-      },
-      ...({
-        onTelemetry: (info: { fps: number; zoomRatio: number; zoomStage: 1 | 2 | 3 }) => {
-          setGlobeTelemetry(info.fps, info.zoomRatio, info.zoomStage);
+    let cancelled = false;
+    let activeController: GlobeController | null = null;
+
+    setMapReady(false);
+    void import('./map/index.ts').then(({ GlobeController: GlobeControllerCtor }) => {
+      if (cancelled) return;
+      const initialSnap = getStoreSnapshot();
+      const controller = new GlobeControllerCtor(canvas, {
+        mapBaseUrl: `${BASE_URL}maps`,
+        initialMode: initialSnap.globeMode,
+        initialBookmark: initialSnap.bookmark,
+        onSelectLocation: (locId, stateId) => {
+          const loc = locId !== null ? controller.getLocationMeta(locId) : null;
+          setSelectedLocation(loc, stateId);
         },
-      } as Record<string, unknown>),
-      onLensClickState: (stateId: number) => {
-        const snap = getStoreSnapshot();
-        if (snap.activeLens === 'build') {
-          sendCommand({
-            op: CommandOpcode.Build,
-            countryId: snap.playerCountryId,
-            stateId,
-            buildingId: snap.lensBuildingId,
-            levels: 1,
-          });
-          const bName = BUILDINGS[snap.lensBuildingId]?.name ?? 'Building';
-          const sName = snap.graph?.states[stateId]?.name ?? `State ${stateId}`;
-          pushToast(`Queued ${bName} in ${sName}`);
-        }
-      },
-    });
-    globeRef.current = controller;
-    controller.setPlayerCountry(getStoreSnapshot().playerCountryId);
-    (
-      controller as unknown as { setAtmosphereMode?: (m: AtmosphereMode) => void }
-    ).setAtmosphereMode?.(getStoreSnapshot().atmosphereMode);
-    (
-      controller as unknown as { setGraphicsQuality?: (q: GraphicsQuality) => void }
-    ).setGraphicsQuality?.(getStoreSnapshot().graphicsQuality);
+        onHoverLocation: (locId, stateId) => {
+          const loc = locId !== null ? controller.getLocationMeta(locId) : null;
+          setHoveredLocation(loc, stateId);
+        },
+        onFps: (fps) => {
+          setGlobeFps(fps);
+        },
+        onReady: () => {
+          if (cancelled) return;
+          const cur = getStoreSnapshot();
+          if (cur.selectedStateId !== null) {
+            controller.setSelectedState(cur.selectedStateId);
+            controller.flyToState(cur.selectedStateId);
+          }
+          setMapReady(true);
+        },
+        ...({
+          onTelemetry: (info: { fps: number; zoomRatio: number; zoomStage: 1 | 2 | 3 }) => {
+            setGlobeTelemetry(info.fps, info.zoomRatio, info.zoomStage);
+          },
+        } as Record<string, unknown>),
+        onLensClickState: (stateId: number) => {
+          const snap = getStoreSnapshot();
+          if (snap.activeLens === 'build') {
+            sendCommand({
+              op: CommandOpcode.Build,
+              countryId: snap.playerCountryId,
+              stateId,
+              buildingId: snap.lensBuildingId,
+              levels: 1,
+            });
+            const bName = BUILDINGS[snap.lensBuildingId]?.name ?? 'Building';
+            const sName = snap.graph?.states[stateId]?.name ?? `State ${stateId}`;
+            pushToast(`Queued ${bName} in ${sName}`);
+          }
+        },
+      });
+      activeController = controller;
+      globeRef.current = controller;
+      controller.setPlayerCountry(initialSnap.playerCountryId);
+      controller.setAtmosphereMode(initialSnap.atmosphereMode);
+      controller.setGraphicsQuality(initialSnap.graphicsQuality);
+      const initTech = initialSnap.snapshot?.country.techLevel ?? 0;
+      const initYear = initialSnap.clock.year;
+      controller.setEraContext(initTech, initYear);
+      if (initialSnap.selectedStateId !== null) {
+        controller.setSelectedState(initialSnap.selectedStateId);
+      }
 
-    registerGlobeBufferListener((buffers) => {
-      const dev = (buffers as { stateDevelopment?: Float32Array }).stateDevelopment;
-      (
-        controller.setData as (
-          o: Int32Array,
-          m: Float32Array,
-          a?: Float32Array | null,
-          c?: number,
-          d?: Float32Array | null,
-        ) => void
-      )(
-        buffers.stateOwners,
-        buffers.stateMetric,
-        buffers.activeArcs,
-        buffers.activeArcs ? Math.floor(buffers.activeArcs.length / 3) : 0,
-        dev ?? null,
-      );
-    });
+      registerGlobeBufferListener((buffers) => {
+        const dev = (buffers as { stateDevelopment?: Float32Array }).stateDevelopment;
+        (
+          controller.setData as (
+            o: Int32Array,
+            m: Float32Array,
+            a?: Float32Array | null,
+            c?: number,
+            d?: Float32Array | null,
+          ) => void
+        )(
+          buffers.stateOwners,
+          buffers.stateMetric,
+          buffers.activeArcs,
+          buffers.activeArcs ? Math.floor(buffers.activeArcs.length / 3) : 0,
+          dev ?? null,
+        );
+      });
 
-    registerGlobeModeListener((mode) => {
-      controller.setMapMode(mode);
-    });
+      registerGlobeModeListener((mode) => {
+        controller.setMapMode(mode);
+      });
 
-    registerGlobeLensListener((scores, eligible, active, label) => {
-      controller.setLensOverlay(scores, eligible, active, label);
-    });
+      registerGlobeLensListener((scores, eligible, active, label) => {
+        controller.setLensOverlay(scores, eligible, active, label);
+      });
 
-    registerGlobeFlyListener((stateId, zoomScale) => {
-      controller.flyToState(stateId, zoomScale);
-    });
+      registerGlobeFlyListener((stateId, zoomScale) => {
+        controller.flyToState(stateId, zoomScale);
+      });
 
-    registerGlobeRailListener((edges) => {
-      controller.setRailEdges(edges);
-    });
+      registerGlobeRailListener((edges) => {
+        controller.setRailEdges(edges);
+      });
 
-    registerGlobeBookmarkListener((bm: BookmarkId) => {
-      controller.setBookmark(bm);
-    });
+      registerGlobeBookmarkListener((bm: BookmarkId) => {
+        controller.setBookmark(bm);
+      });
 
-    void controller.init();
+      void controller.init();
+    });
 
     return () => {
+      cancelled = true;
       registerGlobeBufferListener(null);
       registerGlobeModeListener(null);
       registerGlobeLensListener(null);
       registerGlobeFlyListener(null);
       registerGlobeRailListener(null);
       registerGlobeBookmarkListener(null);
-      controller.destroy();
+      activeController?.destroy();
+      activeController = null;
       globeRef.current = null;
+      setMapReady(false);
     };
-  }, []);
+  }, [mapLoadRequested]);
 
   useEffect(() => {
     globeRef.current?.setSelectedState(selectedStateId);

@@ -9,8 +9,10 @@ import {
   fmtMoney,
   fmtPct,
   loadGame,
+  requestMapLoad,
   selectRandomNation,
   setBookmark,
+  setGraphicsQuality,
   setSelectedState,
   startCampaign,
   switchPlayerCountry,
@@ -255,8 +257,11 @@ export const LobbyScreen = memo(function LobbyScreen() {
   const country = useStoreSlice((s) => s.snapshot?.country ?? null);
   const graph = useStoreSlice((s) => s.graph);
   const skinOverride = useStoreSlice((s) => s.skinOverride);
+  const graphicsQuality = useStoreSlice((s) => s.graphicsQuality);
+  const hardwareProfile = useStoreSlice((s) => s.hardwareProfile);
 
   const [peekingGlobe, setPeekingGlobe] = useState(false);
+  const [hwBannerDismissed, setHwBannerDismissed] = useState(false);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<RosterFilter>('all');
   const [listScrollTop, setListScrollTop] = useState(0);
@@ -839,6 +844,68 @@ export const LobbyScreen = memo(function LobbyScreen() {
           </section>
         </div>
 
+        {/* Hardware Auto-Detection Recommendation Banner */}
+        {hardwareProfile.isWeak && !hwBannerDismissed && (
+          <div
+            className={`lobby-hw-banner ${graphicsQuality === 'low' ? 'is-applied' : 'is-warn'}`}
+            role="status"
+            aria-live="polite"
+          >
+            <div className="lobby-hw-banner-body">
+              <span className="lobby-hw-banner-icon" aria-hidden="true">
+                <UiIcon name={graphicsQuality === 'low' ? 'check' : 'warn'} size={16} />
+              </span>
+              <div className="lobby-hw-banner-copy">
+                <strong className="lobby-hw-banner-title">
+                  {graphicsQuality === 'low'
+                    ? 'Your PC is too weak for High settings — Low-Tier PC graphics are enabled.'
+                    : 'Your PC is too weak — we recommend turning on Low-Tier PC graphics!'}
+                </strong>
+                {hardwareProfile.reason && (
+                  <span className="lobby-hw-banner-reason">{hardwareProfile.reason}</span>
+                )}
+              </div>
+            </div>
+            <div className="lobby-hw-banner-actions">
+              {graphicsQuality !== 'low' ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-xs lobby-hw-cta"
+                    onClick={() => setGraphicsQuality('low')}
+                  >
+                    Turn on Low-Tier PC
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    onClick={() => setHwBannerDismissed(true)}
+                  >
+                    Keep Current
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    onClick={() => setGraphicsQuality('balanced')}
+                  >
+                    Use Balanced
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    onClick={() => setHwBannerDismissed(true)}
+                  >
+                    Got It
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Full-Width PC Bottom Launch Bar */}
         <footer className="lobby-footer lobby-footer-bar">
           <div className="lobby-footer-left">
@@ -854,8 +921,11 @@ export const LobbyScreen = memo(function LobbyScreen() {
             <button
               type="button"
               className="icon-btn lobby-footer-action"
-              onClick={() => setPeekingGlobe(true)}
-              title="Minimize setup window to inspect and pick directly on the 3D globe"
+              onClick={() => {
+                requestMapLoad();
+                setPeekingGlobe(true);
+              }}
+              title="Load and inspect the 3D globe directly to pick a realm"
             >
               <UiIcon name="globe" size={18} />
               <span>Pick on 3D Globe</span>

@@ -512,7 +512,8 @@
   align-items: center;
   justify-content: center;
   padding: 20px 28px;
-  background: radial-gradient(circle at 50% 45%, rgba(16, 12, 9, 0.42) 0%, rgba(10, 7, 5, 0.72) 100%);
+  background:
+    radial-gradient(circle at 50% 42%, rgba(56, 41, 28, 0.92) 0%, rgba(22, 16, 12, 0.96) 58%, rgba(10, 7, 5, 0.98) 100%);
   pointer-events: auto;
 }
 
@@ -896,6 +897,84 @@
   padding: 11px;
   gap: 8px;
   overflow-y: auto;
+}
+
+.lobby-hw-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 9px 22px;
+  border-top: 1px solid rgba(197, 155, 78, 0.35);
+  background: rgba(58, 42, 22, 0.85);
+  color: var(--cream);
+  font-size: 12.5px;
+  flex-shrink: 0;
+}
+
+.lobby-hw-banner.is-warn {
+  border-top-color: rgba(217, 140, 54, 0.65);
+  background: linear-gradient(90deg, rgba(96, 48, 22, 0.9) 0%, rgba(64, 38, 20, 0.88) 100%);
+}
+
+.lobby-hw-banner.is-applied {
+  border-top-color: rgba(94, 168, 118, 0.55);
+  background: linear-gradient(90deg, rgba(28, 58, 40, 0.88) 0%, rgba(30, 44, 36, 0.86) 100%);
+}
+
+.lobby-hw-banner-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.lobby-hw-banner-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--brass-highlight);
+}
+
+.lobby-hw-banner.is-applied .lobby-hw-banner-icon {
+  color: #8ce0a8;
+}
+
+.lobby-hw-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.lobby-hw-banner-title {
+  font-weight: 700;
+  color: var(--cream);
+  line-height: 1.25;
+}
+
+.lobby-hw-banner-reason {
+  font-size: 11px;
+  color: var(--cream-muted);
+}
+
+.lobby-hw-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.lobby-hw-cta {
+  border-color: rgba(235, 193, 102, 0.85);
+  background: linear-gradient(180deg, rgba(164, 118, 44, 0.95) 0%, rgba(118, 82, 28, 0.95) 100%);
+  color: #fff8e6;
+  font-weight: 700;
 }
 
 .lobby-footer-bar {

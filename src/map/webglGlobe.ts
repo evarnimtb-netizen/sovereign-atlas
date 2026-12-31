@@ -15,8 +15,11 @@ import {
   type UnitMeshData,
 } from './dioramaMeshes.ts';
 import {
+  buildCypress3dLod1Mesh,
   buildCypress3dMesh,
+  buildOak3dLod1Mesh,
   buildOak3dMesh,
+  buildPine3dLod1Mesh,
   buildPine3dMesh,
 } from './trees3d.ts';
 import {
@@ -1117,8 +1120,8 @@ void samplePbrLayer(float layer, vec2 uvA, vec2 uvB, float macroMix, out vec4 al
     nrmRA = texture(uTerrainNrmRoughArr, vec3(uvA, layer));
     return;
   }
-  // Rotated 2-tap albedo + 1-tap normal stochastic anti-tiling across lowlands & mid-zoom (ZERO grid repeat, 40% fewer fetches on M3!)
-  if (layer < 3.5 || abs(layer - 6.0) < 0.25 || uZoomRatio < 18.0) {
+  // Rotated 2-tap albedo + 1-tap normal stochastic anti-tiling across lowlands & mid-close zoom (ZERO grid repeat, 40% fewer fetches on M3!)
+  if (layer < 3.5 || abs(layer - 6.0) < 0.25 || uZoomRatio < 28.0) {
     vec2 cellId = floor(uvA * 0.55);
     vec2 rnd = hash22(cellId + vec2(layer * 3.1, layer * 7.7));
     const mat2 rotA = mat2(0.80, -0.60, 0.60, 0.80);
@@ -3446,9 +3449,9 @@ void main() {
   vIsShadow = isShadowQuad ? 1.0 : 0.0;
 
   // Grass tufts fade in cleanly at meso/micro zoom; trees appear from regional zoom
-  // Early-out BEFORE terrain texture fetch & palette texelFetch!
+  // Early-out BEFORE terrain texture fetch & palette texelFetch! Also skip dead non-grass cards past 16.5x (fully replaced by tree3d!).
   float minZoom = isGrass ? 3.2 : 2.0;
-  if (camZ < 0.04 || uZoomRatio < minZoom || (isGrass && isShadowQuad) || (uForestDensity < 0.999 && vSeed > uForestDensity)) {
+  if (camZ < 0.04 || uZoomRatio < minZoom || (!isGrass && uZoomRatio >= 16.5) || (isGrass && isShadowQuad) || (uForestDensity < 0.999 && vSeed > uForestDensity)) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vAtlasUV = vec2(0.0);
     vMapColor = vec3(0.5);
@@ -4346,7 +4349,12 @@ void main() {
     match = (species > 2.5 && species < 3.5);
   }
 
-  if (!match || camZ < 0.04 || uZoomRatio < 14.0) {
+  // ALU-only seed hash (avoids sin() SFU stall across thousands of 3D trees)
+  vec3 sp3 = fract(vec3(aTreeLonLat.xyx) * 0.1031);
+  sp3 += dot(sp3, sp3.yzx + 33.33);
+  float seed3d = fract((sp3.x + sp3.y) * sp3.z);
+
+  if (!match || camZ < 0.04 || uZoomRatio < 14.0 || (uForestDensity < 0.999 && seed3d > uForestDensity)) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vCamZ = -1.0;
     vNormalEnu = vec3(0.0, 0.0, 1.0);
@@ -4365,7 +4373,7 @@ void main() {
   vLocalPos = aVertPos;
   vSpecies = species;
   vLonLat = aTreeLonLat;
-  vSeed = fract(sin(dot(aTreeLonLat, vec2(12.9898, 78.233))) * 43758.5453);
+  vSeed = seed3d;
   vHeightT = clamp(aVertPos.z, 0.0, 1.4);
 
   vec3 basePos = aTreePos;
@@ -4616,6 +4624,7 @@ layout(location = 5) in vec2 aTreeMeta;
 uniform vec3 uCamF;
 uniform float uTiltRad;
 uniform float uZoomRatio;
+uniform float uForestDensity;
 uniform sampler2D uEuropeTerrainTex;
 uniform vec4 uEuropeBounds;
 uniform float uEuropeSeaNorm;
@@ -4631,7 +4640,10 @@ out float vSkip;
 
 void main() {
   float species = floor(aTreeMeta.y + 0.5);
-  if (species >= 4.5 || aTreeUV.x < 0.0 || dot(aTreePos, uCamF) < 0.04) {
+  vec3 sp3 = fract(vec3(aTreeLonLat.xyx) * 0.1031);
+  sp3 += dot(sp3, sp3.yzx + 33.33);
+  float seed = fract((sp3.x + sp3.y) * sp3.z);
+  if (species >= 4.5 || aTreeUV.x < 0.0 || dot(aTreePos, uCamF) < 0.04 || (uForestDensity < 0.999 && seed > uForestDensity)) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vSkip = 1.0;
     vAtlasUV = vec2(0.0);
@@ -4654,7 +4666,6 @@ void main() {
   vec3 north = cross(up, east);
   float rScale = 0.00056 * aTreeMeta.x * (species < 0.5 ? 0.92 : (species < 1.5 ? 1.16 : 1.0));
   float hScale = 0.00090 * aTreeMeta.x * (species < 0.5 ? 1.24 : (species < 1.5 ? 0.98 : 1.12));
-  float seed = fract(sin(dot(aTreeLonLat, vec2(12.9898, 78.233))) * 43758.5453);
   float yaw = seed * 6.28318;
   float cy = cos(yaw), sy = sin(yaw);
   vec2 rotXY = vec2(aTreeLocal.x * cy - aTreeLocal.y * sy, aTreeLocal.x * sy + aTreeLocal.y * cy);
@@ -6883,7 +6894,14 @@ function buildForestInstances(
   lookupStateIdFn?: (lon: number, lat: number) => number,
   roadTierSdfs?: RoadTierSdfSet | null,
   parcelData?: { rgba: Uint8Array; width: number; height: number } | null,
-): { data: Float32Array; count: number; chunks: ForestChunk[] } {
+): {
+  data: Float32Array;
+  count: number;
+  chunks: ForestChunk[];
+  overviewData: Float32Array;
+  overviewTreeCount: number;
+  overviewGrassCount: number;
+} {
   const { width, height, seaLevel, minLon, maxLon, minLat, maxLat, rgba } = terrain;
   const lonSpan = maxLon - minLon;
   const latSpan = maxLat - minLat;
@@ -7401,6 +7419,31 @@ function buildForestInstances(
       tmpBuf[d + 7] = sorted[src + 7];
     }
     sorted.set(tmpBuf.subarray(0, c * 8), start * 8);
+    // Deterministic Fisher-Yates shuffle inside each species bucket (0..3) so CPU instance-count
+    // thinning (`Math.ceil(spCnt * density)`) drops GPU vertex invocations uniformly with ZERO popping!
+    const rngSwap = (segStart: number, segLen: number, seedBase: number): void => {
+      if (segLen <= 1) return;
+      let rng = (seedBase ^ 0x9e3779b9) >>> 0;
+      for (let i = segLen - 1; i > 0; i--) {
+        rng ^= rng << 13;
+        rng ^= rng >>> 17;
+        rng ^= rng << 5;
+        const j = (rng >>> 0) % (i + 1);
+        if (i === j) continue;
+        const a = (segStart + i) * 8;
+        const bp = (segStart + j) * 8;
+        for (let k = 0; k < 8; k++) {
+          const t = sorted[a + k];
+          sorted[a + k] = sorted[bp + k];
+          sorted[bp + k] = t;
+        }
+      }
+    };
+    const o3 = o2 + sgCounts[2];
+    rngSwap(o0, sgCounts[0], b * 73856093 + 11);
+    rngSwap(o1, sgCounts[1], b * 19349663 + 23);
+    rngSwap(o2, sgCounts[2], b * 83492791 + 37);
+    rngSwap(o3, sgCounts[3], b * 2971215073 + 53);
     chunks.push({
       offset: start,
       count: c,
@@ -7413,7 +7456,88 @@ function buildForestInstances(
     });
   }
 
-  return { data: sorted, count: totalCount, chunks };
+  // Build a rank-interleaved overview buffer ([trees ranked 0..255 | grass ranked 0..255]) so far/wide
+  // views draw with 1-2 instanced calls instead of 96x3 chunk-species calls — ZERO extra shader waves
+  // and pixel-matched density subset against per-chunk CPU truncation (no pop on zoom/preset switches!).
+  let overviewTreeCount = 0;
+  let overviewGrassCount = 0;
+  for (let ci = 0; ci < chunks.length; ci++) {
+    const ch = chunks[ci];
+    const tc = ch.spCnt[0] + ch.spCnt[1] + ch.spCnt[2];
+    overviewTreeCount += tc;
+    overviewGrassCount += ch.count - tc;
+  }
+  const overviewData = new Float32Array((overviewTreeCount + overviewGrassCount) * 8);
+  const rankCounts = new Int32Array(256);
+  const rankOffs = new Int32Array(256);
+  const rankFill = (isGrass: boolean, dstBase: number): void => {
+    rankCounts.fill(0);
+    for (let ci = 0; ci < chunks.length; ci++) {
+      const ch = chunks[ci];
+      if (isGrass) {
+        const tc = ch.spCnt[0] + ch.spCnt[1] + ch.spCnt[2];
+        const len = ch.count - tc;
+        for (let k = 0; k < len; k++) {
+          rankCounts[(k * 256 / len) | 0]++;
+        }
+      } else {
+        for (let sg = 0; sg < 3; sg++) {
+          const len = ch.spCnt[sg];
+          for (let k = 0; k < len; k++) {
+            rankCounts[(k * 256 / len) | 0]++;
+          }
+        }
+      }
+    }
+    let acc = 0;
+    for (let b = 0; b < 256; b++) {
+      rankOffs[b] = dstBase + acc;
+      acc += rankCounts[b];
+    }
+    for (let ci = 0; ci < chunks.length; ci++) {
+      const ch = chunks[ci];
+      if (isGrass) {
+        const tc = ch.spCnt[0] + ch.spCnt[1] + ch.spCnt[2];
+        const base = ch.spOff[2] + ch.spCnt[2];
+        const len = ch.count - tc;
+        for (let k = 0; k < len; k++) {
+          const bin = (k * 256 / len) | 0;
+          const d = rankOffs[bin]++ * 8;
+          const s = (base + k) * 8;
+          overviewData[d] = sorted[s];
+          overviewData[d + 1] = sorted[s + 1];
+          overviewData[d + 2] = sorted[s + 2];
+          overviewData[d + 3] = sorted[s + 3];
+          overviewData[d + 4] = sorted[s + 4];
+          overviewData[d + 5] = sorted[s + 5];
+          overviewData[d + 6] = sorted[s + 6];
+          overviewData[d + 7] = sorted[s + 7];
+        }
+      } else {
+        for (let sg = 0; sg < 3; sg++) {
+          const base = ch.spOff[sg];
+          const len = ch.spCnt[sg];
+          for (let k = 0; k < len; k++) {
+            const bin = (k * 256 / len) | 0;
+            const d = rankOffs[bin]++ * 8;
+            const s = (base + k) * 8;
+            overviewData[d] = sorted[s];
+            overviewData[d + 1] = sorted[s + 1];
+            overviewData[d + 2] = sorted[s + 2];
+            overviewData[d + 3] = sorted[s + 3];
+            overviewData[d + 4] = sorted[s + 4];
+            overviewData[d + 5] = sorted[s + 5];
+            overviewData[d + 6] = sorted[s + 6];
+            overviewData[d + 7] = sorted[s + 7];
+          }
+        }
+      }
+    }
+  };
+  if (overviewTreeCount > 0) rankFill(false, 0);
+  if (overviewGrassCount > 0) rankFill(true, overviewTreeCount);
+
+  return { data: sorted, count: totalCount, chunks, overviewData, overviewTreeCount, overviewGrassCount };
 }
 
 /**
@@ -7647,6 +7771,8 @@ export class WebGLGlobe {
   private readonly forestShadowVertCount: number;
   private readonly forestCanopyVertCount: number;
   private forestInstanceCount: number;
+  private forestOverviewTreeCount: number;
+  private forestOverviewGrassCount: number;
   private forestChunks: ForestChunk[] = [];
   private lastForestVisibleInstances = 0;
   private readonly forestVisSpans: { offset: number; count: number }[] = [];
@@ -7658,6 +7784,7 @@ export class WebGLGlobe {
   private readonly riverVbo: WebGLBuffer;
   private readonly roadVbo: WebGLBuffer;
   private readonly forestInstVbo: WebGLBuffer;
+  private readonly forestOverviewVbo: WebGLBuffer;
   private readonly stateInternalQuadVbo: WebGLBuffer;
   private readonly countryQuadVbo: WebGLBuffer;
   private readonly paletteTex: WebGLTexture;
@@ -7676,7 +7803,15 @@ export class WebGLGlobe {
   private lastIblPhase = -1;
   private glbLoadedCount = 0;
   private readonly neuralNraoLoaded = new Set<number>();
-  private readonly tree3dBatches: readonly { vao: WebGLVertexArrayObject; unitVertCount: number; speciesGroup: number }[];
+  private readonly tree3dBatches: readonly {
+    vao: WebGLVertexArrayObject;
+    unitVertCount: number;
+    indexCount: number;
+    lod1Vao: WebGLVertexArrayObject;
+    lod1IndexCount: number;
+    lod1VertCount: number;
+    speciesGroup: number;
+  }[];
   private readonly roadAlbedoTex: WebGLTexture;
   private readonly roadNrmTex: WebGLTexture;
   private readonly roadMaskTex: WebGLTexture;
@@ -8022,6 +8157,7 @@ export class WebGLGlobe {
       'uCamF',
       'uTiltRad',
       'uZoomRatio',
+      'uForestDensity',
       'uFoliageAtlas',
       ...europeTerrainUniforms,
       'uShadowOrigin',
@@ -8199,13 +8335,16 @@ export class WebGLGlobe {
     // Instanced Split Botanical Foliage (separate 6-vert shadow skirt VAO + 42-vert canopy VAO + 12x8 chunk culling!)
     const forestBuilt = europeTerrain
       ? buildForestInstances(europeTerrain, isInsideLakeFn, undefined, undefined, undefined, undefined, lookupStateIdFn)
-      : { data: new Float32Array(0), count: 0, chunks: [] };
+      : { data: new Float32Array(0), count: 0, chunks: [], overviewData: new Float32Array(0), overviewTreeCount: 0, overviewGrassCount: 0 };
     const splitTrees = buildSplitFoliageMeshes();
     this.forestShadowVertCount = splitTrees.shadow.vertCount;
     this.forestCanopyVertCount = splitTrees.canopy.vertCount;
     this.forestInstanceCount = forestBuilt.count;
+    this.forestOverviewTreeCount = forestBuilt.overviewTreeCount;
+    this.forestOverviewGrassCount = forestBuilt.overviewGrassCount;
     this.forestChunks = forestBuilt.chunks;
     this.forestInstVbo = this.createBuffer(gl.ARRAY_BUFFER, forestBuilt.data, gl.DYNAMIC_DRAW);
+    this.forestOverviewVbo = this.createBuffer(gl.ARRAY_BUFFER, forestBuilt.overviewData, gl.DYNAMIC_DRAW);
 
     const makeForestVao = (unitData: Float32Array): WebGLVertexArrayObject => {
       const vao = this.createVao();
@@ -8243,10 +8382,13 @@ export class WebGLGlobe {
     this.forestCanopyVao = makeForestVao(splitTrees.canopy.data);
 
     // Real Sculpted 3D Tree VAOs (Pine/Spruce, Broadleaf Oak/Beech, Mediterranean Cypress) sharing forestInstVbo!
-    const makeTree3dVao = (mesh: UnitMeshData): { vao: WebGLVertexArrayObject; unitVertCount: number } => {
+    // Indexed uint16 + lean LOD1 cut vertex invocations ~4x-6x at tabletop zoom!
+    const makeTree3dVao = (mesh: UnitMeshData): { vao: WebGLVertexArrayObject; unitVertCount: number; indexCount: number } => {
+      const indexed = indexUnitMeshData(mesh);
+      const drawMesh = indexed ?? mesh;
       const vao = this.createVao();
       gl.bindVertexArray(vao);
-      const vbo = this.createBuffer(gl.ARRAY_BUFFER, mesh.data, gl.STATIC_DRAW);
+      const vbo = this.createBuffer(gl.ARRAY_BUFFER, drawMesh.data, gl.STATIC_DRAW);
       gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
       const vmStride = 7 * 4;
       gl.enableVertexAttribArray(0);
@@ -8258,6 +8400,12 @@ export class WebGLGlobe {
       gl.enableVertexAttribArray(2);
       gl.vertexAttribPointer(2, 1, gl.FLOAT, false, vmStride, 24);
       gl.vertexAttribDivisor(2, 0);
+
+      let indexCount = 0;
+      if (indexed) {
+        this.createBuffer(gl.ELEMENT_ARRAY_BUFFER, indexed.indices, gl.STATIC_DRAW);
+        indexCount = indexed.indexCount;
+      }
 
       gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
       const tStride = 8 * 4;
@@ -8273,12 +8421,18 @@ export class WebGLGlobe {
       gl.enableVertexAttribArray(6);
       gl.vertexAttribPointer(6, 1, gl.FLOAT, false, tStride, 28);
       gl.vertexAttribDivisor(6, 1);
-      return { vao, unitVertCount: mesh.vertCount };
+      return { vao, unitVertCount: drawMesh.vertCount, indexCount };
     };
+    const pine0 = makeTree3dVao(buildPine3dMesh());
+    const pine1 = makeTree3dVao(buildPine3dLod1Mesh());
+    const oak0 = makeTree3dVao(buildOak3dMesh());
+    const oak1 = makeTree3dVao(buildOak3dLod1Mesh());
+    const cyp0 = makeTree3dVao(buildCypress3dMesh());
+    const cyp1 = makeTree3dVao(buildCypress3dLod1Mesh());
     this.tree3dBatches = [
-      { ...makeTree3dVao(buildPine3dMesh()), speciesGroup: 0 },
-      { ...makeTree3dVao(buildOak3dMesh()), speciesGroup: 1 },
-      { ...makeTree3dVao(buildCypress3dMesh()), speciesGroup: 2 },
+      { ...pine0, lod1Vao: pine1.vao, lod1IndexCount: pine1.indexCount, lod1VertCount: pine1.unitVertCount, speciesGroup: 0 },
+      { ...oak0, lod1Vao: oak1.vao, lod1IndexCount: oak1.indexCount, lod1VertCount: oak1.unitVertCount, speciesGroup: 1 },
+      { ...cyp0, lod1Vao: cyp1.vao, lod1IndexCount: cyp1.indexCount, lod1VertCount: cyp1.unitVertCount, speciesGroup: 2 },
     ];
 
     // Chimney Smoke Plume billboard VAO (1 draw call for all living city smoke puffs!)
@@ -9758,9 +9912,13 @@ export class WebGLGlobe {
         this.lastParcelData,
       );
       this.forestInstanceCount = forestBuilt.count;
+      this.forestOverviewTreeCount = forestBuilt.overviewTreeCount;
+      this.forestOverviewGrassCount = forestBuilt.overviewGrassCount;
       this.forestChunks = forestBuilt.chunks;
       gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
       gl.bufferData(gl.ARRAY_BUFFER, forestBuilt.data, gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.forestOverviewVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, forestBuilt.overviewData, gl.DYNAMIC_DRAW);
 
       const propsBuilt = buildMapProp3dInstances(
         this.europeTerrainData,
@@ -10328,9 +10486,15 @@ export class WebGLGlobe {
           if (isMedUrban && p.zoomRatio < (isLowQ ? 6.0 : 4.6)) continue;
         }
         gl.uniform1i(this.cityProg.uniforms.uCityMeshKind, b.meshKind);
-        // Distance-matched GLB LODs: LOD2 < 7.5x (sub-12px), LOD1 < 18.0x (mid-close), LOD0 >= 18.0x (street close-up!)
-        const useLod2 = p.zoomRatio < 7.5 && !!(b.lod2Vao && b.lod2IndexCount);
-        const useLod1 = !useLod2 && p.zoomRatio < 18.0 && !!(b.lod1Vao && b.lod1IndexCount);
+        // Distance-matched GLB LODs:
+        //   LOD2 (104-132t) < 11.5x High / < 14.5x Balanced / always Low (townhouse 1,396t -> 104t!)
+        //   LOD1 (208-390t) < 28.0x High / always >= 14.5x Balanced
+        //   LOD0 (1,396-1,956t) >= 28.0x High street close-up only!
+        const isBalQ = this.graphicsQuality === 'balanced';
+        const lod2Cut = isLowQ ? Infinity : isBalQ ? 16.0 : 14.5;
+        const lod1Cut = isBalQ ? Infinity : 40.0;
+        const useLod2 = p.zoomRatio < lod2Cut && !!(b.lod2Vao && b.lod2IndexCount);
+        const useLod1 = !useLod2 && p.zoomRatio < lod1Cut && !!(b.lod1Vao && b.lod1IndexCount);
         const targetVao = useLod2 ? b.lod2Vao! : useLod1 ? b.lod1Vao! : b.vao;
         const targetIdxCount = useLod2 ? b.lod2IndexCount! : useLod1 ? b.lod1IndexCount! : b.indexCount;
         gl.bindVertexArray(targetVao);
@@ -10426,9 +10590,14 @@ export class WebGLGlobe {
         this.bindCameraUniforms(this.forestProg, p);
         this.bindEuropeTerrainUniforms(this.forestProg);
         gl.uniform1f(this.forestProg.uniforms.uZoomRatio, p.zoomRatio);
-        // Smooth mid-zoom forest thinning (0.50 @ 4.0x -> 1.0 @ 7.5x) capped by active GraphicsQuality preset!
-        const midThin = Math.min(1.0, Math.max(0.50, 0.50 + ((p.zoomRatio - 4.0) / 3.5) * 0.50));
-        gl.uniform1f(this.forestProg.uniforms.uForestDensity, Math.min(midThin, qMeta.forestDensityCap));
+        // Smooth mid-zoom forest thinning (0.46 @ 4.0x -> 1.0 @ 12.0x) capped by active GraphicsQuality preset!
+        // Because species buckets inside every chunk are deterministically shuffled, we truncate CPU instance
+        // counts directly (ZERO discarded vertex-shader waves on Apple M3 / integrated GPUs!).
+        const midThin = Math.min(1.0, Math.max(0.46, 0.46 + ((p.zoomRatio - 4.0) / 8.0) * 0.54));
+        const effForestDensity = Math.min(midThin, qMeta.forestDensityCap);
+        const densityKeep = effForestDensity < 0.999 ? effForestDensity : 1.0;
+        // Pass 1.0 to shaders when CPU already trimmed each shuffled species bucket (avoids double-thinning!).
+        gl.uniform1f(this.forestProg.uniforms.uForestDensity, 1.0);
         gl.uniform1i(this.forestProg.uniforms.uMapStyle, p.mapStyle);
         gl.uniform1f(this.forestProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
         gl.uniform1f(this.forestProg.uniforms.uSeasonPhase, p.seasonPhase ?? 0);
@@ -10438,9 +10607,7 @@ export class WebGLGlobe {
         gl.uniform1i(this.forestProg.uniforms.uFoliageAtlas, 4);
 
         const instStride = 8 * 4;
-        const bindChunkInst = (vao: WebGLVertexArrayObject, offset: number): void => {
-          gl.bindVertexArray(vao);
-          gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
+        const setChunkAttribs = (offset: number): void => {
           const byteOff = offset * instStride;
           gl.vertexAttribPointer(3, 3, gl.FLOAT, false, instStride, byteOff);
           gl.vertexAttribPointer(4, 2, gl.FLOAT, false, instStride, byteOff + 12);
@@ -10448,43 +10615,127 @@ export class WebGLGlobe {
           gl.vertexAttribPointer(6, 1, gl.FLOAT, false, instStride, byteOff + 28);
         };
 
+        // Wide/overview fast path: draw rank-interleaved overview buffer in 1-2 instanced calls
+        // instead of 96x3 per-chunk-species calls while keeping exact CPU vertex truncation!
+        const useOverviewForest =
+          this.forestOverviewTreeCount > 0 &&
+          (p.zoomRatio < 8.5 || visInst >= this.forestInstanceCount * 0.45);
+
+        const drawThinnedChunks = (vertsPerInst: number, includeGrass: boolean): void => {
+          if (useOverviewForest) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.forestOverviewVbo);
+            const tCnt = Math.ceil(this.forestOverviewTreeCount * densityKeep);
+            if (tCnt > 0) {
+              setChunkAttribs(0);
+              gl.drawArraysInstanced(gl.TRIANGLES, 0, vertsPerInst, tCnt);
+              drawCalls++;
+            }
+            if (includeGrass && p.zoomRatio >= 5.5 && this.forestOverviewGrassCount > 0) {
+              const gCnt = Math.ceil(this.forestOverviewGrassCount * densityKeep);
+              if (gCnt > 0) {
+                setChunkAttribs(this.forestOverviewTreeCount);
+                gl.drawArraysInstanced(gl.TRIANGLES, 0, vertsPerInst, gCnt);
+                drawCalls++;
+              }
+            }
+            return;
+          }
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
+          if (densityKeep >= 0.999 && includeGrass) {
+            for (let si = 0; si < this.forestVisSpanLen; si++) {
+              const sp = visSpans[si];
+              setChunkAttribs(sp.offset);
+              gl.drawArraysInstanced(gl.TRIANGLES, 0, vertsPerInst, sp.count);
+              drawCalls++;
+            }
+            return;
+          }
+          for (let ci = 0; ci < this.forestChunks.length; ci++) {
+            const ch = this.forestChunks[ci];
+            if (ch.count <= 0) continue;
+            const fz = ch.cx * this.camF[0] + ch.cy * this.camF[1] + ch.cz * this.camF[2];
+            if (fz + ch.radiusRad < 0.02) continue;
+            const rx = ch.cx * this.camR[0] + ch.cy * this.camR[1] + ch.cz * this.camR[2];
+            const uy = ch.cx * this.camU[0] + ch.cy * this.camU[1] + ch.cz * this.camU[2];
+            if (Math.abs(rx) > halfSpanX + ch.radiusRad || Math.abs(uy) > halfSpanY + ch.radiusRad) continue;
+            if (densityKeep >= 0.999) {
+              const treeCnt = ch.spCnt[0] + ch.spCnt[1] + ch.spCnt[2];
+              if (treeCnt > 0) {
+                setChunkAttribs(ch.spOff[0]);
+                gl.drawArraysInstanced(gl.TRIANGLES, 0, vertsPerInst, treeCnt);
+                drawCalls++;
+              }
+            } else {
+              for (let sg = 0; sg < 3; sg++) {
+                const cnt = Math.ceil(ch.spCnt[sg] * densityKeep);
+                if (cnt <= 0) continue;
+                setChunkAttribs(ch.spOff[sg]);
+                gl.drawArraysInstanced(gl.TRIANGLES, 0, vertsPerInst, cnt);
+                drawCalls++;
+              }
+            }
+            if (includeGrass && p.zoomRatio >= 5.5) {
+              const treeCnt = ch.spCnt[0] + ch.spCnt[1] + ch.spCnt[2];
+              const gCnt = Math.ceil((ch.count - treeCnt) * densityKeep);
+              if (gCnt > 0) {
+                setChunkAttribs(ch.spOff[2] + ch.spCnt[2]);
+                gl.drawArraysInstanced(gl.TRIANGLES, 0, vertsPerInst, gCnt);
+                drawCalls++;
+              }
+            }
+          }
+        };
+
         // Sub-pass 0: Smooth alpha-blended ground shadow skirts (6 verts/inst, skipped below 4.5x zoom!)
-        if (p.zoomRatio >= 4.5) {
+        if (p.zoomRatio >= 4.5 && p.zoomRatio < 16.5) {
           gl.depthMask(false);
           gl.enable(gl.BLEND);
           gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
           gl.uniform1i(this.forestProg.uniforms.uForestPass, 0);
-          for (let si = 0; si < this.forestVisSpanLen; si++) {
-            const sp = visSpans[si];
-            bindChunkInst(this.forestShadowVao, sp.offset);
-            gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestShadowVertCount, sp.count);
-            drawCalls++;
-          }
+          gl.bindVertexArray(this.forestShadowVao);
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
+          drawThinnedChunks(this.forestShadowVertCount, false);
         }
 
-        // Sub-pass 1: Crisp A2C 3D botanical foliage cards (42 verts/inst, visible chunk spans only!)
+        // Sub-pass 1: Crisp A2C 3D botanical foliage cards (visible chunk spans; grass-only tail past 16.5x when tree3d replaces trees!)
         gl.depthMask(true);
         gl.disable(gl.BLEND);
         gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
         gl.uniform1i(this.forestProg.uniforms.uForestPass, 1);
-        for (let si = 0; si < this.forestVisSpanLen; si++) {
-          const sp = visSpans[si];
-          bindChunkInst(this.forestCanopyVao, sp.offset);
-          gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestCanopyVertCount, sp.count);
-          drawCalls++;
+        gl.bindVertexArray(this.forestCanopyVao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
+        const grassOnlyCards = p.zoomRatio >= 16.5 && p.zoomRatio >= qMeta.tree3dMinZoom && this.tree3dBatches.length > 0;
+        if (grassOnlyCards) {
+          for (let ci = 0; ci < this.forestChunks.length; ci++) {
+            const ch = this.forestChunks[ci];
+            const treeCnt = ch.spCnt[0] + ch.spCnt[1] + ch.spCnt[2];
+            const grassCnt = Math.ceil((ch.count - treeCnt) * densityKeep);
+            if (grassCnt <= 0) continue;
+            const fz = ch.cx * this.camF[0] + ch.cy * this.camF[1] + ch.cz * this.camF[2];
+            if (fz + ch.radiusRad < 0.02) continue;
+            const rx = ch.cx * this.camR[0] + ch.cy * this.camR[1] + ch.cz * this.camR[2];
+            const uy = ch.cx * this.camU[0] + ch.cy * this.camU[1] + ch.cz * this.camU[2];
+            if (Math.abs(rx) > halfSpanX + ch.radiusRad || Math.abs(uy) > halfSpanY + ch.radiusRad) continue;
+            setChunkAttribs(ch.spOff[2] + ch.spCnt[2]);
+            gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestCanopyVertCount, grassCnt);
+            drawCalls++;
+          }
+        } else {
+          drawThinnedChunks(this.forestCanopyVertCount, true);
         }
 
         gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
         gl.enable(gl.BLEND);
 
-        // Sub-pass 2: Real Sculpted 3D Branching Tree Meshes (Pine / Oak / Cypress) crossfaded in at close zoom (disabled in Low-Tier PC!)
-        // Uses species-bucketed sub-slices inside each visible chunk -> ZERO wasted vertex invocations!
+        // Sub-pass 2: Real Sculpted 3D Branching Tree Meshes (indexed uint16 + LOD0/LOD1, CPU draw-count thinned!)
         if (p.zoomRatio >= qMeta.tree3dMinZoom && this.tree3dBatches.length > 0) {
+          const useTreeLod1 = this.graphicsQuality === 'balanced' || p.zoomRatio < 34.0;
           gl.depthMask(true);
           gl.useProgram(this.tree3dProg.program);
           this.bindCameraUniforms(this.tree3dProg, p);
           this.bindEuropeTerrainUniforms(this.tree3dProg);
           gl.uniform1f(this.tree3dProg.uniforms.uZoomRatio, p.zoomRatio);
+          gl.uniform1f(this.tree3dProg.uniforms.uForestDensity, 1.0);
           gl.uniform1i(this.tree3dProg.uniforms.uMapStyle, p.mapStyle);
           gl.uniform1f(this.tree3dProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
           gl.uniform1f(this.tree3dProg.uniforms.uSeasonPhase, p.seasonPhase ?? 0);
@@ -10496,18 +10747,27 @@ export class WebGLGlobe {
             const tb = this.tree3dBatches[ti];
             const sg = tb.speciesGroup;
             if (sg < 0 || sg > 2) continue;
+            const targetVao = useTreeLod1 ? tb.lod1Vao : tb.vao;
+            const targetIdx = useTreeLod1 ? tb.lod1IndexCount : tb.indexCount;
+            const targetVerts = useTreeLod1 ? tb.lod1VertCount : tb.unitVertCount;
             gl.uniform1i(this.tree3dProg.uniforms.uTreeMeshSpecies, sg);
+            gl.bindVertexArray(targetVao);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
             for (let ci = 0; ci < this.forestChunks.length; ci++) {
               const ch = this.forestChunks[ci];
-              const spCount = ch.spCnt[sg];
+              const spCount = Math.ceil(ch.spCnt[sg] * densityKeep);
               if (spCount <= 0) continue;
               const fz = ch.cx * this.camF[0] + ch.cy * this.camF[1] + ch.cz * this.camF[2];
               if (fz + ch.radiusRad < 0.02) continue;
               const rx = ch.cx * this.camR[0] + ch.cy * this.camR[1] + ch.cz * this.camR[2];
               const uy = ch.cx * this.camU[0] + ch.cy * this.camU[1] + ch.cz * this.camU[2];
               if (Math.abs(rx) > halfSpanX + ch.radiusRad || Math.abs(uy) > halfSpanY + ch.radiusRad) continue;
-              bindChunkInst(tb.vao, ch.spOff[sg]);
-              gl.drawArraysInstanced(gl.TRIANGLES, 0, tb.unitVertCount, spCount);
+              setChunkAttribs(ch.spOff[sg]);
+              if (targetIdx > 0) {
+                gl.drawElementsInstanced(gl.TRIANGLES, targetIdx, gl.UNSIGNED_SHORT, 0, spCount);
+              } else {
+                gl.drawArraysInstanced(gl.TRIANGLES, 0, targetVerts, spCount);
+              }
               drawCalls++;
             }
           }
@@ -11257,7 +11517,15 @@ export class WebGLGlobe {
       for (let bi = 0; bi < this.cityDrawOrder.length; bi++) {
         const b = this.cityDrawOrder[bi];
         if (b.instanceCount <= 0) continue;
-        gl.uniform1i(this.cityShadowProg.uniforms.uCityMeshKind, b.meshKind);
+        // Mirror Pass 3a minZoom / micro-prop / med-urban culling so invisible geometry never casts shadows!
+        const mk = b.meshKind;
+        if (mk !== 8) {
+          const isMicroProp = mk === 4 || mk === 5 || mk === 6 || mk === 7 || mk === 10 || mk === 11 || mk === 23 || mk === 24;
+          if (isMicroProp && p.zoomRatio < 6.8) continue;
+          const isMedUrban = mk === 0 || mk === 3 || mk === 9 || mk === 17 || mk === 18 || mk === 21 || mk === 22;
+          if (isMedUrban && p.zoomRatio < 4.6) continue;
+        }
+        gl.uniform1i(this.cityShadowProg.uniforms.uCityMeshKind, mk);
         // Shadow maps are blurred across 1024x1024 texels -> ALWAYS prefer cheapest LOD2 -> LOD1 -> LOD0!
         const useLod2 = !!(b.lod2Vao && b.lod2IndexCount);
         const useLod1 = !useLod2 && !!(b.lod1Vao && b.lod1IndexCount);
@@ -11314,11 +11582,13 @@ export class WebGLGlobe {
     }
 
     // Real Directional Forest Canopy Shadows inside the 1024x1024 shadow map (merged spans, 42-vert cards ONLY — skips redundant 27M-vert tree3d_shadow!)
-    if (this.forestChunks.length > 0 && p.zoomRatio >= 4.2 && this.forestCanopyVertCount > 0) {
+    const forestShMinZoom = this.graphicsQuality === 'balanced' ? 5.5 : 4.8;
+    if (this.forestChunks.length > 0 && p.zoomRatio >= forestShMinZoom && this.forestCanopyVertCount > 0) {
       const halfSpanX = (p.width * 0.52) / Math.max(100, p.scale) + 0.015;
       const halfSpanY = (p.height * 0.52) / Math.max(100, p.scale) + 0.015;
       const visSpans = this.forestVisSpans;
       let visSpanLen = 0;
+      let visShInst = 0;
       for (let ci = 0; ci < this.forestChunks.length; ci++) {
         const ch = this.forestChunks[ci];
         if (ch.count <= 0) continue;
@@ -11327,6 +11597,7 @@ export class WebGLGlobe {
         const rx = ch.cx * this.camR[0] + ch.cy * this.camR[1] + ch.cz * this.camR[2];
         const uy = ch.cx * this.camU[0] + ch.cy * this.camU[1] + ch.cz * this.camU[2];
         if (Math.abs(rx) > halfSpanX + ch.radiusRad || Math.abs(uy) > halfSpanY + ch.radiusRad) continue;
+        visShInst += ch.count;
         if (visSpanLen > 0 && visSpans[visSpanLen - 1].offset + visSpans[visSpanLen - 1].count === ch.offset) {
           visSpans[visSpanLen - 1].count += ch.count;
         } else {
@@ -11344,6 +11615,9 @@ export class WebGLGlobe {
         gl.uniform3fv(this.forestShadowProg.uniforms.uCamF, this.camF);
         gl.uniform1f(this.forestShadowProg.uniforms.uTiltRad, tilt);
         gl.uniform1f(this.forestShadowProg.uniforms.uZoomRatio, p.zoomRatio);
+        const shMidThin = Math.min(1.0, Math.max(0.46, 0.46 + ((p.zoomRatio - 4.0) / 8.0) * 0.54));
+        const shKeep = Math.min(shMidThin, GRAPHICS_QUALITY_META[this.graphicsQuality].forestDensityCap);
+        gl.uniform1f(this.forestShadowProg.uniforms.uForestDensity, 1.0);
         this.bindEuropeTerrainUniforms(this.forestShadowProg);
         gl.uniform3fv(this.forestShadowProg.uniforms.uShadowOrigin, this.shadowOrigin);
         gl.uniform3fv(this.forestShadowProg.uniforms.uShadowR, this.shadowR);
@@ -11354,16 +11628,52 @@ export class WebGLGlobe {
         gl.bindTexture(gl.TEXTURE_2D, this.foliageAtlasTex);
         gl.uniform1i(this.forestShadowProg.uniforms.uFoliageAtlas, 4);
         gl.bindVertexArray(this.forestCanopyVao);
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
         const tStride = 8 * 4;
-        for (let si = 0; si < visSpanLen; si++) {
-          const sp = visSpans[si];
-          const byteOff = sp.offset * tStride;
-          gl.vertexAttribPointer(3, 3, gl.FLOAT, false, tStride, byteOff);
-          gl.vertexAttribPointer(4, 2, gl.FLOAT, false, tStride, byteOff + 12);
-          gl.vertexAttribPointer(5, 2, gl.FLOAT, false, tStride, byteOff + 20);
-          gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestCanopyVertCount, sp.count);
-          calls++;
+        const useOverviewSh =
+          this.forestOverviewTreeCount > 0 &&
+          (p.zoomRatio < 8.5 || visShInst >= this.forestInstanceCount * 0.45);
+        if (useOverviewSh) {
+          const shCnt = Math.ceil(this.forestOverviewTreeCount * shKeep);
+          if (shCnt > 0) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.forestOverviewVbo);
+            gl.vertexAttribPointer(3, 3, gl.FLOAT, false, tStride, 0);
+            gl.vertexAttribPointer(4, 2, gl.FLOAT, false, tStride, 12);
+            gl.vertexAttribPointer(5, 2, gl.FLOAT, false, tStride, 20);
+            gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestCanopyVertCount, shCnt);
+            calls++;
+          }
+        } else {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
+        // Draw only the shuffled tree species slices (0..2) trimmed to shKeep -> skips ALL grass tufts & thinned trees!
+        for (let ci = 0; ci < this.forestChunks.length; ci++) {
+          const ch = this.forestChunks[ci];
+          const treeCnt = ch.spCnt[0] + ch.spCnt[1] + ch.spCnt[2];
+          if (treeCnt <= 0) continue;
+          const fz = ch.cx * this.camF[0] + ch.cy * this.camF[1] + ch.cz * this.camF[2];
+          if (fz + ch.radiusRad < 0.02) continue;
+          const rx = ch.cx * this.camR[0] + ch.cy * this.camR[1] + ch.cz * this.camR[2];
+          const uy = ch.cx * this.camU[0] + ch.cy * this.camU[1] + ch.cz * this.camU[2];
+          if (Math.abs(rx) > halfSpanX + ch.radiusRad || Math.abs(uy) > halfSpanY + ch.radiusRad) continue;
+          if (shKeep >= 0.999) {
+            const byteOff = ch.spOff[0] * tStride;
+            gl.vertexAttribPointer(3, 3, gl.FLOAT, false, tStride, byteOff);
+            gl.vertexAttribPointer(4, 2, gl.FLOAT, false, tStride, byteOff + 12);
+            gl.vertexAttribPointer(5, 2, gl.FLOAT, false, tStride, byteOff + 20);
+            gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestCanopyVertCount, treeCnt);
+            calls++;
+          } else {
+            for (let sg = 0; sg < 3; sg++) {
+              const cnt = Math.ceil(ch.spCnt[sg] * shKeep);
+              if (cnt <= 0) continue;
+              const byteOff = ch.spOff[sg] * tStride;
+              gl.vertexAttribPointer(3, 3, gl.FLOAT, false, tStride, byteOff);
+              gl.vertexAttribPointer(4, 2, gl.FLOAT, false, tStride, byteOff + 12);
+              gl.vertexAttribPointer(5, 2, gl.FLOAT, false, tStride, byteOff + 20);
+              gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestCanopyVertCount, cnt);
+              calls++;
+            }
+          }
+        }
         }
       }
     }

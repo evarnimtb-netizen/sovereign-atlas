@@ -843,6 +843,9 @@ pub struct VarnCountry {
     pub chronicle: Vec<Event>,
     strat: [f32; 5],
     campaign: Option<PressCampaign>,
+    /// Ephemeral derived cache of permanent agent/milieu deviations for active axes (never serialized).
+    dev_cache: Vec<[f32; K_LIVE]>,
+    dev_cache_ax: [u8; K_LIVE],
 }
 
 #[inline]
@@ -854,6 +857,36 @@ fn wrms(a: &[f32; K], b: &[f32; K], ac: &Active) -> f32 {
         acc += ac.w[j] * t * t;
     }
     (acc / ac.wsum).sqrt()
+}
+
+struct VarnScratch {
+    t_cache: Vec<[f32; K_LIVE]>,
+    t_gen: Vec<u32>,
+    cur_gen: u32,
+}
+
+impl VarnScratch {
+    const fn new() -> Self {
+        Self {
+            t_cache: Vec::new(),
+            t_gen: Vec::new(),
+            cur_gen: 0,
+        }
+    }
+
+    #[inline]
+    fn begin_country(&mut self, slots: usize) -> u32 {
+        if self.t_cache.len() < slots {
+            self.t_cache.resize(slots, [0.0; K_LIVE]);
+            self.t_gen.resize(slots, 0);
+        }
+        self.cur_gen = self.cur_gen.wrapping_add(1);
+        if self.cur_gen == 0 {
+            self.t_gen.fill(0);
+            self.cur_gen = 1;
+        }
+        self.cur_gen
+    }
 }
 
 impl VarnCountry {
@@ -893,6 +926,8 @@ impl VarnCountry {
             chronicle: Vec::new(),
             strat: [0.0; 5],
             campaign: None,
+            dev_cache: Vec::new(),
+            dev_cache_ax: [0xFF; K_LIVE],
         };
         c.recompute_stakes();
         c.rebuild_agents(None);
@@ -1106,6 +1141,8 @@ impl VarnCountry {
     /// Rebuilds the agent arrays for the current tier. If `cohorts` is given (old cohort arrays
     /// `(tier, mil, x, p)`), citizens are hydrated around the live cohort state.
     fn rebuild_agents(&mut self, cohorts: Option<(Tier, Vec<u8>, Vec<i16>, Vec<i16>)>) {
+        self.dev_cache.clear();
+        self.dev_cache_ax = [0xFF; K_LIVE];
         let n = self.tier.agents();
         self.n = n;
         self.mil = vec![0; n];
@@ -1371,6 +1408,11 @@ impl VarnCountry {
 
     /// One simulation step at this country's tier cadence (`elapsed` weeks since the last step).
     pub fn step(&mut self, week: u32) {
+        let mut sc = VarnScratch::new();
+        self.step_with_scratch(week, &mut sc);
+    }
+
+    fn step_with_scratch(&mut self, week: u32, sc: &mut VarnScratch) {
         self.week = week;
         let elapsed = (week - self.last_step).max(1);
         self.last_step = week;
@@ -1438,7 +1480,7 @@ impl VarnCountry {
             self.last_active[ac.ax[j] as usize] = week;
         }
 
-        self.step_opinions(&ac, elapsed);
+        self.step_opinions(&ac, elapsed, sc);
 
         if self.tier.institutions() {
             self.step_institutions(&ac, elapsed);
@@ -1456,20 +1498,21 @@ impl VarnCountry {
 
     #[inline]
     fn transformed(&self, class: usize, xv: &[f32; K_LIVE], ac: &Active) -> [f32; K_LIVE] {
-        let xv8 = [xv[0], xv[1], xv[2], xv[3], xv[4], xv[5], 0.0, 0.0];
         let mut out = [
-            1.54 * xv8[0],
-            1.54 * xv8[1],
-            1.54 * xv8[2],
-            1.54 * xv8[3],
-            1.54 * xv8[4],
-            1.54 * xv8[5],
-            0.0,
-            0.0,
+            1.54 * xv[0],
+            1.54 * xv[1],
+            1.54 * xv[2],
+            1.54 * xv[3],
+            1.54 * xv[4],
+            1.54 * xv[5],
         ];
         let n_edges = (ac.ne[class] as usize).min(MAX_EDGES);
-        for &(r, c, w) in &ac.edges[class][..n_edges] {
-            out[(r as usize) & 7] += w * xv8[(c as usize) & 7];
+        let edges = &ac.edges[class][..n_edges];
+        for &(r, c, w) in edges {
+            let ri = r as usize;
+            let ci = c as usize;
+            debug_assert!(ri < K_LIVE && ci < K_LIVE);
+            out[ri] += w * xv[ci];
         }
         [
             tanh_pade(out[0]),
@@ -1493,13 +1536,25 @@ impl VarnCountry {
         let mut cen = [0.0f32; K_LIVE];
         let mut cen_w = 0.0f32;
         let n_over_rep = n as f32 / REPRESENTATIVE_CITIZENS;
+        let ax_u = [
+            (ac.ax[0] as usize) & 15,
+            (ac.ax[1] as usize) & 15,
+            (ac.ax[2] as usize) & 15,
+            (ac.ax[3] as usize) & 15,
+            (ac.ax[4] as usize) & 15,
+            (ac.ax[5] as usize) & 15,
+        ];
         for i in 0..n {
             let base = i * K;
             let x_row = &self.x[base..base + K];
-            let mut xv = [0.0f32; K_LIVE];
-            for j in 0..K_LIVE {
-                xv[j] = uq(x_row[(ac.ax[j] as usize) & 15]);
-            }
+            let xv = [
+                uq(x_row[ax_u[0]]),
+                uq(x_row[ax_u[1]]),
+                uq(x_row[ax_u[2]]),
+                uq(x_row[ax_u[3]]),
+                uq(x_row[ax_u[4]]),
+                uq(x_row[ax_u[5]]),
+            ];
             x_live[i] = xv;
             let w = self.w[i];
             cen_w += w;
@@ -1525,16 +1580,30 @@ impl VarnCountry {
         let mut stakes_live = [[0.0f32; K_LIVE]; N_MIL];
         let mut a_mix = [0u64; K_LIVE];
         for j in 0..K_LIVE {
-            let a = (ac.ax[j] as usize) & 15;
+            let a = ax_u[j];
             s_live[j] = self.s[a];
             a_mix[j] = (a as u64).wrapping_mul(0x9E37_79B9);
             for m in 0..N_MIL {
                 stakes_live[m][j] = self.stakes[m][a];
             }
         }
+        if !is_micro && (self.dev_cache.len() != N_MIL || self.dev_cache_ax != ac.ax) {
+            self.dev_cache.resize(N_MIL, [0.0; K_LIVE]);
+            for m in 0..N_MIL {
+                let dev_seed = mix64(self.country_seed ^ (0x9000 + m as u64));
+                let sp = 0.8 * MIL_SPREAD[m];
+                for j in 0..K_LIVE {
+                    self.dev_cache[m][j] = hash_normal_from(mix64(dev_seed ^ a_mix[j])) * sp;
+                }
+            }
+            self.dev_cache_ax = ac.ax;
+        }
         let camp_j: Option<(usize, f32)> = camp.and_then(|c| {
             (0..K_LIVE).find(|&j| ac.ax[j] == c.axis).map(|j| (j, c.pole as f32 * 0.8))
         });
+
+        let mut t_cache = [[[0.0f32; K_LIVE]; N_CLASS]; 20];
+        let mut t_hit = [[false; N_CLASS]; 20];
 
         for i in 0..n {
             let m = self.mil[i] as usize;
@@ -1567,7 +1636,14 @@ impl VarnCountry {
                 }
                 let rel_w = (self.w[jx] * n_over_rep).clamp(0.2, 3.0);
                 let v = rel_w / (d2 + 0.03);
-                let tj = self.transformed(b, &xj, ac);
+                let tj = if t_hit[jx][b] {
+                    t_cache[jx][b]
+                } else {
+                    let tv = self.transformed(b, &xj, ac);
+                    t_cache[jx][b] = tv;
+                    t_hit[jx][b] = true;
+                    tv
+                };
                 sum_v += v;
                 for j in 0..K_LIVE {
                     acc[j] += v * tj[j];
@@ -1575,26 +1651,18 @@ impl VarnCountry {
             }
             let inv = if sum_v > 0.0 { 1.0 / sum_v } else { 0.0 };
 
-            let dev_seed = if is_micro { 0 } else { self.agent_dev_seed(i, m) };
-            let dev_scale = if is_micro {
-                0.0
-            } else {
-                (if i & 1 == 0 { 0.8 } else { -0.8 }) * MIL_SPREAD[m]
-            };
+            let sign = if i & 1 == 0 { 1.0f32 } else { -1.0f32 };
             let base = i * K;
             let stakes_m = stakes_live[m];
+            let dv_m = if is_micro { [0.0f32; K_LIVE] } else { self.dev_cache[m] };
             let noise_bits = rng.next_u64();
             let p_row = &mut self.p[base..base + K];
             let x_row = &mut self.x[base..base + K];
 
             for j in 0..K_LIVE {
-                let a = (ac.ax[j] as usize) & 15;
+                let a = ax_u[j];
                 let s_a = s_live[j];
-                let dv = if is_micro {
-                    0.0
-                } else {
-                    hash_normal_from(mix64(dev_seed ^ a_mix[j])) * dev_scale
-                };
+                let dv = if is_micro { 0.0 } else { dv_m[j] * sign };
                 let mat = (stakes_m[j] + dv * (1.0 + 2.1 * s_a)).clamp(-1.35, 1.35);
                 let xa = xi[j];
                 let pa_old = uq(p_row[a]);
@@ -1616,7 +1684,7 @@ impl VarnCountry {
         self.rng = rng;
     }
 
-    fn step_opinions(&mut self, ac: &Active, elapsed: u32) {
+    fn step_opinions(&mut self, ac: &Active, elapsed: u32, sc: &mut VarnScratch) {
         if !self.tier.institutions() {
             self.step_opinions_cohort(ac, elapsed);
             return;
@@ -1632,13 +1700,25 @@ impl VarnCountry {
         let mut cen_w = [0.0f32; PARTY_CAP + 1];
         let mut cen_t = [[[0.0f32; K_LIVE]; N_CLASS]; PARTY_CAP + 1];
         let n_over_rep = n as f32 / REPRESENTATIVE_CITIZENS;
+        let ax_u = [
+            (ac.ax[0] as usize) & 15,
+            (ac.ax[1] as usize) & 15,
+            (ac.ax[2] as usize) & 15,
+            (ac.ax[3] as usize) & 15,
+            (ac.ax[4] as usize) & 15,
+            (ac.ax[5] as usize) & 15,
+        ];
         for i in 0..n {
             let base = i * K;
             let x_row = &self.x[base..base + K];
-            let mut xv = [0.0f32; K_LIVE];
-            for j in 0..K_LIVE {
-                xv[j] = uq(x_row[(ac.ax[j] as usize) & 15]);
-            }
+            let xv = [
+                uq(x_row[ax_u[0]]),
+                uq(x_row[ax_u[1]]),
+                uq(x_row[ax_u[2]]),
+                uq(x_row[ax_u[3]]),
+                uq(x_row[ax_u[4]]),
+                uq(x_row[ax_u[5]]),
+            ];
             x_live[i] = xv;
             let slot = if self.pid[i] >= 0 { self.pid[i] as usize } else { PARTY_CAP };
             let w = self.w[i];
@@ -1666,16 +1746,34 @@ impl VarnCountry {
         let mut stakes_live = [[0.0f32; K_LIVE]; N_MIL];
         let mut a_mix = [0u64; K_LIVE];
         for j in 0..K_LIVE {
-            let a = (ac.ax[j] as usize) & 15;
+            let a = ax_u[j];
             s_live[j] = self.s[a];
             a_mix[j] = (a as u64).wrapping_mul(0x9E37_79B9);
             for m in 0..N_MIL {
                 stakes_live[m][j] = self.stakes[m][a];
             }
         }
+        if self.dev_cache.len() != n || self.dev_cache_ax != ac.ax {
+            self.dev_cache.resize(n, [0.0; K_LIVE]);
+            for i in 0..n {
+                let m = self.mil[i] as usize;
+                let dev_seed = self.agent_dev_seed(i, m);
+                let sp = MIL_SPREAD[m];
+                for j in 0..K_LIVE {
+                    self.dev_cache[i][j] = hash_normal_from(mix64(dev_seed ^ a_mix[j])) * sp;
+                }
+            }
+            self.dev_cache_ax = ac.ax;
+        }
         let camp_j: Option<(usize, f32)> = camp.and_then(|c| {
             (0..K_LIVE).find(|&j| ac.ax[j] == c.axis).map(|j| (j, c.pole as f32 * 0.8))
         });
+
+        let mut t_cache_op = sc.begin_country(n * N_CLASS);
+        let _ = &mut t_cache_op;
+        let cur_gen = t_cache_op;
+        let t_cache = &mut sc.t_cache;
+        let t_gen = &mut sc.t_gen;
 
         for i in 0..n {
             let m = self.mil[i] as usize;
@@ -1712,7 +1810,15 @@ impl VarnCountry {
                 let same = pid >= 0 && self.pid[jx] == pid;
                 let rel_w = (self.w[jx] * n_over_rep).clamp(0.2, 3.0);
                 let v = rel_w * if same { 1.45 } else { 1.0 } / (d2 + 0.03);
-                let tj = self.transformed(b, &xj, ac);
+                let ckey = jx * N_CLASS + b;
+                let tj = if t_gen[ckey] == cur_gen {
+                    t_cache[ckey]
+                } else {
+                    let tv = self.transformed(b, &xj, ac);
+                    t_cache[ckey] = tv;
+                    t_gen[ckey] = cur_gen;
+                    tv
+                };
                 sum_v += v;
                 for j in 0..K_LIVE {
                     acc[j] += v * tj[j];
@@ -1733,8 +1839,7 @@ impl VarnCountry {
                 None
             };
 
-            let dev_seed = self.agent_dev_seed(i, m);
-            let dev_scale = MIL_SPREAD[m];
+            let dv_row = self.dev_cache[i];
             let base = i * K;
             let stakes_m = stakes_live[m];
             let noise_bits = rng.next_u64();
@@ -1742,10 +1847,9 @@ impl VarnCountry {
             let x_row = &mut self.x[base..base + K];
 
             for j in 0..K_LIVE {
-                let a = (ac.ax[j] as usize) & 15;
+                let a = ax_u[j];
                 let s_a = s_live[j];
-                let dv = hash_normal_from(mix64(dev_seed ^ a_mix[j])) * dev_scale;
-                let mat = (stakes_m[j] + dv * (1.0 + 2.1 * s_a)).clamp(-1.35, 1.35);
+                let mat = (stakes_m[j] + dv_row[j] * (1.0 + 2.1 * s_a)).clamp(-1.35, 1.35);
                 let xa = xi[j];
                 let pa_old = uq(p_row[a]);
                 let mut dp = RATE_REALITY * (1.0 + 2.6 * s_a) * (mat - pa_old) + RATE_SELF * (xa - pa_old);
@@ -3439,15 +3543,22 @@ impl VarnWorld {
 
     /// Advances one week. Each country steps on its own tier ring (`week % period == phase`).
     pub fn tick_week(&mut self) {
+        std::thread_local! {
+            static WORLD_SCRATCH: std::cell::RefCell<VarnScratch> =
+                const { std::cell::RefCell::new(VarnScratch::new()) };
+        }
         self.week += 1;
         let wk = self.week;
-        for c in self.countries.iter_mut() {
-            let period = c.tier.period();
-            let phase = c.id % period;
-            if wk % period == phase {
-                c.step(wk);
+        WORLD_SCRATCH.with(|cell| {
+            let mut sc = cell.borrow_mut();
+            for c in self.countries.iter_mut() {
+                let period = c.tier.period();
+                let phase = c.id % period;
+                if wk % period == phase {
+                    c.step_with_scratch(wk, &mut sc);
+                }
             }
-        }
+        });
     }
 
     pub fn fingerprint(&self) -> u64 {
