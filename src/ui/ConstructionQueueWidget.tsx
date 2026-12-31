@@ -90,7 +90,7 @@ export const ConstructionQueueWidget = memo(function ConstructionQueueWidget() {
         <span className="cq-header-title">
           <UiIcon name="construction" size={13} />
           <span>Construction</span>
-          <span className="num cq-total-pts">{fmtCompact(totalPts)}/wk</span>
+          <span className="num cq-total-pts">{fmtCompact(totalPts)} pts/wk</span>
         </span>
         <div className="cq-header-actions">
           <button
@@ -125,7 +125,7 @@ export const ConstructionQueueWidget = memo(function ConstructionQueueWidget() {
               <span className="cq-lane-count num">{isCmdEcon ? govTotal + privTotal : govTotal}</span>
             </span>
             <span className="num cq-lane-pts">
-              {isCmdEcon ? `${govPts.toFixed(1)} pts · ${matCovPct}% mats` : `${govPts.toFixed(1)} pts`}
+              {isCmdEcon ? `${govPts.toFixed(1)} pts/wk · ${matCovPct}% mats` : `${govPts.toFixed(1)} pts/wk`}
             </span>
           </div>
           {govItems.length > 0 ? (
@@ -162,7 +162,7 @@ export const ConstructionQueueWidget = memo(function ConstructionQueueWidget() {
                 <span className="cq-lane-count num">{privTotal}</span>
               </span>
               <span className="num cq-lane-pts" title={`Investment Pool reserve: £${fmtMoney(invPool)}`}>
-                {privPts.toFixed(1)} pts · £{fmtCompact(invPool)}
+                {privPts.toFixed(1)} pts/wk · £{fmtCompact(invPool)}
               </span>
             </div>
             {privItems.length > 0 ? (

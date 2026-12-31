@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
 import {
   openEntityRef,
@@ -32,8 +32,10 @@ export const JournalPanel = memo(function JournalPanel() {
   const politics = useStoreSlice((s) => s.politicsView);
   const inspector = useStoreSlice((s) => s.stateInspector);
   const diplomacy = useStoreSlice((s) => s.diplomacyView);
+  const hasInspectedPop = useStoreSlice((s) => s.hasInspectedPop);
   const bookmark = useStoreSlice((s) => s.bookmark);
   const countries = getBookmarkCountries(bookmark);
+  const [showAllMilestones, setShowAllMilestones] = useState(false);
 
   if (!journal) {
     return (
@@ -106,13 +108,76 @@ export const JournalPanel = memo(function JournalPanel() {
       icon: 'population',
       label: 'Inspect a Social Stratum',
       hint: 'Click Aristocrats or any estate to view assets, taxes & needs',
-      done: false,
+      done: hasInspectedPop,
       cta: 'Inspect',
       onClick: () => openEntityRef({ kind: 'pop', professionId: 0 }),
     },
   ];
 
   const nextObjective = statecraftSteps.find((st) => !st.done) ?? statecraftSteps[0];
+
+  const renderActiveSituationsCard = () => (
+    <div className="card card-brass">
+      <div className="card-title">
+        <span className="journal-card-head-label">
+          <span className="folio-icon-badge">
+            <UiIcon name="warn" size={22} />
+          </span>
+          <span>Active Situations &amp; Journal ({activeEntries.length})</span>
+        </span>
+      </div>
+
+      {activeEntries.length === 0 ? (
+        <EmptyActionState
+          icon="literacy"
+          title="No Emergent Crises Active"
+          hint="Situations trigger organically from trade, railways, literacy, debt, or shortages."
+          actionLabel="Inspect Economy"
+          onAction={() => setActiveDrawer('market', true)}
+        />
+      ) : (
+        <div className="col-gap-sm">
+          {activeEntries.map((entry) => {
+            const pct = Math.max(0, Math.min(100, Math.round(entry.progress)));
+            return (
+              <div key={entry.templateId} className="building-card">
+                <div className="row-between">
+                  <strong className="journal-entry-title">
+                    <UiIcon name="decree" size={18} tone="brass" />
+                    <span>{entry.title}</span>
+                  </strong>
+                  <span className="badge badge-brass num">{pct}%</span>
+                </div>
+                <div className="journal-entry-desc">{entry.description}</div>
+                <div className="meter tech-meter-md">
+                  <div
+                    className="meter-fill tech-meter-fill-brass"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                {entry.decisionLabel && (
+                  <div className="row-between journal-entry-foot">
+                    <span className="dim u-fs-xs">Triggered Wk {entry.triggeredWeek}</span>
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-primary"
+                      onClick={() => triggerJournalDecision(entry.templateId, 0)}
+                    >
+                      {entry.decisionLabel}
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+  const visibleMilestones = showAllMilestones
+    ? campaignMilestones.slice().reverse()
+    : campaignMilestones.slice().reverse().slice(0, 12);
 
   return (
     <div className="col-gap-md">
@@ -131,6 +196,103 @@ export const JournalPanel = memo(function JournalPanel() {
           {nextObjective.cta} →
         </AtlasButton>
       </div>
+
+      {/* Urgent: Brewing Multi-Stage Crisis Chains (surfaced above Statecraft Objectives when non-empty) */}
+      {brewingCrises.length > 0 && (
+        <div className="card card-brass">
+          <div className="card-title">
+            <span className="journal-card-head-label">
+              <span className="folio-icon-badge">
+                <UiIcon name="radicals" size={22} />
+              </span>
+              <span>Brewing Crisis Chains ({brewingCrises.length})</span>
+            </span>
+            <span className="badge badge-terracotta num">
+              Escalating
+            </span>
+          </div>
+          <div className="col-gap-sm">
+            {brewingCrises.map((bc) => {
+              const stageLabel = bc.stage === 3 ? 'Stage III · Climax' : 'Stage II · Escalating';
+              const toneCls =
+                bc.tension >= 70 || bc.stage >= 3
+                  ? 'badge-terracotta'
+                  : bc.tension >= 45
+                    ? 'badge-ochre'
+                    : 'badge-sage';
+              const fillCls =
+                bc.tension >= 70 || bc.stage >= 3
+                  ? 'is-danger'
+                  : bc.tension >= 45
+                    ? 'tech-meter-fill-brass'
+                    : 'is-sage';
+              const remedyDrawer =
+                bc.family === 0 || bc.family === 3
+                  ? ('market' as const)
+                  : bc.family === 4
+                    ? ('war' as const)
+                    : bc.family === 5
+                      ? ('trade' as const)
+                      : ('politics' as const);
+              const remedyLabel =
+                bc.family === 0 || bc.family === 3
+                  ? 'Economy'
+                  : bc.family === 4
+                    ? 'War Room'
+                    : bc.family === 5
+                      ? 'Trade'
+                      : 'Politics';
+              return (
+                <div key={`${bc.family}-${bc.kind}`} className="building-card">
+                  <div className="row-between">
+                    <strong className="journal-entry-title">
+                      <UiIcon name="warn" size={18} tone="brass" />
+                      <span>{bc.title}</span>
+                    </strong>
+                    <span className={`badge ${toneCls} num`}>
+                      {stageLabel} · {bc.weeksLeft} wks
+                    </span>
+                  </div>
+                  <div className="journal-entry-desc">
+                    <strong>{bc.familyName}</strong> — {bc.variantLabel} (triggered by{' '}
+                    <em>{bc.reasonLabel}</em>).
+                  </div>
+                  <div className="row-between u-fs-xs muted">
+                    <span>Crisis tension: <strong className="num">{bc.tension}%</strong></span>
+                    <span>Escalates in <strong className="num">{bc.weeksLeft} wks</strong></span>
+                  </div>
+                  <div
+                    className="meter tech-meter-md"
+                    role="progressbar"
+                    aria-label="Crisis tension"
+                    aria-valuenow={Math.max(0, Math.min(100, bc.tension))}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                  >
+                    <div
+                      className={`meter-fill ${fillCls}`}
+                      style={{ width: `${Math.max(4, Math.min(100, bc.tension))}%` }}
+                    />
+                  </div>
+                  <div className="row-between journal-entry-foot">
+                    <span className="dim u-fs-xs">{bc.pressureHint}</span>
+                    <button
+                      type="button"
+                      className="btn btn-xs"
+                      onClick={() => setActiveDrawer(remedyDrawer, true)}
+                    >
+                      Open {remedyLabel} →
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Active Systemic Situations (surfaced above Statecraft Objectives when non-empty) */}
+      {activeEntries.length > 0 && renderActiveSituationsCard()}
 
       {/* First-Campaign Statecraft Guide */}
       <div className="card">
@@ -171,150 +333,8 @@ export const JournalPanel = memo(function JournalPanel() {
         </div>
       </div>
 
-      {/* Brewing Multi-Stage Crisis Chains */}
-      {brewingCrises.length > 0 && (
-        <div className="card card-brass">
-          <div className="card-title">
-            <span className="journal-card-head-label">
-              <span className="folio-icon-badge">
-                <UiIcon name="radicals" size={22} />
-              </span>
-              <span>Brewing Crisis Chains ({brewingCrises.length})</span>
-            </span>
-            <span className="badge badge-terracotta num">
-              Active Stage II / III
-            </span>
-          </div>
-          <div className="col-gap-sm">
-            {brewingCrises.map((bc) => {
-              const stageLabel = bc.stage === 3 ? 'Stage III · Climax' : 'Stage II · Variant';
-              const toneCls =
-                bc.tension >= 70 || bc.stage >= 3
-                  ? 'badge-terracotta'
-                  : bc.tension >= 45
-                    ? 'badge-ochre'
-                    : 'badge-sage';
-              const fillCls =
-                bc.tension >= 70 || bc.stage >= 3
-                  ? 'is-danger'
-                  : bc.tension >= 45
-                    ? 'tech-meter-fill-brass'
-                    : 'is-sage';
-              const remedyDrawer =
-                bc.family === 0 || bc.family === 3
-                  ? ('market' as const)
-                  : bc.family === 4
-                    ? ('war' as const)
-                    : bc.family === 5
-                      ? ('trade' as const)
-                      : ('politics' as const);
-              const remedyLabel =
-                bc.family === 0 || bc.family === 3
-                  ? 'Economy'
-                  : bc.family === 4
-                    ? 'War Room'
-                    : bc.family === 5
-                      ? 'Trade'
-                      : 'Politics';
-              return (
-                <div key={`${bc.family}-${bc.kind}`} className="building-card">
-                  <div className="row-between">
-                    <strong className="journal-entry-title">
-                      <UiIcon name="warn" size={18} tone="brass" />
-                      <span>{bc.title}</span>
-                    </strong>
-                    <span className={`badge ${toneCls} num`}>
-                      {stageLabel} · {bc.weeksLeft}w
-                    </span>
-                  </div>
-                  <div className="journal-entry-desc">
-                    <strong>{bc.familyName}</strong> — {bc.variantLabel} (triggered by{' '}
-                    <em>{bc.reasonLabel}</em>).
-                  </div>
-                  <div className="row-between u-fs-xs muted">
-                    <span>Tension: <strong className="num">{bc.tension}%</strong></span>
-                    <span>Timeline: <strong className="num">{Math.round(bc.progress)}%</strong></span>
-                  </div>
-                  <div className="meter tech-meter-md">
-                    <div
-                      className={`meter-fill ${fillCls}`}
-                      style={{ width: `${Math.max(4, Math.min(100, bc.tension))}%` }}
-                    />
-                  </div>
-                  <div className="row-between journal-entry-foot">
-                    <span className="dim u-fs-xs">{bc.pressureHint}</span>
-                    <button
-                      type="button"
-                      className="btn btn-xs"
-                      onClick={() => setActiveDrawer(remedyDrawer, true)}
-                    >
-                      Open {remedyLabel} →
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Active Systemic Situations */}
-      <div className="card card-brass">
-        <div className="card-title">
-          <span className="journal-card-head-label">
-            <span className="folio-icon-badge">
-              <UiIcon name="warn" size={22} />
-            </span>
-            <span>Active Situations &amp; Journal ({activeEntries.length})</span>
-          </span>
-        </div>
-
-        {activeEntries.length === 0 ? (
-          <EmptyActionState
-            icon="literacy"
-            title="No Emergent Crises Active"
-            hint="Situations trigger organically from trade, railways, literacy, debt, or shortages."
-            actionLabel="Inspect Economy"
-            onAction={() => setActiveDrawer('market', true)}
-          />
-        ) : (
-          <div className="col-gap-sm">
-            {activeEntries.map((entry) => {
-              const pct = Math.max(0, Math.min(100, Math.round(entry.progress)));
-              return (
-                <div key={entry.templateId} className="building-card">
-                  <div className="row-between">
-                    <strong className="journal-entry-title">
-                      <UiIcon name="decree" size={18} tone="brass" />
-                      <span>{entry.title}</span>
-                    </strong>
-                    <span className="badge badge-brass num">{pct}%</span>
-                  </div>
-                  <div className="journal-entry-desc">{entry.description}</div>
-                  <div className="meter tech-meter-md">
-                    <div
-                      className="meter-fill tech-meter-fill-brass"
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                  {entry.decisionLabel && (
-                    <div className="row-between journal-entry-foot">
-                      <span className="dim u-fs-xs">Triggered Wk {entry.triggeredWeek}</span>
-                      <button
-                        type="button"
-                        className="btn btn-xs btn-primary"
-                        onClick={() => triggerJournalDecision(entry.templateId, 0)}
-                      >
-                        {entry.decisionLabel}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      {/* Empty Active Situations card stays below Statecraft Objectives when calm */}
+      {activeEntries.length === 0 && renderActiveSituationsCard()}
 
       {/* Live Campaign Milestones & Comebacks */}
       {campaignMilestones.length > 0 && (
@@ -329,37 +349,42 @@ export const JournalPanel = memo(function JournalPanel() {
             <span className="badge badge-brass num">{campaignMilestones.length}</span>
           </div>
           <div className="col-gap-sm">
-            {campaignMilestones
-              .slice()
-              .reverse()
-              .slice(0, 12)
-              .map((m) => (
-                <div key={m.id} className="row-between journal-chronicle-row">
-                  <span className="u-min-w-0">
-                    <strong className="num journal-chronicle-year">{m.year}</strong>
-                    <strong>{m.title}</strong> — <span className="muted">{m.detail}</span>
-                  </span>
-                  <span
-                    className={`badge u-shrink-0 ${
-                      m.kind === 'comeback' || m.kind === 'relief'
-                        ? 'badge-sage'
-                        : m.kind === 'overtake'
-                          ? 'badge-brass'
-                          : 'badge-ochre'
-                    }`}
-                  >
-                    {m.kind === 'overtake'
-                      ? 'Rank Up'
-                      : m.kind === 'comeback'
-                        ? 'Comeback'
-                        : m.kind === 'relief'
-                          ? 'Relief'
-                          : m.kind === 'law'
-                            ? 'Law'
-                            : 'Tech'}
-                  </span>
-                </div>
-              ))}
+            {visibleMilestones.map((m) => (
+              <div key={m.id} className="row-between journal-chronicle-row">
+                <span className="u-min-w-0">
+                  <strong className="num journal-chronicle-year">{m.year}</strong>
+                  <strong>{m.title}</strong> — <span className="muted">{m.detail}</span>
+                </span>
+                <span
+                  className={`badge u-shrink-0 ${
+                    m.kind === 'comeback' || m.kind === 'relief'
+                      ? 'badge-sage'
+                      : m.kind === 'overtake'
+                        ? 'badge-brass'
+                        : 'badge-ochre'
+                  }`}
+                >
+                  {m.kind === 'overtake'
+                    ? 'Rank Up'
+                    : m.kind === 'comeback'
+                      ? 'Comeback'
+                      : m.kind === 'relief'
+                        ? 'Relief'
+                        : m.kind === 'law'
+                          ? 'Law'
+                          : 'Tech'}
+                </span>
+              </div>
+            ))}
+            {campaignMilestones.length > 12 && (
+              <button
+                type="button"
+                className="btn btn-xs"
+                onClick={() => setShowAllMilestones((v) => !v)}
+              >
+                {showAllMilestones ? 'Show fewer' : `Show all (${campaignMilestones.length})`}
+              </button>
+            )}
           </div>
         </div>
       )}

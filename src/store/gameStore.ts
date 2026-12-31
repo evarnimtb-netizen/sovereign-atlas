@@ -166,6 +166,7 @@ export interface GameStoreState {
   activeDrawer: DrawerTab;
   activeAlertPopover: string | null;
   outlinerOpen: boolean;
+  hasInspectedPop: boolean;
   aiActionLog: AiActionLogEntry[];
 
   activeLens: LensKind;
@@ -224,7 +225,16 @@ const SAVE_STORAGE_KEY = 'sovereign_atlas_save_v1';
 const AI_AUTO_STORAGE_KEY = 'sa_ai_auto_mask_v1';
 const ATMOSPHERE_STORAGE_KEY = 'sa_atmosphere_mode_v1';
 const AUTO_PAUSE_STORAGE_KEY = 'sovereign_atlas_autopause_events_v1';
+const INSPECTED_POP_STORAGE_KEY = 'sa_has_inspected_pop_v1';
 const MAX_SPARKLINE_PTS = 28;
+
+function loadHasInspectedPop(): boolean {
+  try {
+    return localStorage.getItem(INSPECTED_POP_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 function loadAtmosphereMode(): AtmosphereMode {
   try {
@@ -348,6 +358,7 @@ let state: GameStoreState = {
   activeDrawer: 'state',
   activeAlertPopover: null,
   outlinerOpen: true,
+  hasInspectedPop: loadHasInspectedPop(),
   aiActionLog: [],
 
   activeLens: 'none',
@@ -1720,7 +1731,16 @@ export function openEntityRef(ref: EntityRef) {
     top.kind === ref.kind &&
     JSON.stringify(top) === JSON.stringify(ref);
   const nextStack = sameTop ? prev : [...prev.slice(-11), ref];
-  setState({ entityRefStack: nextStack, activeGoodModalId: null });
+  if (ref.kind === 'pop' && !state.hasInspectedPop) {
+    try {
+      localStorage.setItem(INSPECTED_POP_STORAGE_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+    setState({ entityRefStack: nextStack, activeGoodModalId: null, hasInspectedPop: true });
+  } else {
+    setState({ entityRefStack: nextStack, activeGoodModalId: null });
+  }
   // Ensure live supporting views are hydrated for the inspector
   if (!state.politicsView) {
     post({ type: 'request_politics', countryId: state.playerCountryId });

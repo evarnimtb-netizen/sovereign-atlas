@@ -15,6 +15,15 @@ import { GoodIcon, UiIcon } from './icons/index.tsx';
 type TradeTab = 'opps' | 'active';
 type DirFilter = 'all' | 'import' | 'export';
 
+const TRADE_CATS: readonly { id: number; label: string }[] = [
+  { id: 255, label: 'All' },
+  { id: 0, label: 'Staples' },
+  { id: 1, label: 'Agrarian' },
+  { id: 2, label: 'Industrial' },
+  { id: 3, label: 'Manuf.' },
+  { id: 4, label: 'Military' },
+];
+
 export const TradeLensSidebar = memo(function TradeLensSidebar() {
   const activeLens = useStoreSlice((s) => s.activeLens);
   const lensGoodId = useStoreSlice((s) => s.lensGoodId);
@@ -22,10 +31,14 @@ export const TradeLensSidebar = memo(function TradeLensSidebar() {
   const market = useStoreSlice((s) => s.marketView);
   const playerCountryId = useStoreSlice((s) => s.playerCountryId);
   const bookmark = useStoreSlice((s) => s.bookmark);
-  const techLevel = useStoreSlice((s) => s.snapshot?.country.techLevel ?? 0);
+  const country = useStoreSlice((s) => s.snapshot?.country ?? null);
+  const techLevel = country?.techLevel ?? 0;
+  const isCmdEcon = country?.isCommandEconomy ?? country?.laws[2] === 4;
+  const isAutarky = country?.isAutarky ?? (Boolean(isCmdEcon) && country?.laws[3] === 0);
 
   const [tab, setTab] = useState<TradeTab>('opps');
   const [dirFilter, setDirFilter] = useState<DirFilter>('all');
+  const [catFilter, setCatFilter] = useState<number>(255);
 
   const countries = useMemo(() => getBookmarkCountries(bookmark), [bookmark]);
 
@@ -48,9 +61,20 @@ export const TradeLensSidebar = memo(function TradeLensSidebar() {
 
   const tradableGoods = useMemo(
     () =>
-      GOODS.filter((g) => (g.unlockTech ?? 0) <= techLevel).slice(0, 18),
-    [techLevel],
+      GOODS.filter(
+        (g) =>
+          (g.unlockTech ?? 0) <= techLevel &&
+          (catFilter === 255 || g.category === catFilter),
+      ),
+    [techLevel, catFilter],
   );
+
+  const activeCategories = useMemo(() => {
+    const present = new Set(
+      GOODS.filter((g) => (g.unlockTech ?? 0) <= techLevel).map((g) => g.category),
+    );
+    return TRADE_CATS.filter((c) => c.id === 255 || present.has(c.id));
+  }, [techLevel]);
 
   if (activeLens !== 'trade') return null;
 
@@ -119,6 +143,22 @@ export const TradeLensSidebar = memo(function TradeLensSidebar() {
         >
           Active ({myActiveRoutes.length})
         </button>
+      </div>
+
+      {/* Category Filter Row */}
+      <div className="lens-cat-filter-row" role="tablist" aria-label="Filter goods by category">
+        {activeCategories.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            role="tab"
+            aria-selected={catFilter === c.id}
+            className={`lens-sort-btn ${catFilter === c.id ? 'active' : ''}`}
+            onClick={() => setCatFilter(c.id)}
+          >
+            {c.label}
+          </button>
+        ))}
       </div>
 
       {/* Good Filter Strip (syncs with globe Trade Lens overlay!) */}
@@ -226,8 +266,13 @@ export const TradeLensSidebar = memo(function TradeLensSidebar() {
                     <button
                       type="button"
                       className="lens-action-btn"
+                      disabled={isAutarky}
                       onClick={() => startRoute(o.fromCountryId, o.toCountryId, o.goodId, o.estVolume)}
-                      title={`Start ${o.direction} route for ${goodName} with ${partnerName}`}
+                      title={
+                        isAutarky
+                          ? 'Halted under Autarky (Isolationism)'
+                          : `Start ${o.direction} route for ${goodName} with ${partnerName}`
+                      }
                     >
                       +
                     </button>

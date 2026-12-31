@@ -10,6 +10,7 @@ import {
   flyToState,
   fmtCompact,
   openEntityRef,
+  openGoodDetail,
   pushToast,
   sendCommand,
   setLens,
@@ -182,7 +183,7 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
                 <span>Sell / Buy</span>
               </div>
               <div className="stat-box-val">
-                {fmtCompact(data?.supply ?? 0)} / {fmtCompact(data?.demand ?? 0)}
+                {data ? `${fmtCompact(data.supply)} / ${fmtCompact(data.demand)}` : '—'}
               </div>
             </div>
             <div className="stat-box">
@@ -192,7 +193,7 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
                 </span>
                 <span>Warehouse Stock</span>
               </div>
-              <div className="stat-box-val">{fmtCompact(data?.stockpile ?? 0)}</div>
+              <div className="stat-box-val">{data ? fmtCompact(data.stockpile) : '—'}</div>
             </div>
           </div>
 
@@ -281,6 +282,7 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
                             inputs={prodPm.inputs}
                             outputs={prodPm.outputs}
                             iconSize={28}
+                            onClickGood={openGoodDetail}
                           />
                         </div>
                       </div>
@@ -425,6 +427,11 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
                         <UiIcon name="chevron-right" size={13} />
                       </button>
                     ))}
+                    {consumingBuildings.length > 8 && (
+                      <span className="muted u-fs-xs">
+                        +{consumingBuildings.length - 8} more
+                      </span>
+                    )}
                   </div>
                 </div>
               )}

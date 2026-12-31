@@ -1696,3 +1696,56 @@
 .war-supply-val.tone-pos  { color: var(--laurel); }
 .war-supply-val.tone-warn { color: var(--ochre); }
 .war-supply-val.tone-neg  { color: var(--oxblood); }
+
+/* ---------- Law Vote & Enactment Negotiation Cards (Day/Dusk/Night) ---------- */
+.card-ochre {
+  border: 1.5px solid var(--ochre, #b87c1e);
+  background: linear-gradient(180deg, rgba(244, 227, 189, 0.92), rgba(232, 208, 158, 0.92));
+}
+
+.card-terracotta {
+  border: 1.5px solid var(--oxblood-border, #a83c32);
+  background: linear-gradient(180deg, rgba(244, 220, 214, 0.92), rgba(232, 198, 190, 0.92));
+}
+
+.atlas-shell[data-atmo='night'] .card-ochre {
+  border-color: #d9a441;
+  background: linear-gradient(180deg, #2d2619, #201a11);
+}
+
+.atlas-shell[data-atmo='night'] .card-terracotta {
+  border-color: #d4655c;
+  background: linear-gradient(180deg, #2f1b1a, #211212);
+}
+
+.pol-negotiate-box {
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--parchment-line);
+  background: var(--parchment-well);
+}
+
+.pol-negotiate-sub {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--parchment-line-soft);
+}
+
+.atlas-shell[data-atmo='night'] .pol-negotiate-box {
+  background: rgba(18, 22, 28, 0.55);
+  border-color: rgba(212, 182, 118, 0.28);
+}
+
+.pol-chip-wrap {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.pol-chip-btn {
+  cursor: pointer;
+}
+
+.pol-chip-btn.is-selected {
+  outline: 2px solid var(--brass-bright, #d4af37);
+  outline-offset: 1px;
+}

@@ -33,12 +33,16 @@ const POLICY_OPTIONS: { id: 0 | 1 | 2; label: string; hint: string }[] = [
   { id: 2, label: 'Protectorate', hint: 'Lowers resistance & friction · -20% raw extraction' },
 ];
 
+const FUND_COST = 4000;
+const PACIFY_COST = 3500;
+
 export const ColoniesPanel = memo(function ColoniesPanel() {
   const view = useStoreSlice((s) => s.colonizationView);
   const bookmark = useStoreSlice((s) => s.bookmark);
   const playerCountryId = useStoreSlice((s) => s.playerCountryId);
   const [zoneFilter, setZoneFilter] = useState<string>('all');
   const [confirmAbandonId, setConfirmAbandonId] = useState<number | null>(null);
+  const [confirmDisputeKey, setConfirmDisputeKey] = useState<string | null>(null);
 
   useEffect(() => {
     requestColonizationView();
@@ -62,10 +66,10 @@ export const ColoniesPanel = memo(function ColoniesPanel() {
   const colLawDef = LAW_GROUPS_16[13]?.options?.[view.colonialLaw];
   const money = (n: number) => `£${fmtMoney(n)}`;
   const accessBadge = view.isCoastal
-    ? { label: `Coastal Ports (${view.portLevels.toFixed(0)})`, cls: 'pos' }
+    ? { label: `Coastal Ports (${view.portLevels.toFixed(0)})`, cls: 'is-pos' }
     : view.hasCoastalPact
-      ? { label: 'Treaty Sea Transit', cls: 'warn' }
-      : { label: 'Overland Charter', cls: 'neutral' };
+      ? { label: 'Treaty Sea Transit', cls: 'is-warn' }
+      : { label: 'Overland Charter', cls: '' };
 
   const visibleFrontiers = view.frontiers.filter((f) => {
     if (zoneFilter === 'all') return true;
@@ -110,13 +114,19 @@ export const ColoniesPanel = memo(function ColoniesPanel() {
     });
     pushToast(
       mode === 0
-        ? `Funded expedition boost in ${frontierName} (-£4.0k)`
-        : `Dispatched pacification mission to ${frontierName} (-£3.5k)`,
+        ? `Funded expedition boost in ${frontierName} (-${money(FUND_COST)})`
+        : `Dispatched pacification mission to ${frontierName} (-${money(PACIFY_COST)})`,
     );
     refreshSoon();
   };
 
   const handleDispute = (targetId: number, f: ColonialFrontierView) => {
+    const key = `${f.id}:${targetId}`;
+    if (confirmDisputeKey !== key) {
+      setConfirmDisputeKey(key);
+      return;
+    }
+    setConfirmDisputeKey(null);
     sendCommand({
       op: CommandOpcode.ColonyDispute,
       countryId: playerCountryId,
@@ -147,7 +157,7 @@ export const ColoniesPanel = memo(function ColoniesPanel() {
 
         <div className="colonies-stat">
           <span className="colonies-stat-label">Charter Access</span>
-          <span className={`colonies-stat-value ${accessBadge.cls === 'pos' ? 'is-pos' : ''}`}>
+          <span className={`colonies-stat-value ${accessBadge.cls}`}>
             {fmtPct(view.accessEff)}
           </span>
           <span className="colonies-stat-sub">{accessBadge.label}</span>
@@ -340,20 +350,20 @@ export const ColoniesPanel = memo(function ColoniesPanel() {
                       <button
                         type="button"
                         className="colonies-act-btn"
-                        disabled={view.treasury < 4000 || myStake.tier >= 3}
+                        disabled={view.treasury < FUND_COST || myStake.tier >= 3}
                         onClick={() => handleInvest(myStake, 0, f.name)}
-                        title="Spend £4.0k to boost growth & add +14% progress"
+                        title={`Spend ${money(FUND_COST)} to boost growth & add +14% progress`}
                       >
-                        Fund (£4.0k)
+                        Fund ({money(FUND_COST)})
                       </button>
                       <button
                         type="button"
                         className="colonies-act-btn"
-                        disabled={view.treasury < 3500 || myStake.resistance <= 0.05}
+                        disabled={view.treasury < PACIFY_COST || myStake.resistance <= 0.05}
                         onClick={() => handleInvest(myStake, 1, f.name)}
-                        title="Spend £3.5k to calm unrest (-24%) & autonomy (-12%)"
+                        title={`Spend ${money(PACIFY_COST)} to calm unrest (-24%) & autonomy (-12%)`}
                       >
-                        Pacify (£3.5k)
+                        Pacify ({money(PACIFY_COST)})
                       </button>
                       {confirmAbandonId === myStake.id ? (
                         <button
@@ -409,16 +419,24 @@ export const ColoniesPanel = memo(function ColoniesPanel() {
                           <span>
                             <strong>{countryName(r.countryId)}</strong> · {r.tierName} ({r.share.toFixed(1)})
                           </span>
-                          {myStake && (
-                            <button
-                              type="button"
-                              className="colonies-dispute-btn"
-                              onClick={() => handleDispute(r.countryId, f)}
-                              title={`Launch Diplomatic Play against ${countryName(r.countryId)} over ${f.name}`}
-                            >
-                              Dispute
-                            </button>
-                          )}
+                          {myStake && (() => {
+                            const disputeKey = `${f.id}:${r.countryId}`;
+                            const armed = confirmDisputeKey === disputeKey;
+                            return (
+                              <button
+                                type="button"
+                                className={`colonies-dispute-btn ${armed ? 'is-danger' : ''}`}
+                                onClick={() => handleDispute(r.countryId, f)}
+                                title={
+                                  armed
+                                    ? `Click again to launch Diplomatic Play vs ${countryName(r.countryId)}`
+                                    : `Launch Diplomatic Play against ${countryName(r.countryId)} over ${f.name}`
+                                }
+                              >
+                                {armed ? 'Confirm Play' : 'Dispute'}
+                              </button>
+                            );
+                          })()}
                         </div>
                       ))}
                     </div>

@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useRef, useState } from 'react';
+import { memo, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { BUILDINGS, type BuildingDef } from '../data/buildings.ts';
 import { GOODS } from '../data/goods.ts';
 import {
@@ -573,7 +573,7 @@ const AlertBarInner = memo(function AlertBarInner({
       count: pendingCount > 1 ? pendingCount : undefined,
       details: politics.pendingEvents.map((ev) => ({
         label: evLabel(ev),
-        value: `Expires Wk ${ev.expiresWeek}`,
+        value: `Expires Week ${ev.expiresWeek}`,
         tone: 'warn' as const,
         onClick: () => openPendingEvent(ev.eventId),
       })),
@@ -595,14 +595,14 @@ const AlertBarInner = memo(function AlertBarInner({
         brewingCrises.length === 1
           ? `Stage ${worst.stage === 3 ? 'III' : 'II'} Crisis: ${worst.variantLabel}`
           : `${brewingCrises.length} Brewing Crisis Chains`,
-      summary: `${worst.title} (${worst.reasonLabel}) hits in ${worst.weeksLeft}w · ${worst.tension}% tension.`,
+      summary: `${worst.title} (${worst.reasonLabel}) hits in ${worst.weeksLeft} wks · ${worst.tension}% tension.`,
       impact: worst.pressureHint,
       severity: isCritical ? 'critical' : 'warning',
       icon: 'activists',
       count: brewingCrises.length > 1 ? brewingCrises.length : undefined,
       details: brewingCrises.map((bc) => ({
         label: `${bc.stage === 3 ? 'III' : 'II'} · ${bc.title}`,
-        value: `${bc.weeksLeft}w · ${bc.tension}%`,
+        value: `${bc.weeksLeft} wks · ${bc.tension}%`,
         tone: bc.tension >= 70 || bc.stage >= 3 ? ('neg' as const) : ('warn' as const),
       })),
       actionLabel: 'Open Journal',
@@ -825,7 +825,7 @@ const AlertBarInner = memo(function AlertBarInner({
       role="status"
       aria-label="Realm Alerts"
       className="alert-bar-root"
-      style={{ left: leftOffset }}
+      style={{ '--ab-left': `${leftOffset}px` } as CSSProperties}
     >
       {/* Hanging Pennant Flags Row */}
       <div className="alert-pennant-row">

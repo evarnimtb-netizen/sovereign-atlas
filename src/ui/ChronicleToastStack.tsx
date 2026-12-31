@@ -1,7 +1,8 @@
-import { memo } from 'react';
+import { memo, type CSSProperties } from 'react';
 import {
   dismissChronicleCard,
   flyToState,
+  isFullScreenDrawer,
   pauseChronicleCardTimer,
   setActiveDrawer,
   useStoreSlice,
@@ -31,7 +32,23 @@ function iconForCard(kind: ChronicleCard['kind']): UiIconName {
 
 export const ChronicleToastStack = memo(function ChronicleToastStack() {
   const cards = useStoreSlice((s) => s.chronicleCards);
+  const activeDrawer = useStoreSlice((s) => s.activeDrawer);
+  const activeLens = useStoreSlice((s) => s.activeLens);
   if (cards.length === 0) return null;
+
+  const fullScreen = isFullScreenDrawer(activeDrawer);
+  const leftSafe = fullScreen
+    ? 76
+    : activeDrawer === 'diplomacy'
+      ? 566
+      : activeDrawer === 'war' || activeDrawer === 'journal'
+        ? 538
+        : activeDrawer !== null
+          ? 518
+          : activeLens === 'build' || activeLens === 'trade'
+            ? 430
+            : 76;
+  const rightSafe = fullScreen ? 24 : 296;
 
   const handleOpen = (card: ChronicleCard) => {
     if (card.targetStateId !== undefined) {
@@ -44,7 +61,17 @@ export const ChronicleToastStack = memo(function ChronicleToastStack() {
   };
 
   return (
-    <div className="chronicle-toast-stack" aria-live="polite" aria-label="Realm Milestones">
+    <div
+      className="chronicle-toast-stack"
+      aria-live="polite"
+      aria-label="Realm Milestones"
+      style={
+        {
+          '--toast-left': `${leftSafe}px`,
+          '--toast-right': `${rightSafe}px`,
+        } as CSSProperties
+      }
+    >
       {cards.map((card) => (
         <article
           key={card.id}

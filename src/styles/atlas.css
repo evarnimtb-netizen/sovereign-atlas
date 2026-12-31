@@ -1311,9 +1311,12 @@ body,
   .folio-grid-2 {
     grid-template-columns: 1fr;
     height: auto;
+    flex-shrink: 0;
+    min-height: min-content;
   }
   .folio-col {
     overflow-y: visible;
+    min-height: min-content;
   }
 }
 
@@ -4477,19 +4480,6 @@ body,
   border-radius: 4px;
 }
 
-@media (max-width: 1320px) {
-  .time-telegraph {
-    width: 228px;
-  }
-  .telegraph-conduit {
-    left: 57px;
-    right: 5px;
-  }
-  .telegraph-date-text {
-    font-size: 11px;
-  }
-}
-
 /* =========================================================================
    TOPBAR DYNAMIC REALM TITLE PLATE & PARADOX ESC/TAB CAMPAIGN PAUSE MENU
    ========================================================================= */
@@ -6412,6 +6402,23 @@ body,
   color: #f6e7e5;
 }
 
+.atlas-shell[data-atmo='night'] .minister-row:hover {
+  background: #25344f;
+  border-color: rgba(226, 190, 114, 0.62);
+  color: #faf2e1;
+}
+
+.atlas-shell[data-atmo='night'] .minister-row.on {
+  background: linear-gradient(180deg, #214632, #173324);
+  border-color: #6bc48e;
+  color: #eef9f2;
+}
+
+.atlas-shell[data-atmo='night'] .minister-row-state:not(.on) {
+  background: rgba(212, 182, 118, 0.16);
+  color: #e4d8be;
+}
+
 .atlas-shell[data-atmo='night'] .game-menu-realm-row.active,
 .atlas-shell[data-atmo='night'] .lobby-country-row.is-selected,
 .atlas-shell[data-atmo='night'] .ig-tile.in-gov,
@@ -7524,7 +7531,7 @@ body,
 }
 
 .colonies-pill {
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 600;
   padding: 1px 5px;
   border-radius: 3px;
@@ -7890,13 +7897,19 @@ body,
 
 .colonies-dispute-btn {
   padding: 1px 6px;
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 700;
   border-radius: 3px;
   border: 1px solid #b43c35;
   background: #8c2622;
   color: #ffe2df;
   cursor: pointer;
+}
+
+.colonies-dispute-btn.is-danger {
+  background: #b82924;
+  border-color: #ffd1cc;
+  color: #ffffff;
 }
 
 .colonies-empty {

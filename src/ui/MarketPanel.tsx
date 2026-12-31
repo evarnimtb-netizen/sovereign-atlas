@@ -187,14 +187,10 @@ const GOOD_CATEGORIES: readonly { id: number; label: string; icon: UiIconName }[
   { id: 4, label: 'Military', icon: 'war' },
 ];
 
-/** Fallback category mapping for the initial 14 goods until v9 catalog lands. */
+/** Category mapping backed by the 54-good catalog (with row override when present). */
 function goodCategoryOf(goodId: number, rowCat?: number): number {
   if (typeof rowCat === 'number') return rowCat;
-  if (goodId === 0 || goodId === 1) return 0; // Grain, Wood
-  if (goodId === 4) return 1; // Fiber
-  if (goodId === 2 || goodId === 3 || goodId === 5 || goodId === 7 || goodId === 9) return 2; // Coal, Iron, Oil, Steel, Electricity
-  if (goodId === 13) return 4; // Arms
-  return 3; // Tools, Paper, Clothes, Furniture, Luxury
+  return GOODS[goodId]?.category ?? 3;
 }
 
 /** Era gate for anachronistic modern goods (Oil, Electricity, Rubber, etc.) in 1667. */
@@ -234,7 +230,10 @@ export const TradePanel = memo(function TradePanel() {
   const [direction, setDirection] = useState<'import' | 'export' | 'reexport'>('import');
   const [volume, setVolume] = useState<number>(20);
   const [activeCategory, setActiveCategory] = useState<number>(255);
+  const [goodSearch, setGoodSearch] = useState('');
+  const [shortagesOnly, setShortagesOnly] = useState(false);
   const [routeScope, setRouteScope] = useState<'mine' | 'world'>('mine');
+  const [showAllRoutes, setShowAllRoutes] = useState(false);
   const [lockedRoutes, setLockedRoutes] = useState<Record<number, boolean>>({});
 
   // Single Tariff & Subsidy Settings Popover state
@@ -539,6 +538,26 @@ export const TradePanel = memo(function TradePanel() {
             ))}
           </div>
 
+          <div className="market-filter-bar">
+            <input
+              type="text"
+              className="atlas-input market-good-search"
+              placeholder="Filter goods…"
+              value={goodSearch}
+              onChange={(e) => setGoodSearch(e.target.value)}
+              aria-label="Filter market goods"
+            />
+            <button
+              type="button"
+              className={`btn btn-xs market-shortage-toggle ${shortagesOnly ? 'btn-active' : ''}`}
+              aria-pressed={shortagesOnly}
+              onClick={() => setShortagesOnly((v) => !v)}
+              title="Show only goods priced >15% above baseline"
+            >
+              Shortages
+            </button>
+          </div>
+
           <table className="atlas-table market-table">
             <thead>
               <tr>
@@ -554,7 +573,17 @@ export const TradePanel = memo(function TradePanel() {
                 .filter((row) => {
                   const ext = row as unknown as { category?: number; active?: boolean };
                   if (!isGoodEraUnlocked(row.goodId, techLevel, ext.active)) return false;
-                  return activeCategory === 255 || goodCategoryOf(row.goodId, ext.category) === activeCategory;
+                  if (activeCategory !== 255 && goodCategoryOf(row.goodId, ext.category) !== activeCategory) return false;
+                  if (shortagesOnly) {
+                    const d = row.basePrice > 0 ? (row.price - row.basePrice) / row.basePrice : 0;
+                    if (d <= 0.15) return false;
+                  }
+                  const q = goodSearch.trim().toLowerCase();
+                  if (q) {
+                    const name = (GOODS[row.goodId]?.name ?? '').toLowerCase();
+                    if (!name.includes(q)) return false;
+                  }
+                  return true;
                 })
                 .map((row) => {
                   const def = GOODS[row.goodId];
@@ -809,7 +838,13 @@ export const TradePanel = memo(function TradePanel() {
                       title="Route shipment volume (units per week)"
                     />
                   </label>
-                  <button type="button" className="btn btn-primary u-row u-gap-1" onClick={handleOpenRoute}>
+                  <button
+                    type="button"
+                    className="btn btn-primary u-row u-gap-1"
+                    disabled={isAutarky}
+                    title={isAutarky ? 'Halted under Autarky (Isolationism)' : 'Open trade route'}
+                    onClick={handleOpenRoute}
+                  >
                     <UiIcon name="trade" size={16} />
                     <span>Open</span>
                   </button>
@@ -822,7 +857,7 @@ export const TradePanel = memo(function TradePanel() {
                 </div>
               ) : (
                 <div className="col-gap-sm market-routes-list">
-                  {displayedRoutes.slice(0, 14).map((r) => {
+                  {(showAllRoutes ? displayedRoutes : displayedRoutes.slice(0, 14)).map((r) => {
                     const fromSeed = countries[r.fromCountryId];
                     const toSeed = countries[r.toCountryId];
                     const from = fromSeed?.shortName ?? `C${r.fromCountryId}`;
@@ -948,6 +983,15 @@ export const TradePanel = memo(function TradePanel() {
                       </div>
                     );
                   })}
+                  {displayedRoutes.length > 14 && (
+                    <button
+                      type="button"
+                      className="btn btn-xs market-show-all-btn"
+                      onClick={() => setShowAllRoutes((v) => !v)}
+                    >
+                      {showAllRoutes ? 'Show fewer' : `Show all (${displayedRoutes.length})`}
+                    </button>
+                  )}
                 </div>
               )}
             </div>

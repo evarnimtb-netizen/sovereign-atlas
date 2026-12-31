@@ -929,6 +929,41 @@
   font-size: 12px;
 }
 
+.market-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--parchment-bright);
+  z-index: 2;
+}
+
+.atlas-shell[data-atmo='night'] .market-table thead th {
+  background: #1b2538;
+}
+
+.market-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.market-good-search {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  padding: 4px 8px;
+}
+
+.market-shortage-toggle {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.market-show-all-btn {
+  align-self: center;
+  margin-top: 2px;
+}
+
 .market-td-good {
   overflow: hidden;
   text-overflow: ellipsis;

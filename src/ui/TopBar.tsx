@@ -136,6 +136,8 @@ export const TopBar = memo(function TopBar({
     };
   }, [showHint]);
   const autoMask = useStoreSlice((s) => s.aiAutoMask);
+  const activeDrawer = useStoreSlice((s) => s.activeDrawer);
+  const activeLens = useStoreSlice((s) => s.activeLens);
   const hasFullScreenFolio = useStoreSlice((s) => isFullScreenDrawer(s.activeDrawer));
   const autoCount = [0, 1, 2, 3, 4, 5, 6].filter((i) => (autoMask & (1 << i)) !== 0).length;
   const historyMapRef = useRef<Map<string, TopBarHistory>>(new Map());
@@ -258,7 +260,7 @@ export const TopBar = memo(function TopBar({
 
   return (
     <header className="topbar">
-      {showHint && !hasFullScreenFolio && (
+      {showHint && !hasFullScreenFolio && activeDrawer === null && activeLens === 'none' && (
         <div className="topbar-hint" role="note">
           Tip: right-click or middle-click any stat to inspect &amp; pin it
         </div>
@@ -312,7 +314,7 @@ export const TopBar = memo(function TopBar({
                       },
                       {
                         label: 'FX Trade Balance',
-                        value: isAutarky ? 'Closed (Isolationism)' : `${fxNet >= 0 ? '+' : ''}₠${fmtMoney(fxNet)}/w`,
+                        value: isAutarky ? 'Closed (Isolationism)' : `${fxNet >= 0 ? '+' : ''}₠${fmtMoney(fxNet)}/wk`,
                         tone: isAutarky ? 'muted' : fxNet >= 0 ? 'pos' : 'neg',
                       },
                       {
@@ -337,7 +339,7 @@ export const TopBar = memo(function TopBar({
                     <span className={`topbar-stat-delta ${weeklyToneCls}`}>
                       {isAutarky ? 'Autarky' : `${fxNet >= 0 ? '+' : ''}${fmtMoney(fxNet)} ₠/wk`}
                     </span>
-                    <span className="topbar-debt-tag" style={{ background: 'var(--laurel)', color: '#fff' }}>
+                    <span className="topbar-debt-tag is-plan">
                       {isAutarky ? 'Juche' : 'Plan'}
                     </span>
                   </button>
@@ -355,7 +357,7 @@ export const TopBar = memo(function TopBar({
                       label: 'Treasury Reserve Trend',
                       values: treasurySeries,
                       color: country.weeklyBalance >= 0 ? '#2f7a4a' : '#a83127',
-                      latest: `${country.weeklyBalance >= 0 ? '+' : ''}£${fmtMoney(country.weeklyBalance)}/w`,
+                      latest: `${country.weeklyBalance >= 0 ? '+' : ''}£${fmtMoney(country.weeklyBalance)}/wk`,
                       zeroLine: true,
                     },
                     extraContent: (
@@ -387,7 +389,7 @@ export const TopBar = memo(function TopBar({
                     rows: [
                       {
                         label: 'Weekly Net Balance',
-                        value: `${country.weeklyBalance >= 0 ? '+' : ''}£${fmtMoney(country.weeklyBalance)}/w`,
+                        value: `${country.weeklyBalance >= 0 ? '+' : ''}£${fmtMoney(country.weeklyBalance)}/wk`,
                         tone: country.weeklyBalance >= 0 ? 'pos' : 'neg',
                       },
                       {
@@ -475,6 +477,7 @@ export const TopBar = memo(function TopBar({
                   <span className="topbar-stat-icon topbar-kpi-badge">
                     <UiIcon name="gdp" size={18} />
                   </span>
+                  <span className="topbar-stat-unit">GDP</span>
                   <span className="topbar-stat-val">£{fmtCompact(country.gdp)}</span>
                 </button>
               </NestedTooltip>
@@ -580,6 +583,7 @@ export const TopBar = memo(function TopBar({
                   <span className="topbar-mini-icon-badge">
                     <UiIcon name="sol" size={15} />
                   </span>
+                  <span className="topbar-mini-unit">SoL</span>
                   <span className="num">{country.sol.toFixed(1)}</span>
                 </span>
               </NestedTooltip>

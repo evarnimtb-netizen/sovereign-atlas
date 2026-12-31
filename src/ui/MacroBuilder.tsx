@@ -180,6 +180,14 @@ export const MacroBuilder = memo(function MacroBuilder() {
                 <div className="pm-pills">
                   {b.pms.map((pm) => {
                     const locked = pm.techReq > techLevel;
+                    const inText =
+                      pm.inputs.length > 0
+                        ? pm.inputs.map((i) => `${i.amount} ${GOODS[i.goodId]?.name ?? `G${i.goodId}`}`).join(' + ')
+                        : 'No inputs';
+                    const outText =
+                      pm.outputs.length > 0
+                        ? pm.outputs.map((o) => `${o.amount} ${GOODS[o.goodId]?.name ?? `G${o.goodId}`}`).join(' + ')
+                        : 'Service';
                     return (
                       <button
                         key={pm.index}
@@ -188,12 +196,15 @@ export const MacroBuilder = memo(function MacroBuilder() {
                         disabled={locked}
                         title={
                           locked
-                            ? `Requires Era ${pm.techReq}`
-                            : `Switch ALL owned ${b.name} buildings to ${pm.name}`
+                            ? `Requires Era ${pm.techReq} · ${pm.name}: ${inText} → ${outText}`
+                            : `Switch ALL owned ${b.name} buildings to ${pm.name} (${inText} → ${outText})`
                         }
                         onClick={() => batchSetBuildingPm(b.id, pm.index)}
                       >
-                        <span>All → E{pm.era} {pm.name.split(' ')[0]}</span>
+                        <span>
+                          {pm.name}
+                          {locked ? ` · Req Era ${pm.techReq}` : ''}
+                        </span>
                         {locked && <UiIcon name="lock" size={12} />}
                       </button>
                     );

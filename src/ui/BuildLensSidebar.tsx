@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BUILDINGS,
   BUILD_GROUPS,
@@ -82,6 +82,24 @@ export const BuildLensSidebar = memo(function BuildLensSidebar() {
   const [group, setGroup] = useState<GroupFilter>('all');
   const [sortBy, setSortBy] = useState<SortKey>('score');
   const [showIneligible, setShowIneligible] = useState(false);
+  const [confirmDemolishStateId, setConfirmDemolishStateId] = useState<number | null>(null);
+  const demolishTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setConfirmDemolishStateId(null);
+    if (demolishTimerRef.current !== null) {
+      window.clearTimeout(demolishTimerRef.current);
+      demolishTimerRef.current = null;
+    }
+  }, [lensBuildingId]);
+
+  useEffect(() => {
+    return () => {
+      if (demolishTimerRef.current !== null) {
+        window.clearTimeout(demolishTimerRef.current);
+      }
+    };
+  }, []);
 
   const groupedSections = useMemo(() => {
     const groupsToShow =
@@ -126,6 +144,22 @@ export const BuildLensSidebar = memo(function BuildLensSidebar() {
   };
 
   const handleDemolish = (stateId: number) => {
+    if (confirmDemolishStateId !== stateId) {
+      setConfirmDemolishStateId(stateId);
+      if (demolishTimerRef.current !== null) {
+        window.clearTimeout(demolishTimerRef.current);
+      }
+      demolishTimerRef.current = window.setTimeout(() => {
+        setConfirmDemolishStateId(null);
+        demolishTimerRef.current = null;
+      }, 3000);
+      return;
+    }
+    if (demolishTimerRef.current !== null) {
+      window.clearTimeout(demolishTimerRef.current);
+      demolishTimerRef.current = null;
+    }
+    setConfirmDemolishStateId(null);
     sendCommand({
       op: CommandOpcode.Demolish,
       countryId: playerCountryId,
@@ -308,7 +342,9 @@ export const BuildLensSidebar = memo(function BuildLensSidebar() {
       {/* Column Header */}
       <div className="lens-col-head">
         <span>Province · Built</span>
-        <span>{isProductive ? (isCmdEcon ? 'Est. Surplus' : 'Weekly Profit') : 'Impact'} · Workers</span>
+        <span>
+          {isProductive ? (isCmdEcon ? 'Est. Surplus/wk' : 'Weekly Profit') : 'Impact (score)'} · Workers
+        </span>
       </div>
 
       {/* Scrollable Province List */}
@@ -340,8 +376,11 @@ export const BuildLensSidebar = memo(function BuildLensSidebar() {
                 >
                   <div className="lens-prov-top">
                     <span className="lens-prov-name">{stName}</span>
-                    <span className="lens-prov-lvl num">
-                      Lvl {Math.round(row.curLevel)}
+                    <span
+                      className="lens-prov-lvl num"
+                      title={`Level ${Math.round(row.curLevel)}${row.cap >= 0 ? ` of ${Math.round(row.cap)}` : ''}${row.queuedLevels > 0 ? ` (+${row.queuedLevels} queued)` : ''}`}
+                    >
+                      {Math.round(row.curLevel)}
                       {row.cap >= 0 ? `/${Math.round(row.cap)}` : ''}
                       {row.queuedLevels > 0 ? ` (+${row.queuedLevels})` : ''}
                     </span>
@@ -350,13 +389,13 @@ export const BuildLensSidebar = memo(function BuildLensSidebar() {
                     {isProductive ? (
                       <span className={`lens-metric-pill ${profitPos ? 'is-pos' : 'is-neg'}`}>
                         {isCmdEcon
-                          ? `Surplus ${profitPos ? '+' : ''}${fmtMoney(row.estProfit)}`
+                          ? `Surplus ${profitPos ? '+' : ''}${fmtMoney(row.estProfit)} val/wk`
                           : `${profitPos ? '+' : ''}£${fmtMoney(row.estProfit)}/wk`}
                       </span>
                     ) : (
                       <span
                         className="lens-metric-pill is-gold"
-                        title="Estimated impact on roads, ports, taxes, or literacy (higher is better)"
+                        title="Composite realm impact score (0–10+ scale) from roads, ports, taxes, or literacy; higher is better"
                       >
                         Impact {row.roiScore.toFixed(2)}
                       </span>
@@ -376,17 +415,23 @@ export const BuildLensSidebar = memo(function BuildLensSidebar() {
                 <div className="lens-action-pair">
                   <button
                     type="button"
-                    className="lens-action-btn is-minus"
+                    className={`lens-action-btn is-minus ${confirmDemolishStateId === row.stateId ? 'is-confirm' : ''}`}
                     disabled={row.curLevel < 1}
                     onClick={() => handleDemolish(row.stateId)}
                     title={
-                      row.curLevel >= 1
-                        ? `Downsize −1 ${selectedBuilding.name} in ${stName}`
-                        : 'No built levels to downsize'
+                      confirmDemolishStateId === row.stateId
+                        ? 'Click again to demolish 1 level'
+                        : row.curLevel >= 1
+                          ? `Downsize −1 ${selectedBuilding.name} in ${stName}`
+                          : 'No built levels to downsize'
                     }
-                    aria-label={`Downsize ${selectedBuilding.name} in ${stName}`}
+                    aria-label={
+                      confirmDemolishStateId === row.stateId
+                        ? `Confirm demolishing 1 level of ${selectedBuilding.name} in ${stName}`
+                        : `Downsize ${selectedBuilding.name} in ${stName}`
+                    }
                   >
-                    −
+                    {confirmDemolishStateId === row.stateId ? '?' : '−'}
                   </button>
                   <button
                     type="button"

@@ -806,11 +806,16 @@ export const EventModal = memo(function EventModal() {
           </div>
         </div>
 
-        {/* Clean Event Footer — closing via × / Esc saves the event in the top alert flags */}
+        {/* Clean Event Footer — closing via Defer / × / Esc saves the event in the top alert flags */}
         <footer className="lobby-footer event-modal-footer">
-          <span className="event-expires-label">
-            Closing keeps this event in the top alert flags
-          </span>
+          <button
+            type="button"
+            className="btn btn-xs"
+            onClick={dismissEventModal}
+            title="Defer this event and keep it in the top alert flags"
+          >
+            Defer (Esc)
+          </button>
           <span className="num event-expires-label">Expires Week {event.expiresWeek}</span>
         </footer>
       </div>

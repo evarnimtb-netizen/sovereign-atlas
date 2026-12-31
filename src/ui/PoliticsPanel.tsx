@@ -331,6 +331,8 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
   const pool = useStoreSlice((s) => s.leaderPool);
   const playerCountryId = useStoreSlice((s) => s.playerCountryId);
   const techLevel = useStoreSlice((s) => s.snapshot?.country.techLevel ?? 0);
+  const treasury = useStoreSlice((s) => s.snapshot?.country.treasury ?? 0);
+  const countryGdp = useStoreSlice((s) => s.snapshot?.country.gdp ?? 0);
   const instLevels = useStoreSlice((s) => s.prefs.institutions);
   const igDisplayName = (igId: number) =>
     igId === 1 && techLevel < 2
@@ -339,7 +341,8 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
 
   const [selectedIgId, setSelectedIgId] = useState<number | null>(null);
   const [confirmCancelLaw, setConfirmCancelLaw] = useState(false);
-  const [negotiateIgId, setNegotiateIgId] = useState<number | null>(null);
+  const [voteNegotiateIgId, setVoteNegotiateIgId] = useState<number | null>(null);
+  const [enactNegotiateIgId, setEnactNegotiateIgId] = useState<number | null>(null);
   const [centerTab, setCenterTab] = useState<CenterTab>('parties');
   const [rightTab, setRightTab] = useState<RightTab>('laws');
   const [lawDomain, setLawDomain] = useState<LawDomainId | 'all'>('power');
@@ -2095,6 +2098,12 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
               const agPct = Math.round((pv.againstClout / totW) * 100);
               const pubPct = Math.round(pv.publicSupport * 100);
               const canEscalateRef = (politics.laws[1] ?? 0) >= 1;
+              const voteSubCost = pv.negotiateCost ?? Math.min(32000, Math.max(2000, Math.max(1000, countryGdp) * 1.4));
+              const compromiseCost = pv.compromiseCost ?? Math.min(60000, Math.max(4000, Math.max(1000, countryGdp) * 2.5));
+              const campaignCost = Math.round(Math.min(80000, Math.max(5000, Math.max(1000, countryGdp) * 3.0)));
+              const canAffordVoteSub = treasury >= voteSubCost;
+              const canAffordCompromise = treasury >= compromiseCost;
+              const canAffordCampaign = treasury >= campaignCost;
               return (
                 <div className={`card pol-enact-hero ${isRef ? 'card-ochre' : 'card-terracotta'}`} role="alertdialog" aria-label={isRef ? 'Constitutional Referendum' : 'Parliamentary Veto Vote'}>
                   <div className="pd-between pd-mb-1">
@@ -2111,47 +2120,59 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                       ? `Public support stands at ${pubPct}% (50% needed to pass peacefully). Click any faction below to negotiate before the ballot.`
                       : `Opposing factions hold ${agPct}% of voting clout vs ${forPct}% in favor. Click any faction below to negotiate & sway its vote!`}
                   </div>
-                  <div className="badge-row pd-row-tight pd-mb-2" style={{ flexWrap: 'wrap', gap: 4 }}>
+                  <div className="badge-row pd-row-tight pd-mb-2 pol-chip-wrap">
                     {pv.igVotes.map((v, igId) => {
-                      const isSel = negotiateIgId === igId;
+                      const isSel = voteNegotiateIgId === igId;
                       return (
                         <button
                           key={igId}
                           type="button"
-                          className={`badge pd-badge-xs ${v > 0 ? 'badge-sage' : v < 0 ? 'badge-terracotta' : ''}`}
-                          style={{ cursor: 'pointer', outline: isSel ? '2px solid var(--gold, #d4af37)' : undefined }}
-                          onClick={() => setNegotiateIgId(isSel ? null : igId)}
+                          className={`badge pd-badge-xs pol-chip-btn ${v > 0 ? 'badge-sage' : v < 0 ? 'badge-terracotta' : ''} ${isSel ? 'is-selected' : ''}`}
+                          onClick={() => setVoteNegotiateIgId(isSel ? null : igId)}
                         >
                           {igDisplayName(igId)}: {v > 0 ? 'FOR' : v < 0 ? 'AGAINST' : 'ABSTAIN'}
                         </button>
                       );
                     })}
                   </div>
-                  {negotiateIgId !== null && (
-                    <div className="card pd-mb-2" style={{ padding: '6px 8px', background: 'rgba(18, 22, 28, 0.55)' }}>
+                  {voteNegotiateIgId !== null && (
+                    <div className="pol-negotiate-box pd-mb-2">
                       <div className="pd-between pd-mb-1">
                         <span className="pd-muted-xs">
-                          Negotiate with <strong>{igDisplayName(negotiateIgId)}</strong> ({pv.igVotes[negotiateIgId] > 0 ? 'Supporting' : pv.igVotes[negotiateIgId] < 0 ? 'Opposing' : 'Neutral'})
+                          Negotiate with <strong>{igDisplayName(voteNegotiateIgId)}</strong> ({pv.igVotes[voteNegotiateIgId] > 0 ? 'Supporting' : pv.igVotes[voteNegotiateIgId] < 0 ? 'Opposing' : 'Neutral'})
                         </span>
-                        <button type="button" className="btn btn-xs" onClick={() => setNegotiateIgId(null)}>×</button>
-                      </div>
-                      <div className="pd-row-tight" style={{ flexWrap: 'wrap', gap: 5 }}>
                         <button
                           type="button"
                           className="btn btn-xs"
+                          aria-label="Close faction negotiation"
+                          onClick={() => setVoteNegotiateIgId(null)}
+                        >
+                          ×
+                        </button>
+                      </div>
+                      <div className="pd-row-tight pol-chip-wrap">
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          disabled={!canAffordVoteSub}
+                          title={
+                            canAffordVoteSub
+                              ? `Spend £${Math.round(voteSubCost).toLocaleString()} to sway vote and raise approval`
+                              : `Insufficient treasury (needs £${Math.round(voteSubCost).toLocaleString()}, have £${Math.round(treasury).toLocaleString()})`
+                          }
                           onClick={() => {
-                            sendCommand({ op: CommandOpcode.NegotiateLawIg, countryId: playerCountryId, igId: negotiateIgId, action: 0 });
-                            pushToast(`Subsidized ${igDisplayName(negotiateIgId)} to sway vote`, 'info');
+                            sendCommand({ op: CommandOpcode.NegotiateLawIg, countryId: playerCountryId, igId: voteNegotiateIgId, action: 0 });
+                            pushToast(`Subsidized ${igDisplayName(voteNegotiateIgId)} to sway vote`, 'info');
                           }}
                         >
-                          Subsidy (£{Math.round((pv.negotiateCost ?? 2500) / 1000)}k, Sway +10% App.)
+                          Subsidy (£{Math.round(voteSubCost).toLocaleString()}, Sway +10% App.)
                         </button>
                         <button
                           type="button"
                           className="btn btn-xs"
                           onClick={() => {
-                            sendCommand({ op: CommandOpcode.NegotiateLawIg, countryId: playerCountryId, igId: negotiateIgId, action: 1 });
-                            pushToast(`Offered patronage to ${igDisplayName(negotiateIgId)}`, 'info');
+                            sendCommand({ op: CommandOpcode.NegotiateLawIg, countryId: playerCountryId, igId: voteNegotiateIgId, action: 1 });
+                            pushToast(`Offered patronage to ${igDisplayName(voteNegotiateIgId)}`, 'info');
                           }}
                         >
                           Patronage (-4% Legit., Sway Vote)
@@ -2160,8 +2181,8 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                           type="button"
                           className="btn btn-xs btn-danger"
                           onClick={() => {
-                            sendCommand({ op: CommandOpcode.NegotiateLawIg, countryId: playerCountryId, igId: negotiateIgId, action: 2 });
-                            pushToast(`Rallied public pressure against/with ${igDisplayName(negotiateIgId)}`, 'warn');
+                            sendCommand({ op: CommandOpcode.NegotiateLawIg, countryId: playerCountryId, igId: voteNegotiateIgId, action: 2 });
+                            pushToast(`Rallied public pressure against/with ${igDisplayName(voteNegotiateIgId)}`, 'warn');
                           }}
                         >
                           Rally Pressure (+1.5% Unrest, +Public)
@@ -2169,7 +2190,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                       </div>
                     </div>
                   )}
-                  <div className="pd-row-tight" style={{ flexWrap: 'wrap', gap: 6 }}>
+                  <div className="pd-row-tight pol-chip-wrap">
                     {isRef ? (
                       <>
                         <button
@@ -2185,12 +2206,18 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                         <button
                           type="button"
                           className="btn btn-xs btn-primary"
+                          disabled={!canAffordCampaign}
+                          title={
+                            canAffordCampaign
+                              ? `Spend £${campaignCost.toLocaleString()} for +14% public support`
+                              : `Insufficient treasury (needs £${campaignCost.toLocaleString()}, have £${Math.round(treasury).toLocaleString()})`
+                          }
                           onClick={() => {
                             sendCommand({ op: CommandOpcode.ResolveLawVote, countryId: playerCountryId, voteId: pv.id, choice: 1 });
                             pushToast('Launched referendum campaign (+14% support)', 'info');
                           }}
                         >
-                          Campaign (+14% Support, Treasury Cost)
+                          Campaign (+14% Support, £{campaignCost.toLocaleString()})
                         </button>
                         <button
                           type="button"
@@ -2218,12 +2245,18 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                         <button
                           type="button"
                           className="btn btn-xs btn-primary"
+                          disabled={!canAffordCompromise}
+                          title={
+                            canAffordCompromise
+                              ? `Spend £${Math.round(compromiseCost).toLocaleString()} to advance bill to 2nd Reading at 45%`
+                              : `Insufficient treasury (needs £${Math.round(compromiseCost).toLocaleString()}, have £${Math.round(treasury).toLocaleString()})`
+                          }
                           onClick={() => {
                             sendCommand({ op: CommandOpcode.ResolveLawVote, countryId: playerCountryId, voteId: pv.id, choice: 1 });
                             pushToast('Concessions made — bill enters 2nd Reading at 45%', 'info');
                           }}
                         >
-                          Compromise (Start 45%, £{Math.round((pv.compromiseCost ?? 4000) / 1000)}k, -6% Legit.)
+                          Compromise (Start 45%, £{Math.round(compromiseCost).toLocaleString()}, -6% Legit.)
                         </button>
                         {canEscalateRef && (
                           <button
@@ -2292,8 +2325,8 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                     />
                     <div className="badge-row pd-row-tight">
                       <span className="badge badge-sage pd-badge-xs">Pass {fmtPct(pSuccess)}</span>
-                      <span className="badge badge-teal pd-badge-xs">Adv {fmtPct(pAdvance)}</span>
-                      <span className="badge badge-ochre pd-badge-xs">Deb {fmtPct(pDebate)}</span>
+                      <span className="badge badge-teal pd-badge-xs">Advance {fmtPct(pAdvance)}</span>
+                      <span className="badge badge-ochre pd-badge-xs">Debate {fmtPct(pDebate)}</span>
                       <span className="badge badge-terracotta pd-badge-xs">Stall {fmtPct(pStall)}</span>
                     </div>
                   </div>
@@ -2319,65 +2352,96 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                   </div>
                 )}
 
-                <div className="pd-mb-2" style={{ padding: '6px 8px', background: 'rgba(18, 22, 28, 0.45)', borderRadius: 6 }}>
+                <div className="pol-negotiate-box pd-mb-2">
                   <div className="muted pd-muted-xs pd-mb-1">
                     Negotiate with any faction (Opposing, Neutral, or Supporting) to sway readings:
                   </div>
-                  <div className="badge-row pd-row-tight pd-mb-1" style={{ flexWrap: 'wrap', gap: 4 }}>
+                  <div className="badge-row pd-row-tight pd-mb-1 pol-chip-wrap">
                     {sortedIgsByClout.map((ig) => {
                       const swayed = ((activeEnact.swayedForMask ?? 0) & (1 << ig.igId)) !== 0;
                       const pressured = ((activeEnact.pressuredMask ?? 0) & (1 << ig.igId)) !== 0;
-                      const isSel = negotiateIgId === ig.igId;
+                      const isSel = enactNegotiateIgId === ig.igId;
+                      const statusTip = swayed ? 'Swayed' : pressured ? 'Pressured' : 'Click to negotiate';
                       return (
                         <button
                           key={ig.igId}
                           type="button"
-                          className={`badge pd-badge-xs ${swayed ? 'badge-sage' : pressured ? 'badge-ochre' : ''}`}
-                          style={{ cursor: 'pointer', outline: isSel ? '2px solid var(--gold, #d4af37)' : undefined }}
-                          onClick={() => setNegotiateIgId(isSel ? null : ig.igId)}
+                          className={`badge pd-badge-xs pol-chip-btn ${swayed ? 'badge-sage' : pressured ? 'badge-ochre' : ''} ${isSel ? 'is-selected' : ''}`}
+                          title={`${igDisplayName(ig.igId)} — ${statusTip}`}
+                          onClick={() => setEnactNegotiateIgId(isSel ? null : ig.igId)}
                         >
-                          {igDisplayName(ig.igId)}{swayed ? ' ✓' : pressured ? ' !' : ''}
+                          <span>{igDisplayName(ig.igId)}</span>
+                          {swayed && <span title="Swayed"> ✓</span>}
+                          {!swayed && pressured && <span title="Pressured"> !</span>}
                         </button>
                       );
                     })}
                   </div>
-                  {negotiateIgId !== null && (
-                    <div className="pd-row-tight" style={{ flexWrap: 'wrap', gap: 5 }}>
-                      <button
-                        type="button"
-                        className="btn btn-xs"
-                        disabled={((activeEnact.swayedForMask ?? 0) & (1 << negotiateIgId)) !== 0}
-                        onClick={() => {
-                          sendCommand({ op: CommandOpcode.NegotiateLawIg, countryId: playerCountryId, igId: negotiateIgId, action: 0 });
-                          pushToast(`Subsidized ${igDisplayName(negotiateIgId)} (+12% odds, +10% progress)`, 'info');
-                        }}
-                      >
-                        Subsidy (£{Math.round((activeEnact.negotiateCost ?? 2500) / 1000)}k, +12% Odds)
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-xs"
-                        disabled={((activeEnact.swayedForMask ?? 0) & (1 << negotiateIgId)) !== 0}
-                        onClick={() => {
-                          sendCommand({ op: CommandOpcode.NegotiateLawIg, countryId: playerCountryId, igId: negotiateIgId, action: 1 });
-                          pushToast(`Offered patronage to ${igDisplayName(negotiateIgId)} (+9% odds)`, 'info');
-                        }}
-                      >
-                        Patronage (-4% Legit., +9% Odds)
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-xs btn-danger"
-                        disabled={((activeEnact.pressuredMask ?? 0) & (1 << negotiateIgId)) !== 0}
-                        onClick={() => {
-                          sendCommand({ op: CommandOpcode.NegotiateLawIg, countryId: playerCountryId, igId: negotiateIgId, action: 2 });
-                          pushToast(`Rallied pressure (+11% odds, +14% progress, +1.5% unrest)`, 'warn');
-                        }}
-                      >
-                        Rally (+14% Prog., +1.5% Unrest)
-                      </button>
-                    </div>
-                  )}
+                  {enactNegotiateIgId !== null && (() => {
+                    const enactSubCost = activeEnact.negotiateCost ?? Math.min(32000, Math.max(2000, Math.max(1000, countryGdp) * 1.4));
+                    const canAffordEnactSub = treasury >= enactSubCost;
+                    const alreadySwayed = ((activeEnact.swayedForMask ?? 0) & (1 << enactNegotiateIgId)) !== 0;
+                    const alreadyPressured = ((activeEnact.pressuredMask ?? 0) & (1 << enactNegotiateIgId)) !== 0;
+                    return (
+                      <div className="pol-negotiate-sub">
+                        <div className="pd-between pd-mb-1">
+                          <span className="pd-muted-xs">
+                            Target: <strong>{igDisplayName(enactNegotiateIgId)}</strong>
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn-xs"
+                            aria-label="Close faction negotiation"
+                            onClick={() => setEnactNegotiateIgId(null)}
+                          >
+                            ×
+                          </button>
+                        </div>
+                        <div className="pd-row-tight pol-chip-wrap">
+                          <button
+                            type="button"
+                            className="btn btn-xs"
+                            disabled={alreadySwayed || !canAffordEnactSub}
+                            title={
+                              alreadySwayed
+                                ? 'Already swayed during this reading'
+                                : !canAffordEnactSub
+                                  ? `Insufficient treasury (needs £${Math.round(enactSubCost).toLocaleString()}, have £${Math.round(treasury).toLocaleString()})`
+                                  : `Spend £${Math.round(enactSubCost).toLocaleString()} for +12% odds and +10% progress`
+                            }
+                            onClick={() => {
+                              sendCommand({ op: CommandOpcode.NegotiateLawIg, countryId: playerCountryId, igId: enactNegotiateIgId, action: 0 });
+                              pushToast(`Subsidized ${igDisplayName(enactNegotiateIgId)} (+12% odds, +10% progress)`, 'info');
+                            }}
+                          >
+                            Subsidy (£{Math.round(enactSubCost).toLocaleString()}, +12% Odds)
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-xs"
+                            disabled={alreadySwayed}
+                            onClick={() => {
+                              sendCommand({ op: CommandOpcode.NegotiateLawIg, countryId: playerCountryId, igId: enactNegotiateIgId, action: 1 });
+                              pushToast(`Offered patronage to ${igDisplayName(enactNegotiateIgId)} (+9% odds)`, 'info');
+                            }}
+                          >
+                            Patronage (-4% Legit., +9% Odds)
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-xs btn-danger"
+                            disabled={alreadyPressured}
+                            onClick={() => {
+                              sendCommand({ op: CommandOpcode.NegotiateLawIg, countryId: playerCountryId, igId: enactNegotiateIgId, action: 2 });
+                              pushToast(`Rallied pressure (+11% odds, +14% progress, +1.5% unrest)`, 'warn');
+                            }}
+                          >
+                            Rally (+14% Prog., +1.5% Unrest)
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {confirmCancelLaw ? (

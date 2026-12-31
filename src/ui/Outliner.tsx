@@ -118,7 +118,7 @@ const OutlinerBody = memo(function OutlinerBody() {
                 </span>
                 <span className={`num ${env.monthlyDelta >= 0 ? 'pos' : 'neg'}`}>
                   {env.monthlyDelta >= 0 ? '+' : ''}
-                  {env.monthlyDelta.toFixed(1)}/m
+                  {env.monthlyDelta.toFixed(1)}/mo
                 </span>
               </button>
             ))
@@ -260,7 +260,7 @@ const OutlinerBody = memo(function OutlinerBody() {
                   {bc.stage === 3 ? 'III' : 'II'} · {bc.variantLabel}
                 </span>
                 <span className={`num ${bc.tension >= 70 || bc.stage >= 3 ? 'neg' : 'warn-txt'}`}>
-                  {bc.weeksLeft}w · {bc.tension}%
+                  {bc.weeksLeft} wks · {bc.tension}%
                 </span>
               </button>
             ))}
@@ -322,7 +322,7 @@ const OutlinerBody = memo(function OutlinerBody() {
                     <span className="outliner-truncate">
                       {a} vs {b}
                     </span>
-                    <span className="num neg">{pl.weeksLeft}w</span>
+                    <span className="num neg">{pl.weeksLeft} wks</span>
                   </button>
                 );
               })}

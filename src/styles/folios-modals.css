@@ -836,7 +836,11 @@
 }
 
 .council-seat-office {
-  font-size: 11.5px;
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
   color: var(--brass-text);
 }
 
@@ -1311,6 +1315,10 @@
   flex-direction: column;
   overflow: hidden;
   box-shadow: 0 26px 64px rgba(8, 5, 3, 0.78), inset 0 0 0 1px rgba(255, 244, 210, 0.45);
+}
+
+.event-modal-card:has(.event-plaques-grid.is-four) {
+  width: min(760px, calc(100vw - 36px));
 }
 
 .event-modal-header {
@@ -2061,6 +2069,81 @@
 
 .minister-guard-btn {
   flex: 1;
+}
+
+.minister-doctrine-card {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.minister-doctrine-head {
+  gap: 8px;
+}
+
+.minister-doctrine-badges {
+  flex-wrap: wrap;
+}
+
+.minister-doctrine-focus {
+  white-space: nowrap;
+}
+
+.minister-doctrine-axes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.minister-doctrine-axis {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.minister-doctrine-track {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(74, 53, 36, 0.16);
+  overflow: hidden;
+}
+
+.atlas-shell[data-atmo='night'] .minister-doctrine-track {
+  background: rgba(212, 182, 118, 0.2);
+}
+
+.minister-doctrine-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #8b6a35, #c89d4e);
+}
+
+.minister-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 112px;
+  overflow-y: auto;
+}
+
+.minister-log-row {
+  gap: 6px;
+}
+
+.minister-log-main {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.minister-log-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.minister-log-empty {
+  padding: 4px 2px;
 }
 
 /* ---------- Nested Tooltip Icon Unification ---------- */

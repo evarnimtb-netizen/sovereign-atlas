@@ -96,45 +96,27 @@ export const MinisterDelegationModal = memo(function MinisterDelegationModal({
 
         <div className="modal-body">
           {doc && (
-            <div
-              className="card"
-              style={{
-                padding: '8px 10px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-              }}
-            >
-              <div className="row-between" style={{ gap: 8 }}>
-                <span className="u-row u-gap-1" style={{ flexWrap: 'wrap' }}>
+            <div className="card minister-doctrine-card">
+              <div className="row-between minister-doctrine-head">
+                <span className="u-row u-gap-1 minister-doctrine-badges">
                   <span className="badge badge-brass">{doc.primaryName}</span>
                   <span className="badge">{doc.secondaryName}</span>
                 </span>
-                <span className="muted u-fs-xs" style={{ whiteSpace: 'nowrap' }}>
+                <span className="muted u-fs-xs minister-doctrine-focus">
                   Focus: <strong>{doc.goalName}</strong>
                 </span>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6 }}>
+              <div className="minister-doctrine-axes">
                 {topAxes.map((ax) => (
-                  <div key={ax.label} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <div key={ax.label} className="minister-doctrine-axis">
                     <div className="row-between u-fs-xs">
                       <span className="muted">{ax.label}</span>
-                      <span className="num">{ax.val}</span>
+                      <span className="num">{ax.val}/100</span>
                     </div>
-                    <div
-                      style={{
-                        height: 4,
-                        borderRadius: 2,
-                        background: 'rgba(74, 53, 36, 0.16)',
-                        overflow: 'hidden',
-                      }}
-                    >
+                    <div className="minister-doctrine-track">
                       <div
-                        style={{
-                          width: `${Math.min(100, Math.max(0, ax.val))}%`,
-                          height: '100%',
-                          background: 'linear-gradient(90deg, #8b6a35, #c89d4e)',
-                        }}
+                        className="minister-doctrine-fill"
+                        style={{ width: `${Math.min(100, Math.max(0, ax.val))}%` }}
                       />
                     </div>
                   </div>
@@ -219,30 +201,34 @@ export const MinisterDelegationModal = memo(function MinisterDelegationModal({
             </div>
           </div>
 
-          {aiLog.length > 0 && (
-            <div className="game-menu-section">
-              <div className="row-between">
-                <div className="game-menu-section-title u-row u-gap-1">
-                  <UiIcon name="cabinet" size={16} />
-                  <span>Recent Cabinet Decisions</span>
-                </div>
-                <span className="muted u-fs-xs num">{aiLog.length} logged</span>
+          <div className="game-menu-section">
+            <div className="row-between">
+              <div className="game-menu-section-title u-row u-gap-1">
+                <UiIcon name="cabinet" size={16} />
+                <span>Recent Cabinet Decisions</span>
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 3, maxHeight: 112, overflowY: 'auto' }}>
+              <span className="muted u-fs-xs num">{aiLog.length} logged</span>
+            </div>
+            {aiLog.length === 0 ? (
+              <div className="muted u-fs-xs minister-log-empty">
+                No automated decisions logged yet — enable any minister above to record actions.
+              </div>
+            ) : (
+              <div className="minister-log-list">
                 {aiLog
                   .slice(-5)
                   .reverse()
                   .map((entry, i) => (
-                    <div key={`${entry.date}-${i}`} className="row-between u-fs-xs" style={{ gap: 6 }}>
-                      <span className="u-row u-gap-1" style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div key={`${entry.date}-${i}`} className="row-between u-fs-xs minister-log-row">
+                      <span className="u-row u-gap-1 minister-log-main">
                         <span className="badge badge-brass num">{entry.date}</span>
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{entry.summary}</span>
+                        <span className="minister-log-text">{entry.summary}</span>
                       </span>
                     </div>
                   ))}
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
     </div>
