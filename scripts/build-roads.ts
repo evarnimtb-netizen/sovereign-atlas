@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import type { EuropeGraphData, StateNode } from '../src/types/map.ts';
 import { RiverRenderer } from '../src/map/riverRenderer.ts';
@@ -458,7 +459,9 @@ interface TerrainGrid {
 function loadEuropeTerrain(): TerrainGrid {
   const buf = fs.readFileSync(path.join(MAPS_DIR, 'europe-terrain.bin'));
   const magic = buf.toString('ascii', 0, 4);
-  if (magic !== 'ETM1') throw new Error(`Expected ETM1 magic, got ${magic}`);
+  if (magic !== 'ETM1' && magic !== 'ETZ1') {
+    throw new Error(`Expected ETM1/ETZ1 magic, got ${magic}`);
+  }
   const w = buf.readUInt16LE(4);
   const h = buf.readUInt16LE(6);
   const seaLevel = buf[8];
@@ -466,7 +469,27 @@ function loadEuropeTerrain(): TerrainGrid {
   const lonMax = buf.readFloatLE(20);
   const latMin = buf.readFloatLE(24);
   const latMax = buf.readFloatLE(28);
-  const rgba = new Uint8Array(buf.buffer, buf.byteOffset + 32, w * h * 4);
+  let rgba: Uint8Array;
+  if (magic === 'ETM1') {
+    rgba = new Uint8Array(buf.buffer, buf.byteOffset + 32, w * h * 4);
+  } else {
+    const pxCount = w * h;
+    const planar = zlib.inflateSync(buf.subarray(32));
+    rgba = new Uint8Array(pxCount * 4);
+    for (let c = 0; c < 4; c++) {
+      const planeOff = c * pxCount;
+      for (let y = 0; y < h; y++) {
+        const rowOff = planeOff + y * w;
+        const dstRow = y * w * 4 + c;
+        let prev = 0;
+        for (let x = 0; x < w; x++) {
+          const val = (planar[rowOff + x] + prev) & 0xff;
+          rgba[dstRow + x * 4] = val;
+          prev = val;
+        }
+      }
+    }
+  }
   return {
     w,
     h,

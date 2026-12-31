@@ -13,7 +13,7 @@ import {
 } from '../data/scenario1836.ts';
 import {
   parseEgmMesh,
-  parseTerrainPack,
+  parseTerrainPackAsync,
   type EgmMeshData,
   type TerrainPackData,
 } from '../map/pickBuffer.ts';
@@ -98,7 +98,7 @@ async function loadMapArtifacts(): Promise<LoadedMapArtifacts> {
       const graph = JSON.parse(fs.readFileSync(GRAPH_URL, 'utf8')) as EuropeGraphData;
       const locations = JSON.parse(fs.readFileSync(LOCATIONS_URL, 'utf8')) as EuropeLocationsData;
       const rawTerrain = fs.readFileSync(TERRAIN_URL);
-      const terrain = parseTerrainPack(toExactArrayBuffer(rawTerrain), 'ETM1');
+      const terrain = await parseTerrainPackAsync(toExactArrayBuffer(rawTerrain), 'ETM1');
       const rawEgm = fs.readFileSync(EGM_URL);
       const egm = parseEgmMesh(toExactArrayBuffer(rawEgm));
       return { graph, locations, terrain, terrainByteLength: rawTerrain.byteLength, egm };
@@ -392,7 +392,9 @@ describe('Map data CI invariants (europe-graph, europe-locations, europe-globe-m
     expect(terrain.magic).toBe('ETM1');
     expect(terrain.width).toBe(2048);
     expect(terrain.height).toBe(2048);
-    expect(terrainByteLength).toBe(32 + terrain.width * terrain.height * 4);
+    expect(terrain.rgba.byteLength).toBe(terrain.width * terrain.height * 4);
+    expect(terrainByteLength).toBeGreaterThan(32);
+    expect(terrainByteLength).toBeLessThanOrEqual(32 + terrain.width * terrain.height * 4);
     expect(terrain.rgba.length).toBe(terrain.width * terrain.height * 4);
 
     expect(terrain.seaLevel).toBeGreaterThanOrEqual(32);

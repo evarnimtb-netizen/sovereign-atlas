@@ -1,5 +1,9 @@
 import { memo, useMemo, useState } from 'react';
-import { BUILDINGS, type BuildingPillar } from '../data/buildings.ts';
+import {
+  BUILDINGS,
+  BUILD_GROUPS,
+  type BuildGroup,
+} from '../data/buildings.ts';
 import { GOODS } from '../data/goods.ts';
 import {
   batchSetBuildingPm,
@@ -11,37 +15,37 @@ import {
 import { BuildingIcon, UiIcon } from './icons/index.tsx';
 import { EmptyActionState, FlowStrip } from './primitives/index.ts';
 
-type MacroFilter = 'all' | BuildingPillar;
+type MacroFilter = 'all' | BuildGroup;
 
-const PILLARS: readonly { id: MacroFilter; label: string; sampleBuildingId: number | null }[] = [
+const GROUP_PILLS: readonly { id: MacroFilter; label: string; sampleBuildingId: number | null }[] = [
   { id: 'all', label: 'All', sampleBuildingId: null },
-  { id: 'extraction', label: 'Raw', sampleBuildingId: 0 },
-  { id: 'industry', label: 'Industry', sampleBuildingId: 9 },
-  { id: 'logistics', label: 'Transit', sampleBuildingId: 15 },
-  { id: 'commerce', label: 'Trade', sampleBuildingId: 19 },
-  { id: 'civic', label: 'Civic', sampleBuildingId: 23 },
+  { id: 'infrastructure', label: 'Infra', sampleBuildingId: 15 },
+  { id: 'agriculture', label: 'Agri', sampleBuildingId: 0 },
+  { id: 'raw_resources', label: 'Raw', sampleBuildingId: 2 },
+  { id: 'refined_resources', label: 'Refined', sampleBuildingId: 10 },
 ];
 
 export const MacroBuilder = memo(function MacroBuilder() {
   const techLevel = useStoreSlice((s) => s.snapshot?.country.techLevel ?? 0);
-  const [pillar, setPillar] = useState<MacroFilter>('all');
+  const [group, setGroup] = useState<MacroFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   const buildings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return BUILDINGS.filter((b) => {
       if (b.pms[0].techReq > techLevel) return false;
-      if (pillar !== 'all' && b.pillar !== pillar) return false;
+      if (group !== 'all' && b.buildGroup !== group) return false;
       if (!q) return true;
-      if (b.name.toLowerCase().includes(q) || b.pillar.toLowerCase().includes(q)) return true;
+      const gLabel = BUILD_GROUPS.find((g) => g.id === b.buildGroup)?.label.toLowerCase() ?? '';
+      if (b.name.toLowerCase().includes(q) || gLabel.includes(q)) return true;
       return b.pms.some(
         (pm) =>
           pm.name.toLowerCase().includes(q) ||
           pm.outputs.some((o) => (GOODS[o.goodId]?.name ?? '').toLowerCase().includes(q)) ||
           pm.inputs.some((i) => (GOODS[i.goodId]?.name ?? '').toLowerCase().includes(q)),
       );
-    });
-  }, [pillar, searchQuery, techLevel]);
+    }).sort((a, b) => a.constructionCost - b.constructionCost);
+  }, [group, searchQuery, techLevel]);
 
   // Recommend top unlocked buildings with upgraded PMs
   const recs = BUILDINGS.filter(
@@ -106,12 +110,12 @@ export const MacroBuilder = memo(function MacroBuilder() {
         </div>
 
         <div className="subtabs macro-pillar-tabs">
-          {PILLARS.map((p) => (
+          {GROUP_PILLS.map((p) => (
             <button
               key={p.id}
               type="button"
-              className={`subtab-btn macro-pillar-btn ${pillar === p.id ? 'active' : ''}`}
-              onClick={() => setPillar(p.id)}
+              className={`subtab-btn macro-pillar-btn ${group === p.id ? 'active' : ''}`}
+              onClick={() => setGroup(p.id)}
             >
               {p.sampleBuildingId !== null ? (
                 <BuildingIcon buildingId={p.sampleBuildingId} size={18} />
@@ -133,7 +137,7 @@ export const MacroBuilder = memo(function MacroBuilder() {
             actionLabel="Show All Buildings"
             onAction={() => {
               setSearchQuery('');
-              setPillar('all');
+              setGroup('all');
             }}
           />
         ) : (

@@ -142,3 +142,138 @@ export function playWarHorn(): void {
   osc.start(now);
   osc.stop(now + 0.48);
 }
+
+/** Warm hammer-chime double-ping when a provincial building completes. */
+export function playBuildComplete(): void {
+  const ac = getCtx();
+  if (!ac) return;
+  const now = ac.currentTime;
+  // Crisp soft timber thud
+  const thud = ac.createOscillator();
+  const thudGain = ac.createGain();
+  thud.type = 'triangle';
+  thud.frequency.setValueAtTime(190, now);
+  thud.frequency.exponentialRampToValueAtTime(88, now + 0.08);
+  thudGain.gain.setValueAtTime(0.055, now);
+  thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+  thud.connect(thudGain).connect(ac.destination);
+  thud.start(now);
+  thud.stop(now + 0.1);
+  // Bright brass chime confirmation
+  for (const [freq, delay, amp] of [
+    [587.33, 0.035, 0.04],
+    [880.0, 0.095, 0.032],
+  ] as const) {
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now + delay);
+    gain.gain.setValueAtTime(amp, now + delay);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + delay + 0.28);
+    osc.connect(gain).connect(ac.destination);
+    osc.start(now + delay);
+    osc.stop(now + delay + 0.3);
+  }
+}
+
+/** Regal ascending cadence when a law passes or referendum succeeds. */
+export function playLawPassed(): void {
+  const ac = getCtx();
+  if (!ac) return;
+  const now = ac.currentTime;
+  for (const [freq, delay] of [
+    [329.63, 0],
+    [392.0, 0.06],
+    [493.88, 0.12],
+    [659.25, 0.19],
+  ] as const) {
+    const osc = ac.createOscillator();
+    const filter = ac.createBiquadFilter();
+    const gain = ac.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now + delay);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1600, now + delay);
+    gain.gain.setValueAtTime(0.001, now + delay);
+    gain.gain.linearRampToValueAtTime(0.045, now + delay + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + delay + 0.42);
+    osc.connect(filter).connect(gain).connect(ac.destination);
+    osc.start(now + delay);
+    osc.stop(now + delay + 0.45);
+  }
+}
+
+/** Bright clockwork glass-arpeggio when a technology unlocks. */
+export function playTechUnlocked(): void {
+  const ac = getCtx();
+  if (!ac) return;
+  const now = ac.currentTime;
+  for (const [freq, delay] of [
+    [523.25, 0],
+    [659.25, 0.055],
+    [783.99, 0.11],
+    [1046.5, 0.17],
+  ] as const) {
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now + delay);
+    gain.gain.setValueAtTime(0.036, now + delay);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + delay + 0.34);
+    osc.connect(gain).connect(ac.destination);
+    osc.start(now + delay);
+    osc.stop(now + delay + 0.36);
+  }
+}
+
+/** Warm triumphant chord when overtaking a rival power or completing a comeback arc. */
+export function playMilestoneFanfare(): void {
+  const ac = getCtx();
+  if (!ac) return;
+  const now = ac.currentTime;
+  for (const [freq, delay, dur] of [
+    [293.66, 0, 0.55],
+    [369.99, 0.04, 0.55],
+    [440.0, 0.08, 0.6],
+    [587.33, 0.14, 0.68],
+  ] as const) {
+    const osc = ac.createOscillator();
+    const filter = ac.createBiquadFilter();
+    const gain = ac.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now + delay);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1450, now + delay);
+    gain.gain.setValueAtTime(0.001, now + delay);
+    gain.gain.linearRampToValueAtTime(0.048, now + delay + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + delay + dur);
+    osc.connect(filter).connect(gain).connect(ac.destination);
+    osc.start(now + delay);
+    osc.stop(now + delay + dur + 0.02);
+  }
+}
+
+/** Taut low cello/brass pulse for escalating crises or severe shortages (never shrill). */
+export function playCrisisAlert(): void {
+  const ac = getCtx();
+  if (!ac) return;
+  const now = ac.currentTime;
+  for (const [freq, delay] of [
+    [130.81, 0],
+    [123.47, 0.13],
+  ] as const) {
+    const osc = ac.createOscillator();
+    const filter = ac.createBiquadFilter();
+    const gain = ac.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(freq, now + delay);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(340, now + delay);
+    gain.gain.setValueAtTime(0.001, now + delay);
+    gain.gain.linearRampToValueAtTime(0.052, now + delay + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + delay + 0.34);
+    osc.connect(filter).connect(gain).connect(ac.destination);
+    osc.start(now + delay);
+    osc.stop(now + delay + 0.36);
+  }
+}

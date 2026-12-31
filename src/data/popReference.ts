@@ -38,6 +38,7 @@ export const POP_NEED_BASKETS: readonly NeedBasketDef[] = [
       { goodId: GoodId.Coal, weight: 0.90 },
       { goodId: GoodId.Oil, weight: 0.45 },
       { goodId: GoodId.Electricity, weight: 0.70 },
+      { goodId: GoodId.RefinedFuel, weight: 0.55 },
     ],
   },
   {
@@ -74,6 +75,7 @@ export const POP_NEED_BASKETS: readonly NeedBasketDef[] = [
       { goodId: GoodId.Tea, weight: 0.45 },
       { goodId: GoodId.Spices, weight: 0.35 },
       { goodId: GoodId.Silver, weight: 0.15 },
+      { goodId: GoodId.Automobiles, weight: 0.65 },
     ],
   },
   {
@@ -84,6 +86,8 @@ export const POP_NEED_BASKETS: readonly NeedBasketDef[] = [
       { goodId: GoodId.Paper, weight: 1.0 },
       { goodId: GoodId.Stone, weight: 0.35 },
       { goodId: GoodId.Glass, weight: 0.15 },
+      { goodId: GoodId.Telephones, weight: 0.60 },
+      { goodId: GoodId.Radio, weight: 0.70 },
     ],
   },
 ] as const;

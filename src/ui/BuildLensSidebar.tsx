@@ -1,5 +1,11 @@
 import { memo, useMemo, useState } from 'react';
-import { BUILDINGS, type BuildingPillar } from '../data/buildings.ts';
+import {
+  BUILDINGS,
+  BUILD_GROUPS,
+  BUILDING_CONSTRUCTION_MATERIALS,
+  type BuildGroup,
+} from '../data/buildings.ts';
+import { GOODS } from '../data/goods.ts';
 import { CommandOpcode } from '../types/commands.ts';
 import {
   clearLens,
@@ -13,16 +19,12 @@ import {
 } from '../store/gameStore.ts';
 import { BuildingIcon, GoodIcon, UiIcon } from './icons/index.tsx';
 
-type PillarFilter = 'all' | BuildingPillar;
+type GroupFilter = 'all' | BuildGroup;
 type SortKey = 'score' | 'level' | 'labor';
 
-const PILLAR_TABS: readonly { id: PillarFilter; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'extraction', label: 'Raw' },
-  { id: 'industry', label: 'Industry' },
-  { id: 'logistics', label: 'Transit' },
-  { id: 'commerce', label: 'Trade' },
-  { id: 'civic', label: 'Civic' },
+const GROUP_TABS: readonly { id: GroupFilter; label: string; title: string }[] = [
+  { id: 'all', label: 'All', title: 'Show all 4 building groups' },
+  ...BUILD_GROUPS.map((g) => ({ id: g.id, label: g.shortLabel, title: g.hint })),
 ];
 
 const SHORT_NAMES: Readonly<Record<number, string>> = {
@@ -68,24 +70,35 @@ export const BuildLensSidebar = memo(function BuildLensSidebar() {
   const details = useStoreSlice((s) => s.buildLensDetails);
   const graph = useStoreSlice((s) => s.graph);
   const playerCountryId = useStoreSlice((s) => s.playerCountryId);
-  const techLevel = useStoreSlice((s) => s.snapshot?.country.techLevel ?? 0);
-  const treasury = useStoreSlice((s) => s.snapshot?.country.treasury ?? 0);
+  const country = useStoreSlice((s) => s.snapshot?.country ?? null);
+  const techLevel = country?.techLevel ?? 0;
+  const treasury = country?.treasury ?? 0;
+  const isCmdEcon = country?.isCommandEconomy ?? (country?.laws[2] === 4);
+  const isAutarky = country?.isAutarky ?? (isCmdEcon && country?.laws[3] === 0);
+  const fxReserve = country?.fxReserve ?? 0;
+  const matCovPct = Math.round((country?.planMaterialCoverage ?? 1) * 100);
   const selectedStateId = useStoreSlice((s) => s.selectedStateId);
 
-  const [pillar, setPillar] = useState<PillarFilter>('all');
+  const [group, setGroup] = useState<GroupFilter>('all');
   const [sortBy, setSortBy] = useState<SortKey>('score');
   const [showIneligible, setShowIneligible] = useState(false);
 
-  const visibleBuildings = useMemo(
-    () =>
-      BUILDINGS.filter(
-        (b) => b.pms[0].techReq <= techLevel && (pillar === 'all' || b.pillar === pillar),
-      ),
-    [pillar, techLevel],
-  );
+  const groupedSections = useMemo(() => {
+    const groupsToShow =
+      group === 'all' ? BUILD_GROUPS : BUILD_GROUPS.filter((g) => g.id === group);
+    return groupsToShow
+      .map((gm) => ({
+        meta: gm,
+        items: BUILDINGS.filter(
+          (b) => b.pms[0].techReq <= techLevel && b.buildGroup === gm.id,
+        ).sort((a, b) => a.constructionCost - b.constructionCost || a.id - b.id),
+      }))
+      .filter((sec) => sec.items.length > 0);
+  }, [group, techLevel]);
 
   const selectedBuilding = BUILDINGS[lensBuildingId] ?? BUILDINGS[0];
   const isProductive = selectedBuilding.id < 15;
+  const selectedMats = BUILDING_CONSTRUCTION_MATERIALS[selectedBuilding.id] ?? [];
 
   const sortedRows = useMemo(() => {
     if (!details || details.buildingId !== selectedBuilding.id) return [];
@@ -122,12 +135,56 @@ export const BuildLensSidebar = memo(function BuildLensSidebar() {
     });
   };
 
+  const renderTile = (b: (typeof BUILDINGS)[number]) => {
+    const active = b.id === selectedBuilding.id;
+    const outGoodId = b.pms[0].outputs[0]?.goodId;
+    const cashEst = b.constructionCost * 20;
+    return (
+      <button
+        key={b.id}
+        type="button"
+        className={`lens-bld-tile ${active ? 'active' : ''}`}
+        onClick={() => setLens('build', b.id)}
+        title={
+          isCmdEcon
+            ? `${b.name} · Tier ${b.complexityTier} · ${b.constructionCost} pts (Direct Material Allocation)`
+            : `${b.name} · Tier ${b.complexityTier} · ${b.constructionCost} pts (~£${fmtCompact(cashEst)})`
+        }
+      >
+        <span className="lens-bld-tile-icon">
+          <BuildingIcon buildingId={b.id} size={28} />
+          {outGoodId !== undefined && (
+            <span className="lens-bld-tile-good">
+              <GoodIcon goodId={outGoodId} size={14} />
+            </span>
+          )}
+        </span>
+        <span className="lens-bld-tile-name">{SHORT_NAMES[b.id] ?? b.name}</span>
+        <span className={`lens-bld-tile-cost num tier-${b.complexityTier}`}>
+          {b.constructionCost}p
+        </span>
+      </button>
+    );
+  };
+
   return (
     <aside className="lens-sidebar" aria-label="Build Menu Sidebar">
       <div className="lens-sidebar-header">
         <div className="lens-sidebar-title-wrap">
           <UiIcon name="build" size={16} />
           <span className="lens-sidebar-title">Build Menu</span>
+          {isCmdEcon && (
+            <span
+              className="lens-mode-pill"
+              title={
+                isAutarky
+                  ? 'Command Economy + Isolationism: direct material construction only, zero foreign trade'
+                  : 'Command Economy: direct material construction with no domestic cash cost'
+              }
+            >
+              {isAutarky ? 'Autarky Plan' : 'State Plan'}
+            </span>
+          )}
         </div>
         <button
           type="button"
@@ -140,70 +197,86 @@ export const BuildLensSidebar = memo(function BuildLensSidebar() {
         </button>
       </div>
 
-      {/* Category Filter Tabs */}
-      <div className="lens-sidebar-tabs" role="tablist" aria-label="Building categories">
-        {PILLAR_TABS.map((t) => (
+      {/* 4 Requested Group Tabs */}
+      <div className="lens-sidebar-tabs" role="tablist" aria-label="Building groups">
+        {GROUP_TABS.map((t) => (
           <button
             key={t.id}
             type="button"
             role="tab"
-            aria-selected={pillar === t.id}
-            className={`lens-cat-tab ${pillar === t.id ? 'active' : ''}`}
-            onClick={() => setPillar(t.id)}
+            aria-selected={group === t.id}
+            className={`lens-cat-tab ${group === t.id ? 'active' : ''}`}
+            onClick={() => setGroup(t.id)}
+            title={t.title}
           >
             {t.label}
           </button>
         ))}
       </div>
 
-      {/* Compact Building Picker Grid (Icons + Names) */}
-      <div className="lens-bld-grid">
-        {visibleBuildings.map((b) => {
-          const active = b.id === selectedBuilding.id;
-          const outGoodId = b.pms[0].outputs[0]?.goodId;
-          return (
-            <button
-              key={b.id}
-              type="button"
-              className={`lens-bld-tile ${active ? 'active' : ''}`}
-              onClick={() => setLens('build', b.id)}
-              title={`${b.name} · ${b.constructionCost} pts`}
-            >
-              <span className="lens-bld-tile-icon">
-                <BuildingIcon buildingId={b.id} size={28} />
-                {outGoodId !== undefined && (
-                  <span className="lens-bld-tile-good">
-                    <GoodIcon goodId={outGoodId} size={15} />
-                  </span>
-                )}
-              </span>
-              <span className="lens-bld-tile-name">{SHORT_NAMES[b.id] ?? b.name}</span>
-            </button>
-          );
-        })}
+      {/* Grouped Building Picker */}
+      <div className="lens-bld-groups-scroll">
+        {groupedSections.map((sec) => (
+          <div key={sec.meta.id} className="lens-bld-group">
+            {group === 'all' && (
+              <div className="lens-bld-group-head" title={sec.meta.hint}>
+                <span>{sec.meta.label}</span>
+                <span className="num lens-bld-group-count">{sec.items.length}</span>
+              </div>
+            )}
+            <div className="lens-bld-grid">{sec.items.map(renderTile)}</div>
+          </div>
+        ))}
       </div>
 
-      {/* Selected Building Summary + Sort Bar */}
+      {/* Selected Building Summary + Material Bill + Sort Bar */}
       <div className="lens-selected-banner">
         <div className="lens-selected-lead">
           <span className="lens-selected-icon">
             <BuildingIcon buildingId={selectedBuilding.id} size={30} />
           </span>
           <div className="lens-selected-info">
-            <div className="lens-selected-name">{selectedBuilding.name}</div>
+            <div className="lens-selected-name">
+              {selectedBuilding.name}{' '}
+              <span className={`lens-tier-tag tier-${selectedBuilding.complexityTier}`}>
+                T{selectedBuilding.complexityTier}
+              </span>
+            </div>
             <div className="lens-selected-sub num">
-              Build cost: {selectedBuilding.constructionCost} pts · Treasury: £{fmtCompact(treasury)}
+              {isCmdEcon ? (
+                <>
+                  {selectedBuilding.constructionCost} pts · Mats {matCovPct}%
+                  {!isAutarky ? ` · FX ₠${fmtCompact(fxReserve)}` : ' · Autarky'}
+                </>
+              ) : (
+                <>
+                  {selectedBuilding.constructionCost} pts (~£{fmtCompact(selectedBuilding.constructionCost * 20)}) · £{fmtCompact(treasury)}
+                </>
+              )}
             </div>
           </div>
         </div>
+
+        {selectedMats.length > 0 && (
+          <div className="lens-mat-strip" title="Weekly physical materials demanded per queued level">
+            <span className="lens-mat-label">Mats:</span>
+            {selectedMats.map((m) => (
+              <span key={m.goodId} className="lens-mat-chip num" title={GOODS[m.goodId]?.name}>
+                <GoodIcon goodId={m.goodId} size={13} />
+                <span>{m.amount.toFixed(1)}</span>
+              </span>
+            ))}
+          </div>
+        )}
+
         <div className="lens-sort-row">
           <button
             type="button"
             className={`lens-sort-btn ${sortBy === 'score' ? 'active' : ''}`}
             onClick={() => setSortBy('score')}
-            title={isProductive ? 'Sort by highest weekly profit' : 'Sort by highest realm impact'}
+            title={isProductive ? 'Sort by highest weekly profit/output' : 'Sort by highest realm impact'}
           >
-            {isProductive ? 'Profit' : 'Impact'}
+            {isCmdEcon ? (isProductive ? 'Output' : 'Impact') : isProductive ? 'Profit' : 'Impact'}
           </button>
           <button
             type="button"
@@ -235,7 +308,7 @@ export const BuildLensSidebar = memo(function BuildLensSidebar() {
       {/* Column Header */}
       <div className="lens-col-head">
         <span>Province · Built</span>
-        <span>{isProductive ? 'Weekly Profit' : 'Impact'} · Workers</span>
+        <span>{isProductive ? (isCmdEcon ? 'Est. Surplus' : 'Weekly Profit') : 'Impact'} · Workers</span>
       </div>
 
       {/* Scrollable Province List */}
@@ -244,7 +317,7 @@ export const BuildLensSidebar = memo(function BuildLensSidebar() {
           <div className="lens-empty">Calculating province candidates…</div>
         ) : sortedRows.length === 0 ? (
           <div className="lens-empty">
-            No eligible provinces for {selectedBuilding.name}. Try toggling “All” or picking another building.
+            No eligible provinces for {selectedBuilding.name}. Try toggling “Show All” or picking another building.
           </div>
         ) : (
           sortedRows.map((row) => {
@@ -276,7 +349,9 @@ export const BuildLensSidebar = memo(function BuildLensSidebar() {
                   <div className="lens-prov-metrics num">
                     {isProductive ? (
                       <span className={`lens-metric-pill ${profitPos ? 'is-pos' : 'is-neg'}`}>
-                        {profitPos ? '+' : ''}£{fmtMoney(row.estProfit)}/wk
+                        {isCmdEcon
+                          ? `Surplus ${profitPos ? '+' : ''}${fmtMoney(row.estProfit)}`
+                          : `${profitPos ? '+' : ''}£${fmtMoney(row.estProfit)}/wk`}
                       </span>
                     ) : (
                       <span
@@ -320,7 +395,9 @@ export const BuildLensSidebar = memo(function BuildLensSidebar() {
                     onClick={() => handleBuild(row.stateId)}
                     title={
                       row.eligible
-                        ? `Queue +1 ${selectedBuilding.name} in ${stName}`
+                        ? isCmdEcon
+                          ? `Allocate +1 ${selectedBuilding.name} in ${stName} (${selectedBuilding.constructionCost} pts, materials)`
+                          : `Queue +1 ${selectedBuilding.name} in ${stName} (${selectedBuilding.constructionCost} pts)`
                         : REASON_LABELS[row.reason] ?? 'Unavailable'
                     }
                     aria-label={`Build ${selectedBuilding.name} in ${stName}`}

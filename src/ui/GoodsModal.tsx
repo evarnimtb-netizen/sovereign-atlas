@@ -6,6 +6,7 @@ import { POP_NEED_BASKETS, stratumIndex } from '../data/popReference.ts';
 import { CommandOpcode } from '../types/commands.ts';
 import {
   closeGoodDetail,
+  setActiveDrawer,
   flyToState,
   fmtCompact,
   openEntityRef,
@@ -194,6 +195,30 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
               <div className="stat-box-val">{fmtCompact(data?.stockpile ?? 0)}</div>
             </div>
           </div>
+
+          {(def.origin === 'colonial' || def.syntheticAlt) && (
+            <div className="card" style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div className="row-between">
+                <span className="badge badge-ochre pd-badge-xs">Colonial / Overseas Resource</span>
+                <button
+                  type="button"
+                  className="btn-inline"
+                  style={{ fontSize: 10.5, padding: '2px 7px' }}
+                  onClick={() => {
+                    closeGoodDetail();
+                    setActiveDrawer('colonies', true);
+                  }}
+                >
+                  Open Overseas Colonies →
+                </button>
+              </div>
+              <div className="muted pd-muted-xs">
+                {def.syntheticAlt
+                  ? <>Early game: import via <strong>Trade Companies</strong> or sea trade. Synthetic alternative: <strong>{def.syntheticAlt}</strong>.</>
+                  : <>Imported via <strong>Trade Companies</strong> and overseas sea lanes.</>}
+              </div>
+            </div>
+          )}
 
           <div className="card">
             <div className="goods-modal-heat-row">

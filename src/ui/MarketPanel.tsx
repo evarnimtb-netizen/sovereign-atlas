@@ -216,6 +216,11 @@ export const TradePanel = memo(function TradePanel() {
   const priceHistory = useStoreSlice((s) => s.priceHistory);
   const playerCountryId = useStoreSlice((s) => s.playerCountryId);
   const techLevel = useStoreSlice((s) => s.snapshot?.country.techLevel ?? 0);
+  const countrySnap = useStoreSlice((s) => s.snapshot?.country ?? null);
+  const isCmdEcon = countrySnap?.isCommandEconomy ?? (countrySnap?.laws[2] === 4);
+  const isAutarky = countrySnap?.isAutarky ?? (isCmdEcon && countrySnap?.laws[3] === 0);
+  const fxRes = countrySnap?.fxReserve ?? 0;
+  const fxNet = countrySnap?.fxWeeklyNet ?? 0;
   const bookmark = useStoreSlice((s) => s.bookmark);
   const agreements = useStoreSlice((s) => s.prefs.agreements);
   const diplomacyView = useStoreSlice((s) => s.diplomacyView);
@@ -407,6 +412,24 @@ export const TradePanel = memo(function TradePanel() {
     <div className="folio-grid-2 market-folio-grid">
       {/* COL 1: Icon-First National Market with 5-Stance Subsidy & Tariff Popover */}
       <div className="folio-col">
+        {isCmdEcon && (
+          <div className="card cmd-econ-banner" style={{ marginBottom: 0 }}>
+            <div className="card-title">
+              <span className="econ-card-heading">
+                <UiIcon name={isAutarky ? 'lock' : 'trade'} size={18} />
+                <span>{isAutarky ? 'Autarky Mode (Juche — Foreign Trade Closed)' : 'Command Economy — Foreign Exchange Bridge'}</span>
+              </span>
+              <span className="num badge badge-sage">
+                {isAutarky ? 'Domestic Only' : `₠${fmtMoney(fxRes)} (${fxNet >= 0 ? '+' : ''}${fmtMoney(fxNet)}/w)`}
+              </span>
+            </div>
+            <div className="muted" style={{ fontSize: '0.78rem', lineHeight: 1.4 }}>
+              {isAutarky
+                ? 'Under Command Economy + Isolationism, all foreign routes are halted. Supply scarce goods via domestic extraction, stockpiles, and synthetic chemistry techs.'
+                : 'Domestic production runs without money. Exports earn hard-currency FX credits (₠) to pay for imports from market economies; Trade Pacts, Customs Unions, and other Command Economies clear via direct barter.'}
+            </div>
+          </div>
+        )}
         <div className="stat-grid">
           <NestedTooltip
             content={{

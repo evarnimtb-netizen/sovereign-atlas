@@ -406,6 +406,16 @@ self.onmessage = async (ev: MessageEvent<WorkerInboundMessage>) => {
         post({ type: 'ledgerView', data: bridge.getLedger(bridge.getPlayerCountryId()) });
         break;
       }
+      case 'requestAutomation': {
+        if (!bridge) return;
+        post({ type: 'automationView', data: bridge.getAutomationJson(bridge.getPlayerCountryId()) });
+        break;
+      }
+      case 'requestColonization': {
+        if (!bridge) return;
+        post({ type: 'colonizationView', data: bridge.getColonizationJson(bridge.getPlayerCountryId()) });
+        break;
+      }
       case 'save': {
         if (!bridge) return;
         const data = bridge.save();

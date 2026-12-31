@@ -51,6 +51,12 @@ export const enum CommandOpcode {
   SetInstitutionLevel = 50,
   SetTheaterMeta = 51,
   SetMobilization = 52,
+  ResolveLawVote = 53,
+  NegotiateLawIg = 54,
+  ColonyFound = 55,
+  ColonyPolicy = 56,
+  ColonyInvest = 57,
+  ColonyDispute = 58,
 }
 
 export const enum DiplomaticKind {
@@ -119,7 +125,13 @@ export type SimCommand =
   | { op: CommandOpcode.SetFreePort; countryId: number; stateId: number; enabled: boolean }
   | { op: CommandOpcode.SetInstitutionLevel; countryId: number; instId: number; level: number }
   | { op: CommandOpcode.SetTheaterMeta; theaterId: number; priority: number; generalIdx: number }
-  | { op: CommandOpcode.SetMobilization; countryId: number; enabled: boolean };
+  | { op: CommandOpcode.SetMobilization; countryId: number; enabled: boolean }
+  | { op: CommandOpcode.ResolveLawVote; countryId: number; voteId: number; choice: number }
+  | { op: CommandOpcode.NegotiateLawIg; countryId: number; igId: number; action: 0 | 1 | 2 }
+  | { op: CommandOpcode.ColonyFound; countryId: number; frontierId: number; policy: 0 | 1 | 2 }
+  | { op: CommandOpcode.ColonyPolicy; countryId: number; colonyId: number; policy: 0 | 1 | 2 | 3 }
+  | { op: CommandOpcode.ColonyInvest; countryId: number; colonyId: number; mode: 0 | 1 }
+  | { op: CommandOpcode.ColonyDispute; countryId: number; targetCountryId: number; frontierId: number };
 
 /** Binary command buffer layout: 16 bytes per command (Int32 + Int32 + Int32 + Float32). */
 export const CMD_STRIDE_BYTES = 16 as const;

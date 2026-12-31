@@ -34,6 +34,11 @@ pub const V9A_TRAILER_MAGIC: [u8; 4] = *b"V9A1";
 pub const V9D_TRAILER_MAGIC: [u8; 4] = *b"V9D1";
 pub const V9W_TRAILER_MAGIC: [u8; 4] = *b"V9W1";
 pub const V9S_TRAILER_MAGIC: [u8; 4] = *b"V9S1";
+pub const V9V_TRAILER_MAGIC: [u8; 4] = *b"V9V1";
+pub const V9V2_TRAILER_MAGIC: [u8; 4] = *b"V9V2";
+pub const V9I_TRAILER_MAGIC: [u8; 4] = *b"V9I1";
+pub const V9K_TRAILER_MAGIC: [u8; 4] = *b"V9K1";
+pub const V9X_TRAILER_MAGIC: [u8; 4] = *b"V9X1";
 
 // Command opcodes strictly matching `src/types/commands.ts`
 pub const OP_BUILD: i32 = 1;
@@ -88,6 +93,12 @@ pub const OP_SET_FREE_PORT: i32 = 49;
 pub const OP_SET_INSTITUTION_LEVEL: i32 = 50;
 pub const OP_SET_THEATER_META: i32 = 51;
 pub const OP_SET_MOBILIZATION: i32 = 52;
+pub const OP_RESOLVE_LAW_VOTE: i32 = 53;
+pub const OP_NEGOTIATE_LAW_IG: i32 = 54;
+pub const OP_COLONY_FOUND: i32 = 55;
+pub const OP_COLONY_POLICY: i32 = 56;
+pub const OP_COLONY_INVEST: i32 = 57;
+pub const OP_COLONY_DISPUTE: i32 = 58;
 
 #[inline]
 fn read_u8(buf: &[u8], off: &mut usize) -> Result<u8, &'static str> {
@@ -1122,10 +1133,45 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
             let cid = arg1 as usize;
             let inst_id = arg2 as usize;
             let level = val.round().clamp(0.0, 5.0) as u8;
-            if cid < state.n_countries && inst_id < crate::state::INSTITUTION_COUNT {
-                state.country_institutions[cid][inst_id] = level;
+            if politics::set_institution_level(state, cid, inst_id, level) {
                 state.logistics_dirty = true;
             }
+        }
+        OP_RESOLVE_LAW_VOTE => {
+            let cid = (arg1 & 0xFFFF) as usize;
+            let choice = ((arg1 >> 16) & 0xFF) as u8;
+            let vote_id = arg2 as u32;
+            politics::resolve_law_vote(state, cid, vote_id, choice);
+        }
+        OP_NEGOTIATE_LAW_IG => {
+            let cid = (arg1 & 0xFFFF) as usize;
+            let ig_id = ((arg1 >> 16) & 0xFF) as usize;
+            let action = ((arg1 >> 24) & 0xFF) as u8;
+            politics::negotiate_law_ig(state, cid, ig_id, action);
+        }
+        OP_COLONY_FOUND => {
+            let cid = (arg1 & 0xFFFF) as usize;
+            let frontier_id = ((arg1 >> 16) & 0xFF) as u8;
+            let policy = (arg2.clamp(0, 2)) as u8;
+            crate::colonization::found_charter(state, cid, frontier_id, policy);
+        }
+        OP_COLONY_POLICY => {
+            let cid = (arg1 & 0xFFFF) as usize;
+            let policy = ((arg1 >> 16) & 0xFF) as u8;
+            let colony_id = arg2 as u32;
+            crate::colonization::set_charter_policy(state, cid, colony_id, policy);
+        }
+        OP_COLONY_INVEST => {
+            let cid = (arg1 & 0xFFFF) as usize;
+            let mode = ((arg1 >> 16) & 0xFF) as u8;
+            let colony_id = arg2 as u32;
+            crate::colonization::invest_charter(state, cid, colony_id, mode);
+        }
+        OP_COLONY_DISPUTE => {
+            let cid = (arg1 & 0xFFFF) as usize;
+            let target = ((arg1 >> 16) & 0xFFFF) as usize;
+            let frontier_id = arg2 as u8;
+            crate::colonization::dispute_frontier_rival(state, cid, target, frontier_id);
         }
         OP_SET_THEATER_META => {
             let tid = arg1 as u32;
@@ -1159,6 +1205,7 @@ pub fn step_week(state: &mut SimState) {
     }
     logistics::recompute_logistics_if_dirty(state);
     economy::tick_economy_week(state);
+    crate::colonization::tick_colonization_week(state);
     trade::tick_trade_week(state);
     economy::tick_construction_week(state);
     budget::tick_budget_week(state);
@@ -1853,6 +1900,81 @@ pub fn save_full_bytes(state: &SimState) -> Vec<u8> {
         out.extend_from_slice(&slot.due_week.to_le_bytes());
     }
 
+    // Optional State-Will sub-trailer ("V9V2"): active veto votes / referendums + law cooldowns + enactment negotiation state
+    out.extend_from_slice(&V9V2_TRAILER_MAGIC);
+    out.extend_from_slice(&(state.n_countries as u16).to_le_bytes());
+    for v in &state.country_votes {
+        out.push(if v.active { 1 } else { 0 });
+        out.extend_from_slice(&v.id.to_le_bytes());
+        out.push(v.kind);
+        out.extend_from_slice(&v.country_id.to_le_bytes());
+        out.push(v.category);
+        out.push(v.prev_law);
+        out.push(v.target_law);
+        out.push(if v.is_repeal { 1 } else { 0 });
+        out.extend_from_slice(&v.for_clout.to_le_bytes());
+        out.extend_from_slice(&v.against_clout.to_le_bytes());
+        out.extend_from_slice(&v.abstain_clout.to_le_bytes());
+        out.extend_from_slice(&v.public_support.to_le_bytes());
+        out.extend_from_slice(&v.started_week.to_le_bytes());
+        out.extend_from_slice(&v.due_week.to_le_bytes());
+        for &iv in &v.ig_votes {
+            out.push(iv as u8);
+        }
+    }
+    out.extend_from_slice(&(state.law_change_cooldown.len() as u32).to_le_bytes());
+    for &cd in &state.law_change_cooldown {
+        out.extend_from_slice(&cd.to_le_bytes());
+    }
+    out.extend_from_slice(&(state.country_enactments.len() as u16).to_le_bytes());
+    for en in &state.country_enactments {
+        out.push(en.reading);
+        out.push(en.swayed_for_mask);
+        out.push(en.pressured_mask);
+        out.extend_from_slice(&en.ig_bonus.to_le_bytes());
+    }
+
+    // Optional AI-Doctrine & Memory sub-trailer ("V9I1")
+    out.extend_from_slice(&V9I_TRAILER_MAGIC);
+    out.extend_from_slice(&(state.ai_memory.len() as u16).to_le_bytes());
+    for m in &state.ai_memory {
+        out.push(m.primary_archetype);
+        out.push(m.secondary_archetype);
+        out.push(m.strategic_goal);
+        out.push(m.target_bottleneck_good);
+        out.extend_from_slice(&m.doctrine_weights);
+        out.extend_from_slice(&m.rival_focus.to_le_bytes());
+        out.push(m.deficit_streak);
+        out.push(m.war_prep_score);
+        out.extend_from_slice(&m.last_review_week.to_le_bytes());
+    }
+
+    // Optional Colonization & Overseas Charter sub-trailer ("V9K1")
+    out.extend_from_slice(&V9K_TRAILER_MAGIC);
+    out.extend_from_slice(&(state.colonies.len() as u32).to_le_bytes());
+    for col in &state.colonies {
+        out.extend_from_slice(&col.id.to_le_bytes());
+        out.extend_from_slice(&col.country_id.to_le_bytes());
+        out.push(col.frontier_id);
+        out.push(col.tier);
+        out.push(col.policy);
+        out.push(if col.active { 1 } else { 0 });
+        out.extend_from_slice(&col.progress.to_le_bytes());
+        out.extend_from_slice(&col.resistance.to_le_bytes());
+        out.extend_from_slice(&col.autonomy.to_le_bytes());
+        out.extend_from_slice(&col.invest_boost.to_le_bytes());
+        out.extend_from_slice(&col.founded_week.to_le_bytes());
+    }
+
+    // Optional Command Economy FX Reserve & Allocation sub-trailer ("V9X1")
+    out.extend_from_slice(&V9X_TRAILER_MAGIC);
+    out.extend_from_slice(&(state.n_countries as u32).to_le_bytes());
+    for c in 0..state.n_countries {
+        out.extend_from_slice(&state.country_fx_reserve.get(c).copied().unwrap_or(0.0).to_le_bytes());
+        out.extend_from_slice(&state.country_fx_weekly_net.get(c).copied().unwrap_or(0.0).to_le_bytes());
+        out.extend_from_slice(&state.country_plan_mat_cov.get(c).copied().unwrap_or(1.0).to_le_bytes());
+    }
+
     out
 }
 
@@ -1908,7 +2030,7 @@ pub fn load_full_bytes(state: &mut SimState, bytes: &[u8]) -> Result<(), &'stati
         let stall_count = read_u8(bytes, &mut off)?;
         let progress = read_f32(bytes, &mut off)?;
         let chance = read_f32(bytes, &mut off)?;
-        *en = LawEnactment { active, category, target_law, progress, chance, stall_count };
+        *en = LawEnactment { active, category, target_law, progress, chance, stall_count, reading: 0, swayed_for_mask: 0, pressured_mask: 0, ig_bonus: 0.0 };
     }
 
     let n_routes = read_u32(bytes, &mut off)? as usize;
@@ -2390,6 +2512,178 @@ pub fn load_full_bytes(state: &mut SimState, bytes: &[u8]) -> Result<(), &'stati
         }
     }
 
+    // Optional State-Will sub-trailer ("V9V1" or "V9V2"): active veto votes / referendums + law cooldowns + negotiation state
+    if off + 6 <= bytes.len()
+        && (&bytes[off..off + 4] == &V9V_TRAILER_MAGIC || &bytes[off..off + 4] == &V9V2_TRAILER_MAGIC)
+    {
+        let is_v2 = &bytes[off..off + 4] == &V9V2_TRAILER_MAGIC;
+        off += 4;
+        let vc = read_u16(bytes, &mut off)? as usize;
+        if state.country_votes.len() != state.n_countries {
+            state.country_votes.resize(state.n_countries, crate::state::PendingLawVote::default());
+        }
+        for i in 0..vc {
+            let active = read_u8(bytes, &mut off)? != 0;
+            let id = read_u32(bytes, &mut off)?;
+            let kind = read_u8(bytes, &mut off)?;
+            let country_id = read_u16(bytes, &mut off)?;
+            let category = read_u8(bytes, &mut off)?;
+            let prev_law = read_u8(bytes, &mut off)?;
+            let target_law = read_u8(bytes, &mut off)?;
+            let is_repeal = read_u8(bytes, &mut off)? != 0;
+            let for_clout = read_f32(bytes, &mut off)?;
+            let against_clout = read_f32(bytes, &mut off)?;
+            let abstain_clout = read_f32(bytes, &mut off)?;
+            let public_support = read_f32(bytes, &mut off)?;
+            let started_week = read_u32(bytes, &mut off)?;
+            let due_week = read_u32(bytes, &mut off)?;
+            let mut ig_votes = [0i8; IG_COUNT];
+            for iv in &mut ig_votes {
+                *iv = read_u8(bytes, &mut off)? as i8;
+            }
+            if i < state.country_votes.len() {
+                state.country_votes[i] = crate::state::PendingLawVote {
+                    active,
+                    id,
+                    kind,
+                    country_id,
+                    category,
+                    prev_law,
+                    target_law,
+                    is_repeal,
+                    for_clout,
+                    against_clout,
+                    abstain_clout,
+                    public_support,
+                    started_week,
+                    due_week,
+                    ig_votes,
+                };
+            }
+        }
+        let cd_len = read_u32(bytes, &mut off)? as usize;
+        let expected_cd = state.n_countries * crate::catalog::LAW_CATEGORY_COUNT;
+        if state.law_change_cooldown.len() != expected_cd {
+            state.law_change_cooldown.resize(expected_cd, 0);
+        }
+        for i in 0..cd_len {
+            let cd = read_u16(bytes, &mut off)?;
+            if i < state.law_change_cooldown.len() {
+                state.law_change_cooldown[i] = cd;
+            }
+        }
+        if is_v2 && off + 2 <= bytes.len() {
+            let ec = read_u16(bytes, &mut off)? as usize;
+            for i in 0..ec {
+                let reading = read_u8(bytes, &mut off)?;
+                let swayed_for_mask = read_u8(bytes, &mut off)?;
+                let pressured_mask = read_u8(bytes, &mut off)?;
+                let ig_bonus = read_f32(bytes, &mut off)?;
+                if i < state.country_enactments.len() {
+                    state.country_enactments[i].reading = reading;
+                    state.country_enactments[i].swayed_for_mask = swayed_for_mask;
+                    state.country_enactments[i].pressured_mask = pressured_mask;
+                    state.country_enactments[i].ig_bonus = ig_bonus;
+                }
+            }
+        }
+    }
+
+    // Optional AI-Doctrine & Memory sub-trailer ("V9I1")
+    if off + 6 <= bytes.len() && &bytes[off..off + 4] == &V9I_TRAILER_MAGIC {
+        off += 4;
+        let mc = read_u16(bytes, &mut off)? as usize;
+        if state.ai_memory.len() != state.n_countries {
+            state.ai_memory.resize(state.n_countries, crate::state::AiMemory::default());
+        }
+        for i in 0..mc {
+            let primary_archetype = read_u8(bytes, &mut off)?;
+            let secondary_archetype = read_u8(bytes, &mut off)?;
+            let strategic_goal = read_u8(bytes, &mut off)?;
+            let target_bottleneck_good = read_u8(bytes, &mut off)?;
+            let mut doctrine_weights = [0u8; crate::state::AI_DOCTRINE_AXES];
+            for w in &mut doctrine_weights {
+                *w = read_u8(bytes, &mut off)?;
+            }
+            let rival_focus = read_u16(bytes, &mut off)? as i16;
+            let deficit_streak = read_u8(bytes, &mut off)?;
+            let war_prep_score = read_u8(bytes, &mut off)?;
+            let last_review_week = read_u32(bytes, &mut off)?;
+            if i < state.ai_memory.len() {
+                state.ai_memory[i] = crate::state::AiMemory {
+                    primary_archetype,
+                    secondary_archetype,
+                    strategic_goal,
+                    target_bottleneck_good,
+                    doctrine_weights,
+                    rival_focus,
+                    deficit_streak,
+                    war_prep_score,
+                    last_review_week,
+                };
+            }
+        }
+    }
+
+    // Optional Colonization & Overseas Charter sub-trailer ("V9K1")
+    if off + 8 <= bytes.len() && &bytes[off..off + 4] == &V9K_TRAILER_MAGIC {
+        off += 4;
+        let cnt = read_u32(bytes, &mut off)? as usize;
+        state.colonies.clear();
+        state.colonies.reserve(cnt.min(1024));
+        for _ in 0..cnt {
+            let id = read_u32(bytes, &mut off)?;
+            let country_id = read_u16(bytes, &mut off)?;
+            let frontier_id = read_u8(bytes, &mut off)?;
+            let tier = read_u8(bytes, &mut off)?;
+            let policy = read_u8(bytes, &mut off)?;
+            let active = read_u8(bytes, &mut off)? != 0;
+            let progress = read_f32(bytes, &mut off)?;
+            let resistance = read_f32(bytes, &mut off)?;
+            let autonomy = read_f32(bytes, &mut off)?;
+            let invest_boost = read_f32(bytes, &mut off)?;
+            let founded_week = read_u32(bytes, &mut off)?;
+            state.colonies.push(crate::colonization::ColonyCharter {
+                id,
+                country_id,
+                frontier_id,
+                tier,
+                policy,
+                progress,
+                resistance,
+                autonomy,
+                invest_boost,
+                founded_week,
+                active,
+            });
+        }
+    }
+
+    // Optional Command Economy FX Reserve & Allocation sub-trailer ("V9X1")
+    if off + 8 <= bytes.len() && &bytes[off..off + 4] == &V9X_TRAILER_MAGIC {
+        off += 4;
+        let cnt = read_u32(bytes, &mut off)? as usize;
+        if state.country_fx_reserve.len() != state.n_countries {
+            state.country_fx_reserve.resize(state.n_countries, 4_000.0);
+        }
+        if state.country_fx_weekly_net.len() != state.n_countries {
+            state.country_fx_weekly_net.resize(state.n_countries, 0.0);
+        }
+        if state.country_plan_mat_cov.len() != state.n_countries {
+            state.country_plan_mat_cov.resize(state.n_countries, 1.0);
+        }
+        for c in 0..cnt {
+            let fx = read_f32(bytes, &mut off)?;
+            let fx_net = read_f32(bytes, &mut off)?;
+            let mat = read_f32(bytes, &mut off)?;
+            if c < state.n_countries {
+                state.country_fx_reserve[c] = if fx.is_finite() { fx.max(0.0) } else { 0.0 };
+                state.country_fx_weekly_net[c] = if fx_net.is_finite() { fx_net } else { 0.0 };
+                state.country_plan_mat_cov[c] = if mat.is_finite() { mat.clamp(0.25, 1.0) } else { 1.0 };
+            }
+        }
+    }
+
     logistics::rebuild_rail_edges(state);
     economy::recompute_aggregates(state);
     trade::rebuild_trade_arcs(state);
@@ -2409,6 +2703,10 @@ mod tests {
         apply_command(&mut st, OP_SET_TAX_RATE, 0, 0, 0.31);
         apply_command(&mut st, OP_ADD_TRADE_ROUTE, 0, 1 | (0 << 16), 14.0);
         apply_command(&mut st, OP_START_LAW_ENACTMENT, 0, 2 | (2 << 8), 0.0);
+        if st.country_votes[0].active {
+            let vid = st.country_votes[0].id;
+            apply_command(&mut st, OP_RESOLVE_LAW_VOTE, 0 | (1 << 16), vid as i32, 0.0);
+        }
         st.pending_chains[0] = crate::state::PendingCrisisChain {
             kind: 126, family: 0, stage: 2, ig_id: 1, reason: 2, tension: 64,
             start_week: 4, due_week: 18,
@@ -2424,6 +2722,21 @@ mod tests {
         assert_eq!(loaded.pending_chains[0].kind, 126);
         assert_eq!(loaded.pending_chains[0].tension, 64);
         assert_eq!(loaded.pending_chains[0].due_week, 18);
+
+        // Verify V9I1 AI doctrine memory round-trips cleanly
+        st.ai_memory[0].primary_archetype = crate::ai::AI_ARCH_INDUSTRIAL;
+        st.ai_memory[0].strategic_goal = crate::ai::AI_GOAL_INDUSTRIALIZE;
+        st.ai_memory[0].target_bottleneck_good = 7;
+        st.ai_memory[0].rival_focus = 1;
+        st.ai_memory[0].deficit_streak = 3;
+        let bytes2 = save_full_bytes(&st);
+        let mut loaded2 = SimState::new(6, 2, 1);
+        load_full_bytes(&mut loaded2, &bytes2).expect("load V9I1");
+        assert_eq!(loaded2.ai_memory[0].primary_archetype, crate::ai::AI_ARCH_INDUSTRIAL);
+        assert_eq!(loaded2.ai_memory[0].strategic_goal, crate::ai::AI_GOAL_INDUSTRIALIZE);
+        assert_eq!(loaded2.ai_memory[0].target_bottleneck_good, 7);
+        assert_eq!(loaded2.ai_memory[0].rival_focus, 1);
+        assert_eq!(loaded2.ai_memory[0].deficit_streak, 3);
     }
 
     #[test]
@@ -2688,6 +3001,11 @@ mod tests {
         for _ in 0..2 {
             step_week(&mut st);
         }
+        // Isolate player envoy mechanics by pausing foreign AI counter-envoys for this unit test.
+        for ci in 1..4 {
+            st.envoy_tasks[ci] = [0; 4];
+            st.envoy_targets[ci] = [-1; 4];
+        }
         // Assign Slot 0 = Improve with Neighbors (1), Slot 1 = Undermine Rivals (5)
         apply_command(&mut st, OP_SET_ENVOY_TASK, 0, 0, 1.0);
         apply_command(&mut st, OP_SET_ENVOY_TASK, 0, 1, 5.0);
@@ -2702,7 +3020,7 @@ mod tests {
         let rel1_before = warfare::get_relation(&st, 0, t1 as usize);
 
         for _ in 0..26 {
-            step_week(&mut st);
+            warfare::tick_envoys_week(&mut st);
         }
 
         let rel0_after = warfare::get_relation(&st, 0, t0 as usize);

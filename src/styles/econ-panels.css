@@ -878,6 +878,7 @@
 
 .market-card-overflow {
   overflow: visible;
+  flex-shrink: 0;
 }
 
 .market-card-head {

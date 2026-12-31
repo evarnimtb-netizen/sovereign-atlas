@@ -468,14 +468,14 @@ function measureCharCached(ctx: CanvasRenderingContext2D, fontBucket: number, ch
 export function getOutlinedGlyphSprite(
   ch: string,
   fontPx: number,
-  styleKind: 'realm' | 'river',
+  styleKind: 'realm' | 'river' | 'sea' | 'lake',
 ): GlyphSprite | null {
   if (typeof document === 'undefined') return null;
   const bucket = Math.max(8, Math.round(fontPx));
   const key = `${styleKind}:${bucket}:${ch}`;
   const hit = glyphSpriteCache.get(key);
   if (hit) return hit;
-  if (glyphSpriteCache.size >= 1536) {
+  if (glyphSpriteCache.size >= 2048) {
     glyphSpriteCache.clear();
   }
   const c = document.createElement('canvas');
@@ -484,10 +484,21 @@ export function getOutlinedGlyphSprite(
   const fontStr =
     styleKind === 'realm'
       ? `700 ${bucket}px "Crimson Pro", "Palatino Linotype", "Georgia", serif`
-      : `italic 600 ${bucket}px "Crimson Pro", Georgia, serif`;
+      : styleKind === 'sea'
+        ? `italic 500 ${bucket}px "Crimson Pro", "Palatino Linotype", "Georgia", serif`
+        : styleKind === 'lake'
+          ? `italic 600 ${bucket}px "Crimson Pro", "Palatino Linotype", "Georgia", serif`
+          : `italic 600 ${bucket}px "Crimson Pro", Georgia, serif`;
   gctx.font = fontStr;
   const advance = Math.max(2, gctx.measureText(ch).width);
-  const strokeW = styleKind === 'realm' ? Math.max(3.2, bucket * 0.24) : Math.max(2.1, bucket * 0.22);
+  const strokeW =
+    styleKind === 'realm'
+      ? Math.max(3.2, bucket * 0.24)
+      : styleKind === 'sea'
+        ? Math.max(2.6, bucket * 0.23)
+        : styleKind === 'lake'
+          ? Math.max(2.4, bucket * 0.23)
+          : Math.max(2.1, bucket * 0.22);
   const pad = Math.ceil(strokeW + 3);
   const w = Math.ceil(advance + pad * 2);
   const h = Math.ceil(bucket * 1.35 + pad * 2);
@@ -506,6 +517,18 @@ export function getOutlinedGlyphSprite(
     gctx.lineWidth = strokeW;
     gctx.strokeText(ch, ax, ay + 0.6);
     gctx.fillStyle = '#fbf4e4';
+    gctx.fillText(ch, ax, ay);
+  } else if (styleKind === 'sea') {
+    gctx.strokeStyle = 'rgba(8, 22, 34, 0.88)';
+    gctx.lineWidth = strokeW;
+    gctx.strokeText(ch, ax, ay + 0.4);
+    gctx.fillStyle = 'rgba(226, 243, 252, 0.96)';
+    gctx.fillText(ch, ax, ay);
+  } else if (styleKind === 'lake') {
+    gctx.strokeStyle = 'rgba(8, 26, 40, 0.90)';
+    gctx.lineWidth = strokeW;
+    gctx.strokeText(ch, ax, ay + 0.3);
+    gctx.fillStyle = 'rgba(230, 248, 255, 0.98)';
     gctx.fillText(ch, ax, ay);
   } else {
     gctx.strokeStyle = 'rgba(14, 34, 48, 0.82)';

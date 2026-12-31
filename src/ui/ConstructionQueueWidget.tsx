@@ -27,9 +27,11 @@ export const ConstructionQueueWidget = memo(function ConstructionQueueWidget() {
 
   const queue = country?.constructionQueue ?? [];
   const totalPts = country?.constructionPoints ?? 0;
-  const pubShare = country?.constructionPubShare ?? 0.45;
-  const govPts = country?.constructionPubPts ?? totalPts * pubShare;
-  const privPts = country?.constructionPrivPts ?? totalPts * (1 - pubShare);
+  const isCmdEcon = country?.isCommandEconomy ?? (country?.laws[2] === 4);
+  const matCovPct = Math.round((country?.planMaterialCoverage ?? 1) * 100);
+  const pubShare = isCmdEcon ? 1 : (country?.constructionPubShare ?? 0.45);
+  const govPts = isCmdEcon ? totalPts : (country?.constructionPubPts ?? totalPts * pubShare);
+  const privPts = isCmdEcon ? 0 : (country?.constructionPrivPts ?? totalPts * (1 - pubShare));
   const invPool = country?.investmentPool ?? 0;
 
   const govItems = queue.filter((q) => !q.fromPrivate);
@@ -119,10 +121,12 @@ export const ConstructionQueueWidget = memo(function ConstructionQueueWidget() {
           <div className="cq-lane-head">
             <span className="cq-lane-label">
               <span className="cq-lane-dot is-gov" />
-              <span>State (Treasury)</span>
-              <span className="cq-lane-count num">{govTotal}</span>
+              <span>{isCmdEcon ? 'State Plan (Materials)' : 'State (Treasury)'}</span>
+              <span className="cq-lane-count num">{isCmdEcon ? govTotal + privTotal : govTotal}</span>
             </span>
-            <span className="num cq-lane-pts">{govPts.toFixed(1)} pts</span>
+            <span className="num cq-lane-pts">
+              {isCmdEcon ? `${govPts.toFixed(1)} pts · ${matCovPct}% mats` : `${govPts.toFixed(1)} pts`}
+            </span>
           </div>
           {govItems.length > 0 ? (
             <div className="cq-lane-list">
@@ -148,36 +152,43 @@ export const ConstructionQueueWidget = memo(function ConstructionQueueWidget() {
           )}
         </div>
 
-        {/* Private / Investment Pool Queue */}
-        <div className="cq-lane is-priv">
-          <div className="cq-lane-head">
-            <span className="cq-lane-label">
-              <span className="cq-lane-dot is-priv" />
-              <span>Private</span>
-              <span className="cq-lane-count num">{privTotal}</span>
-            </span>
-            <span className="num cq-lane-pts" title={`Investment Pool reserve: £${fmtMoney(invPool)}`}>
-              {privPts.toFixed(1)} pts · £{fmtCompact(invPool)}
-            </span>
+        {/* Private / Investment Pool Queue (disabled under Command Economy) */}
+        {!isCmdEcon ? (
+          <div className="cq-lane is-priv">
+            <div className="cq-lane-head">
+              <span className="cq-lane-label">
+                <span className="cq-lane-dot is-priv" />
+                <span>Private</span>
+                <span className="cq-lane-count num">{privTotal}</span>
+              </span>
+              <span className="num cq-lane-pts" title={`Investment Pool reserve: £${fmtMoney(invPool)}`}>
+                {privPts.toFixed(1)} pts · £{fmtCompact(invPool)}
+              </span>
+            </div>
+            {privItems.length > 0 ? (
+              <div className="cq-lane-list">
+                {privItems.slice(0, showMaxPerLane).map((it, idx) =>
+                  renderItem(it, idx, 'priv', privPts, privItems.length),
+                )}
+                {!expanded && privTotal > 1 && (
+                  <button type="button" className="cq-more-btn" onClick={() => setExpanded(true)}>
+                    +{privTotal - 1} queued
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="cq-idle-row" title="Private investors automatically spend your Investment Pool to construct profitable buildings">
+                <span>Auto-build pool: £{fmtCompact(invPool)}</span>
+                <span className="cq-idle-sub">{activePriv ? 'Building' : activeGov ? 'Waiting' : 'Idle'}</span>
+              </div>
+            )}
           </div>
-          {privItems.length > 0 ? (
-            <div className="cq-lane-list">
-              {privItems.slice(0, showMaxPerLane).map((it, idx) =>
-                renderItem(it, idx, 'priv', privPts, privItems.length),
-              )}
-              {!expanded && privTotal > 1 && (
-                <button type="button" className="cq-more-btn" onClick={() => setExpanded(true)}>
-                  +{privTotal - 1} queued
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="cq-idle-row" title="Private investors automatically spend your Investment Pool to construct profitable buildings">
-              <span>Auto-build pool: £{fmtCompact(invPool)}</span>
-              <span className="cq-idle-sub">{activePriv ? 'Building' : activeGov ? 'Waiting' : 'Idle'}</span>
-            </div>
-          )}
-        </div>
+        ) : (
+          <div className="cq-idle-row" title="Under State Command Economy, all production and construction are directly allocated using physical materials and labor instead of private capital.">
+            <span>100% State-planned · £0 domestic cash</span>
+            <span className="cq-idle-sub">Mats {matCovPct}%</span>
+          </div>
+        )}
       </div>
     </section>
   );

@@ -510,21 +510,31 @@ describe('WASM integration (real public/wasm/sim_core.wasm)', () => {
     expect(afterForeign.ownership!.foreignCountryId).toBe(0);
   });
 
-  it('exercises v9.0 36 goods, fiscal/military/automation views, and Varn 16-law politics via WASM', async () => {
+  it('exercises v9.0 44 goods, fiscal/military/automation views, and Varn 16-law politics via WASM', async () => {
     const { bridge } = await createInitializedBridge(1667, '1667');
     for (let w = 0; w < 6; w++) {
       bridge.stepWeek();
     }
 
-    // 1. 36 goods with era gating in 1667 (Oil=5 & Electricity=9 inactive)
+    // 1. 54 goods with era gating in 1667 (Oil=5, Electricity=9, Chemicals=36, Automobiles=41, Aircraft=43, Coke=44, Propulsion=51 inactive; ExoticWood=52, WhaleOil=53 active colonial)
     const market = bridge.getMarket(0);
-    expect(market.goods.length).toBe(36);
+    expect(market.goods.length).toBe(54);
     const g0 = market.goods[0] as typeof market.goods[0] & { active?: boolean };
     const g5 = market.goods[5] as typeof market.goods[0] & { active?: boolean };
     const g9 = market.goods[9] as typeof market.goods[0] & { active?: boolean };
+    const g36 = market.goods[36] as typeof market.goods[0] & { active?: boolean };
+    const g41 = market.goods[41] as typeof market.goods[0] & { active?: boolean };
+    const g43 = market.goods[43] as typeof market.goods[0] & { active?: boolean };
+    const g44 = market.goods[44] as typeof market.goods[0] & { active?: boolean };
+    const g51 = market.goods[51] as typeof market.goods[0] & { active?: boolean };
     expect(g0.active).toBe(true);
     expect(g5.active).toBe(false);
     expect(g9.active).toBe(false);
+    expect(g36.active).toBe(false);
+    expect(g41.active).toBe(false);
+    expect(g43.active).toBe(false);
+    expect(g44.active).toBe(false);
+    expect(g51.active).toBe(false);
 
     // 2. Fiscal, Military, Automation opcodes (32..38) + JSON getters
     bridge.dispatchCommand({ op: CommandOpcode.SetConsumptionTax, countryId: 0, goodId: 0, rate: 0.12 });
@@ -536,7 +546,7 @@ describe('WASM integration (real public/wasm/sim_core.wasm)', () => {
     const fiscal = bridge.getFiscalJson(0);
     expect(Number.isFinite(fiscal.consumptionIncome)).toBe(true);
     expect(Number.isFinite(fiscal.creditLimit)).toBe(true);
-    expect(fiscal.consumptionTaxes.length).toBe(36);
+    expect(fiscal.consumptionTaxes.length).toBe(54);
     expect(fiscal.consumptionTaxes[0]).toBeCloseTo(0.12, 2);
 
     const military = bridge.getMilitaryJson(0);

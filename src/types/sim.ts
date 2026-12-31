@@ -235,6 +235,11 @@ export interface CountrySnapshot {
   color: string;
   treasury: number;
   goldReserveCap?: number;
+  isCommandEconomy?: boolean;
+  isAutarky?: boolean;
+  fxReserve?: number;
+  fxWeeklyNet?: number;
+  planMaterialCoverage?: number;
   debt: number;
   creditLimit: number;
   interestRate: number;
@@ -268,6 +273,12 @@ export interface CountrySnapshot {
     targetLaw: number;
     progress: number;
     chance: number;
+    reading?: number;
+    stallCount?: number;
+    swayedForMask?: number;
+    pressuredMask?: number;
+    igBonus?: number;
+    negotiateCost?: number;
   } | null;
   taxRate: number;
   tariffLevel: number;
@@ -352,12 +363,33 @@ export interface LeaderView {
   assignedCountryId: number;
 }
 
+export interface PendingLawVoteView {
+  id: number;
+  /** `1` = Parliamentary Veto Vote, `2` = Constitutional Referendum. */
+  kind: 1 | 2;
+  category: number;
+  prevLaw: number;
+  targetLaw: number;
+  isRepeal: boolean;
+  forClout: number;
+  againstClout: number;
+  abstainClout: number;
+  publicSupport: number;
+  startedWeek: number;
+  dueWeek: number;
+  negotiateCost?: number;
+  compromiseCost?: number;
+  /** Per-IG vote stance (`0..7`): `+1=FOR`, `0=ABSTAIN`, `-1=AGAINST`. */
+  igVotes: number[];
+}
+
 export interface PoliticsView {
   countryId: number;
   legitimacy: number;
   allowsParties?: boolean;
   legitimacyBreakdown?: LegitimacyFactor[];
   laws: number[];
+  lawCooldowns?: number[];
   institutions?: number[];
   enactmentBreakdown?: Array<{ label: string; delta: number }>;
   igs: IgView[];
@@ -373,7 +405,14 @@ export interface PoliticsView {
     targetLaw: number;
     progress: number;
     chance: number;
+    reading?: number;
+    stallCount?: number;
+    swayedForMask?: number;
+    pressuredMask?: number;
+    igBonus?: number;
+    negotiateCost?: number;
   } | null;
+  pendingVote?: PendingLawVoteView | null;
   pendingEvents: EventData[];
 }
 
@@ -621,6 +660,11 @@ export interface LedgerCountryRow {
   literacy: number;
   treasury: number;
   goldReserveCap?: number;
+  isCommandEconomy?: boolean;
+  isAutarky?: boolean;
+  fxReserve?: number;
+  fxWeeklyNet?: number;
+  planMaterialCoverage?: number;
   debt: number;
   militaryPower: number;
   prestige: number;
@@ -642,6 +686,11 @@ export interface CountryProfileView {
   color?: string;
   treasury: number;
   goldReserveCap?: number;
+  isCommandEconomy?: boolean;
+  isAutarky?: boolean;
+  fxReserve?: number;
+  fxWeeklyNet?: number;
+  planMaterialCoverage?: number;
   debt: number;
   weeklyIncome: number;
   weeklyExpense: number;

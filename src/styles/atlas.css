@@ -5691,7 +5691,9 @@ body,
 
 /* Minister Delegation modal */
 .minister-card {
-  width: min(520px, calc(100vw - 32px));
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
 }
 
 .minister-grid {
@@ -7438,4 +7440,467 @@ body,
 .entity-good-chip:hover {
   border-color: var(--brass);
   background: rgba(197, 155, 78, 0.18);
+}
+
+/* ---------- Overseas Colonies & Charters Folio (Theme-aware: day / dusk / night + all era skins) ---------- */
+.colonies-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 2px 2px 18px;
+}
+
+.colonies-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  padding: 10px 14px;
+}
+
+.colonies-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  border-right: 1px solid var(--parchment-line);
+  padding-right: 8px;
+}
+
+.colonies-stat:last-child {
+  border-right: none;
+  padding-right: 0;
+}
+
+.colonies-stat-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+
+.colonies-stat-value {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.colonies-stat-value.is-pos { color: var(--laurel, #1f6e3f); }
+.colonies-stat-value.is-warn { color: #a86c08; }
+.colonies-stat-value.is-neg { color: #a82e28; }
+.atlas-shell[data-atmo='night'] .colonies-stat-value.is-warn { color: #f0c05a; }
+.atlas-shell[data-atmo='night'] .colonies-stat-value.is-neg { color: #ef8a82; }
+
+.colonies-stat-sub {
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.colonies-law-link {
+  background: none;
+  border: none;
+  padding: 0;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--brass-dark);
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--parchment-line);
+}
+
+.colonies-law-link:hover {
+  color: var(--ink);
+}
+
+.colonies-tech-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.colonies-pill {
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid var(--parchment-line);
+  color: var(--ink-muted);
+  background: var(--parchment-well);
+}
+
+.colonies-pill.on {
+  border-color: var(--laurel-border, #3e8755);
+  color: var(--laurel, #1f6e3f);
+  background: var(--laurel-bg, rgba(45, 110, 68, 0.14));
+}
+
+.colonies-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.colonies-filter-tabs {
+  margin: 0;
+}
+
+.colonies-fairness-note {
+  font-size: 11px;
+  color: var(--ink-muted);
+  font-style: italic;
+}
+
+.colonies-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 1100px) {
+  .colonies-summary-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .colonies-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.colonies-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px 14px;
+  color: var(--ink);
+}
+
+.colonies-card.is-owned {
+  border: 1.5px solid var(--brass);
+  box-shadow: 0 0 0 1px rgba(182, 132, 60, 0.25), var(--shadow-card);
+}
+
+.colonies-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.colonies-card-zone {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--brass-dark);
+}
+
+.colonies-card-title {
+  margin: 1px 0 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.colonies-cap-box {
+  min-width: 136px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.colonies-cap-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.colonies-cap-label .is-pos { color: var(--laurel, #1f6e3f); }
+.colonies-cap-label .is-warn { color: #a86c08; }
+.colonies-cap-label .is-neg { color: #a82e28; }
+.atlas-shell[data-atmo='night'] .colonies-cap-label .is-warn { color: #f0c05a; }
+.atlas-shell[data-atmo='night'] .colonies-cap-label .is-neg { color: #ef8a82; }
+
+.colonies-bar {
+  flex: 1;
+  height: 7px;
+  border-radius: 99px;
+  background: var(--parchment-deep);
+  border: 1px solid var(--parchment-line);
+  overflow: hidden;
+}
+
+.colonies-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  transition: width 180ms ease;
+}
+
+.colonies-bar-fill.is-pos { background: #3b9657; }
+.colonies-bar-fill.is-warn { background: #c98f24; }
+.colonies-bar-fill.is-neg { background: #c2423c; }
+.colonies-bar-fill.is-gold { background: linear-gradient(90deg, #9d7122, #dfb456); }
+
+.colonies-goods-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.colonies-good-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--parchment-line);
+  background: var(--parchment-well);
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.colonies-good-chip:hover {
+  border-color: var(--brass);
+  background: var(--parchment-mid);
+}
+
+.colonies-good-chip.is-scarce .colonies-good-price { color: #a8480c; font-weight: 700; }
+.colonies-good-chip.is-cheap .colonies-good-price { color: var(--laurel, #1f6e3f); font-weight: 700; }
+.atlas-shell[data-atmo='night'] .colonies-good-chip.is-scarce .colonies-good-price { color: #f3a15c; }
+
+.colonies-good-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.colonies-good-price {
+  font-size: 10.5px;
+  color: var(--ink-muted);
+}
+
+.colonies-friction-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.colonies-metric-pill {
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--parchment-well);
+  border: 1px solid var(--parchment-line-soft);
+  color: var(--ink-muted);
+}
+
+.colonies-metric-pill strong {
+  color: var(--ink);
+}
+
+.colonies-my-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 5px;
+  background: rgba(157, 119, 56, 0.14);
+  border: 1px solid var(--brass);
+}
+
+.colonies-my-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.colonies-tier-badge {
+  font-weight: 700;
+  color: var(--brass-dark);
+}
+
+.colonies-share-txt,
+.colonies-delivery-txt {
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.colonies-prog-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--ink-muted);
+}
+
+.colonies-prog-label { min-width: 72px; font-weight: 600; }
+.colonies-prog-pct { min-width: 30px; text-align: right; color: var(--ink); font-weight: 700; }
+
+.colonies-my-stats {
+  display: flex;
+  gap: 12px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.colonies-my-stats .is-pos { color: var(--laurel, #1f6e3f); }
+.colonies-my-stats .is-warn { color: #a86c08; }
+.colonies-my-stats .is-neg { color: #a82e28; }
+.atlas-shell[data-atmo='night'] .colonies-my-stats .is-warn { color: #f0c05a; }
+.atlas-shell[data-atmo='night'] .colonies-my-stats .is-neg { color: #ef8a82; }
+
+.colonies-policy-row,
+.colonies-action-row {
+  display: flex;
+  gap: 5px;
+}
+
+.colonies-pol-btn,
+.colonies-act-btn {
+  flex: 1;
+  padding: 4px 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  border-radius: 4px;
+  border: 1px solid var(--parchment-line);
+  background: var(--parchment-well);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.colonies-pol-btn:hover,
+.colonies-act-btn:hover:not(:disabled) {
+  border-color: var(--brass);
+}
+
+.colonies-pol-btn.active {
+  background: linear-gradient(180deg, #9f7933 0%, #71521f 100%);
+  border-color: var(--brass-dark);
+  color: #fff6e0;
+}
+
+.colonies-act-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.colonies-act-btn.is-danger {
+  border-color: #b43c35;
+  background: #8c2622;
+  color: #ffe2df;
+}
+
+.colonies-act-btn.is-muted {
+  color: var(--ink-muted);
+}
+
+.colonies-found-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.colonies-found-meta {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.colonies-found-meta strong { color: var(--ink); }
+.colonies-found-meta .is-warn { color: #a86c08; font-weight: 600; }
+.atlas-shell[data-atmo='night'] .colonies-found-meta .is-warn { color: #f0c05a; }
+
+.colonies-found-btn {
+  padding: 5px 12px;
+  border-radius: 4px;
+  border: 1px solid var(--brass-dark);
+  background: linear-gradient(180deg, #9f7933 0%, #6d5020 100%);
+  color: #fff6e0;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.colonies-found-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  border-color: var(--parchment-line);
+  background: var(--parchment-deep);
+  color: var(--ink-muted);
+}
+
+.colonies-rivals-box {
+  border-top: 1px solid var(--parchment-line-soft);
+  padding-top: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.colonies-rivals-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+
+.colonies-rivals-empty {
+  font-size: 10.5px;
+  color: var(--ink-dim);
+  font-style: italic;
+}
+
+.colonies-rivals-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.colonies-rival-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--parchment-well);
+  border: 1px solid var(--parchment-line);
+  font-size: 10.5px;
+  color: var(--ink);
+}
+
+.colonies-dispute-btn {
+  padding: 1px 6px;
+  font-size: 9.5px;
+  font-weight: 700;
+  border-radius: 3px;
+  border: 1px solid #b43c35;
+  background: #8c2622;
+  color: #ffe2df;
+  cursor: pointer;
+}
+
+.colonies-empty {
+  padding: 18px;
+  text-align: center;
+  color: var(--ink-muted);
 }

@@ -31,6 +31,7 @@ import type {
   WarRoomView,
 } from '../types/sim.ts';
 import type { AutomationView, FiscalView, MilitaryView, VarnView } from '../types/simV9.ts';
+import type { ColonizationView } from '../types/colonization.ts';
 import type { MapModeBuffers } from '../types/worker.ts';
 
 interface WasmExports {
@@ -110,6 +111,7 @@ interface WasmExports {
   sim_get_ledger_json(countryId: number): number;
   sim_get_fiscal_json(countryId: number): number;
   sim_get_automation_json(countryId: number): number;
+  sim_get_colonization_json(countryId: number): number;
   sim_get_military_json(countryId: number): number;
   sim_get_varn_json(countryId: number): number;
 }
@@ -938,6 +940,29 @@ export class SimWasmBridge {
         arg1 = cmd.countryId;
         val = cmd.enabled ? 1 : 0;
         break;
+      case CommandOpcode.ResolveLawVote:
+        arg1 = (cmd.countryId & 0xffff) | ((cmd.choice & 0xff) << 16);
+        arg2 = cmd.voteId;
+        break;
+      case CommandOpcode.NegotiateLawIg:
+        arg1 = (cmd.countryId & 0xffff) | ((cmd.igId & 0xff) << 16) | ((cmd.action & 0xff) << 24);
+        break;
+      case CommandOpcode.ColonyFound:
+        arg1 = (cmd.countryId & 0xffff) | ((cmd.frontierId & 0xff) << 16);
+        arg2 = cmd.policy;
+        break;
+      case CommandOpcode.ColonyPolicy:
+        arg1 = (cmd.countryId & 0xffff) | ((cmd.policy & 0xff) << 16);
+        arg2 = cmd.colonyId;
+        break;
+      case CommandOpcode.ColonyInvest:
+        arg1 = (cmd.countryId & 0xffff) | ((cmd.mode & 0xff) << 16);
+        arg2 = cmd.colonyId;
+        break;
+      case CommandOpcode.ColonyDispute:
+        arg1 = (cmd.countryId & 0xffff) | ((cmd.targetCountryId & 0xffff) << 16);
+        arg2 = cmd.frontierId;
+        break;
     }
     this.exports.sim_apply_command(cmd.op, arg1, arg2, val);
   }
@@ -1114,6 +1139,12 @@ export class SimWasmBridge {
     return JSON.parse(
       this.readJson(this.exports.sim_get_automation_json(countryId)),
     ) as AutomationView;
+  }
+
+  getColonizationJson(countryId: number = this.playerCountryId): ColonizationView {
+    return JSON.parse(
+      this.readJson(this.exports.sim_get_colonization_json(countryId)),
+    ) as ColonizationView;
   }
 
   getMilitaryJson(countryId: number = this.playerCountryId): MilitaryView {

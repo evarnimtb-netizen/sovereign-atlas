@@ -150,6 +150,14 @@ pub struct LawEnactment {
     pub progress: f32,
     pub chance: f32,
     pub stall_count: u8,
+    /// Reading step (`0=First Reading`, `1=Second Reading`, `2=Third Reading / Final Assent`).
+    pub reading: u8,
+    /// Bitmask of IGs negotiated into supporting this bill (`1 << ig`).
+    pub swayed_for_mask: u8,
+    /// Bitmask of IGs pressured/rallied on this bill (`1 << ig`).
+    pub pressured_mask: u8,
+    /// Cumulative passage-odds bonus from player negotiation during this bill.
+    pub ig_bonus: f32,
 }
 
 impl Default for LawEnactment {
@@ -161,6 +169,53 @@ impl Default for LawEnactment {
             progress: 0.0,
             chance: 0.5,
             stall_count: 0,
+            reading: 0,
+            swayed_for_mask: 0,
+            pressured_mask: 0,
+            ig_bonus: 0.0,
+        }
+    }
+}
+
+/// Active Parliamentary Veto Vote (`kind = 1`) or Constitutional Referendum (`kind = 2`).
+#[derive(Clone, Copy, Debug)]
+pub struct PendingLawVote {
+    pub active: bool,
+    pub id: u32,
+    pub kind: u8,
+    pub country_id: u16,
+    pub category: u8,
+    pub prev_law: u8,
+    pub target_law: u8,
+    pub is_repeal: bool,
+    pub for_clout: f32,
+    pub against_clout: f32,
+    pub abstain_clout: f32,
+    pub public_support: f32,
+    pub started_week: u32,
+    pub due_week: u32,
+    /// Per-IG vote stance: `+1 = FOR`, `0 = ABSTAIN`, `-1 = AGAINST`.
+    pub ig_votes: [i8; IG_COUNT],
+}
+
+impl Default for PendingLawVote {
+    fn default() -> Self {
+        Self {
+            active: false,
+            id: 0,
+            kind: 0,
+            country_id: 0,
+            category: 0,
+            prev_law: 0,
+            target_law: 0,
+            is_repeal: false,
+            for_clout: 0.0,
+            against_clout: 0.0,
+            abstain_clout: 0.0,
+            public_support: 0.5,
+            started_week: 0,
+            due_week: 0,
+            ig_votes: [0; IG_COUNT],
         }
     }
 }
@@ -303,6 +358,48 @@ pub struct AiLogEntry {
 }
 
 pub const AI_LOG_CAP: usize = 64;
+/// Number of emergent strategic AI doctrine axes.
+pub const AI_DOCTRINE_AXES: usize = 8;
+
+/// Compact per-country strategic AI state (20 bytes, zero heap allocs, persisted via `V9I1`).
+#[derive(Clone, Copy, Debug)]
+pub struct AiMemory {
+    /// Primary emergent strategic archetype (`0..8`, see `ai::AI_ARCH_*`).
+    pub primary_archetype: u8,
+    /// Secondary emergent strategic archetype (`0..8`).
+    pub secondary_archetype: u8,
+    /// High-level strategic focus (`0..10`, see `ai::AI_GOAL_*`).
+    pub strategic_goal: u8,
+    /// Most urgent bottleneck good ID (`0..53`), or `255` if balanced.
+    pub target_bottleneck_good: u8,
+    /// Quantized (0..255) 8-axis emergent doctrine weights.
+    pub doctrine_weights: [u8; AI_DOCTRINE_AXES],
+    /// Country ID this AI currently treats as its primary strategic rival (`-1` = none).
+    pub rival_focus: i16,
+    /// Consecutive AI reviews spent in weekly budget deficit.
+    pub deficit_streak: u8,
+    /// Quantized (0..255) military & fiscal readiness score for opportunistic plays.
+    pub war_prep_score: u8,
+    /// Last simulation week when full strategic doctrine review ran.
+    pub last_review_week: u32,
+}
+
+impl Default for AiMemory {
+    fn default() -> Self {
+        Self {
+            primary_archetype: 0,
+            secondary_archetype: 1,
+            strategic_goal: 0,
+            target_bottleneck_good: 255,
+            doctrine_weights: [32; AI_DOCTRINE_AXES],
+            rival_focus: -1,
+            deficit_streak: 0,
+            war_prep_score: 0,
+            last_review_week: 0,
+        }
+    }
+}
+
 /// `country_auto_mask` bit 8: never auto-borrow beyond the safe credit headroom.
 pub const AUTO_GUARD_NO_DEBT: u16 = 1 << 8;
 /// `country_auto_mask` bit 9: never auto-declare war.
@@ -452,6 +549,14 @@ pub struct SimState {
     /// Trade route IDs locked against AI edits.
     pub locked_routes: Vec<u32>,
     pub ai_log: Vec<AiLogEntry>,
+    /// Foreign Exchange (hard-currency clearing reserve) used by Command Economies for international trade (`V9X1`).
+    pub country_fx_reserve: Vec<f32>,
+    /// Weekly net FX trade clearing delta (`exports_fx - imports_fx`).
+    pub country_fx_weekly_net: Vec<f32>,
+    /// Physical construction material fulfillment ratio (`0.25..1.0`) for Command Economy direct builds.
+    pub country_plan_mat_cov: Vec<f32>,
+    /// Per-country emergent strategic AI doctrine & compact memory (persisted via optional `V9I1` trailer).
+    pub ai_memory: Vec<AiMemory>,
     /// Flat (n_countries * LAW_CATEGORY_COUNT)
     pub country_laws: Vec<u8>,
     /// Per-country 5 national institutions (`0..=5`): [Education, Health, Policing, Social Welfare, Colonial/Admin].
@@ -459,6 +564,10 @@ pub struct SimState {
     /// Regional cultural leader naming pool (`0=French, 1=Iberian, 2=British, 3=Italian, 4=Germanic, 5=Nordic, 6=Polish/Slavic, 7=Russian, 8=Ottoman/Balkan`).
     pub country_name_culture: Vec<u8>,
     pub country_enactments: Vec<LawEnactment>,
+    /// Per-country active Parliamentary Veto Vote or Constitutional Referendum.
+    pub country_votes: Vec<PendingLawVote>,
+    /// Flat (n_countries * LAW_CATEGORY_COUNT) cooldown weeks before a law category can be altered again.
+    pub law_change_cooldown: Vec<u16>,
     pub country_cabinet: Vec<[i32; MAX_CABINET_ROLES]>,
 
     // Automated Diplomacy Envoys (3 default, 4th unlocked for Great Powers / Era >= 2)
@@ -518,6 +627,7 @@ pub struct SimState {
     pub wars: Vec<War>,
     pub theaters: Vec<Theater>,
     pub construction_queue: Vec<ConstructionItem>,
+    pub colonies: Vec<crate::colonization::ColonyCharter>,
     pub notifications: Vec<Notification>,
     pub diplomatic_plays: Vec<DiplomaticPlay>,
     pub journal_entries: Vec<JournalEntry>,
@@ -686,10 +796,16 @@ impl SimState {
             country_auto_mask: vec![0; n_countries],
             locked_routes: Vec::new(),
             ai_log: Vec::with_capacity(AI_LOG_CAP),
+            country_fx_reserve: vec![4_000.0; n_countries],
+            country_fx_weekly_net: vec![0.0; n_countries],
+            country_plan_mat_cov: vec![1.0; n_countries],
+            ai_memory: vec![AiMemory::default(); n_countries],
             country_laws: vec![0; n_countries * LAW_CATEGORY_COUNT],
             country_institutions: vec![[1, 1, 1, 0, 0]; n_countries],
             country_name_culture: vec![0; n_countries],
             country_enactments: vec![LawEnactment::default(); n_countries],
+            country_votes: vec![PendingLawVote::default(); n_countries],
+            law_change_cooldown: vec![0; n_countries * LAW_CATEGORY_COUNT],
             country_cabinet: vec![[-1; MAX_CABINET_ROLES]; n_countries],
             envoy_tasks: vec![[0u8; MAX_ENVOYS]; n_countries],
             envoy_targets: vec![[-1i16; MAX_ENVOYS]; n_countries],
@@ -752,6 +868,7 @@ impl SimState {
             wars: Vec::new(),
             theaters: Vec::new(),
             construction_queue: Vec::new(),
+            colonies: Vec::new(),
             notifications: Vec::new(),
             diplomatic_plays: Vec::new(),
             journal_entries: Vec::new(),

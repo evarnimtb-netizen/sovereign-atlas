@@ -734,6 +734,75 @@ const AlertBarInner = memo(function AlertBarInner({
     });
   }
 
+  // 12. Grouped Opportunity Pennant (Surplus Exports & Reform Window — non-naggy 1-click wins!)
+  const oppLines: AlertDetailLine[] = [];
+  if (market && !(country.isCommandEconomy && country.laws[3] === 0)) {
+    const cheapGoods: Array<{ goodId: number; name: string; pct: number }> = [];
+    for (const row of market.goods) {
+      const def = GOODS[row.goodId];
+      if (def && (def.unlockTech ?? 0) > country.techLevel) continue;
+      if (row.basePrice > 0) {
+        const delta = (row.price - row.basePrice) / row.basePrice;
+        if (delta <= -0.22 && row.balance > 0) {
+          cheapGoods.push({
+            goodId: row.goodId,
+            name: def?.name ?? `Good ${row.goodId}`,
+            pct: delta,
+          });
+        }
+      }
+    }
+    cheapGoods.sort((a, b) => a.pct - b.pct);
+    for (const g of cheapGoods.slice(0, 2)) {
+      oppLines.push({
+        label: `${g.name} Surplus`,
+        value: `${Math.round(g.pct * 100)}%`,
+        tone: 'pos',
+        goodId: g.goodId,
+        quickActionLabel: 'Export',
+        quickActionIsTrade: true,
+        onQuickAction: () => {
+          setActiveAlertPopover(null);
+          setLens('trade');
+        },
+        onClick: () => {
+          setActiveAlertPopover(null);
+          openGoodDetail(g.goodId);
+        },
+      });
+    }
+  }
+  if (politics && !politics.activeEnactment && country.legitimacy >= 52) {
+    oppLines.push({
+      label: 'Reform Window Open',
+      value: `Legit ${Math.round(country.legitimacy)}%`,
+      tone: 'pos',
+      quickActionLabel: 'Laws',
+      onQuickAction: () => {
+        setActiveAlertPopover(null);
+        setActiveDrawer('politics', true);
+      },
+    });
+  }
+  if (oppLines.length > 0) {
+    alerts.push({
+      key: 'opportunities',
+      title: oppLines.length > 1 ? `Opportunities (${oppLines.length})` : oppLines[0].label,
+      summary: 'High-leverage openings ready to turn surplus and stability into momentum.',
+      impact: 'Act on cheap surpluses via Trade Lens or advance a constitutional law while support is calm.',
+      severity: 'info',
+      icon: 'tech',
+      count: oppLines.length,
+      details: oppLines,
+      actionLabel: oppLines[0].quickActionIsTrade ? 'Open Trade Lens' : 'Open Politics',
+      onAction: () => {
+        setActiveAlertPopover(null);
+        if (oppLines[0].quickActionIsTrade) setLens('trade');
+        else setActiveDrawer('politics', true);
+      },
+    });
+  }
+
   const visibleAlerts = alerts.filter((a) => !dismissed[a.key]);
   if (visibleAlerts.length === 0) return null;
 

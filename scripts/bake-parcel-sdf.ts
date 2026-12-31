@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { parseTerrainPack } from '../src/map/pickBuffer.ts';
+import { parseTerrainPackAsync } from '../src/map/pickBuffer.ts';
 import { buildWorldParcelAndSdfTextures } from '../src/map/parcelSdfBuilder.ts';
 import { RiverRenderer } from '../src/map/riverRenderer.ts';
 import { resolveVerifiedRealCityCoord } from '../src/map/realCityCoords.ts';
@@ -64,7 +64,7 @@ function encodeRgbaPng(rgba: Uint8Array, width: number, height: number): Buffer 
 
 const mapsDir = path.resolve('public/maps');
 const terrainBuf = fs.readFileSync(path.join(mapsDir, 'europe-terrain.bin'));
-const terrain = parseTerrainPack(
+const terrain = await parseTerrainPackAsync(
   terrainBuf.buffer.slice(terrainBuf.byteOffset, terrainBuf.byteOffset + terrainBuf.byteLength),
 );
 if (!terrain) {

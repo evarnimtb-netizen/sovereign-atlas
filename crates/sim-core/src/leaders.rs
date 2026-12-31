@@ -207,9 +207,11 @@ pub fn country_talent_quality(state: &SimState, country_id: usize) -> f32 {
     let appt_law = state.country_laws[SimState::law_idx(country_id, 5)];
     let appt_bonus = match appt_law {
         0 => -0.6, // Hereditary restricts meritocratic selection
-        1 => -0.1, // Venal offices favor wealth over talent
-        2 => 0.7,  // Elected councils widen civic pool
-        _ => 1.5,  // Meritocratic civil service maximizes talent
+        1 => -0.1, // Patronage favors court loyalty over talent
+        2 => 0.7,  // Appointed clerks widen civic pool
+        3 => 1.5,  // Meritocratic civil service maximizes talent
+        4 => -0.4, // Venality of Offices sells posts for cash, hurting merit!
+        _ => 1.6,  // Cameralist Collegiate Boards peak technical administration
     };
     let uni_bonus = (uni_levels * 0.28).min(2.2);
     lit * 2.4 + uni_bonus + appt_bonus

@@ -5,7 +5,8 @@
 use std::cell::RefCell;
 
 use crate::catalog::{
-    aggregate_law_effects, good_mask_for_tech, BLD_ADMIN_CENTER, BLD_BANK_EXCHANGE, BLD_BARRACKS,
+    aggregate_law_effects, good_mask_for_tech, law_banking_credit_and_apr, law_research_speed_mult,
+    BLD_ADMIN_CENTER, BLD_BANK_EXCHANGE, BLD_BARRACKS,
     BLD_PRESS_HOSPITAL, BLD_UNIVERSITY, BUILDINGS, GOODS, GOOD_COUNT, LAW_CATEGORY_COUNT,
     TECH_COUNT, TECH_ERA_COSTS, TECH_ERA_COUNT, TECH_TREE,
 };
@@ -298,13 +299,13 @@ pub fn credit_breakdown(state: &SimState, country_id: usize) -> (f32, f32, f32, 
         1.0
     };
     let bank_law = state.country_laws[SimState::law_idx(country_id, 15)];
-    let assignat_mult = if bank_law == 5 { 1.38 } else { 1.0 };
+    let (bank_credit_mult, bank_apr_delta) = law_banking_credit_and_apr(bank_law);
     let credit_limit = (gdp_fiscal * 28.0)
         * (1.0 + 0.025 * agg.bank_liq)
         * (0.75 + 0.25 * econ_skill)
         * (1.0 - 0.35 * agg.avg_unrest)
         * bank_pen
-        * assignat_mult;
+        * bank_credit_mult;
     let credit_limit = if credit_limit.is_finite() {
         credit_limit.max(10_000.0)
     } else {
@@ -312,13 +313,12 @@ pub fn credit_breakdown(state: &SimState, country_id: usize) -> (f32, f32, f32, 
     };
     let debt_ratio = (state.country_debt[country_id].max(0.0) / credit_limit).clamp(0.0, 2.5);
     let base_rate = 0.03f32;
-    let giro_disc = if bank_law == 4 { 0.018 } else { 0.0 };
-    let bank_reduction = 0.018 * (agg.bank_liq / 30.0).min(1.0) + giro_disc;
+    let bank_reduction = 0.018 * (agg.bank_liq / 30.0).min(1.0) + (-bank_apr_delta).max(0.0);
     let minister_reduction = 0.008 * (econ_skill - 1.0).clamp(-0.3, 0.5);
     let prev_net = state.country_income[country_id] - state.country_expense[country_id];
     let deficit_premium = if prev_net < 0.0 { 0.015 } else { 0.0 };
-    let assignat_prem = if bank_law == 5 { 0.025 } else { 0.0 };
-    let turmoil_premium = 0.04 * agg.avg_unrest + deficit_premium + assignat_prem;
+    let bank_prem = bank_apr_delta.max(0.0);
+    let turmoil_premium = 0.04 * agg.avg_unrest + deficit_premium + bank_prem;
     let eff_apr = (base_rate + 0.08 * debt_ratio + turmoil_premium - bank_reduction - minister_reduction)
         .clamp(0.015, 0.24);
     (debt_ratio, base_rate, bank_reduction, minister_reduction, turmoil_premium, eff_apr)
@@ -764,13 +764,13 @@ pub fn tick_budget_week(state: &mut SimState) {
             } else {
                 1.0
             };
-            let assignat_mult = if laws[15] == 5 { 1.38 } else { 1.0 };
+            let (bank_credit_mult, bank_apr_delta) = law_banking_credit_and_apr(laws[15]);
             let credit_limit = (gdp_fiscal * 28.0)
                 * (1.0 + 0.025 * bank_liq)
                 * (0.75 + 0.25 * econ_skill)
                 * (1.0 - 0.35 * avg_unrest)
                 * bank_pen
-                * assignat_mult;
+                * bank_credit_mult;
             let credit_limit = if credit_limit.is_finite() {
                 credit_limit.max(10_000.0)
             } else {
@@ -781,13 +781,12 @@ pub fn tick_budget_week(state: &mut SimState) {
             let prev_net = state.country_income[c] - state.country_expense[c];
             let debt_ratio = (state.country_debt[c].max(0.0) / credit_limit).clamp(0.0, 2.5);
             let deficit_penalty = if prev_net < 0.0 { 0.015 } else { 0.0 };
-            let giro_disc = if laws[15] == 4 { 0.018 } else { 0.0 };
-            let assignat_prem = if laws[15] == 5 { 0.025 } else { 0.0 };
-            let bank_discount = 0.018 * (bank_liq / 30.0).min(1.0) + giro_disc;
+            let bank_discount = 0.018 * (bank_liq / 30.0).min(1.0) + (-bank_apr_delta).max(0.0);
+            let bank_prem = bank_apr_delta.max(0.0);
             let skill_adj = 0.008 * (econ_skill - 1.0).clamp(-0.3, 0.5);
 
             let interest_rate = (0.03 + 0.08 * debt_ratio + 0.04 * avg_unrest + deficit_penalty
-                + assignat_prem
+                + bank_prem
                 - bank_discount
                 - skill_adj)
                 .clamp(0.015, 0.24);
@@ -801,8 +800,19 @@ pub fn tick_budget_week(state: &mut SimState) {
             state.country_income[c] = if income.is_finite() { income } else { 0.0 };
             state.country_expense[c] = if expense.is_finite() { expense } else { 0.0 };
 
+            let is_cmd = crate::catalog::is_command_economy(laws[2]);
             let net = state.country_income[c] - state.country_expense[c];
-            if net >= 0.0 {
+            if is_cmd {
+                // Command Economy: domestic money is superseded by direct allocation.
+                // Any remaining positive treasury seeds FX reserve; domestic debt crises cannot halt production.
+                if state.country_treasury[c] > 0.0 {
+                    state.country_fx_reserve[c] += state.country_treasury[c];
+                    state.country_treasury[c] = 0.0;
+                }
+                state.country_debt[c] = 0.0;
+                state.country_inflation[c] = 0.0;
+                state.country_interest_rate[c] = 0.0;
+            } else if net >= 0.0 {
                 let repay = if state.country_debt[c] > 0.0 {
                     let r = (net * 0.35).min(state.country_debt[c]);
                     state.country_debt[c] -= r;
@@ -840,10 +850,12 @@ pub fn tick_budget_week(state: &mut SimState) {
                 0.0
             };
             let assignat_inf = if laws[15] == 5 { 0.035 } else { 0.0 };
-            let inf_target = (0.008 + 0.045 * debt_ratio + 0.025 * deficit_ratio.max(0.0) + assignat_inf)
-                .clamp(-0.01, 0.25);
-            state.country_inflation[c] =
-                (0.95 * state.country_inflation[c] + 0.05 * inf_target).clamp(-0.02, 0.25);
+            if !is_cmd {
+                let inf_target = (0.008 + 0.045 * debt_ratio + 0.025 * deficit_ratio.max(0.0) + assignat_inf)
+                    .clamp(-0.01, 0.25);
+                state.country_inflation[c] =
+                    (0.95 * state.country_inflation[c] + 0.05 * inf_target).clamp(-0.02, 0.25);
+            }
 
             let lit = state.country_literacy[c].clamp(0.02, 0.99);
             let univ_intensity = (univ_score / (1.0 + pop_sum / 400_000.0)).ln_1p() * 1.6;
@@ -852,12 +864,12 @@ pub fn tick_budget_week(state: &mut SimState) {
             } else {
                 1.0
             };
-            let tech_dir_mult = if laws[0] == 7 { 1.22 } else { 1.0 }; // Technocratic Directorate
+            let law_res_mult = law_research_speed_mult(&laws, inst[2]);
             let innov =
                 (0.35 + 0.90 * univ_intensity + 0.20 * edu_lvl + 0.02 * health_press)
                     * (0.35 + 1.35 * lit)
                     * mon_res
-                    * tech_dir_mult;
+                    * law_res_mult;
             state.country_innovation[c] = if innov.is_finite() {
                 innov.max(0.1)
             } else {
@@ -1083,7 +1095,13 @@ pub fn tick_research_month(state: &mut SimState) {
             let unlocked = state.country_tech_unlocked[c];
             let mut active = state.country_active_tech[c];
             if active < 0 || !can_research_tech(unlocked, active as usize) {
-                active = pick_auto_tech(unlocked);
+                let is_player = c as u16 == state.player_country_id;
+                let auto_res = !is_player || (state.country_auto_mask[c] & (1 << 5)) != 0;
+                active = if auto_res {
+                    crate::ai::pick_smart_tech(state, c)
+                } else {
+                    pick_auto_tech(unlocked)
+                };
                 state.country_active_tech[c] = active;
             }
 
@@ -1153,6 +1171,8 @@ mod tests {
         st.state_pop_total = vec![200_000.0, 200_000.0];
         st.country_pop = vec![200_000.0, 200_000.0];
         st.country_literacy = vec![0.35, 0.70];
+        st.country_laws[SimState::law_idx(1, 2)] = 2; // Interventionism
+        st.country_laws[SimState::law_idx(1, 8)] = 2; // Freedom of Conscience
 
         st.bld_level[SimState::bld_idx(1, BLD_BANK_EXCHANGE)] = 3.0;
         st.bld_level[SimState::bld_idx(1, BLD_ADMIN_CENTER)] = 3.0;

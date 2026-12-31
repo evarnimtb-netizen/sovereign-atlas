@@ -229,9 +229,18 @@ export const TopBar = memo(function TopBar({
 
   const weeklyToneCls = !country
     ? 'is-neutral'
-    : country.weeklyBalance >= 0
-      ? 'is-pos'
-      : 'is-neg';
+    : (country.isCommandEconomy ?? econLaw === 4)
+      ? (country.fxWeeklyNet ?? 0) >= 0
+        ? 'is-pos'
+        : 'is-neg'
+      : country.weeklyBalance >= 0
+        ? 'is-pos'
+        : 'is-neg';
+  const isCmdEcon = country?.isCommandEconomy ?? econLaw === 4;
+  const isAutarky = country?.isAutarky ?? (isCmdEcon && (country?.laws[3] ?? seed.laws[3]) === 0);
+  const fxRes = country?.fxReserve ?? 0;
+  const fxNet = country?.fxWeeklyNet ?? 0;
+  const matCovPct = Math.round((country?.planMaterialCoverage ?? 1) * 100);
 
   const legToneCls =
     legPct >= 65 ? 'topbar-leg-tone-high' : legPct >= 45 ? 'topbar-leg-tone-mid' : 'topbar-leg-tone-low';
@@ -285,100 +294,149 @@ export const TopBar = memo(function TopBar({
           <div className="topbar-stat-deck" aria-label="Realm vital statistics">
             {/* Upper Tier: Primary Economic & State Capacity */}
             <div className="topbar-tier-primary">
-              {/* Treasury & Weekly Net Balance */}
-              <NestedTooltip
-                content={{
-                  title: 'Royal Treasury & Weekly Balance',
-                  value: `£${fmtMoney(country.treasury)}`,
-                  category: 'economy',
-                  description: reserveOverflow
-                    ? 'Gold reserves are full! Above the 20% annual-GDP reserve cap, 75% of weekly surplus is lost to hoarding inefficiency. Cut taxes, subsidize goods, or fund construction.'
-                    : 'Liquid sovereign bullion reserve. Surpluses build gold reserves up to 20% of annual GDP; deficits draw credit against national GDP.',
-                  chart: {
-                    label: 'Treasury Reserve Trend',
-                    values: treasurySeries,
-                    color: country.weeklyBalance >= 0 ? '#2f7a4a' : '#a83127',
-                    latest: `${country.weeklyBalance >= 0 ? '+' : ''}£${fmtMoney(country.weeklyBalance)}/w`,
-                    zeroLine: true,
-                  },
-                  extraContent: (
-                    <div className="nt-credit-meter">
-                      <div className="nt-credit-meter-head">
-                        <span>
-                          {country.debt > 0
-                            ? `Sovereign Debt (${Math.round(debtPct * 100)}% of limit)`
-                            : reserveOverflow
-                              ? 'Gold Reserve Full (-75% surplus)'
-                              : `Gold Reserve (${Math.round(reservePct * 100)}% of £${fmtMoney(reserveCap)})`}
-                        </span>
-                        <strong className="num">
-                          {(country.interestRate * 100).toFixed(1)}% Interest/yr
-                        </strong>
-                      </div>
-                      <div className="nt-credit-bar">
-                        <div
-                          className="nt-credit-gold"
-                          style={{ width: `${Math.round(reservePct * 50)}%` }}
-                        />
-                        <div
-                          className="nt-credit-debt"
-                          style={{ width: `${Math.round(debtPct * 50)}%` }}
-                        />
-                      </div>
-                    </div>
-                  ),
-                  rows: [
-                    {
-                      label: 'Weekly Net Balance',
-                      value: `${country.weeklyBalance >= 0 ? '+' : ''}£${fmtMoney(country.weeklyBalance)}/w`,
-                      tone: country.weeklyBalance >= 0 ? 'pos' : 'neg',
-                    },
-                    {
-                      label: 'Gold Reserve Cap',
-                      value: `£${fmtMoney(country.treasury)} / £${fmtMoney(reserveCap)}`,
-                      tone: reserveOverflow ? 'warn' : 'muted',
-                    },
-                    ...(reserveOverflow && country.weeklyBalance > 0
-                      ? [
-                          {
-                            label: 'Reserve Overflow',
-                            value: '-75% surplus efficiency',
-                            tone: 'warn' as const,
-                          },
-                        ]
-                      : []),
-                    { label: 'Taxes Collected', value: `+£${fmtMoney(effectiveTax)}`, tone: 'pos' },
-                    { label: 'Customs Tariffs', value: `+£${fmtMoney(tariffInc)}`, tone: 'pos' },
-                    ...(otherInc > 0.5
-                      ? [{ label: 'Minting & Other', value: `+£${fmtMoney(otherInc)}`, tone: 'pos' as const }]
-                      : []),
-                    { label: 'Administration & Military', value: `-£${fmtMoney(stateAndMilExp)}`, tone: 'neg' },
-                    { label: 'Debt Interest', value: `-£${fmtMoney(interestWk)}`, tone: interestWk > 0.1 ? 'warn' : 'muted' },
-                    {
-                      label: 'Credit Limit',
-                      value: `£${fmtMoney(country.debt)} / £${fmtMoney(country.creditLimit)}`,
-                      tone: debtPct > 0.5 ? 'neg' : 'muted',
-                    },
-                  ],
-                  termKeys: ['credit_limit', 'interest_rate'],
-                }}
-              >
-                <button
-                  type="button"
-                  className="topbar-stat topbar-stat-btn"
-                  onClick={() => setActiveDrawer('market', true)}
+              {/* Treasury & Weekly Net Balance (or Command Economy FX Reserve / Autarky) */}
+              {isCmdEcon ? (
+                <NestedTooltip
+                  content={{
+                    title: isAutarky ? 'Autarky Plan (Juche Mode)' : 'Foreign Exchange Clearing Reserve',
+                    value: isAutarky ? `Mats ${matCovPct}%` : `₠${fmtMoney(fxRes)}`,
+                    category: 'economy',
+                    description: isAutarky
+                      ? 'Domestic money is abolished and foreign trade is shut off. Production and construction run purely on domestic materials, labor, and synthetic chemistry.'
+                      : 'Domestic production runs without money via direct physical allocation. Exports earn hard-currency FX credits (₠) to pay for non-barter imports.',
+                    rows: [
+                      {
+                        label: 'Construction Materials',
+                        value: `${matCovPct}% covered`,
+                        tone: matCovPct >= 80 ? 'pos' : 'warn',
+                      },
+                      {
+                        label: 'FX Trade Balance',
+                        value: isAutarky ? 'Closed (Isolationism)' : `${fxNet >= 0 ? '+' : ''}₠${fmtMoney(fxNet)}/w`,
+                        tone: isAutarky ? 'muted' : fxNet >= 0 ? 'pos' : 'neg',
+                      },
+                      {
+                        label: 'Domestic Debt / Inflation',
+                        value: 'Superseded (0%)',
+                        tone: 'pos',
+                      },
+                    ],
+                  }}
                 >
-                  <span className="topbar-stat-icon topbar-kpi-badge">
-                    <UiIcon name="treasury" size={18} />
-                  </span>
-                  <span className="topbar-stat-val">£{fmtMoney(country.treasury)}</span>
-                  <span className={`topbar-stat-delta ${weeklyToneCls}`}>
-                    {country.weeklyBalance >= 0 ? '+' : ''}
-                    {fmtMoney(country.weeklyBalance)} £/wk
-                  </span>
-                  {country.debt > 1 && <span className="topbar-debt-tag">Debt</span>}
-                </button>
-              </NestedTooltip>
+                  <button
+                    type="button"
+                    className="topbar-stat topbar-stat-btn"
+                    onClick={() => setActiveDrawer('market', true)}
+                  >
+                    <span className="topbar-stat-icon topbar-kpi-badge">
+                      <UiIcon name={isAutarky ? 'lock' : 'trade'} size={18} />
+                    </span>
+                    <span className="topbar-stat-val">
+                      {isAutarky ? `Plan ${matCovPct}%` : `₠${fmtMoney(fxRes)}`}
+                    </span>
+                    <span className={`topbar-stat-delta ${weeklyToneCls}`}>
+                      {isAutarky ? 'Autarky' : `${fxNet >= 0 ? '+' : ''}${fmtMoney(fxNet)} ₠/wk`}
+                    </span>
+                    <span className="topbar-debt-tag" style={{ background: 'var(--laurel)', color: '#fff' }}>
+                      {isAutarky ? 'Juche' : 'Plan'}
+                    </span>
+                  </button>
+                </NestedTooltip>
+              ) : (
+                <NestedTooltip
+                  content={{
+                    title: 'Royal Treasury & Weekly Balance',
+                    value: `£${fmtMoney(country.treasury)}`,
+                    category: 'economy',
+                    description: reserveOverflow
+                      ? 'Gold reserves are full! Above the 20% annual-GDP reserve cap, 75% of weekly surplus is lost to hoarding inefficiency. Cut taxes, subsidize goods, or fund construction.'
+                      : 'Liquid sovereign bullion reserve. Surpluses build gold reserves up to 20% of annual GDP; deficits draw credit against national GDP.',
+                    chart: {
+                      label: 'Treasury Reserve Trend',
+                      values: treasurySeries,
+                      color: country.weeklyBalance >= 0 ? '#2f7a4a' : '#a83127',
+                      latest: `${country.weeklyBalance >= 0 ? '+' : ''}£${fmtMoney(country.weeklyBalance)}/w`,
+                      zeroLine: true,
+                    },
+                    extraContent: (
+                      <div className="nt-credit-meter">
+                        <div className="nt-credit-meter-head">
+                          <span>
+                            {country.debt > 0
+                              ? `Sovereign Debt (${Math.round(debtPct * 100)}% of limit)`
+                              : reserveOverflow
+                                ? 'Gold Reserve Full (-75% surplus)'
+                                : `Gold Reserve (${Math.round(reservePct * 100)}% of £${fmtMoney(reserveCap)})`}
+                          </span>
+                          <strong className="num">
+                            {(country.interestRate * 100).toFixed(1)}% Interest/yr
+                          </strong>
+                        </div>
+                        <div className="nt-credit-bar">
+                          <div
+                            className="nt-credit-gold"
+                            style={{ width: `${Math.round(reservePct * 50)}%` }}
+                          />
+                          <div
+                            className="nt-credit-debt"
+                            style={{ width: `${Math.round(debtPct * 50)}%` }}
+                          />
+                        </div>
+                      </div>
+                    ),
+                    rows: [
+                      {
+                        label: 'Weekly Net Balance',
+                        value: `${country.weeklyBalance >= 0 ? '+' : ''}£${fmtMoney(country.weeklyBalance)}/w`,
+                        tone: country.weeklyBalance >= 0 ? 'pos' : 'neg',
+                      },
+                      {
+                        label: 'Gold Reserve Cap',
+                        value: `£${fmtMoney(country.treasury)} / £${fmtMoney(reserveCap)}`,
+                        tone: reserveOverflow ? 'warn' : 'muted',
+                      },
+                      ...(reserveOverflow && country.weeklyBalance > 0
+                        ? [
+                            {
+                              label: 'Reserve Overflow',
+                              value: '-75% surplus efficiency',
+                              tone: 'warn' as const,
+                            },
+                          ]
+                        : []),
+                      { label: 'Taxes Collected', value: `+£${fmtMoney(effectiveTax)}`, tone: 'pos' },
+                      { label: 'Customs Tariffs', value: `+£${fmtMoney(tariffInc)}`, tone: 'pos' },
+                      ...(otherInc > 0.5
+                        ? [{ label: 'Minting & Other', value: `+£${fmtMoney(otherInc)}`, tone: 'pos' as const }]
+                        : []),
+                      { label: 'Administration & Military', value: `-£${fmtMoney(stateAndMilExp)}`, tone: 'neg' },
+                      { label: 'Debt Interest', value: `-£${fmtMoney(interestWk)}`, tone: interestWk > 0.1 ? 'warn' : 'muted' },
+                      {
+                        label: 'Credit Limit',
+                        value: `£${fmtMoney(country.debt)} / £${fmtMoney(country.creditLimit)}`,
+                        tone: debtPct > 0.5 ? 'neg' : 'muted',
+                      },
+                    ],
+                    termKeys: ['credit_limit', 'interest_rate'],
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="topbar-stat topbar-stat-btn"
+                    onClick={() => setActiveDrawer('market', true)}
+                  >
+                    <span className="topbar-stat-icon topbar-kpi-badge">
+                      <UiIcon name="treasury" size={18} />
+                    </span>
+                    <span className="topbar-stat-val">£{fmtMoney(country.treasury)}</span>
+                    <span className={`topbar-stat-delta ${weeklyToneCls}`}>
+                      {country.weeklyBalance >= 0 ? '+' : ''}
+                      {fmtMoney(country.weeklyBalance)} £/wk
+                    </span>
+                    {country.debt > 1 && <span className="topbar-debt-tag">Debt</span>}
+                  </button>
+                </NestedTooltip>
+              )}
 
               <span className="topbar-mini-sep" aria-hidden="true" />
 

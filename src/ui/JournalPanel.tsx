@@ -27,6 +27,7 @@ function formatChronicleSummary(raw: string): string {
 
 export const JournalPanel = memo(function JournalPanel() {
   const journal = useStoreSlice((s) => s.journalView);
+  const campaignMilestones = useStoreSlice((s) => s.campaignMilestones);
   const market = useStoreSlice((s) => s.marketView);
   const politics = useStoreSlice((s) => s.politicsView);
   const inspector = useStoreSlice((s) => s.stateInspector);
@@ -314,6 +315,54 @@ export const JournalPanel = memo(function JournalPanel() {
           </div>
         )}
       </div>
+
+      {/* Live Campaign Milestones & Comebacks */}
+      {campaignMilestones.length > 0 && (
+        <div className="card card-brass">
+          <div className="card-title">
+            <span className="journal-card-head-label">
+              <span className="folio-icon-badge">
+                <UiIcon name="star" size={22} />
+              </span>
+              <span>Campaign Milestones &amp; Comebacks</span>
+            </span>
+            <span className="badge badge-brass num">{campaignMilestones.length}</span>
+          </div>
+          <div className="col-gap-sm">
+            {campaignMilestones
+              .slice()
+              .reverse()
+              .slice(0, 12)
+              .map((m) => (
+                <div key={m.id} className="row-between journal-chronicle-row">
+                  <span className="u-min-w-0">
+                    <strong className="num journal-chronicle-year">{m.year}</strong>
+                    <strong>{m.title}</strong> — <span className="muted">{m.detail}</span>
+                  </span>
+                  <span
+                    className={`badge u-shrink-0 ${
+                      m.kind === 'comeback' || m.kind === 'relief'
+                        ? 'badge-sage'
+                        : m.kind === 'overtake'
+                          ? 'badge-brass'
+                          : 'badge-ochre'
+                    }`}
+                  >
+                    {m.kind === 'overtake'
+                      ? 'Rank Up'
+                      : m.kind === 'comeback'
+                        ? 'Comeback'
+                        : m.kind === 'relief'
+                          ? 'Relief'
+                          : m.kind === 'law'
+                            ? 'Law'
+                            : 'Tech'}
+                  </span>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
 
       {/* Completed Milestones */}
       {completedEntries.length > 0 && (

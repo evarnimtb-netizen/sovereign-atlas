@@ -25,8 +25,19 @@ import type {
   WarRoomView,
 } from '../types/sim.ts';
 import type { MapModeBuffers, WorkerInboundMessage, WorkerOutboundMessage } from '../types/worker.ts';
-import { GOOD_COUNT } from '../data/goods.ts';
+import type { AutomationView } from '../types/simV9.ts';
+import type { ColonizationView } from '../types/colonization.ts';
+import { formatAiDomainLabel, formatAiLogSummary } from '../data/aiLog.ts';
+import { BUILDINGS } from '../data/buildings.ts';
+import { GOOD_COUNT, GOODS } from '../data/goods.ts';
+import { LAW_GROUPS_16 } from '../data/laws.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
+import {
+  GameplayLoopTracker,
+  type CampaignMilestoneRecord,
+  type ChronicleCard,
+  type MapVfxKind,
+} from './gameLoopTracker.ts';
 import { ATLAS_SKIN_ORDER, type AtlasSkinPreference } from '../ui/skinResolver.ts';
 import {
   detectHardwareProfile,
@@ -38,9 +49,14 @@ import {
 import {
   isSfxMuted,
   playBrassClick,
+  playBuildComplete,
   playCoinClink,
+  playCrisisAlert,
   playDiplomaticChime,
+  playLawPassed,
+  playMilestoneFanfare,
   playPaperRustle,
+  playTechUnlocked,
   playWarHorn,
   toggleSfxMuted,
 } from '../audio/sfx.ts';
@@ -68,6 +84,7 @@ export type DrawerTab =
   | 'politics'
   | 'diplomacy'
   | 'tech'
+  | 'colonies'
   | 'journal'
   | 'ledger'
   | 'budget'
@@ -80,6 +97,7 @@ export const FULLSCREEN_DRAWERS: ReadonlySet<DrawerTab> = new Set<DrawerTab>([
   'budget',
   'politics',
   'tech',
+  'colonies',
   'ledger',
 ]);
 
@@ -182,6 +200,8 @@ export interface GameStoreState {
   activeGoodModalId: number | null;
   entityRefStack: EntityRef[];
   ledgerView: LedgerView | null;
+  automationView: AutomationView | null;
+  colonizationView: ColonizationView | null;
 
   priceHistory: number[][];
   activeEvent: EventData | null;
@@ -194,6 +214,8 @@ export interface GameStoreState {
   debugOpen: boolean;
 
   toasts: ToastItem[];
+  chronicleCards: ChronicleCard[];
+  campaignMilestones: CampaignMilestoneRecord[];
   prefs: LocalUiPreferences;
   graph: EuropeGraphData | null;
 }
@@ -360,6 +382,8 @@ let state: GameStoreState = {
   activeGoodModalId: null,
   entityRefStack: [],
   ledgerView: null,
+  automationView: null,
+  colonizationView: null,
 
   priceHistory: Array.from({ length: GOOD_COUNT }, () => []),
   activeEvent: null,
@@ -372,6 +396,8 @@ let state: GameStoreState = {
   debugOpen: false,
 
   toasts: [],
+  chronicleCards: [],
+  campaignMilestones: [],
   prefs: initialPrefs,
   graph: null,
 };
@@ -388,7 +414,10 @@ let lensOverlayCallback:
   | ((scores: Float32Array | null, eligible: Uint8Array | null, active: boolean, label?: string) => void)
   | null = null;
 let flyToStateCallback: ((stateId: number, zoomScale?: number) => void) | null = null;
+let vfxCallback: ((stateId: number, kind: MapVfxKind, label: string) => void) | null = null;
 let railEdgesCallback: ((edges: Float32Array | null) => void) | null = null;
+const loopTracker = new GameplayLoopTracker();
+const chronicleTimers = new Map<number, number>();
 
 function railEdgesEqual(a: Float32Array | null, b: Float32Array | null): boolean {
   if (a === b) return true;
@@ -434,6 +463,74 @@ export function registerGlobeLensListener(
 
 export function registerGlobeFlyListener(cb: ((stateId: number, zoomScale?: number) => void) | null) {
   flyToStateCallback = cb;
+}
+
+export function registerGlobeVfxListener(
+  cb: ((stateId: number, kind: MapVfxKind, label: string) => void) | null,
+) {
+  vfxCallback = cb;
+}
+
+export function emitMapVfx(stateId: number, kind: MapVfxKind, label: string) {
+  vfxCallback?.(stateId, kind, label);
+}
+
+export function dismissChronicleCard(cardId: number) {
+  const timer = chronicleTimers.get(cardId);
+  if (timer !== undefined) {
+    window.clearTimeout(timer);
+    chronicleTimers.delete(cardId);
+  }
+  setState({ chronicleCards: state.chronicleCards.filter((c) => c.id !== cardId) });
+}
+
+export function pauseChronicleCardTimer(cardId: number, paused: boolean) {
+  const existing = chronicleTimers.get(cardId);
+  if (paused) {
+    if (existing !== undefined) {
+      window.clearTimeout(existing);
+      chronicleTimers.delete(cardId);
+    }
+    return;
+  }
+  if (!state.chronicleCards.some((c) => c.id === cardId)) return;
+  if (existing !== undefined) window.clearTimeout(existing);
+  const handle = window.setTimeout(() => dismissChronicleCard(cardId), 3200);
+  chronicleTimers.set(cardId, handle);
+}
+
+function scheduleChronicleCard(card: ChronicleCard) {
+  const existing = chronicleTimers.get(card.id);
+  if (existing !== undefined) window.clearTimeout(existing);
+  const duration = card.kind === 'year' ? 6800 : 5600;
+  const handle = window.setTimeout(() => dismissChronicleCard(card.id), duration);
+  chronicleTimers.set(card.id, handle);
+}
+
+function resetLoopTracking() {
+  loopTracker.reset();
+  for (const t of chronicleTimers.values()) {
+    window.clearTimeout(t);
+  }
+  chronicleTimers.clear();
+}
+
+function findPlayerCapitalStateId(playerId: number): number {
+  const g = state.graph;
+  if (!g) return 0;
+  const countries = getBookmarkCountries(state.bookmark);
+  const c = countries[playerId];
+  if (c?.capitalHubName) {
+    const cap = g.states.find((s) => s.name === c.capitalHubName);
+    if (cap) return cap.id;
+  }
+  const owners = state.mapBuffers?.stateOwners;
+  if (owners) {
+    for (let i = 0; i < owners.length; i++) {
+      if (owners[i] === playerId) return i;
+    }
+  }
+  return 0;
 }
 
 export function registerGlobeRailListener(cb: ((edges: Float32Array | null) => void) | null) {
@@ -622,6 +719,73 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
       if (extMsg.marketView) {
         recordPriceHistory(extMsg.marketView);
       }
+      if ((state.aiAutoMask & 0x7f) !== 0 && msg.clock.totalWeeks % 4 === 0) {
+        post({ type: 'requestAutomation' });
+      }
+      if (state.activeDrawer === 'colonies' && msg.clock.totalWeeks % 2 === 0) {
+        post({ type: 'requestColonization' });
+      }
+      // Request ledger periodically so rival overtake milestones work passively (lightweight!)
+      if (!state.inLobby && msg.clock.totalWeeks > 0 && msg.clock.totalWeeks % 8 === 0) {
+        post({ type: 'requestLedger' });
+      }
+
+      const nextMarket = extMsg.marketView ?? state.marketView;
+      const nextPolitics = extMsg.politicsView ?? state.politicsView;
+      const nextJournal = extMsg.journalView ?? state.journalView;
+      const nextLedger = extMsg.ledgerView ?? state.ledgerView;
+
+      let nextCards = state.chronicleCards;
+      let nextMilestones = state.campaignMilestones;
+      let pendingNewCards: ChronicleCard[] = [];
+      let shouldPlayBuildSfx = false;
+      let shouldPlayCrisisSfx = false;
+      if (!state.inLobby) {
+        const countries = getBookmarkCountries(state.bookmark);
+        const capId = findPlayerCapitalStateId(state.playerCountryId);
+        const activeEnact = nextPolitics?.activeEnactment
+          ? {
+              categoryId: nextPolitics.activeEnactment.category,
+              optionId: nextPolitics.activeEnactment.targetLaw,
+            }
+          : null;
+        const loopOut = loopTracker.update({
+          nowMs: performance.now(),
+          playerCountryId: state.playerCountryId,
+          year: msg.clock.year,
+          totalWeeks: msg.clock.totalWeeks,
+          gdp: msg.snapshot.country.gdp,
+          prestige: msg.snapshot.country.prestige,
+          legitimacy: msg.snapshot.country.legitimacy,
+          techLevel: msg.snapshot.country.techLevel,
+          laws: msg.snapshot.country.laws,
+          capitalStateId: capId,
+          constructionQueue: nextQueue,
+          activeLawEnactment: activeEnact,
+          marketView: nextMarket,
+          brewingCrises: nextJournal?.brewingCrises ?? [],
+          ledgerView: nextLedger,
+          getBuildingName: (id) => BUILDINGS[id]?.name ?? `Building #${id}`,
+          getStateName: (id) => state.graph?.states[id]?.name ?? `Province #${id}`,
+          getGoodName: (id) => GOODS[id]?.name ?? `Good #${id}`,
+          getCountryName: (id) => countries[id]?.shortName ?? countries[id]?.name ?? `Nation #${id}`,
+          getLawLabel: (cat, opt) =>
+            LAW_GROUPS_16[cat]?.options[opt]?.name ?? `Law ${cat}:${opt}`,
+        });
+        for (const v of loopOut.vfx) {
+          vfxCallback?.(v.stateId, v.kind, v.label);
+        }
+        if (loopOut.cards.length > 0) {
+          pendingNewCards = loopOut.cards;
+          nextCards = [...state.chronicleCards, ...loopOut.cards].slice(-2);
+        }
+        if (loopOut.milestones.length > 0) {
+          nextMilestones = [...state.campaignMilestones, ...loopOut.milestones].slice(-40);
+        }
+        shouldPlayBuildSfx = loopOut.playBuildSfx;
+        shouldPlayCrisisSfx = loopOut.playCrisisSfx;
+      }
+
       state = {
         ...state,
         clock: msg.clock,
@@ -630,6 +794,8 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
         railEdges: railsChanged ? rails : state.railEdges,
         simMsPerWeek: nextMs,
         aiActionLog: nextAiLog,
+        chronicleCards: nextCards,
+        campaignMilestones: nextMilestones,
         ...(extMsg.stateInspector ? { stateInspector: extMsg.stateInspector } : {}),
         ...(extMsg.marketView ? { marketView: extMsg.marketView } : {}),
         ...(extMsg.politicsView ? { politicsView: extMsg.politicsView } : {}),
@@ -642,6 +808,14 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
       mapBufferCallback?.(msg.mapBuffers);
       if (railsChanged) {
         railEdgesCallback?.(rails);
+      }
+      if (shouldPlayBuildSfx) playBuildComplete();
+      if (shouldPlayCrisisSfx) playCrisisAlert();
+      for (const card of pendingNewCards) {
+        scheduleChronicleCard(card);
+        if (card.sfx === 'law') playLawPassed();
+        else if (card.sfx === 'tech') playTechUnlocked();
+        else if (card.sfx === 'milestone') playMilestoneFanfare();
       }
       emit();
       const hasBundledActiveView =
@@ -788,6 +962,30 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
       setState({ ledgerView: msg.data });
       break;
     }
+    case 'colonizationView': {
+      setState({ colonizationView: msg.data });
+      break;
+    }
+    case 'automationView': {
+      const av = msg.data;
+      const g = state.graph;
+      const formatted = av.recentLog
+        .slice()
+        .reverse()
+        .map((e) => ({
+          date: `Wk ${e.week}`,
+          domain: formatAiDomainLabel(e.domain),
+          summary: formatAiLogSummary(e, {
+            stateName: (id) => g?.states[id]?.name ?? `Province #${id}`,
+            countryName: (id) => getBookmarkCountries(state.bookmark)[id]?.name ?? `Nation #${id}`,
+          }),
+        }));
+      setState({
+        automationView: av,
+        ...(formatted.length > 0 ? { aiActionLog: formatted.slice(-60) } : {}),
+      });
+      break;
+    }
     case 'lensData': {
       setState({
         activeLens: msg.lensKind,
@@ -814,6 +1012,7 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
     case 'loaded': {
       lastTickWallMs = performance.now();
       lastTickWeeks = msg.clock.totalWeeks;
+      resetLoopTracking();
       setState({
         inLobby: false,
         clock: msg.clock,
@@ -828,6 +1027,8 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
         inspectedCountryProfile: null,
         prefs: freshPrefs(),
         aiActionLog: [],
+        chronicleCards: [],
+        campaignMilestones: [],
       });
       mapBufferCallback?.(msg.mapBuffers);
       refreshActivePanelViews();
@@ -925,6 +1126,7 @@ export function setBookmark(bookmark: BookmarkId) {
   if (state.bookmark === bookmark && state.ready) return;
   playPaperRustle();
   const nextYear = bookmark === '1836' ? 1836 : 1667;
+  resetLoopTracking();
   setState({
     bookmark,
     clock: { ...state.clock, year: nextYear, month: 1, day: 1, totalWeeks: 0, paused: true },
@@ -938,10 +1140,14 @@ export function setBookmark(bookmark: BookmarkId) {
     inspectedCountryProfile: null,
     prefs: freshPrefs(),
     aiActionLog: [],
+    chronicleCards: [],
+    campaignMilestones: [],
     techTreeView: null,
     journalView: null,
     diplomacyView: null,
     ledgerView: null,
+    automationView: null,
+    colonizationView: null,
   });
   railEdgesCallback?.(null);
   bookmarkCallback?.(bookmark);
@@ -978,8 +1184,9 @@ export function startCampaign() {
 
 export function returnToLobby() {
   playPaperRustle();
+  resetLoopTracking();
   setSpeed(state.clock.speed || 1, true);
-  setState({ inLobby: true, activeEvent: null });
+  setState({ inLobby: true, activeEvent: null, chronicleCards: [] });
 }
 
 export function selectRandomNation() {
@@ -1211,6 +1418,8 @@ export function setActiveDrawer(tab: DrawerTab, forceOpen = false) {
     post({ type: 'requestLedger' });
   } else if (next === 'tech') {
     post({ type: 'requestTechTree', countryId: cid });
+  } else if (next === 'colonies') {
+    post({ type: 'requestColonization' });
   } else if (next === 'journal') {
     post({ type: 'requestJournal', countryId: cid });
   } else if (next === 'ledger') {
@@ -1397,6 +1606,14 @@ export function setActivistStance(movementId: number, stance: -1 | 0 | 1) {
   }, 25);
 }
 
+export function requestAutomationView() {
+  post({ type: 'requestAutomation' });
+}
+
+export function requestColonizationView() {
+  post({ type: 'requestColonization' });
+}
+
 export function inspectCountry(countryId: number) {
   if (countryId < 0) return;
   post({ type: 'request_country_profile', countryId });
@@ -1535,6 +1752,7 @@ export function switchPlayerCountry(countryId: number) {
       ? (countryId + 1) % countries.length
       : state.diplomacyTargetId;
   post({ type: 'command', command: { op: CommandOpcode.SetPlayerCountry, countryId } });
+  resetLoopTracking();
   setState({
     playerCountryId: countryId,
     diplomacyTargetId: nextTarget,
@@ -1547,6 +1765,8 @@ export function switchPlayerCountry(countryId: number) {
     inspectedCountryProfile: null,
     prefs: freshPrefs(),
     aiActionLog: [],
+    chronicleCards: [],
+    campaignMilestones: [],
   });
   post({ type: 'request_market', countryId });
   post({ type: 'request_politics', countryId });

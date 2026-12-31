@@ -79,26 +79,27 @@ export interface IdeologyDef {
   readonly id: IdeologyId;
   readonly key: string;
   readonly name: string;
-  /** Preferred law index per LawCategory (0..6), -1 if neutral. */
-  readonly preferredLaws: readonly [number, number, number, number, number, number, number];
-  /** Opposed law index per LawCategory (0..6), -1 if neutral. */
-  readonly opposedLaws: readonly [number, number, number, number, number, number, number];
+  /** Preferred law index per LawCategory (0..15), -1 if neutral. */
+  readonly preferredLaws: readonly number[];
+  /** Opposed law index per LawCategory (0..15), -1 if neutral. */
+  readonly opposedLaws: readonly number[];
 }
 
-// Law category order: [Governance, Voting, EconomicSystem, TradePolicy, Taxation, Bureaucracy, LaborWelfare]
+// Law category order (1:1 with Rust `catalog.rs` `IDEOLOGIES`):
+// [0 Gov, 1 Vote, 2 Econ, 3 Trade, 4 Tax, 5 Bur, 6 Labor, 7 Land, 8 Church, 9 Army, 10 Press, 11 Serf, 12 Edu, 13 Col, 14 Relief, 15 Bank]
 export const IDEOLOGIES: readonly IdeologyDef[] = [
-  { id: IdeologyId.Aristocratic, key: 'aristocratic', name: 'Aristocratic', preferredLaws: [1, 1, 0, 1, 0, 0, 0], opposedLaws: [4, 4, 4, 3, 4, 3, 4] },
-  { id: IdeologyId.Mercantile, key: 'mercantile', name: 'Mercantile', preferredLaws: [3, 2, 1, 2, 2, 2, 1], opposedLaws: [0, 0, 4, 0, 4, 0, 0] },
-  { id: IdeologyId.Industrialist, key: 'industrialist', name: 'Industrialist', preferredLaws: [2, 2, 3, 3, 2, 3, 1], opposedLaws: [1, 0, 0, 0, 4, 0, 4] },
-  { id: IdeologyId.Laborist, key: 'laborist', name: 'Laborist', preferredLaws: [4, 4, 4, 1, 4, 3, 4], opposedLaws: [0, 0, 3, -1, 0, 0, 0] },
-  { id: IdeologyId.Liberal, key: 'liberal', name: 'Liberal', preferredLaws: [2, 3, 3, 3, 3, 3, 3], opposedLaws: [0, 0, 0, 0, 0, 0, 0] },
-  { id: IdeologyId.Republican, key: 'republican', name: 'Republican', preferredLaws: [4, 4, 2, 2, 3, 3, 3], opposedLaws: [0, 0, 0, 0, 1, 0, 0] },
-  { id: IdeologyId.Traditionalist, key: 'traditionalist', name: 'Traditionalist', preferredLaws: [0, 0, 0, 1, 1, 0, 2], opposedLaws: [4, 4, 3, 3, 4, 2, 1] },
-  { id: IdeologyId.Militarist, key: 'militarist', name: 'Militarist', preferredLaws: [0, 0, 1, 1, 2, 3, 1], opposedLaws: [4, 4, 3, 3, -1, 2, 4] },
-  { id: IdeologyId.Agrarian, key: 'agrarian', name: 'Agrarian', preferredLaws: [2, 3, 0, 1, 3, 2, 2], opposedLaws: [0, 1, 3, 3, 0, 1, 0] },
-  { id: IdeologyId.Statist, key: 'statist', name: 'Statist', preferredLaws: [0, 0, 4, 1, 3, 3, 3], opposedLaws: [3, 2, 3, 3, 0, 1, 0] },
-  { id: IdeologyId.Reformist, key: 'reformist', name: 'Reformist', preferredLaws: [2, 3, 2, 2, 4, 3, 4], opposedLaws: [0, 0, 0, 0, 0, 0, 0] },
-  { id: IdeologyId.Reactionary, key: 'reactionary', name: 'Reactionary', preferredLaws: [0, 0, 0, 0, 0, 0, 0], opposedLaws: [4, 4, 4, 3, 4, 3, 4] },
+  { id: IdeologyId.Aristocratic, key: 'aristocratic', name: 'Aristocratic', preferredLaws: [1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0], opposedLaws: [4, 4, 4, 3, 4, 3, 4, 3, 3, 3, 3, 3, 3, 0, 3, 3] },
+  { id: IdeologyId.Mercantile, key: 'mercantile', name: 'Mercantile', preferredLaws: [3, 2, 1, 2, 2, 2, 1, 1, 2, 1, 2, 2, 2, 2, 1, 2], opposedLaws: [0, 0, 4, 0, 4, 0, 4, 3, 0, 3, 0, 0, 0, 0, 3, 0] },
+  { id: IdeologyId.Industrialist, key: 'industrialist', name: 'Industrialist', preferredLaws: [2, 2, 3, 3, 2, 3, 0, 1, 2, 1, 2, 3, 2, 2, 1, 3], opposedLaws: [1, 0, 0, 0, 4, 0, 4, 0, 0, 0, 0, 0, 0, 0, 3, 0] },
+  { id: IdeologyId.Laborist, key: 'laborist', name: 'Laborist', preferredLaws: [4, 4, 4, 1, 4, 3, 4, 3, 3, 2, 3, 3, 3, 0, 3, 3], opposedLaws: [0, 0, 3, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0] },
+  { id: IdeologyId.Liberal, key: 'liberal', name: 'Liberal', preferredLaws: [2, 3, 3, 3, 3, 3, 2, 2, 3, 2, 3, 3, 3, 1, 2, 2], opposedLaws: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0] },
+  { id: IdeologyId.Republican, key: 'republican', name: 'Republican', preferredLaws: [4, 4, 2, 2, 3, 3, 3, 3, 3, 2, 3, 3, 3, 1, 2, 3], opposedLaws: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0] },
+  { id: IdeologyId.Traditionalist, key: 'traditionalist', name: 'Traditionalist', preferredLaws: [0, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 1, 1, 1, 0], opposedLaws: [4, 4, 3, 3, 4, 3, 4, 3, 3, 3, 3, 3, 3, 0, 3, 3] },
+  { id: IdeologyId.Militarist, key: 'militarist', name: 'Militarist', preferredLaws: [0, 0, 1, 1, 2, 3, 1, 0, 1, 3, 1, 1, 2, 3, 2, 1], opposedLaws: [4, 4, 3, 3, -1, 0, 4, 3, 3, 0, 3, 0, 0, 0, 0, 0] },
+  { id: IdeologyId.Agrarian, key: 'agrarian', name: 'Agrarian', preferredLaws: [2, 3, 0, 1, 3, 2, 2, 3, 1, 2, 2, 2, 2, 0, 2, 1], opposedLaws: [0, 1, 3, 3, 0, 1, 0, 0, 3, 3, 0, 0, 0, 3, 0, 2] },
+  { id: IdeologyId.Statist, key: 'statist', name: 'Statist', preferredLaws: [0, 0, 4, 1, 3, 3, 3, 2, 2, 3, 1, 2, 3, 2, 3, 3], opposedLaws: [3, 2, 3, 3, 0, 1, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0] },
+  { id: IdeologyId.Reformist, key: 'reformist', name: 'Reformist', preferredLaws: [2, 3, 2, 2, 4, 3, 4, 3, 2, 2, 3, 3, 3, 1, 3, 3], opposedLaws: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0] },
+  { id: IdeologyId.Reactionary, key: 'reactionary', name: 'Reactionary', preferredLaws: [0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], opposedLaws: [4, 4, 3, 3, 4, 3, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3] },
 ] as const;
 
 /**
@@ -580,9 +581,9 @@ export const LAW_CATEGORIES: readonly LawCategoryDef[] = [
     key: 'bureaucracy',
     name: 'Civil Administration',
     options: [
-      { index: 0, key: 'hereditary', name: 'Hereditary Nobility', summary: 'Cheap upkeep, but -14% tax collection from waste.', legitimacyBonus: 0.02, authorityMod: 0, taxEfficiency: -0.14, tariffRate: 0, investmentPoolRate: 0, stateConstructionShare: 0, literacyMod: -0.03, welfareCost: 0, mobilityMod: -0.10 },
-      { index: 1, key: 'venal_offices', name: 'Venal Offices', summary: 'Sold offices; flexible patronage, -6% tax efficiency.', legitimacyBonus: 0, authorityMod: 0, taxEfficiency: -0.06, tariffRate: 0, investmentPoolRate: 0.04, stateConstructionShare: 0, literacyMod: -0.01, welfareCost: 0, mobilityMod: -0.02 },
-      { index: 2, key: 'elected_councils', name: 'Elected Councils', summary: 'Local elected officials; +4% taxes and literacy.', legitimacyBonus: 0.05, authorityMod: 0, taxEfficiency: 0.04, tariffRate: 0, investmentPoolRate: 0.03, stateConstructionShare: 0, literacyMod: 0.04, welfareCost: 0.01, mobilityMod: 0.06 },
+      { index: 0, key: 'hereditary', name: 'Hereditary Offices', summary: 'Nobles hold posts; -14% tax reach from waste.', legitimacyBonus: 0.02, authorityMod: 0, taxEfficiency: -0.14, tariffRate: 0, investmentPoolRate: 0, stateConstructionShare: 0, literacyMod: -0.03, welfareCost: 0, mobilityMod: -0.10 },
+      { index: 1, key: 'patronage', name: 'Patronage', summary: 'Court appoints clerks; moderate loyalty, -6% tax reach.', legitimacyBonus: 0, authorityMod: 0, taxEfficiency: -0.06, tariffRate: 0, investmentPoolRate: 0.04, stateConstructionShare: 0, literacyMod: -0.01, welfareCost: 0, mobilityMod: -0.02 },
+      { index: 2, key: 'appointed', name: 'Appointed Clerks', summary: 'Salaried civil servants improve tax collection.', legitimacyBonus: 0.05, authorityMod: 0, taxEfficiency: 0.04, tariffRate: 0, investmentPoolRate: 0.03, stateConstructionShare: 0, literacyMod: 0.04, welfareCost: 0.01, mobilityMod: 0.06 },
       { index: 3, key: 'meritocratic', name: 'Meritocratic Civil Service', summary: 'Exam-hired officials; +16% tax yield and +6% literacy.', legitimacyBonus: 0.06, authorityMod: 0, taxEfficiency: 0.16, tariffRate: 0, investmentPoolRate: 0.02, stateConstructionShare: 0, literacyMod: 0.06, welfareCost: 0.01, mobilityMod: 0.10 },
     ],
   },
@@ -591,11 +592,11 @@ export const LAW_CATEGORIES: readonly LawCategoryDef[] = [
     key: 'labor_welfare',
     name: 'Labor & Welfare',
     options: [
-      { index: 0, key: 'serfdom', name: 'Serfdom & Bondage', summary: 'Forced farm labor; blocks factories and literacy.', legitimacyBonus: -0.04, authorityMod: 0, taxEfficiency: -0.06, tariffRate: 0, investmentPoolRate: 0.02, stateConstructionShare: 0, literacyMod: -0.08, welfareCost: 0, mobilityMod: -0.35 },
-      { index: 1, key: 'no_protections', name: 'No Protections', summary: 'Cheap wages lift profits, but raise worker unrest.', legitimacyBonus: 0, authorityMod: 0, taxEfficiency: 0, tariffRate: 0, investmentPoolRate: 0.05, stateConstructionShare: 0, literacyMod: 0, welfareCost: 0, mobilityMod: 0.02 },
-      { index: 2, key: 'poor_laws', name: 'Poor Laws & Guild Charity', summary: 'Basic parish aid softens famine and poverty.', legitimacyBonus: 0.03, authorityMod: 0, taxEfficiency: 0, tariffRate: 0, investmentPoolRate: 0, stateConstructionShare: 0, literacyMod: 0.02, welfareCost: 0.03, mobilityMod: 0.02 },
-      { index: 3, key: 'regulatory', name: 'Factory Protections', summary: 'Safer factories; lifts literacy and lowers strikes.', legitimacyBonus: 0.05, authorityMod: 0, taxEfficiency: 0.02, tariffRate: 0, investmentPoolRate: -0.02, stateConstructionShare: 0, literacyMod: 0.05, welfareCost: 0.05, mobilityMod: 0.06 },
-      { index: 4, key: 'public_welfare', name: 'Public Welfare & Pensions', summary: 'Full social safety net; peak stability, higher upkeep.', legitimacyBonus: 0.08, authorityMod: 0, taxEfficiency: 0.04, tariffRate: 0, investmentPoolRate: -0.05, stateConstructionShare: 0, literacyMod: 0.08, welfareCost: 0.09, mobilityMod: 0.10 },
+      { index: 0, key: 'unregulated', name: 'Unregulated Labor', summary: 'No worker rules; cheap wages boost profit, slightly more unrest.', legitimacyBonus: -0.02, authorityMod: 0, taxEfficiency: 0, tariffRate: 0, investmentPoolRate: 0.05, stateConstructionShare: 0, literacyMod: -0.02, welfareCost: 0, mobilityMod: 0.02 },
+      { index: 1, key: 'poor_laws', name: 'Poor Laws', summary: 'Basic local relief softens famine and poverty.', legitimacyBonus: 0, authorityMod: 0, taxEfficiency: 0, tariffRate: 0, investmentPoolRate: 0.03, stateConstructionShare: 0, literacyMod: 0, welfareCost: 0.01, mobilityMod: 0.02 },
+      { index: 2, key: 'factory_acts', name: 'Factory Regulations', summary: 'Limits hours & child labor; lifts worker SoL.', legitimacyBonus: 0.03, authorityMod: 0, taxEfficiency: 0.01, tariffRate: 0, investmentPoolRate: 0, stateConstructionShare: 0, literacyMod: 0.03, welfareCost: 0.03, mobilityMod: 0.04 },
+      { index: 3, key: 'social_insurance', name: 'Social Insurance', summary: 'Worker pensions and safety rules steady cities.', legitimacyBonus: 0.05, authorityMod: 0, taxEfficiency: 0.02, tariffRate: 0, investmentPoolRate: -0.02, stateConstructionShare: 0, literacyMod: 0.05, welfareCost: 0.05, mobilityMod: 0.06 },
+      { index: 4, key: 'comprehensive_welfare', name: 'Comprehensive Welfare', summary: 'Full safety net; highest stability, heavy treasury cost.', legitimacyBonus: 0.08, authorityMod: 0, taxEfficiency: 0.04, tariffRate: 0, investmentPoolRate: -0.05, stateConstructionShare: 0, literacyMod: 0.08, welfareCost: 0.09, mobilityMod: 0.10 },
     ],
   },
 ] as const;
@@ -814,14 +815,15 @@ export const INSTITUTIONS: readonly InstitutionDef[] = [
       },
       {
         level: 3,
-        name: 'Metropolitan Gendarmerie',
+        name: 'State Guard & Gendarmerie',
         stance: 'structured',
         bureaucracyCost: 16,
         weeklyUpkeep: 32,
-        summary: 'Uniformed police patrolling roads and factory towns.',
+        summary: 'Uniformed state guard patrolling roads and cities; favored by Petite Bourgeoisie.',
         effects: [
           { label: '-20% Unrest', positive: true },
           { label: '-6% Radicals', positive: true },
+          { label: 'Favored by Petite Bourgeoisie', positive: true },
         ],
       },
       {

@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { BUILDINGS } from '../data/buildings.ts';
 import { LAW_CATEGORIES } from '../data/politics.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
@@ -8,6 +8,7 @@ import {
   locateStateOnGlobe,
   openDiplomacyWith,
   openEntityRef,
+  requestAutomationView,
   setActiveDrawer,
   useStoreSlice,
 } from '../store/gameStore.ts';
@@ -1113,6 +1114,10 @@ const AiLogTab = memo(function AiLogTab() {
   const aiActionLog = useStoreSlice((s) => s.aiActionLog);
   const aiAutoMask = useStoreSlice((s) => s.aiAutoMask);
   const activeDomains = AI_DOMAIN_META.filter((d) => (aiAutoMask & (1 << d.bit)) !== 0);
+
+  useEffect(() => {
+    requestAutomationView();
+  }, []);
 
   return (
     <div className="col-gap-md">

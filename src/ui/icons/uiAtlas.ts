@@ -20,7 +20,7 @@ export interface AtlasSheet {
 export const UI_ATLAS_CARDS: AtlasSheet = {
   file: 'assets/ui/atlas-cards.webp',
   sheetW: 1584,
-  sheetH: 1188,
+  sheetH: 1452,
   cell: 128,
   pad: 2,
   sprites: {
@@ -132,6 +132,24 @@ export const UI_ATLAS_CARDS: AtlasSheet = {
     'activists/act_suppress': { x: 1190, y: 1058, w: 128, h: 128 },
     'activists/act_trade': { x: 1322, y: 1058, w: 128, h: 128 },
     'activists/act_tradition': { x: 1454, y: 1058, w: 128, h: 128 },
+    'goods/good_chemicals': { x: 2, y: 1190, w: 128, h: 128 },
+    'goods/good_fertilizer': { x: 134, y: 1190, w: 128, h: 128 },
+    'goods/good_refined_fuel': { x: 266, y: 1190, w: 128, h: 128 },
+    'goods/good_telephones': { x: 398, y: 1190, w: 128, h: 128 },
+    'goods/good_aluminum': { x: 530, y: 1190, w: 128, h: 128 },
+    'goods/good_automobiles': { x: 662, y: 1190, w: 128, h: 128 },
+    'goods/good_radio': { x: 794, y: 1190, w: 128, h: 128 },
+    'goods/good_aircraft': { x: 926, y: 1190, w: 128, h: 128 },
+    'goods/good_coke': { x: 1058, y: 1190, w: 128, h: 128 },
+    'goods/good_pig_iron': { x: 1190, y: 1190, w: 128, h: 128 },
+    'goods/good_machined_parts': { x: 1322, y: 1190, w: 128, h: 128 },
+    'goods/good_rubber_goods': { x: 1454, y: 1190, w: 128, h: 128 },
+    'goods/good_alloys': { x: 2, y: 1322, w: 128, h: 128 },
+    'goods/good_plastics': { x: 134, y: 1322, w: 128, h: 128 },
+    'goods/good_electric_parts': { x: 266, y: 1322, w: 128, h: 128 },
+    'goods/good_propulsion': { x: 398, y: 1322, w: 128, h: 128 },
+    'goods/good_exotic_wood': { x: 530, y: 1322, w: 128, h: 128 },
+    'goods/good_whale_oil': { x: 662, y: 1322, w: 128, h: 128 },
   },
 };
 

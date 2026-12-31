@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EuropeGraphData } from '../types/map.ts';
 import { RiverRenderer } from '../map/riverRenderer.ts';
+import { parseTerrainPackAsync } from '../map/pickBuffer.ts';
 
 interface NodeFsLike {
   readFileSync(fileUrl: URL): Uint8Array;
@@ -52,27 +53,19 @@ async function loadFixtures(): Promise<{
 }> {
   const fs = await getNodeFs();
   const raw = fs.readFileSync(TERRAIN_URL);
-  const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
-  const magic = String.fromCharCode(raw[0], raw[1], raw[2], raw[3]);
-  expect(magic).toBe('ETM1');
-  const w = dv.getUint16(4, true);
-  const h = dv.getUint16(6, true);
-  const seaLevel = raw[8];
-  const lonMin = dv.getFloat32(16, true);
-  const lonMax = dv.getFloat32(20, true);
-  const latMin = dv.getFloat32(24, true);
-  const latMax = dv.getFloat32(28, true);
-  const rgba = new Uint8Array(raw.buffer, raw.byteOffset + 32, w * h * 4);
+  const exact = new Uint8Array(raw).buffer;
+  const parsed = await parseTerrainPackAsync(exact, 'ETM1');
+  expect(parsed.magic).toBe('ETM1');
   const etm: EtmTerrain = {
-    w,
-    h,
-    seaLevel,
-    elevDenom: Math.max(1, 255 - seaLevel),
-    lonMin,
-    lonMax,
-    latMin,
-    latMax,
-    rgba,
+    w: parsed.width,
+    h: parsed.height,
+    seaLevel: parsed.seaLevel,
+    elevDenom: Math.max(1, 255 - parsed.seaLevel),
+    lonMin: parsed.minLon,
+    lonMax: parsed.maxLon,
+    latMin: parsed.minLat,
+    latMax: parsed.maxLat,
+    rgba: parsed.rgba,
   };
   const graph = JSON.parse(fs.readFileSync(GRAPH_URL, 'utf8')) as EuropeGraphData;
   const roads = JSON.parse(fs.readFileSync(ROADS_URL, 'utf8')) as EuropeRoadsData;

@@ -4,6 +4,7 @@ pub mod catalog;
 pub mod state;
 pub mod logistics;
 pub mod economy;
+pub mod colonization;
 pub mod trade;
 pub mod budget;
 pub mod politics;

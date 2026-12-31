@@ -279,6 +279,172 @@ function renderGoodGlyph(goodId: number): ReactNode {
           <path d="M12 3.6V6M12 18v2.4M3.6 12H6M18 12h2.4" stroke="#4a5f70" strokeWidth="2.1" strokeLinecap="round" />
         </>
       );
+    case 36: // Chemicals & Acid
+      return (
+        <>
+          <path d="M9.5 4h5v4.5l4.2 8.2a2.4 2.4 0 0 1-2.1 3.5H7.4a2.4 2.4 0 0 1-2.1-3.5L9.5 8.5V4z" fill="#3f8f7a" stroke="#1e4a3f" strokeWidth="1.1" strokeLinejoin="round" />
+          <path d="M8.5 4h7" stroke="#c8b07a" strokeWidth="1.4" strokeLinecap="round" />
+          <circle cx="10.2" cy="15.2" r="1.1" fill="#aef0d6" />
+          <circle cx="13.6" cy="13.4" r="0.9" fill="#aef0d6" />
+        </>
+      );
+    case 37: // Fertilizer
+      return (
+        <>
+          <path d="M7.4 8.2c0-2 1.8-3.6 4.6-3.6s4.6 1.6 4.6 3.6l1.4 9.2c.2 1.6-1 3-2.6 3H8.6c-1.6 0-2.8-1.4-2.6-3l1.4-9.2z" fill="#b79b6f" stroke="#5e4a2b" strokeWidth="1.05" />
+          <path d="M8.6 8.2c1.2 1.1 5.6 1.1 6.8 0" fill="none" stroke="#5e4a2b" strokeWidth="1" />
+          <circle cx="10.2" cy="13.8" r="1.1" fill="#f0ead6" />
+          <circle cx="13.8" cy="14.2" r="1.1" fill="#f0ead6" />
+          <circle cx="12" cy="16.4" r="1.1" fill="#dce8b8" />
+        </>
+      );
+    case 38: // Refined Fuel
+      return (
+        <>
+          <rect x="6" y="4.8" width="12" height="15" rx="1.6" fill="#c48332" stroke="#5e3a0f" strokeWidth="1.1" />
+          <line x1="6" y1="9.6" x2="18" y2="9.6" stroke="#5e3a0f" strokeWidth="1" />
+          <line x1="6" y1="15" x2="18" y2="15" stroke="#5e3a0f" strokeWidth="1" />
+          <path d="M12 10.6c0 0-2.2 2.4-2.2 3.8a2.2 2.2 0 0 0 4.4 0c0-1.4-2.2-3.8-2.2-3.8z" fill="#ffe194" stroke="#7d5312" strokeWidth="0.7" />
+        </>
+      );
+    case 39: // Telegraph & Telephones
+      return (
+        <>
+          <path d="M8 19.2h8l-1.4-4H9.4l-1.4 4z" fill="#b58d3f" stroke="#5c4212" strokeWidth="1.05" />
+          <rect x="10.8" y="8.4" width="2.4" height="6.8" fill="#d9b45b" stroke="#5c4212" strokeWidth="0.9" />
+          <ellipse cx="12" cy="7.2" rx="4.2" ry="1.8" fill="#2f2a24" stroke="#b58d3f" strokeWidth="1" />
+          <path d="M5.2 9.4l2.4 1.6-1 1.6-2.4-1.6z" fill="#2f2a24" stroke="#b58d3f" strokeWidth="0.8" />
+        </>
+      );
+    case 40: // Aluminum
+      return (
+        <>
+          <polygon points="3.8,17.2 6.8,11.2 17.2,11.2 20.2,17.2" fill="#9fb2c2" stroke="#42515e" strokeWidth="1.05" />
+          <polygon points="6.8,11.2 9.2,7 14.8,7 17.2,11.2" fill="#dde7f0" stroke="#42515e" strokeWidth="1" />
+          <line x1="7.8" y1="14.2" x2="16.2" y2="14.2" stroke="#f5f9fc" strokeWidth="1.2" />
+        </>
+      );
+    case 41: // Automobiles
+      return (
+        <>
+          <path d="M4.2 15.6v-3.2l2.6-1.2 1.8-4h6.8l1.8 4 2.6 1.2v3.2H4.2z" fill="#8f3038" stroke="#3e1216" strokeWidth="1.05" strokeLinejoin="round" />
+          <rect x="8.8" y="8.2" width="6.4" height="2.6" rx="0.5" fill="#bdd5e0" stroke="#3e1216" strokeWidth="0.7" />
+          <circle cx="7.4" cy="16.2" r="2.2" fill="#2c2825" stroke="#d4af55" strokeWidth="1" />
+          <circle cx="16.6" cy="16.2" r="2.2" fill="#2c2825" stroke="#d4af55" strokeWidth="1" />
+        </>
+      );
+    case 42: // Radio & Electronics
+      return (
+        <>
+          <path d="M5.6 19.4V10.6a6.4 6.4 0 0 1 12.8 0v8.8H5.6z" fill="#7d4e2d" stroke="#3d2312" strokeWidth="1.05" />
+          <path d="M8.6 11.8a3.4 3.4 0 0 1 6.8 0" fill="none" stroke="#e5b864" strokeWidth="1.2" />
+          <circle cx="12" cy="12" r="1.4" fill="#ffad52" />
+          <circle cx="9.2" cy="16.2" r="1.2" fill="#d4af55" />
+          <circle cx="14.8" cy="16.2" r="1.2" fill="#d4af55" />
+        </>
+      );
+    case 43: // Aircraft
+      return (
+        <>
+          <path d="M2.6 10.2h18.8l-1.2 2.2H3.8l-1.2-2.2z" fill="#dce2e6" stroke="#485663" strokeWidth="0.95" />
+          <path d="M5.4 14.2h13.2l-1 1.6H6.4l-1-1.6z" fill="#bfc9d1" stroke="#485663" strokeWidth="0.85" />
+          <path d="M10.4 7.6h3.2l.8 9.2h-4.8l.8-9.2z" fill="#6b7f96" stroke="#2d3945" strokeWidth="0.9" />
+          <circle cx="12" cy="9.4" r="1.4" fill="#e6be6c" />
+        </>
+      );
+    case 44: // Coke
+      return (
+        <>
+          <polygon points="4.4,17.2 3.2,11.6 7.8,6.8 14.6,6.2 20.6,10.8 19.2,17.8 11.2,19.4" fill="#524d49" stroke="#24211e" strokeWidth="1.1" />
+          <circle cx="9.2" cy="11.2" r="1.6" fill="#d97b2c" />
+          <circle cx="14.8" cy="13.6" r="1.3" fill="#f0a846" />
+          <circle cx="11.4" cy="15.8" r="1" fill="#3a3633" />
+        </>
+      );
+    case 45: // Pig Iron
+      return (
+        <>
+          <polygon points="3.6,17.6 5.8,12.2 12.2,12.2 14.4,17.6" fill="#635854" stroke="#2b2422" strokeWidth="1.05" />
+          <polygon points="9.8,17.6 12,12.2 18.4,12.2 20.6,17.6" fill="#786862" stroke="#2b2422" strokeWidth="1.05" />
+          <polygon points="6.6,12.2 8.8,6.8 15.2,6.8 17.4,12.2" fill="#8f7870" stroke="#2b2422" strokeWidth="1.05" />
+          <line x1="9" y1="9.6" x2="15" y2="9.6" stroke="#c99c82" strokeWidth="1" />
+        </>
+      );
+    case 46: // Machined Parts
+      return (
+        <>
+          <circle cx="9.2" cy="13.2" r="4.8" fill="#788896" stroke="#2c3742" strokeWidth="1.1" />
+          <circle cx="9.2" cy="13.2" r="1.8" fill="#d8e0e8" />
+          <circle cx="16" cy="8.4" r="3.4" fill="#c49a4c" stroke="#594118" strokeWidth="1" />
+          <circle cx="16" cy="8.4" r="1.3" fill="#f2deb0" />
+          <path d="M9.2 7.2v1.6M9.2 17.6v1.6M3.2 13.2h1.6M13.6 13.2h1.6" stroke="#3c4b59" strokeWidth="1.6" strokeLinecap="round" />
+        </>
+      );
+    case 47: // Tires & Rubberware
+      return (
+        <>
+          <circle cx="9.6" cy="13.2" r="6" fill="#3a3936" stroke="#181716" strokeWidth="1.2" />
+          <circle cx="9.6" cy="13.2" r="2.6" fill="#d9cfc0" stroke="#595044" strokeWidth="0.9" />
+          <circle cx="15.2" cy="10.8" r="5" fill="#4f4d48" stroke="#181716" strokeWidth="1.1" />
+          <circle cx="15.2" cy="10.8" r="2.1" fill="#e8dfd0" stroke="#595044" strokeWidth="0.8" />
+        </>
+      );
+    case 48: // Specialty Alloys
+      return (
+        <>
+          <polygon points="3.2,16.4 6.6,10.8 17.4,10.8 20.8,16.4" fill="#5e7994" stroke="#243444" strokeWidth="1.05" />
+          <polygon points="5.4,11.6 8.2,6.8 15.8,6.8 18.6,11.6" fill="#b8cce0" stroke="#243444" strokeWidth="1" />
+          <rect x="8.8" y="10.8" width="6.4" height="5.6" fill="none" stroke="#e0ba66" strokeWidth="1.2" />
+        </>
+      );
+    case 49: // Plastics & Bakelite
+      return (
+        <>
+          <rect x="5" y="11" width="7.2" height="7.2" rx="2.4" fill="#a8493c" stroke="#4f1c15" strokeWidth="1.05" />
+          <rect x="11.2" y="6.6" width="7.8" height="7.8" rx="2.8" fill="#d98f3a" stroke="#5e3a10" strokeWidth="1.05" />
+          <circle cx="14.4" cy="9.6" r="1.4" fill="#fce4b8" />
+          <circle cx="7.8" cy="13.8" r="1.2" fill="#f0b6a8" />
+        </>
+      );
+    case 50: // Electrical Components
+      return (
+        <>
+          <rect x="4.6" y="11.6" width="8.6" height="6.8" rx="1.2" fill="#c47842" stroke="#542e12" strokeWidth="1.05" />
+          <path d="M6.4 11.6v6.8M8.8 11.6v6.8M11.2 11.6v6.8" stroke="#f0be84" strokeWidth="1.1" />
+          <rect x="13.4" y="5.6" width="5.4" height="9.4" rx="2.7" fill="#bfe3ed" stroke="#36626b" strokeWidth="1" />
+          <circle cx="16.1" cy="11.2" r="1.4" fill="#ffad4a" />
+        </>
+      );
+    case 51: // Engines & Turbines
+      return (
+        <>
+          <rect x="4.8" y="8.4" width="14.4" height="9.6" rx="2" fill="#5b6d7d" stroke="#232e38" strokeWidth="1.1" />
+          <circle cx="9.6" cy="13.2" r="3" fill="#c99c4e" stroke="#4d3812" strokeWidth="1" />
+          <path d="M14.2 10.2h3.4M14.2 13.2h3.4M14.2 16.2h3.4" stroke="#dce6f0" strokeWidth="1.2" strokeLinecap="round" />
+          <path d="M7.8 5.2h3.6v3.2H7.8z" fill="#889cad" stroke="#232e38" strokeWidth="0.9" />
+        </>
+      );
+    case 52: // Exotic Wood (mahogany / ebony logs + brass strap)
+      return (
+        <>
+          <rect x="3.5" y="12.2" width="13.8" height="6" rx="2.6" fill="#4f2c1f" stroke="#26120a" strokeWidth="1.1" />
+          <circle cx="17.2" cy="15.2" r="2.9" fill="#99643d" stroke="#26120a" strokeWidth="1" />
+          <rect x="5.8" y="6.2" width="13" height="6" rx="2.6" fill="#8c3b25" stroke="#3b160c" strokeWidth="1.1" />
+          <circle cx="18.6" cy="9.2" r="2.8" fill="#d99d6a" stroke="#3b160c" strokeWidth="1" />
+          <rect x="10.2" y="5.8" width="2.4" height="12.8" rx="0.8" fill="#d4ad55" stroke="#5e4414" strokeWidth="0.8" />
+        </>
+      );
+    case 53: // Whale Oil (golden oil flask & glowing brass lamp)
+      return (
+        <>
+          <path d="M6.2 11.2h6.8l2 5.4a2.6 2.6 0 0 1-2.4 3.4H6.6a2.6 2.6 0 0 1-2.4-3.4z" fill="#d9a134" stroke="#593c08" strokeWidth="1.1" />
+          <path d="M6.4 13.5h6.4l1.1 3a1.5 1.5 0 0 1-1.4 2H6.7a1.5 1.5 0 0 1-1.4-2z" fill="#f0c869" />
+          <rect x="8" y="7.8" width="3.2" height="3.4" rx="0.6" fill="#d8e9ef" stroke="#425861" strokeWidth="0.9" />
+          <rect x="7.4" y="6.2" width="4.4" height="1.8" rx="0.5" fill="#8f6338" stroke="#422a13" strokeWidth="0.8" />
+          <path d="M15.8 11.4c1.3 0 2.5 1.3 2.5 2.7a2.5 2.5 0 0 1-5 0c0-1.4 1.2-2.7 2.5-2.7z" fill="#ffd973" stroke="#855b0b" strokeWidth="0.9" />
+          <path d="M15.8 6.8c.9 1.4 1.8 2.4 1.8 3.4a1.8 1.8 0 0 1-3.6 0c0-1 .9-2 1.8-3.4z" fill="#ffbe3b" stroke="#7d4f07" strokeWidth="0.8" />
+        </>
+      );
   }
 }
 

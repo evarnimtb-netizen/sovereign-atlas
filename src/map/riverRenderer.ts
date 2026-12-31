@@ -1655,6 +1655,20 @@ function isBboxOffscreen(
   return maxX < -pad || minX > vpW + pad || maxY < -pad || minY > vpH + pad;
 }
 
+export interface LakeLabelMeta {
+  id: string;
+  major: boolean;
+  lon: number;
+  lat: number;
+  midVec: [number, number, number];
+  /** Principal-axis curved spine inside the lake polygon (lon, lat). */
+  p0: [number, number];
+  p1: [number, number];
+  p2: [number, number];
+  /** Approximate angular span along principal axis in degrees (in tangent space). */
+  spanDeg: number;
+}
+
 /**
  * Multi-tier European hydrography & inland lake renderer:
  *  - 40 luminous European lakes & historical Flooded Netherlands waters
@@ -2001,6 +2015,94 @@ export class RiverRenderer {
     }
 
     return found ? { lon: bestLon, lat: bestLat, angleRad: bestAngle } : null;
+  }
+
+  /** Returns geographic centroids & principal-axis label curves for all 40 inland lakes. */
+  getLakeLabelMetas(): LakeLabelMeta[] {
+    const out: LakeLabelMeta[] = [];
+    for (let l = 0; l < this.lakes.length; l++) {
+      const lk = this.lakes[l];
+      const ll = lk.lonLat;
+      const cnt = lk.count;
+      if (cnt < 3) continue;
+      let sumLon = 0;
+      let sumLat = 0;
+      for (let i = 0; i < cnt; i++) {
+        sumLon += ll[i * 2];
+        sumLat += ll[i * 2 + 1];
+      }
+      const cLon = sumLon / cnt;
+      const cLat = sumLat / cnt;
+      const cosLat = Math.max(0.28, Math.cos(cLat * DEG2RAD));
+
+      // Compute principal axis of the lake polygon in local tangent degrees
+      let sxx = 0;
+      let sxy = 0;
+      let syy = 0;
+      for (let i = 0; i < cnt; i++) {
+        const dx = (ll[i * 2] - cLon) * cosLat;
+        const dy = ll[i * 2 + 1] - cLat;
+        sxx += dx * dx;
+        sxy += dx * dy;
+        syy += dy * dy;
+      }
+      const trace = sxx + syy;
+      const diff = sxx - syy;
+      const disc = Math.sqrt(diff * diff + 4 * sxy * sxy);
+      const aniso = trace > 1e-6 ? disc / trace : 0;
+      // Only tilt along major axis when the lake is meaningfully elongated (e.g. Balaton, Vattern, Saimaa)
+      const angle = aniso < 0.24 ? 0 : 0.5 * Math.atan2(2 * sxy, diff);
+      let ux = Math.cos(angle);
+      let uy = Math.sin(angle);
+      if (ux < 0) {
+        ux = -ux;
+        uy = -uy;
+      }
+      // Keep tilt gentle (<= 48 deg) so lake names always read effortlessly
+      const maxTilt = 48 * DEG2RAD;
+      const angClamped = Math.max(-maxTilt, Math.min(maxTilt, Math.atan2(uy, ux)));
+      ux = Math.cos(angClamped);
+      uy = Math.sin(angClamped);
+      const px = -uy;
+      const py = ux;
+
+      let minT = Infinity;
+      let maxT = -Infinity;
+      for (let i = 0; i < cnt; i++) {
+        const dx = (ll[i * 2] - cLon) * cosLat;
+        const dy = ll[i * 2 + 1] - cLat;
+        const t = dx * ux + dy * uy;
+        if (t < minT) minT = t;
+        if (t > maxT) maxT = t;
+      }
+      const halfSpan = Math.max(0.06, (maxT - minT) * 0.42);
+      const arch = Math.min(0.14, halfSpan * 0.14);
+
+      const p0: [number, number] = [
+        cLon + (-halfSpan * ux) / cosLat,
+        cLat + -halfSpan * uy,
+      ];
+      const p1: [number, number] = [
+        cLon + (arch * px) / cosLat,
+        cLat + arch * py,
+      ];
+      const p2: [number, number] = [
+        cLon + (halfSpan * ux) / cosLat,
+        cLat + halfSpan * uy,
+      ];
+      out.push({
+        id: lk.id,
+        major: lk.major,
+        lon: cLon,
+        lat: cLat,
+        midVec: lk.midVec,
+        p0,
+        p1,
+        p2,
+        spanDeg: halfSpan * 2,
+      });
+    }
+    return out;
   }
 
   /** Returns true if `(lon, lat)` falls inside any European lake or Dutch inland bay/water. */

@@ -94,6 +94,11 @@ export const EconomyPanel = memo(function EconomyPanel() {
   const reserveCap = country.goldReserveCap ?? Math.max(5_000, country.creditLimit * 0.45);
   const reservePct = reserveCap > 0 ? Math.min(100, Math.max(0, (country.treasury / reserveCap) * 100)) : 0;
   const isReserveOverflow = country.treasury > reserveCap;
+  const isCmdEcon = country.isCommandEconomy ?? country.laws[2] === 4;
+  const isAutarky = country.isAutarky ?? (isCmdEcon && country.laws[3] === 0);
+  const fxRes = country.fxReserve ?? 0;
+  const fxNet = country.fxWeeklyNet ?? 0;
+  const matCovPct = Math.round((country.planMaterialCoverage ?? 1) * 100);
 
   return (
     <div className="folio-grid-2 econ-folio-grid">
@@ -120,6 +125,40 @@ export const EconomyPanel = memo(function EconomyPanel() {
       </div>
 
       <div className="folio-col">
+        {isCmdEcon && (
+          <div className="card cmd-econ-banner">
+            <div className="card-title">
+              <span className="econ-card-heading">
+                <span className="econ-icon-badge econ-badge-pos">
+                  <UiIcon name={isAutarky ? 'lock' : 'construction'} size={20} />
+                </span>
+                <span>{isAutarky ? 'Autarky Plan (Juche Mode)' : 'Command Economy — Direct Allocation'}</span>
+              </span>
+              <span className="badge badge-sage">{isAutarky ? 'Closed Trade' : 'FX Bridge Active'}</span>
+            </div>
+            <div className="muted" style={{ fontSize: '0.8rem', lineHeight: 1.45, marginBottom: '8px' }}>
+              {isAutarky
+                ? 'Domestic money is superseded and Isolationism halts foreign trade. All factories and construction run directly on domestic materials, labor, stockpiles, and synthetic chemistry.'
+                : 'Domestic production and construction run without money via physical materials and state labor. Foreign trade clears through your hard-currency FX reserve (₠) or bilateral barter pacts.'}
+            </div>
+            <div className="stat-grid-3 econ-stat-grid">
+              <div className="stat-box">
+                <div className="stat-box-label">Material Coverage</div>
+                <div className={`stat-box-val ${matCovPct >= 80 ? 'pos' : 'warn-txt'}`}>{matCovPct}%</div>
+              </div>
+              <div className="stat-box">
+                <div className="stat-box-label">FX Reserve (₠)</div>
+                <div className="stat-box-val">{isAutarky ? 'Frozen' : `₠${fmtMoney(fxRes)}`}</div>
+              </div>
+              <div className="stat-box">
+                <div className="stat-box-label">FX Weekly Net</div>
+                <div className={`stat-box-val ${fxNet >= 0 ? 'pos' : 'neg'}`}>
+                  {isAutarky ? '0' : `${fxNet >= 0 ? '+' : ''}₠${fmtMoney(fxNet)}`}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
         <div className="card card-brass">
           <div className="card-title">
             <span className="econ-card-heading">

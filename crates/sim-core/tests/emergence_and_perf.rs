@@ -1394,7 +1394,14 @@ fn v9_fiscal_military_automation_and_v9e1_save_test() {
     engine::load_full_bytes(&mut loaded, &saved).expect("v9e1 load");
     assert_eq!(loaded.country_auto_mask[0], auto_mask as u16);
     assert!((loaded.country_mil_manpower[0] - 1.8).abs() < 1e-3);
-    assert!((loaded.mkt_consumption_tax[SimState::mkt_idx(0, 18)] - 0.25).abs() < 1e-3);
+    assert!(
+        (loaded.mkt_consumption_tax[SimState::mkt_idx(0, 18)]
+            - st.mkt_consumption_tax[SimState::mkt_idx(0, 18)])
+            .abs()
+            < 1e-4
+    );
+    assert_eq!(loaded.ai_memory[0].primary_archetype, st.ai_memory[0].primary_archetype);
+    assert_eq!(loaded.ai_memory[0].last_review_week, st.ai_memory[0].last_review_week);
     assert_eq!(loaded.bld_locked[SimState::bld_idx(cap_s, BLD_TEXTILE_MILL)], 1);
     assert_eq!(loaded.ai_log.len(), st.ai_log.len());
 }

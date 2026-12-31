@@ -150,6 +150,15 @@ export class GlobeController {
     this.renderer.flyToState(id, zoomScale);
   }
 
+  /** Emits an expanding pulse ring and floating delta label over a province. */
+  emitMapVfx(
+    stateId: number,
+    kind: 'build' | 'law' | 'tech' | 'milestone' | 'relief' | 'crisis',
+    label: string,
+  ): void {
+    this.renderer.emitMapVfx(stateId, kind, label);
+  }
+
   /** Smoothly flies camera to arbitrary geographic coordinates. */
   flyTo(lon: number, lat: number, zoomScale?: number): void {
     this.renderer.flyTo(lon, lat, zoomScale);

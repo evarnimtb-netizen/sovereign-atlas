@@ -210,11 +210,18 @@ fn effective_country_tariff(state: &SimState, country_id: usize, good_id: usize)
         return 0.0;
     }
     let trade_law = state.country_laws[country_id * LAW_CATEGORY_COUNT + 3];
-    let law_rate = get_law_effects(3, trade_law).tariff_rate;
+    let trade_rate = get_law_effects(3, trade_law).tariff_rate;
+    let mut extra_tariff = 0.0f32;
+    for cat in 0..LAW_CATEGORY_COUNT {
+        if cat != 3 {
+            extra_tariff += get_law_effects(cat, state.country_laws[country_id * LAW_CATEGORY_COUNT + cat]).tariff_rate;
+        }
+    }
+    let law_rate = (trade_rate + extra_tariff).max(0.0);
     let slider = state.country_tariff_level[country_id].clamp(0.0, MAX_TARIFF_RATE);
     let base = 0.5 * good_tariff + 0.5 * slider;
     let eff = if trade_law == 3 {
-        base * 0.20
+        (base * 0.20 + extra_tariff.max(0.0) * 0.35).max(0.0)
     } else {
         base + law_rate * 0.5
     };
@@ -280,7 +287,15 @@ pub fn tick_trade_week(state: &mut SimState) {
 
     let nc = state.n_countries;
     let ns = state.n_states;
-    if nc == 0 || state.trade_routes.is_empty() {
+    if nc == 0 {
+        return;
+    }
+    for c in 0..nc {
+        if c < state.country_fx_weekly_net.len() {
+            state.country_fx_weekly_net[c] = 0.0;
+        }
+    }
+    if state.trade_routes.is_empty() {
         return;
     }
 
@@ -439,6 +454,15 @@ pub fn tick_trade_week(state: &mut SimState) {
             let max_convoy = sc.convoy_cap[fc].min(sc.convoy_cap[tc]);
             let trade_law_from = state.country_laws[fc * LAW_CATEGORY_COUNT + 3];
             let trade_law_to = state.country_laws[tc * LAW_CATEGORY_COUNT + 3];
+            let cmd_from = crate::catalog::is_command_economy(state.country_laws[fc * LAW_CATEGORY_COUNT + 2]);
+            let cmd_to = crate::catalog::is_command_economy(state.country_laws[tc * LAW_CATEGORY_COUNT + 2]);
+            // Autarky / "Juche Mode": Command Economy + Isolationism completely halts foreign trade!
+            if (cmd_from && trade_law_from == 0) || (cmd_to && trade_law_to == 0) {
+                state.trade_routes[i].volume = 0.0;
+                state.trade_routes[i].profit = 0.0;
+                state.trade_routes[i].tariff_paid = 0.0;
+                continue;
+            }
             let eff_tariff = t_imp.max(t_exp);
             let min_tariff = t_imp.min(t_exp);
             let policy_mult = if trade_law_from == 0 || trade_law_to == 0 {
@@ -464,7 +488,17 @@ pub fn tick_trade_week(state: &mut SimState) {
             };
 
             let old_vol = state.trade_routes[i].volume;
-            let new_vol = (0.60 * old_vol + 0.40 * target_vol).clamp(0.0, max_convoy);
+            let mut new_vol = (0.60 * old_vol + 0.40 * target_vol).clamp(0.0, max_convoy);
+            // Command Economy FX Bridge: non-barter imports require Foreign Exchange reserve.
+            let bilateral_barter = (cmd_from && cmd_to) || sc.waived_pair[pair_idx] != 0;
+            if cmd_to && !bilateral_barter && new_vol > 0.0 {
+                let fx_avail = state.country_fx_reserve.get(tc).copied().unwrap_or(0.0).max(0.0);
+                let unit_fx_cost = (p_dst * FISCAL_SCALE * 0.50).max(0.01);
+                let max_fx_vol = fx_avail / unit_fx_cost;
+                if max_fx_vol < new_vol {
+                    new_vol = max_fx_vol.max(0.0);
+                }
+            }
             let profit = new_vol * margin * if is_reexport { 1.25 } else { 1.0 };
             let tariff_paid = new_vol * unit_tariff * FISCAL_SCALE;
 
@@ -486,15 +520,36 @@ pub fn tick_trade_week(state: &mut SimState) {
                 sc.has_inbound[tc * GOOD_COUNT + g] = 1;
             }
 
-            state.country_treasury[tc] += state.trade_routes[i].tariff_paid;
+            if cmd_from {
+                let fx_gain = new_vol * p_src * FISCAL_SCALE * 0.50;
+                if fx_gain.is_finite() && fx_gain > 0.0 {
+                    state.country_fx_reserve[fc] += fx_gain;
+                    state.country_fx_weekly_net[fc] += fx_gain;
+                }
+            }
+            if cmd_to {
+                if !bilateral_barter {
+                    let fx_cost = new_vol * p_dst * FISCAL_SCALE * 0.50;
+                    if fx_cost.is_finite() && fx_cost > 0.0 {
+                        state.country_fx_reserve[tc] = (state.country_fx_reserve[tc] - fx_cost).max(0.0);
+                        state.country_fx_weekly_net[tc] -= fx_cost;
+                    }
+                }
+            } else {
+                state.country_treasury[tc] += state.trade_routes[i].tariff_paid;
+            }
 
             let cap_f = state.country_capital_state[fc] as usize;
             let cap_t = state.country_capital_state[tc] as usize;
             if profit > 0.0 {
                 let broker_cash = profit * 0.35 * FISCAL_SCALE;
                 let broker_pop = profit * 0.35 * 0.025;
-                state.country_investment_pool[fc] += broker_cash * 0.55;
-                state.country_investment_pool[tc] += broker_cash * 0.45;
+                if !cmd_from {
+                    state.country_investment_pool[fc] += broker_cash * 0.55;
+                }
+                if !cmd_to {
+                    state.country_investment_pool[tc] += broker_cash * 0.45;
+                }
                 if cap_f < ns {
                     state.pop_wealth[SimState::pop_idx(cap_f, 2)] += broker_pop * 0.15;
                     state.pop_wealth[SimState::pop_idx(cap_f, 8)] += broker_pop * 0.05;

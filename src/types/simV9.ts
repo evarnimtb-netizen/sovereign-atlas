@@ -71,6 +71,21 @@ export interface AiLogEntryView {
   argB: number;
 }
 
+export interface AiDoctrineView {
+  primaryArchetype: number;
+  primaryName: string;
+  secondaryArchetype: number;
+  secondaryName: string;
+  strategicGoal: number;
+  goalName: string;
+  bottleneckGood: number;
+  rivalFocus: number;
+  deficitStreak: number;
+  warPrepScore: number;
+  /** Length 8 quantized (0..100): Maritime, Industrial, Agrarian, Financial, Militarist, Reformist, Colonial, Crisis. */
+  weights: number[];
+}
+
 export interface AutomationView {
   countryId: number;
   mask: number;
@@ -89,6 +104,7 @@ export interface AutomationView {
   };
   lockedBuildingCount: number;
   lockedRouteIds: number[];
+  doctrine?: AiDoctrineView;
   recentLog: AiLogEntryView[];
 }
 

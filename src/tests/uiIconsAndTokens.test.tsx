@@ -100,7 +100,7 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
     expect(fs.existsSync(deadUrl)).toBe(false);
   });
 
-  it('covers 100% of Trade Goods (36) in atlas-cards.webp + unique SVG fallbacks', async () => {
+  it('covers 100% of Trade Goods (54) in atlas-cards.webp + unique SVG fallbacks', async () => {
     expect(GOODS.length).toBe(GOOD_COUNT);
     const fs = await getNodeFs();
     expect(

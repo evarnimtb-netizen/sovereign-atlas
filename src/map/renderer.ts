@@ -21,6 +21,11 @@ import {
   type CollisionDisc,
   type CurvedRealmLabel,
 } from './curvedLabels.ts';
+import {
+  buildWaterLabels,
+  drawWaterLabels,
+  type BakedWaterLabel,
+} from './waterLabels.ts';
 import { CityRenderer } from './cityRenderer.ts';
 import { CountrysideRenderer } from './countrysideRenderer.ts';
 import { GlobeCamera } from './globeCamera.ts';
@@ -45,7 +50,7 @@ import {
 import {
   LocationPickBuffer,
   parseEgmMesh,
-  parseTerrainPack,
+  parseTerrainPackAsync,
   parseWcmMesh,
   type TerrainPackData,
 } from './pickBuffer.ts';
@@ -329,6 +334,25 @@ export class GlobeRenderer {
   private cityStateIds: number[] = [];
   private capitalStateIds: Set<number> = new Set();
   private curvedRealmLabels: CurvedRealmLabel[] = [];
+  private waterLabels: BakedWaterLabel[] = buildWaterLabels();
+
+  // Pre-allocated 24-slot VFX ring buffer for build pulses, milestones, crisis rings & floating deltas
+  private readonly vfxRing: Array<{
+    active: boolean;
+    stateId: number;
+    kind: 'build' | 'law' | 'tech' | 'milestone' | 'relief' | 'crisis';
+    label: string;
+    startMs: number;
+    durationMs: number;
+  }> = Array.from({ length: 24 }, () => ({
+    active: false,
+    stateId: -1,
+    kind: 'build',
+    label: '',
+    startMs: 0,
+    durationMs: 2200,
+  }));
+  private vfxCursor = 0;
 
   // Era & development context for Victoria 3 procedural cities
   private activeBookmark: BookmarkId = '1667';
@@ -575,8 +599,10 @@ export class GlobeRenderer {
 
     const egm = parseEgmMesh(egmBuf);
     const wcm = parseWcmMesh(wcmBuf);
-    const europeTerrain = euTerBuf ? parseTerrainPack(euTerBuf, 'ETM1') : null;
-    const worldTerrain = wdTerBuf ? parseTerrainPack(wdTerBuf, 'WTM1') : null;
+    const [europeTerrain, worldTerrain] = await Promise.all([
+      euTerBuf ? parseTerrainPackAsync(euTerBuf, 'ETM1') : Promise.resolve(null),
+      wdTerBuf ? parseTerrainPackAsync(wdTerBuf, 'WTM1') : Promise.resolve(null),
+    ]);
     this.europeTerrain = europeTerrain;
 
     // Snap major European state anchors (Dublin, Edinburgh, Stockholm, York, Manchester, etc.) to true geographic city coordinates
@@ -628,6 +654,7 @@ export class GlobeRenderer {
           }
         : null;
       this.riverRenderer.setOceanProbe(oceanProbe, elevProbe);
+      this.waterLabels = buildWaterLabels(this.riverRenderer.getLakeLabelMetas());
     }
 
     this.countrysideRenderer = new CountrysideRenderer(
@@ -1894,6 +1921,16 @@ export class GlobeRenderer {
     const zoomRatio = this.camera.getZoomRatio();
     const zoomStage: 1 | 2 | 3 = zoomRatio < 2.3 ? 1 : zoomRatio < 5.8 ? 2 : 3;
     const hasArcs = this.getVisibleArcs().length > 0;
+    let hasActiveVfx = false;
+    for (let vi = 0; vi < this.vfxRing.length; vi++) {
+      const slot = this.vfxRing[vi];
+      if (!slot.active) continue;
+      if (now - slot.startMs >= slot.durationMs) {
+        slot.active = false;
+      } else {
+        hasActiveVfx = true;
+      }
+    }
     const hasTrains =
       !this.lensActive &&
       zoomRatio >= 2.2 &&
@@ -1906,7 +1943,7 @@ export class GlobeRenderer {
 
     const camBusy = cameraMoved || this.camera.isAnimating() || atmoMoving || seasonMoving;
     const needsImmediate =
-      this.sceneDirty || camBusy || this.camera.isDirty() || hasArcs;
+      this.sceneDirty || camBusy || this.camera.isDirty() || hasArcs || hasActiveVfx;
     // Idle Stage-3 ambient micro-animations (windmills, wagons, boats, flags, trains) throttle to ~15 FPS
     // (cuts fanless laptop GPU/battery load ~25% while keeping calm ambient motion smooth!)
     let shouldDraw = needsImmediate;
@@ -1999,7 +2036,7 @@ export class GlobeRenderer {
     }
 
       shouldContinue =
-        this.camera.isAnimating() || atmoMoving || seasonMoving || hasArcs || hasLivingAnim;
+        this.camera.isAnimating() || atmoMoving || seasonMoving || hasArcs || hasLivingAnim || hasActiveVfx;
     } finally {
       this.inFrame = false;
     }
@@ -2012,6 +2049,114 @@ export class GlobeRenderer {
       this.rafId = requestAnimationFrame(this.frame);
     }
   };
+
+  /** Emits a crisp 2D expanding ring + floating delta label over a province centroid (zero-alloc ring buffer). */
+  emitMapVfx(
+    stateId: number,
+    kind: 'build' | 'law' | 'tech' | 'milestone' | 'relief' | 'crisis',
+    label: string,
+  ): void {
+    if (!this.stateById.has(stateId)) return;
+    const slot = this.vfxRing[this.vfxCursor];
+    this.vfxCursor = (this.vfxCursor + 1) % this.vfxRing.length;
+    slot.active = true;
+    slot.stateId = stateId;
+    slot.kind = kind;
+    slot.label = label;
+    slot.startMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    slot.durationMs = kind === 'build' ? 2100 : kind === 'crisis' ? 2600 : 2800;
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  private drawMapVfx(ctx: CanvasRenderingContext2D, camVec: [number, number, number]): void {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    let any = false;
+    for (let i = 0; i < this.vfxRing.length; i++) {
+      if (this.vfxRing[i].active) {
+        any = true;
+        break;
+      }
+    }
+    if (!any) return;
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < this.vfxRing.length; i++) {
+      const slot = this.vfxRing[i];
+      if (!slot.active) continue;
+      const elapsed = now - slot.startMs;
+      if (elapsed >= slot.durationMs) {
+        slot.active = false;
+        continue;
+      }
+      const st = this.stateById.get(slot.stateId);
+      if (!st) continue;
+      const dot =
+        st.centroid3d[0] * camVec[0] +
+        st.centroid3d[1] * camVec[1] +
+        st.centroid3d[2] * camVec[2];
+      if (dot < 0.08) continue;
+      const pt = this.projectLonLatFn(st.lon, st.lat);
+      if (!pt) continue;
+      const [px, py] = pt;
+      if (px < -60 || px > this.cssWidth + 60 || py < -60 || py > this.cssHeight + 60) continue;
+
+      const t = Math.max(0, Math.min(1, elapsed / slot.durationMs));
+      const easeOut = 1 - Math.pow(1 - t, 3);
+      const alpha = t < 0.16 ? t / 0.16 : 1 - (t - 0.16) / 0.84;
+
+      let ringRgb = '238, 196, 98';
+      let textColor = '#fbe29b';
+      if (slot.kind === 'relief') {
+        ringRgb = '106, 224, 156';
+        textColor = '#9df0be';
+      } else if (slot.kind === 'tech') {
+        ringRgb = '112, 204, 240';
+        textColor = '#a8e4ff';
+      } else if (slot.kind === 'crisis') {
+        ringRgb = '232, 92, 82';
+        textColor = '#ffb4ad';
+      } else if (slot.kind === 'law' || slot.kind === 'milestone') {
+        ringRgb = '246, 212, 118';
+        textColor = '#fff0bc';
+      }
+
+      const maxR = slot.kind === 'build' ? 36 : 58;
+      const radius = 8 + easeOut * maxR;
+      ctx.globalAlpha = Math.max(0, alpha * 0.85);
+      ctx.strokeStyle = `rgb(${ringRgb})`;
+      ctx.lineWidth = slot.kind === 'build' ? 2.1 : 2.8;
+      ctx.beginPath();
+      ctx.arc(px, py, radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (slot.kind === 'milestone' || slot.kind === 'law' || slot.kind === 'tech') {
+        const innerR = 6 + easeOut * (maxR * 0.56);
+        ctx.globalAlpha = Math.max(0, alpha * 0.5);
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(px, py, innerR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Floating delta pill text rising gently above centroid
+      const riseY = py - 14 - easeOut * (slot.kind === 'build' ? 32 : 44);
+      ctx.globalAlpha = Math.max(0, alpha);
+      ctx.font =
+        slot.kind === 'build'
+          ? '700 12px "Inter", system-ui, sans-serif'
+          : '700 13px "Crimson Pro", "Georgia", serif';
+      ctx.strokeStyle = 'rgba(14, 10, 6, 0.92)';
+      ctx.lineWidth = 3.2;
+      ctx.strokeText(slot.label, px, riseY);
+      ctx.fillStyle = textColor;
+      ctx.fillText(slot.label, px, riseY);
+    }
+    ctx.restore();
+  }
 
   /** Exact CPU elevation radial boost matching WebGLGlobe squeezed LOCATIONS_VS formula. */
   private sampleTerrainRadialBoost(lon: number, lat: number): number {
@@ -2217,6 +2362,22 @@ export class GlobeRenderer {
       this.projectLonLatFn,
       fastSpin,
       this.glGlobe !== null,
+    );
+
+    // 2a-water. Curved Cartographic Sea, Ocean, Gulf, Bay, Strait & Lake Names (etched beneath trade pills, cities & realm labels)
+    drawWaterLabels(
+      ctx,
+      this.waterLabels,
+      this.projectLonLatFn,
+      camVec,
+      cosCone,
+      zoomRatio,
+      w,
+      h,
+      this.mode === 'political' ? 'political' : this.mode === 'terrain' ? 'terrain' : 'other',
+      this.lensActive,
+      this.currentAtmoPhase,
+      fastSpin,
     );
 
     // 2a-bis. Living Provincial Countryside Diorama (skipped in Low-Tier PC mode!)
@@ -2863,6 +3024,7 @@ export class GlobeRenderer {
     }
 
     ctx.globalAlpha = 1;
+    this.drawMapVfx(ctx, camVec);
   }
 }
 

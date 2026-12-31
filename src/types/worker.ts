@@ -21,6 +21,8 @@ import type {
   UiSnapshot,
   WarRoomView,
 } from './sim.ts';
+import type { AutomationView } from './simV9.ts';
+import type { ColonizationView } from './colonization.ts';
 
 export interface SimInitPayload {
   graph: EuropeGraphData;
@@ -50,6 +52,8 @@ export type WorkerInboundMessage =
   | { type: 'requestBuildLensDetails'; countryId: number; buildingId: number }
   | { type: 'requestTradeLensDetails'; countryId: number; goodId: number }
   | { type: 'requestLedger' }
+  | { type: 'requestAutomation' }
+  | { type: 'requestColonization' }
   | { type: 'set_envoy_task'; countryId: number; slot: number; taskMode: number }
   | { type: 'set_government_coalition'; countryId: number; coalitionMask: number }
   | { type: 'set_ig_stance'; countryId: number; igId: number; stance: -1 | 0 | 1 }
@@ -107,6 +111,8 @@ export type WorkerOutboundMessage =
   | { type: 'buildLensDetailsView'; data: BuildLensDetailsView }
   | { type: 'tradeLensDetailsView'; data: TradeLensDetailsView }
   | { type: 'ledgerView'; data: LedgerView }
+  | { type: 'automationView'; data: AutomationView }
+  | { type: 'colonizationView'; data: ColonizationView }
   | { type: 'saved'; data: Uint8Array }
   | { type: 'loaded'; clock: SimClock; snapshot: UiSnapshot; mapBuffers: MapModeBuffers }
   | {

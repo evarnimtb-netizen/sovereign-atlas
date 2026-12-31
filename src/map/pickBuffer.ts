@@ -106,6 +106,70 @@ export function parseTerrainPack(
   return { magic, width, height, seaLevel, minLon, maxLon, minLat, maxLat, rgba };
 }
 
+/**
+ * Parses either raw `ETM1`/`WTM1` or lossless planar Sub-filtered zlib `ETZ1`/`WTZ1`
+ * terrain packs via the native browser/Node `DecompressionStream('deflate')` API.
+ * Always returns `magic: 'ETM1' | 'WTM1'` matching the logical terrain type.
+ */
+export async function parseTerrainPackAsync(
+  buffer: ArrayBuffer,
+  expectedMagic?: 'ETM1' | 'WTM1',
+): Promise<TerrainPackData> {
+  const dv = new DataView(buffer);
+  const magic = String.fromCharCode(
+    dv.getUint8(0),
+    dv.getUint8(1),
+    dv.getUint8(2),
+    dv.getUint8(3),
+  );
+  if (magic === 'ETM1' || magic === 'WTM1') {
+    return parseTerrainPack(buffer, expectedMagic);
+  }
+  if (magic !== 'ETZ1' && magic !== 'WTZ1') {
+    throw new Error(`Invalid terrain pack magic: "${magic}" (expected ETM1/WTM1/ETZ1/WTZ1)`);
+  }
+  const logicalMagic: 'ETM1' | 'WTM1' = magic === 'ETZ1' ? 'ETM1' : 'WTM1';
+  if (expectedMagic && logicalMagic !== expectedMagic) {
+    throw new Error(`Unexpected terrain pack magic: "${logicalMagic}" (expected "${expectedMagic}")`);
+  }
+  const width = dv.getUint16(4, true);
+  const height = dv.getUint16(6, true);
+  const seaLevel = dv.getUint8(8);
+  const minLon = dv.getFloat32(16, true);
+  const maxLon = dv.getFloat32(20, true);
+  const minLat = dv.getFloat32(24, true);
+  const maxLat = dv.getFloat32(28, true);
+
+  const compressed = new Uint8Array(buffer, 32);
+  const ds = new DecompressionStream('deflate');
+  const writer = ds.writable.getWriter();
+  const writePromise = writer.write(compressed).then(() => writer.close());
+  const planarBuf = await new Response(ds.readable).arrayBuffer();
+  await writePromise;
+
+  const pxCount = width * height;
+  const planar = new Uint8Array(planarBuf);
+  if (planar.byteLength !== pxCount * 4) {
+    throw new Error(`Decoded ${magic} length ${planar.byteLength} !== expected ${pxCount * 4}`);
+  }
+  const rgba = new Uint8Array(pxCount * 4);
+  for (let c = 0; c < 4; c++) {
+    const planeOff = c * pxCount;
+    for (let y = 0; y < height; y++) {
+      const rowOff = planeOff + y * width;
+      const dstRow = y * width * 4 + c;
+      let prev = 0;
+      for (let x = 0; x < width; x++) {
+        const val = (planar[rowOff + x] + prev) & 0xff;
+        rgba[dstRow + x * 4] = val;
+        prev = val;
+      }
+    }
+  }
+
+  return { magic: logicalMagic, width, height, seaLevel, minLon, maxLon, minLat, maxLat, rgba };
+}
+
 /** Parses pre-baked `europe-globe-mesh.bin` (`EGM3` v1, little-endian, 36-byte header). */
 export function parseEgmMesh(buffer: ArrayBuffer): EgmMeshData {
   const dv = new DataView(buffer);

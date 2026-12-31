@@ -18,6 +18,7 @@ import {
   registerGlobeLensListener,
   registerGlobeModeListener,
   registerGlobeRailListener,
+  registerGlobeVfxListener,
   resolveAtmosphere,
   sendCommand,
   setActiveDrawer,
@@ -35,6 +36,7 @@ import {
   type DrawerTab,
 } from './store/gameStore.ts';
 import { AlertBar } from './ui/AlertBar.tsx';
+import { ChronicleToastStack } from './ui/ChronicleToastStack.tsx';
 import { BuildLensSidebar } from './ui/BuildLensSidebar.tsx';
 import { ConstructionQueueWidget } from './ui/ConstructionQueueWidget.tsx';
 import { DebugOverlay } from './ui/DebugOverlay.tsx';
@@ -45,7 +47,7 @@ import { Outliner } from './ui/Outliner.tsx';
 import { TopBar } from './ui/TopBar.tsx';
 import { TradeLensSidebar } from './ui/TradeLensSidebar.tsx';
 import { UiIcon } from './ui/icons/index.tsx';
-import { UI_ATLAS_RAIL, uiAtlasStyle } from './ui/icons/uiAtlas.ts';
+import { UI_ATLAS_CARDS, UI_ATLAS_RAIL, uiAtlasStyle } from './ui/icons/uiAtlas.ts';
 import { resolveAtlasSkin, resolveFlagForm } from './ui/skinResolver.ts';
 import type { GraphicsQuality } from './map/graphicsQuality.ts';
 
@@ -62,6 +64,7 @@ const TradePanel = lazy(() => import('./ui/MarketPanel.tsx').then((m) => ({ defa
 const PoliticsPanel = lazy(() => import('./ui/PoliticsPanel.tsx').then((m) => ({ default: m.PoliticsPanel })));
 const StateInspector = lazy(() => import('./ui/StateInspector.tsx').then((m) => ({ default: m.StateInspector })));
 const TechTreePanel = lazy(() => import('./ui/TechTreePanel.tsx').then((m) => ({ default: m.TechTreePanel })));
+const ColoniesPanel = lazy(() => import('./ui/ColoniesPanel.tsx').then((m) => ({ default: m.ColoniesPanel })));
 const WarRoomPanel = lazy(() => import('./ui/WarRoomPanel.tsx').then((m) => ({ default: m.WarRoomPanel })));
 
 const GlobeCanvasLayer = memo(function GlobeCanvasLayer({
@@ -98,14 +101,14 @@ const CornerExpandPip = () => (
 );
 
 type SideTab = 'state' | 'war' | 'journal' | 'diplomacy';
-type RealmTab = 'market' | 'trade' | 'politics' | 'tech' | 'ledger';
+type RealmTab = 'market' | 'trade' | 'politics' | 'tech' | 'colonies' | 'ledger';
 type RailTab = SideTab | RealmTab;
 
 const BASE_URL = import.meta.env.BASE_URL;
 
 const DRAWER_META: Record<
   RailTab,
-  { label: string; folioTab: string; short: string; hotkey: string; iconKey: string; tier: 'side' | 'folio' }
+  { label: string; folioTab: string; short: string; hotkey: string; iconKey: string; iconSheet?: 'rail' | 'cards'; tier: 'side' | 'folio' }
 > = {
   state: {
     label: 'Province Inspector',
@@ -171,6 +174,15 @@ const DRAWER_META: Record<
     tier: 'folio',
     iconKey: 'icons/icon-tech',
   },
+  colonies: {
+    label: 'Overseas Colonies & Charters',
+    folioTab: 'Colonies',
+    short: 'Colony',
+    hotkey: 'F10',
+    tier: 'folio',
+    iconKey: 'laws/law_compass',
+    iconSheet: 'cards',
+  },
   ledger: {
     label: 'Grand Atlas Ledger',
     folioTab: 'Grand Ledger',
@@ -182,7 +194,7 @@ const DRAWER_META: Record<
 };
 
 const SIDE_POD_ORDER: readonly SideTab[] = ['state', 'war', 'journal', 'diplomacy'];
-const REALM_POD_ORDER: readonly RealmTab[] = ['market', 'trade', 'politics', 'tech', 'ledger'];
+const REALM_POD_ORDER: readonly RealmTab[] = ['market', 'trade', 'politics', 'tech', 'ledger', 'colonies'];
 const FKEY_ORDER: readonly RailTab[] = [...SIDE_POD_ORDER, ...REALM_POD_ORDER];
 
 const HOTKEY_MAP_MODES: Readonly<Record<string, ParadoxMapMode>> = {
@@ -270,6 +282,9 @@ const ActiveDrawerContainer = memo(function ActiveDrawerContainer() {
     case 'tech':
       content = <TechTreePanel />;
       break;
+    case 'colonies':
+      content = <ColoniesPanel />;
+      break;
     case 'ledger':
       content = <LedgerPanel />;
       break;
@@ -283,7 +298,7 @@ const ActiveDrawerContainer = memo(function ActiveDrawerContainer() {
           <div className="folio-header-left">
             <span
               className="folio-header-icon"
-              style={uiAtlasStyle(UI_ATLAS_RAIL, meta.iconKey, 32)}
+              style={uiAtlasStyle(meta.iconSheet === 'cards' ? UI_ATLAS_CARDS : UI_ATLAS_RAIL, meta.iconKey, 32)}
               aria-hidden="true"
             />
             <h2 className="folio-title">{meta.folioTab}</h2>
@@ -395,7 +410,7 @@ const LeftRail = memo(function LeftRail() {
         <span className="rail-icon-socket">
           <span
             className="rail-icon-img"
-            style={uiAtlasStyle(UI_ATLAS_RAIL, meta.iconKey, 40)}
+            style={uiAtlasStyle(meta.iconSheet === 'cards' ? UI_ATLAS_CARDS : UI_ATLAS_RAIL, meta.iconKey, 40)}
             aria-hidden="true"
           />
         </span>
@@ -637,6 +652,10 @@ export function App() {
         controller.flyToState(stateId, zoomScale);
       });
 
+      registerGlobeVfxListener((stateId, kind, label) => {
+        controller.emitMapVfx(stateId, kind, label);
+      });
+
       registerGlobeRailListener((edges) => {
         controller.setRailEdges(edges);
       });
@@ -654,6 +673,7 @@ export function App() {
       registerGlobeModeListener(null);
       registerGlobeLensListener(null);
       registerGlobeFlyListener(null);
+      registerGlobeVfxListener(null);
       registerGlobeRailListener(null);
       registerGlobeBookmarkListener(null);
       activeController?.destroy();
@@ -780,8 +800,8 @@ export function App() {
         setSpeed(3, false);
       } else if (e.key === '4' || e.key === '5') {
         setSpeed(5, false);
-      } else if (e.key.startsWith('F') && e.key.length === 2) {
-        const idx = Number(e.key[1]) - 1;
+      } else if (/^F([1-9]|10)$/.test(e.key)) {
+        const idx = Number(e.key.slice(1)) - 1;
         if (idx >= 0 && idx < FKEY_ORDER.length) {
           e.preventDefault();
           const targetTab: DrawerTab = FKEY_ORDER[idx];
@@ -830,6 +850,7 @@ export function App() {
             <Outliner />
           </div>
           <ToastStack />
+          <ChronicleToastStack />
           <LensBar
             onFocusEurope={handleFocusEurope}
             onFocusGlobe={handleFocusGlobe}

@@ -4,12 +4,13 @@
 use std::cell::RefCell;
 
 use crate::catalog::{
-    aggregate_law_effects, good_mask_for_tech, good_unlocked, BASKET_COUNT, BASKET_MEMBERS,
+    aggregate_law_effects, good_mask_for_tech, good_unlocked, law_building_output_mult,
+    BASKET_COUNT, BASKET_MEMBERS,
     BASKET_STRATUM_SHARE, BLD_PRESS_HOSPITAL, BLD_ROAD_DEPOT, BLD_STEEL_FOUNDRY, BLD_TOOL_WORKS,
     BLD_UNIVERSITY, BLD_URBAN_MARKET, BLD_WAREHOUSE, BUILDINGS, BUILDING_COUNT, EXTRACTION_FAMILY,
     GOODS, GOOD_COFFEE, GOOD_COPPER, GOOD_COUNT, GOOD_DYES, GOOD_FISH, GOOD_FURS, GOOD_GRAIN,
     GOOD_IRON, GOOD_MEAT, GOOD_NAVAL_STORES, GOOD_RUBBER, GOOD_SALT, GOOD_SILK, GOOD_SILVER,
-    GOOD_SPICES, GOOD_STEEL, GOOD_STONE, GOOD_SUGAR, GOOD_TEA, GOOD_TOBACCO, GOOD_TOOLS, GOOD_WINE,
+    GOOD_SPICES, GOOD_STONE, GOOD_SUGAR, GOOD_TEA, GOOD_TOBACCO, GOOD_WINE,
     GOOD_WOOD, GOOD_WOOL, LAW_CATEGORY_COUNT, LawEffects, PROFESSIONS, PROFESSION_COUNT,
 };
 use crate::logistics;
@@ -479,7 +480,10 @@ pub fn seed_regional_good_endowments(state: &mut SimState) {
         let cap_grain = state.state_res_caps[s * 6].max(0.0);
         let cap_fiber = state.state_res_caps[s * 6 + 4].max(0.0);
 
-        // Building 0 (Grain Farm) regional family
+    // Flat (n_states * GOOD_COUNT) — regional endowment. Colonial goods (sugar, coffee, tea,
+    // spices, rubber, exotic wood) cannot be extracted domestically in Europe until synthetic tech unlocks!
+        // Building 0 (Grain Farm) regional family — strictly European temperate crops;
+        // Sugar, Coffee, Tea, Spices come from Americas/Africa/Asia/Oceania (via Trade Companies) or synthetic tech!
         state.state_good_endow[base + GOOD_GRAIN] =
             1.15 + if terrain == 0 { 0.35 } else { 0.0 } + if river { 0.20 } else { 0.0 };
         state.state_good_endow[base + GOOD_MEAT] =
@@ -498,25 +502,23 @@ pub fn seed_regional_good_endowments(state: &mut SimState) {
         } else {
             0.06
         };
-        state.state_good_endow[base + GOOD_SUGAR] =
-            if terrain == 0 && (coastal || river) { 0.16 } else { 0.04 };
+        state.state_good_endow[base + GOOD_SUGAR] = 0.0;
         state.state_good_endow[base + GOOD_TOBACCO] =
-            if matches!(terrain, 0 | 1) && cap_fiber >= 1.5 { 0.15 } else { 0.04 };
-        state.state_good_endow[base + GOOD_SPICES] =
-            if coastal && harbor >= 0.45 { 0.14 } else { 0.02 };
-        state.state_good_endow[base + GOOD_COFFEE] =
-            if coastal && harbor >= 0.35 { 0.16 } else if terrain == 1 { 0.10 } else { 0.03 };
-        state.state_good_endow[base + GOOD_TEA] =
-            if river || terrain == 1 { 0.15 } else { 0.04 };
+            if matches!(terrain, 0 | 1) && cap_fiber >= 1.5 { 0.06 } else { 0.0 };
+        state.state_good_endow[base + GOOD_SPICES] = 0.0;
+        state.state_good_endow[base + GOOD_COFFEE] = 0.0;
+        state.state_good_endow[base + GOOD_TEA] = 0.0;
 
-        // Building 1 (Timber Camp) regional family
+        // Building 1 (Timber Camp) regional family — Rubber & Exotic Wood are strictly colonial!
         state.state_good_endow[base + GOOD_WOOD] = 1.15;
         state.state_good_endow[base + GOOD_NAVAL_STORES] =
             if coastal || terrain == 3 { 0.34 } else { 0.12 };
         state.state_good_endow[base + GOOD_FURS] =
             if matches!(terrain, 2 | 3 | 5) { 0.32 } else { 0.09 };
-        state.state_good_endow[base + GOOD_RUBBER] =
-            if coastal || terrain == 4 { 0.22 } else { 0.06 };
+        state.state_good_endow[base + GOOD_RUBBER] = 0.0;
+        state.state_good_endow[base + crate::catalog::GOOD_EXOTIC_WOOD] = 0.0;
+        state.state_good_endow[base + crate::catalog::GOOD_WHALE_OIL] =
+            if coastal && harbor >= 0.45 { 0.08 } else { 0.0 };
 
         // Building 2 (Coal Mine) regional family
         state.state_good_endow[base + crate::catalog::GOOD_COAL] = 1.15;
@@ -541,10 +543,12 @@ pub fn seed_regional_good_endowments(state: &mut SimState) {
         state.state_good_endow[base + crate::catalog::GOOD_FIBER] = 1.10;
         state.state_good_endow[base + GOOD_WOOL] =
             if matches!(terrain, 0 | 1 | 5) { 0.44 } else { 0.18 };
+        // Trace Mediterranean mulberry Silk & natural Dyes only on top harbors/river valleys;
+        // mass Silk & Pigments require Trade Companies or Era 4-5 synthetic chemistry!
         state.state_good_endow[base + GOOD_SILK] =
-            if river || coastal { 0.24 } else { 0.08 };
+            if river && coastal { 0.08 } else { 0.0 };
         state.state_good_endow[base + GOOD_DYES] =
-            if coastal || terrain == 4 || terrain == 0 { 0.22 } else { 0.09 };
+            if coastal && harbor >= 0.55 { 0.08 } else { 0.0 };
     }
 }
 
@@ -629,13 +633,14 @@ pub fn tick_economy_week(state: &mut SimState) {
             let tax_law = laws[4];
             let relief_law = laws[14] as f32;
             let (reinvest_frac, base_coop_share) = match econ_law {
-                0 => (0.15f32, 0.00f32),
-                1 => (0.25, 0.00),
-                2 => (0.32, 0.00),
-                3 => (0.45, 0.00),
-                5 => (0.26, 0.00), // Colbertist Royal Manufactories
-                6 => (0.24, 0.22), // Distributist Guild Commons (artisan cooperative dividends)
-                _ => (0.15, 0.10), // State-Directed
+                0 => (0.12f32, 0.00f32), // Traditionalism & Guilds
+                1 => (0.25, 0.00),       // Mercantilism
+                2 => (0.32, 0.00),       // Interventionism
+                3 => (0.45, 0.00),       // Laissez-Faire
+                5 => (0.26, 0.00),       // Colbertist Royal Manufactories
+                6 => (0.24, 0.22),       // Distributist Guild Commons
+                7 => (0.04, 0.00),       // Agrarian Ban on Industry (minimal private reinvestment!)
+                _ => (0.15, 0.10),       // State-Directed
             };
             let coop_worker_share = if gov_law == 8 {
                 base_coop_share.max(0.32)
@@ -644,9 +649,11 @@ pub fn tick_economy_week(state: &mut SimState) {
             };
             let tax_rate = state.country_tax_rate[c].clamp(0.0, 0.70);
             let (i0, i1, i2) = match tax_law {
-                0 => (0.78f32, 0.48f32, 0.22f32),
-                1 => (0.58, 0.45, 0.35),
-                4 => (0.22, 0.42, 0.72),
+                0 => (0.78f32, 0.48f32, 0.22f32), // Consumption & Poll
+                1 => (0.58, 0.45, 0.35),          // Land & Tribute
+                4 => (0.22, 0.42, 0.72),          // Progressive
+                5 => (0.64, 0.48, 0.30),          // Tax Farming squeezes poor households
+                6 => (0.32, 0.26, 0.78),          // Physiocratic Single Land Tax hits landlords hardest!
                 _ => (0.52, 0.52, 0.52),
             };
             let inst = state.country_institutions[c];
@@ -782,21 +789,22 @@ pub fn tick_economy_week(state: &mut SimState) {
             }
         }
 
-        // Preserve any construction goods demand carried from active queues.
+        // Active construction material demand scaled by each building's real complexity tier!
         if !state.construction_queue.is_empty() {
             for item in &state.construction_queue {
                 let c = item.country_id as usize;
                 if c >= nc {
                     continue;
                 }
-                let tech = state.country_tech_level[c];
+                let gmask = state.country_good_mask[c];
                 let base = (item.target_levels as f32).max(1.0);
                 let c_off = c * GOOD_COUNT;
-                state.mkt_demand[c_off + GOOD_WOOD] += 1.6 * base;
-                state.mkt_demand[c_off + GOOD_TOOLS] += 0.8 * base;
-                state.mkt_demand[c_off + GOOD_IRON] += if tech >= 1 { 0.9 * base } else { 0.3 * base };
-                if tech >= 2 {
-                    state.mkt_demand[c_off + GOOD_STEEL] += 0.8 * base;
+                let mats = crate::catalog::building_construction_materials(item.building_id as usize);
+                for m in mats {
+                    let g = m.good_id as usize;
+                    if (gmask & (1u64 << g)) != 0 {
+                        state.mkt_demand[c_off + g] += m.amount * base;
+                    }
                 }
             }
         }
@@ -846,6 +854,8 @@ pub fn tick_economy_week(state: &mut SimState) {
             let access_mult = 0.65 + 0.35 * access;
             let decree_prod_mult = if state.state_decree[s] == 2 { 1.12 } else { 1.0 };
             let base_mult = dev_mult * access_mult * decree_prod_mult;
+            let owner_laws = country_laws_arr(state, owner);
+            let owner_is_cmd = crate::catalog::is_command_economy(owner_laws[2]);
 
             for b in 0..BUILDING_COUNT {
                 let bi = b_base + b;
@@ -896,8 +906,9 @@ pub fn tick_economy_week(state: &mut SimState) {
                 } else {
                     1.0
                 };
-                if state.bld_subsidy[bi] != 0 {
-                    target_occ = target_occ.max(0.95);
+                if state.bld_subsidy[bi] != 0 || owner_is_cmd {
+                    // Under Command Economy, factories are staffed by state plan rather than £ profit cuts.
+                    target_occ = target_occ.max(if owner_is_cmd { 0.92 } else { 0.95 });
                 } else if state.bld_profit[bi] < -20.0 * eff_level {
                     target_occ *= 0.90;
                 }
@@ -917,7 +928,14 @@ pub fn tick_economy_week(state: &mut SimState) {
                         max_input_ratio = ratio;
                     }
                 }
-                let input_throttle = if max_input_ratio > 1.50 {
+                let input_throttle = if owner_is_cmd {
+                    // Direct physical allocation: throttle strictly by physical input coverage (prev_price proxy avoids pass-order lag).
+                    if max_input_ratio > 1.35 {
+                        (1.0 - 0.65 * (max_input_ratio - 1.35)).clamp(0.40, 1.0)
+                    } else {
+                        1.0
+                    }
+                } else if max_input_ratio > 1.50 {
                     (1.0 - 0.5 * (max_input_ratio - 1.50)).clamp(0.65, 1.0)
                 } else {
                     1.0
@@ -925,7 +943,8 @@ pub fn tick_economy_week(state: &mut SimState) {
 
                 let eos_mult = 1.0 + ((eff_level - 1.0).max(0.0) * 0.02).min(eos_cap);
                 let era_lit_mult = 1.0 + 0.12 * lit * pm_idx as f32;
-                let throughput_p6 = eff_level * occ * eos_mult * base_mult * era_lit_mult;
+                let law_bld_mult = law_building_output_mult(&owner_laws, b);
+                let throughput_p6 = eff_level * occ * eos_mult * base_mult * era_lit_mult * law_bld_mult;
                 let throughput = throughput_p6 * input_throttle;
 
                 for inp in pm.inputs {
@@ -1007,6 +1026,63 @@ pub fn tick_economy_week(state: &mut SimState) {
             }
             sc.state_active_end[s] = sc.active_blds.len();
 
+            // ---- Mid/Late-Game Synthetic Alternatives (break colonial monopolies via chemistry & industry!) ----
+            // Disabled under Agrarian Ban on Industry (laws[2] == 7).
+            if owner_laws[2] != 7 && (tech >= 4) {
+                let tech_bits = state.country_tech_unlocked[owner];
+                let chem_lvls = state.bld_level[b_base + crate::catalog::BLD_PAPER_MILL].max(0.0);
+                let tex_lvls = state.bld_level[b_base + crate::catalog::BLD_TEXTILE_MILL].max(0.0);
+                let fur_lvls = state.bld_level[b_base + crate::catalog::BLD_FURNITURE].max(0.0);
+                let farm_lvls = state.bld_level[b_base + crate::catalog::BLD_GRAIN_FARM].max(0.0);
+                // Tech 6: Refined Beet Sugar from temperate Grain + Coal
+                if (tech_bits & (1u32 << 6)) != 0 && farm_lvls >= 0.5 {
+                    let amt = (farm_lvls * 1.4).min(18.0);
+                    state.mkt_demand[o_g_off + GOOD_GRAIN] += amt * 0.45;
+                    state.mkt_demand[o_g_off + crate::catalog::GOOD_COAL] += amt * 0.25;
+                    sc.state_supply[s_g_off + GOOD_SUGAR] += amt;
+                    state.mkt_supply[o_g_off + GOOD_SUGAR] += amt;
+                }
+                // Tech 7: Industrial Chemistry -> Aniline Dyes, Ersatz Coffee/Tea Aromatics & Mineral Lighting Oil
+                if (tech_bits & (1u32 << 7)) != 0 && (chem_lvls >= 0.5 || tex_lvls >= 0.5) {
+                    let scale = (chem_lvls + tex_lvls * 0.5).min(14.0);
+                    let d_amt = scale * 1.3;
+                    let bev_amt = scale * 0.9;
+                    let sea_amt = scale * 1.0;
+                    state.mkt_demand[o_g_off + crate::catalog::GOOD_CHEMICALS] += scale * 0.9;
+                    state.mkt_demand[o_g_off + crate::catalog::GOOD_COAL] += scale * 0.5;
+                    state.mkt_demand[o_g_off + GOOD_GRAIN] += bev_amt * 0.35;
+                    sc.state_supply[s_g_off + GOOD_DYES] += d_amt;
+                    state.mkt_supply[o_g_off + GOOD_DYES] += d_amt;
+                    sc.state_supply[s_g_off + GOOD_COFFEE] += bev_amt;
+                    state.mkt_supply[o_g_off + GOOD_COFFEE] += bev_amt;
+                    sc.state_supply[s_g_off + GOOD_TEA] += bev_amt;
+                    state.mkt_supply[o_g_off + GOOD_TEA] += bev_amt;
+                    sc.state_supply[s_g_off + crate::catalog::GOOD_WHALE_OIL] += sea_amt;
+                    state.mkt_supply[o_g_off + crate::catalog::GOOD_WHALE_OIL] += sea_amt;
+                }
+                // Tech 8: Electrification -> Synthetic Buna Rubber & Viscose Rayon Silk
+                if (tech_bits & (1u32 << 8)) != 0 && (chem_lvls >= 0.5 || tex_lvls >= 0.5) {
+                    let scale = (chem_lvls + tex_lvls * 0.6).min(16.0);
+                    let rub_amt = scale * 1.25;
+                    let silk_amt = scale * 1.0;
+                    state.mkt_demand[o_g_off + crate::catalog::GOOD_CHEMICALS] += scale * 1.0;
+                    state.mkt_demand[o_g_off + GOOD_WOOD] += silk_amt * 0.4;
+                    state.mkt_demand[o_g_off + crate::catalog::GOOD_ELECTRICITY] += scale * 0.35;
+                    sc.state_supply[s_g_off + GOOD_RUBBER] += rub_amt;
+                    state.mkt_supply[o_g_off + GOOD_RUBBER] += rub_amt;
+                    sc.state_supply[s_g_off + GOOD_SILK] += silk_amt;
+                    state.mkt_supply[o_g_off + GOOD_SILK] += silk_amt;
+                }
+                // Tech 9: Automated Assembly -> Laminated Resin Timber (synthetic Exotic Wood)
+                if (tech_bits & (1u32 << 9)) != 0 && fur_lvls >= 0.5 {
+                    let exo_amt = (fur_lvls * 1.3).min(16.0);
+                    state.mkt_demand[o_g_off + GOOD_WOOD] += exo_amt * 0.5;
+                    state.mkt_demand[o_g_off + crate::catalog::GOOD_PLASTICS] += exo_amt * 0.3;
+                    sc.state_supply[s_g_off + crate::catalog::GOOD_EXOTIC_WOOD] += exo_amt;
+                    state.mkt_supply[o_g_off + crate::catalog::GOOD_EXOTIC_WOOD] += exo_amt;
+                }
+            }
+
             // ---- Pass 2: Pop Consumption Demand (12 professions collapsed into 3 strata!) ----
             let mut stratum_val = [0.0f32; 3];
             for p in 0..PROFESSION_COUNT {
@@ -1029,14 +1105,14 @@ pub fn tick_economy_week(state: &mut SimState) {
                     continue;
                 }
                 let members = BASKET_MEMBERS[bk];
-                let mut local_avails = [0.0f32; 8];
-                let mut ug = [0usize; 8];
-                let mut uw = [0.0f32; 8];
+                let mut local_avails = [0.0f32; 16];
+                let mut ug = [0usize; 16];
+                let mut uw = [0.0f32; 16];
                 let mut un = 0usize;
                 let mut avail_sum = 0.0f32;
                 for m in members {
                     let g = m.good_id as usize;
-                    if (gmask & (1u64 << g)) != 0 {
+                    if (gmask & (1u64 << g)) != 0 && un < 16 {
                         let la = sc.state_supply[s_g_off + g] + 0.05 * state.mkt_supply[o_g_off + g];
                         ug[un] = g;
                         uw[un] = m.weight;
@@ -1051,7 +1127,7 @@ pub fn tick_economy_week(state: &mut SimState) {
                 let inv_avail_sum = if avail_sum > 0.01 { 1.0 / avail_sum } else { 0.0 };
                 let default_share = 1.0 / (members.len().max(1) as f32);
 
-                let mut weights = [0.0f32; 8];
+                let mut weights = [0.0f32; 16];
                 let mut wsum = 0.0f32;
                 for idx in 0..un {
                     let g = ug[idx];
@@ -1091,6 +1167,9 @@ pub fn tick_economy_week(state: &mut SimState) {
                 state.country_consumption_income[owner] += state_ctax_rev;
             }
         }
+
+        // Inject live physical supply from overseas colonies before union folding & price clearing.
+        crate::colonization::inject_colonial_supply(state);
 
         // ---- Pass 3: Fold national flows into Union totals + Warehouse Buffering ----
         for c in 0..nc {
@@ -1228,6 +1307,7 @@ pub fn tick_economy_week(state: &mut SimState) {
             let dev_mult = (1.0 - 0.55 * state.state_devastation[s].clamp(0.0, 1.0)).max(0.25);
             let access_mult = 0.65 + 0.35 * access;
             let service_base = dev_mult * access_mult * 0.55;
+            let owner_is_cmd = crate::catalog::is_command_economy(state.country_laws[SimState::law_idx(owner, 2)]);
             let gmask = state.country_good_mask[owner];
 
             let reinvest_frac = cp.reinvest_frac;
@@ -1318,7 +1398,16 @@ pub fn tick_economy_week(state: &mut SimState) {
                     service_va
                 };
 
-                if profit < 0.0 && state.bld_subsidy[bi] != 0 {
+                if owner_is_cmd {
+                    // Command Economy: domestic profit is accounting surplus only — no capitalist dividends
+                    // or treasury cash siphon. Surplus production raises worker material rations slightly.
+                    if profit > 0.0 {
+                        let ration = profit * 0.30;
+                        sc.state_prof_dividends[sp_base + 9] += ration * 0.35;
+                        sc.state_prof_dividends[sp_base + 10] += ration * 0.35;
+                        sc.state_prof_dividends[sp_base + 11] += ration * 0.30;
+                    }
+                } else if profit < 0.0 && state.bld_subsidy[bi] != 0 {
                     state.country_treasury[owner] += profit * FISCAL_SCALE;
                 } else if profit > 0.0 {
                     let sh_arist = state.bld_own_aristocracy[bi].clamp(0.0, 1.0);
@@ -1466,6 +1555,7 @@ pub fn collect_good_detail(
 
     let cid = country_id as i32;
     let tech = state.country_tech_level[country_id];
+    let c_laws = country_laws_arr(state, country_id);
 
     let mut producers: Vec<GoodDetailStateRow> = Vec::new();
     let mut consumers: Vec<GoodDetailStateRow> = Vec::new();
@@ -1507,7 +1597,8 @@ pub fn collect_good_detail(
             let eos_mult = 1.0 + ((eff_level - 1.0).max(0.0) * 0.02).min(eos_cap);
             let access_mult = 0.65 + 0.35 * access;
             let era_lit_mult = 1.0 + 0.12 * lit * pm_idx as f32;
-            let throughput = eff_level * occ * eos_mult * dev_mult * access_mult * era_lit_mult;
+            let law_bld_mult = law_building_output_mult(&c_laws, b);
+            let throughput = eff_level * occ * eos_mult * dev_mult * access_mult * era_lit_mult * law_bld_mult;
 
             let gmask = state.country_good_mask[country_id];
             let fam = EXTRACTION_FAMILY[b];
@@ -1873,10 +1964,54 @@ pub fn tick_construction_week(state: &mut SimState) {
         for c in 0..nc {
             let laws = country_laws_arr(state, c);
             let law_fx = aggregate_law_effects(&laws);
-            let pub_share = (0.35 + law_fx.state_construction_share).clamp(0.15, 0.90);
+            let is_cmd = crate::catalog::is_command_economy(laws[2]);
+            let pub_share = if is_cmd {
+                1.0
+            } else {
+                (0.35 + law_fx.state_construction_share).clamp(0.15, 0.90)
+            };
             let total = state.country_construction_pts[c];
             sc.const_rem_pub[c] = total * pub_share;
             sc.const_rem_priv[c] = total * (1.0 - pub_share);
+            if c < state.country_plan_mat_cov.len() {
+                state.country_plan_mat_cov[c] = 1.0;
+            }
+        }
+
+        // Compute physical construction material coverage for Command Economy direct allocation builds.
+        for c in 0..nc {
+            if !crate::catalog::is_command_economy(state.country_laws[SimState::law_idx(c, 2)]) {
+                continue;
+            }
+            let gmask = state.country_good_mask[c];
+            let mut need_tot = 0.0f32;
+            let mut cov_tot = 0.0f32;
+            let c_off = c * GOOD_COUNT;
+            for item in &state.construction_queue {
+                if item.country_id as usize != c {
+                    continue;
+                }
+                let base = (item.target_levels as f32).max(1.0);
+                for m in crate::catalog::building_construction_materials(item.building_id as usize) {
+                    let g = m.good_id as usize;
+                    if (gmask & (1u64 << g)) == 0 {
+                        continue;
+                    }
+                    let need = m.amount * base;
+                    let avail = state.mkt_supply[c_off + g].max(0.0) + state.mkt_stockpile[c_off + g].max(0.0) * 0.25;
+                    let dem = state.mkt_demand[c_off + g].max(need).max(0.1);
+                    let ratio = (avail / dem).clamp(0.25, 1.0);
+                    need_tot += need;
+                    cov_tot += need * ratio;
+                }
+            }
+            if c < state.country_plan_mat_cov.len() {
+                state.country_plan_mat_cov[c] = if need_tot > 0.01 {
+                    (cov_tot / need_tot).clamp(0.25, 1.0)
+                } else {
+                    1.0
+                };
+            }
         }
 
         let mut dirtied_logistics = false;
@@ -1890,6 +2025,11 @@ pub fn tick_construction_week(state: &mut SimState) {
                 if c >= nc || s >= ns || item.target_levels == 0 || item.total_cost <= 0.0 {
                     state.construction_queue.remove(i);
                     continue;
+                }
+
+                let is_cmd = crate::catalog::is_command_economy(state.country_laws[SimState::law_idx(c, 2)]);
+                if is_cmd {
+                    item.from_private = false;
                 }
 
                 let avail_pts = if pass == 0 {
@@ -1912,7 +2052,11 @@ pub fn tick_construction_week(state: &mut SimState) {
                 let needed = (item.total_cost - item.progress).max(0.0);
                 let mut spend = avail_pts.min(needed).min(30.0);
 
-                if item.from_private {
+                if is_cmd {
+                    // Direct material-backed state construction: £0 cash required, throttled strictly by physical material coverage!
+                    let mat_cov = state.country_plan_mat_cov.get(c).copied().unwrap_or(1.0).clamp(0.25, 1.0);
+                    spend *= mat_cov;
+                } else if item.from_private {
                     let avail_pool_pts =
                         (state.country_investment_pool[c].max(0.0)) / CASH_PER_CONST_PT;
                     spend = spend.min(avail_pool_pts);
@@ -2289,5 +2433,76 @@ mod tests {
         assert!(buy > 0.0 && sell > 0.0 && avg_lp.is_finite());
         assert_eq!(prods.len(), 1);
         assert_eq!(cons.len(), 1);
+    }
+    #[test]
+    fn build_groups_cost_monotonicity_and_command_economy_fx() {
+        use crate::catalog::{BuildGroup, GOOD_WOOD, is_command_economy};
+        use crate::trade;
+        use crate::engine::{load_full_bytes, save_full_bytes};
+        use crate::state::{EdgeKind, GraphEdge};
+
+        // 1. All 27 buildings mapped cleanly into 4 groups; complex factories > raw/agri
+        let mut counts = [0usize; 4];
+        for b in &BUILDINGS {
+            counts[b.build_group as usize] += 1;
+            assert!(b.complexity_tier >= 1 && b.complexity_tier <= 5);
+        }
+        assert_eq!(counts[BuildGroup::Infrastructure as usize], 13);
+        assert_eq!(counts[BuildGroup::Agriculture as usize], 2);
+        assert_eq!(counts[BuildGroup::RawResources as usize], 4);
+        assert_eq!(counts[BuildGroup::RefinedResources as usize], 8);
+        assert!(BUILDINGS[13].construction_cost > BUILDINGS[10].construction_cost); // Arsenal > Steel
+        assert!(BUILDINGS[10].construction_cost > BUILDINGS[9].construction_cost);  // Steel > Tools
+        assert!(BUILDINGS[9].construction_cost > BUILDINGS[6].construction_cost);   // Tools > Sawmill
+        assert!(BUILDINGS[6].construction_cost > BUILDINGS[0].construction_cost);   // Sawmill > Grain Farm
+
+        // 2. Command Economy builds with £0 domestic treasury!
+        let mut st = seed_test_state();
+        st.country_laws[SimState::law_idx(0, 2)] = 4; // State-Directed / Command Economy
+        assert!(is_command_economy(st.country_laws[SimState::law_idx(0, 2)]));
+        st.country_treasury[0] = 0.0;
+        st.country_debt[0] = 0.0;
+        st.country_investment_pool[0] = 0.0;
+        st.country_fx_reserve[0] = 0.0;
+        st.mkt_supply[SimState::mkt_idx(0, GOOD_WOOD)] = 100.0;
+        st.mkt_demand[SimState::mkt_idx(0, GOOD_WOOD)] = 10.0;
+        st.construction_queue.push(ConstructionItem {
+            country_id: 0,
+            state_id: 0,
+            building_id: BLD_ROAD_DEPOT as u8,
+            target_levels: 1,
+            progress: 0.0,
+            total_cost: BUILDINGS[BLD_ROAD_DEPOT].construction_cost,
+            from_private: true, // must be folded into State Plan lane
+        });
+        tick_construction_week(&mut st);
+        assert!(st.construction_queue[0].progress > 0.0, "Command Economy must build with £0 cash");
+        assert_eq!(st.country_treasury[0], 0.0);
+        assert_eq!(st.country_debt[0], 0.0);
+
+        // 3. FX Trade Bridge: exports earn FX; Isolationism (Juche) halts trade cleanly
+        st.edges.push(GraphEdge { from: 0, to: 1, distance_km: 100.0, terrain_mult: 1.0, kind: EdgeKind::Land });
+        st.rebuild_adjacency();
+        logistics::recompute_logistics_if_dirty(&mut st);
+        st.mkt_price[SimState::mkt_idx(0, GOOD_GRAIN)] = 12.0;
+        st.mkt_price[SimState::mkt_idx(1, GOOD_GRAIN)] = 32.0;
+        st.country_laws[SimState::law_idx(0, 3)] = 3; // Free Trade
+        trade::open_trade_route(&mut st, 0, 1, GOOD_GRAIN as u8, 8.0).unwrap();
+        trade::tick_trade_week(&mut st);
+        assert!(st.country_fx_reserve[0] > 0.0, "Exports must earn FX reserve");
+        assert!(st.country_fx_weekly_net[0] > 0.0);
+        let saved = save_full_bytes(&st);
+
+        // Switch to Isolationism -> Juche autarky halts trade immediately
+        st.country_laws[SimState::law_idx(0, 3)] = 0;
+        trade::tick_trade_week(&mut st);
+        assert_eq!(st.trade_routes[0].volume, 0.0, "Juche mode must shut foreign trade routes");
+        assert_eq!(st.country_fx_weekly_net[0], 0.0);
+
+        // 4. V9X1 Save/Load round-trip preserves FX fields
+        let mut loaded = seed_test_state();
+        load_full_bytes(&mut loaded, &saved).expect("V9X1 load");
+        assert!((loaded.country_fx_reserve[0] - st.country_fx_reserve[0]).abs() < 1e-3);
+        assert!(loaded.country_fx_weekly_net[0] > 0.0);
     }
 }

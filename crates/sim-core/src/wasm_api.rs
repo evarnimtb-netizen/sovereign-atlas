@@ -212,7 +212,12 @@ fn write_construction_queue_json(out: &mut String, s: &SimState, c: usize) {
         laws[cat] = s.country_laws[SimState::law_idx(c, cat)];
     }
     let law_fx = aggregate_law_effects(&laws);
-    let pub_share = (0.35 + law_fx.state_construction_share).clamp(0.15, 0.90);
+    let is_cmd_econ = crate::catalog::is_command_economy(s.country_laws[SimState::law_idx(c, 2)]);
+    let pub_share = if is_cmd_econ {
+        1.0
+    } else {
+        (0.35 + law_fx.state_construction_share).clamp(0.15, 0.90)
+    };
     let total_pts = f(s.country_construction_pts[c]).max(0.0);
     let pub_pts = total_pts * pub_share;
     let priv_pts = total_pts * (1.0 - pub_share);
@@ -1024,11 +1029,22 @@ pub extern "C" fn sim_get_snapshot_json(country_id: u32) -> u32 {
     let income = f(s.country_income[c]);
     let expense = f(s.country_expense[c]);
     let reserve_cap = f(crate::budget::gold_reserve_cap(s, c));
+    let econ_law = s.country_laws[SimState::law_idx(c, 2)];
+    let trade_law = s.country_laws[SimState::law_idx(c, 3)];
+    let is_cmd_econ = crate::catalog::is_command_economy(econ_law);
+    let is_autarky = is_cmd_econ && trade_law == 0;
+    let fx_res = f(s.country_fx_reserve.get(c).copied().unwrap_or(0.0));
+    let fx_net = f(s.country_fx_weekly_net.get(c).copied().unwrap_or(0.0));
+    let plan_mat_cov = f(s.country_plan_mat_cov.get(c).copied().unwrap_or(1.0));
     let _ = write!(
         out,
-        "{{\"clock\":{{\"totalWeeks\":{},\"year\":{},\"month\":{},\"day\":{},\"paused\":false,\"speed\":1}},\"playerCountryId\":{},\"country\":{{\"countryId\":{},\"treasury\":{:.2},\"goldReserveCap\":{:.2},\"debt\":{:.2},\"creditLimit\":{:.2},\"interestRate\":{:.4},\"weeklyIncome\":{:.2},\"weeklyExpense\":{:.2},\"weeklyBalance\":{:.2},\"gdp\":{:.2},\"population\":{:.0},\"sol\":{:.2},\"literacy\":{:.4},\"avgMarketAccess\":{:.4},\"legitimacy\":{:.4},\"authority\":{:.1},\"bureaucracy\":{:.1},\"innovation\":{:.2},\"techLevel\":{},\"techProgress\":{:.2},\"prestige\":{:.1},\"inflation\":{:.4},\"investmentPool\":{:.2},\"constructionPoints\":{:.2},\"militaryPower\":{:.2},\"taxRate\":{:.3},\"tariffLevel\":{:.3},\"laws\":[",
+        "{{\"clock\":{{\"totalWeeks\":{},\"year\":{},\"month\":{},\"day\":{},\"paused\":false,\"speed\":1}},\"playerCountryId\":{},\"country\":{{\"countryId\":{},\"treasury\":{:.2},\"goldReserveCap\":{:.2},\"isCommandEconomy\":{},\"isAutarky\":{},\"fxReserve\":{:.2},\"fxWeeklyNet\":{:.2},\"planMaterialCoverage\":{:.3},\"debt\":{:.2},\"creditLimit\":{:.2},\"interestRate\":{:.4},\"weeklyIncome\":{:.2},\"weeklyExpense\":{:.2},\"weeklyBalance\":{:.2},\"gdp\":{:.2},\"population\":{:.0},\"sol\":{:.2},\"literacy\":{:.4},\"avgMarketAccess\":{:.4},\"legitimacy\":{:.4},\"authority\":{:.1},\"bureaucracy\":{:.1},\"innovation\":{:.2},\"techLevel\":{},\"techProgress\":{:.2},\"prestige\":{:.1},\"inflation\":{:.4},\"investmentPool\":{:.2},\"constructionPoints\":{:.2},\"militaryPower\":{:.2},\"taxRate\":{:.3},\"tariffLevel\":{:.3},\"laws\":[",
         s.total_weeks, year, month, day, s.player_country_id, c,
-        f(s.country_treasury[c]), reserve_cap, f(s.country_debt[c]), f(s.country_credit_limit[c]),
+        f(s.country_treasury[c]), reserve_cap,
+        if is_cmd_econ { "true" } else { "false" },
+        if is_autarky { "true" } else { "false" },
+        fx_res, fx_net, plan_mat_cov,
+        f(s.country_debt[c]), f(s.country_credit_limit[c]),
         f(s.country_interest_rate[c]), income, expense, income - expense,
         f(s.country_gdp[c]), f(s.country_pop[c]), f(s.country_sol[c]),
         f(s.country_literacy[c]), f(s.country_avg_access[c]),
@@ -1757,10 +1773,47 @@ pub extern "C" fn sim_get_politics_json(country_id: u32) -> u32 {
     );
     let en = s.country_enactments[c];
     if en.active {
+        let neg_cost = (s.country_gdp[c].max(1_000.0) * 1.4).clamp(2_000.0, 32_000.0);
         let _ = write!(
             out,
-            "{{\"category\":{},\"targetLaw\":{},\"progress\":{:.3},\"chance\":{:.3}}}",
-            en.category, en.target_law, f(en.progress), f(en.chance)
+            "{{\"category\":{},\"targetLaw\":{},\"progress\":{:.3},\"chance\":{:.3},\"reading\":{},\"stallCount\":{},\"swayedForMask\":{},\"pressuredMask\":{},\"igBonus\":{:.3},\"negotiateCost\":{:.0}}}",
+            en.category, en.target_law, f(en.progress), f(en.chance),
+            en.reading, en.stall_count, en.swayed_for_mask, en.pressured_mask, f(en.ig_bonus), f(neg_cost)
+        );
+    } else {
+        out.push_str("null");
+    }
+    out.push_str(",\"lawCooldowns\":[");
+    for cat in 0..LAW_CATEGORY_COUNT {
+        if cat > 0 { out.push(','); }
+        let idx = SimState::law_idx(c, cat);
+        let cd = if idx < s.law_change_cooldown.len() { s.law_change_cooldown[idx] } else { 0 };
+        let _ = write!(out, "{}", cd);
+    }
+    out.push_str("],\"pendingVote\":");
+    if c < s.country_votes.len() && s.country_votes[c].active {
+        let v = s.country_votes[c];
+        let neg_cost = (s.country_gdp[c].max(1_000.0) * 1.4).clamp(2_000.0, 32_000.0);
+        let conc_cost = (s.country_gdp[c].max(1_000.0) * 2.5).clamp(4_000.0, 60_000.0);
+        let _ = write!(
+            out,
+            "{{\"id\":{},\"kind\":{},\"category\":{},\"prevLaw\":{},\"targetLaw\":{},\"isRepeal\":{},\"forClout\":{:.4},\"againstClout\":{:.4},\"abstainClout\":{:.4},\"publicSupport\":{:.4},\"startedWeek\":{},\"dueWeek\":{},\"negotiateCost\":{:.0},\"compromiseCost\":{:.0},\"igVotes\":[{},{},{},{},{},{},{},{}]}}",
+            v.id,
+            v.kind,
+            v.category,
+            v.prev_law,
+            v.target_law,
+            if v.is_repeal { "true" } else { "false" },
+            f(v.for_clout),
+            f(v.against_clout),
+            f(v.abstain_clout),
+            f(v.public_support),
+            v.started_week,
+            v.due_week,
+            f(neg_cost),
+            f(conc_cost),
+            v.ig_votes[0], v.ig_votes[1], v.ig_votes[2], v.ig_votes[3],
+            v.ig_votes[4], v.ig_votes[5], v.ig_votes[6], v.ig_votes[7]
         );
     } else {
         out.push_str("null");
@@ -2373,7 +2426,33 @@ pub extern "C" fn sim_get_automation_json(country_id: u32) -> u32 {
         if i > 0 { out.push(','); }
         let _ = write!(out, "{}", rid);
     }
-    out.push_str("],\"recentLog\":[");
+    let mem = if c < s.ai_memory.len() {
+        s.ai_memory[c]
+    } else {
+        crate::state::AiMemory::default()
+    };
+    let _ = write!(
+        out,
+        "],\"doctrine\":{{\"primaryArchetype\":{},\"primaryName\":\"{}\",\"secondaryArchetype\":{},\"secondaryName\":\"{}\",\"strategicGoal\":{},\"goalName\":\"{}\",\"bottleneckGood\":{},\"rivalFocus\":{},\"deficitStreak\":{},\"warPrepScore\":{},\"weights\":[{},{},{},{},{},{},{},{}]}},\"recentLog\":[",
+        mem.primary_archetype,
+        crate::ai::archetype_name(mem.primary_archetype),
+        mem.secondary_archetype,
+        crate::ai::archetype_name(mem.secondary_archetype),
+        mem.strategic_goal,
+        crate::ai::goal_name(mem.strategic_goal),
+        mem.target_bottleneck_good,
+        mem.rival_focus,
+        mem.deficit_streak,
+        mem.war_prep_score,
+        ((mem.doctrine_weights[0] as f32 / 255.0) * 100.0).round() as u8,
+        ((mem.doctrine_weights[1] as f32 / 255.0) * 100.0).round() as u8,
+        ((mem.doctrine_weights[2] as f32 / 255.0) * 100.0).round() as u8,
+        ((mem.doctrine_weights[3] as f32 / 255.0) * 100.0).round() as u8,
+        ((mem.doctrine_weights[4] as f32 / 255.0) * 100.0).round() as u8,
+        ((mem.doctrine_weights[5] as f32 / 255.0) * 100.0).round() as u8,
+        ((mem.doctrine_weights[6] as f32 / 255.0) * 100.0).round() as u8,
+        ((mem.doctrine_weights[7] as f32 / 255.0) * 100.0).round() as u8,
+    );
     let mut first = true;
     for entry in s.ai_log.iter().rev().filter(|e| e.country_id as usize == c).take(24) {
         if !first { out.push(','); }
@@ -2383,6 +2462,136 @@ pub extern "C" fn sim_get_automation_json(country_id: u32) -> u32 {
             "{{\"week\":{},\"domain\":{},\"code\":{},\"argA\":{},\"argB\":{}}}",
             entry.week, entry.domain, entry.code, entry.arg_a, entry.arg_b
         );
+    }
+    out.push_str("]}");
+    store_json(out)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_colonization_json(country_id: u32) -> u32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let c = (country_id as usize).min(s.n_countries.saturating_sub(1));
+    let (is_coastal, has_coastal_pact, port_levels, trade_co_levels, access_eff) =
+        crate::colonization::country_access_profile(s, c);
+    let blockade = crate::colonization::country_blockade_penalty(s, c);
+    let col_law = s.country_laws[SimState::law_idx(c, 13)];
+    let inst_lvl = s.country_institutions[c][4];
+    let soft_cap = crate::colonization::law_colonial_soft_cap(col_law, inst_lvl);
+    let hard_cap = soft_cap + 2;
+    let active_count = crate::colonization::country_active_charter_count(s, c);
+    let upkeep = crate::colonization::country_weekly_upkeep(s, c);
+    let tech_bits = s.country_tech_unlocked[c];
+    let has_chem = (tech_bits & (1u32 << 7)) != 0;
+    let has_steam = (tech_bits & (1u32 << 15)) != 0;
+    let has_telegraph = (tech_bits & (1u32 << 17)) != 0;
+    let has_bureau = (tech_bits & (1u32 << 25)) != 0 || (tech_bits & (1u32 << 22)) != 0;
+
+    let mut out = String::with_capacity(4096);
+    let _ = write!(
+        out,
+        "{{\"countryId\":{},\"isCoastal\":{},\"hasCoastalPact\":{},\"portLevels\":{:.1},\"tradeCoLevels\":{:.1},\"accessEff\":{:.3},\"blockadePenalty\":{:.3},\"colonialLaw\":{},\"instLevel\":{},\"softCap\":{},\"hardCap\":{},\"activeCount\":{},\"weeklyUpkeep\":{:.1},\"treasury\":{:.1},\"techFlags\":{{\"chem\":{},\"steam\":{},\"telegraph\":{},\"bureau\":{}}},\"frontiers\":[",
+        c,
+        if is_coastal { "true" } else { "false" },
+        if has_coastal_pact { "true" } else { "false" },
+        f(port_levels),
+        f(trade_co_levels),
+        f(access_eff),
+        f(blockade),
+        col_law,
+        inst_lvl,
+        soft_cap,
+        hard_cap,
+        active_count,
+        f(upkeep),
+        f(s.country_treasury[c]),
+        if has_chem { "true" } else { "false" },
+        if has_steam { "true" } else { "false" },
+        if has_telegraph { "true" } else { "false" },
+        if has_bureau { "true" } else { "false" },
+    );
+
+    for (fi, def) in crate::colonization::FRONTIERS.iter().enumerate() {
+        if fi > 0 { out.push(','); }
+        let used = crate::colonization::frontier_used_share(s, def.id);
+        let found_cost = crate::colonization::founding_cost(s, c, def.id);
+        let can_res = crate::colonization::can_found_charter(s, c, def.id);
+        let (can_found, block_reason) = match can_res {
+            Ok(_) => (true, ""),
+            Err(r) => (false, r),
+        };
+        let eff_climate = if has_chem { def.climate_severity * 0.45 } else { def.climate_severity };
+        let eff_dist = if has_steam { def.base_distance * 0.65 } else { def.base_distance };
+        let tension = ((used / def.capacity.max(1.0)) * 100.0).clamp(0.0, 100.0);
+
+        let _ = write!(
+            out,
+            "{{\"id\":{},\"key\":\"{}\",\"name\":\"{}\",\"zone\":{},\"capacity\":{:.1},\"usedShare\":{:.1},\"tensionPct\":{:.0},\"climateSeverity\":{:.2},\"baseDistance\":{:.2},\"baseResistance\":{:.2},\"foundCost\":{:.0},\"canFound\":{},\"blockReason\":\"{}\",\"goods\":[",
+            def.id,
+            def.key,
+            def.name,
+            def.zone,
+            f(def.capacity),
+            f(used),
+            f(tension),
+            f(eff_climate),
+            f(eff_dist),
+            f(def.base_resistance),
+            f(found_cost),
+            if can_found { "true" } else { "false" },
+            block_reason,
+        );
+        for (gi, &(gid, byield)) in def.goods.iter().enumerate() {
+            if gi > 0 { out.push(','); }
+            let g = gid as usize;
+            let cur_p = s.mkt_price[c * GOOD_COUNT + g];
+            let base_p = crate::catalog::GOODS[g].base_price.max(1.0);
+            let ratio = cur_p / base_p;
+            let _ = write!(
+                out,
+                "{{\"goodId\":{},\"baseYield\":{:.1},\"priceRatio\":{:.2}}}",
+                gid, f(byield), f(ratio)
+            );
+        }
+        out.push_str("],\"stakes\":[");
+        let mut first_st = true;
+        for col in s.colonies.iter().filter(|col| col.active && col.frontier_id == def.id) {
+            if !first_st { out.push(','); }
+            first_st = false;
+            let oc = col.country_id as usize;
+            let (oc_acc_b, oc_acc_p, _, _, oc_eff) =
+                crate::colonization::country_access_profile(s, oc);
+            let oc_blk = if s.wars.is_empty() {
+                0.0
+            } else {
+                crate::colonization::country_blockade_penalty(s, oc)
+            };
+            let _ = oc_acc_b;
+            let _ = oc_acc_p;
+            let deliv = crate::colonization::charter_delivery_eff(s, col, oc_eff, oc_blk);
+            let is_mine = oc == c;
+            let _ = write!(
+                out,
+                "{{\"id\":{},\"countryId\":{},\"isMine\":{},\"tier\":{},\"tierName\":\"{}\",\"share\":{:.1},\"policy\":{},\"policyName\":\"{}\",\"progress\":{:.1},\"resistance\":{:.2},\"autonomy\":{:.2},\"investBoost\":{:.2},\"deliveryEff\":{:.2},\"foundedWeek\":{}}}",
+                col.id,
+                col.country_id,
+                if is_mine { "true" } else { "false" },
+                col.tier,
+                crate::colonization::tier_name(col.tier),
+                f(crate::colonization::tier_share(col.tier)),
+                col.policy,
+                crate::colonization::policy_name(col.policy),
+                f(col.progress),
+                f(col.resistance),
+                f(col.autonomy),
+                f(col.invest_boost),
+                f(deliv),
+                col.founded_week,
+            );
+        }
+        out.push_str("]}");
     }
     out.push_str("]}");
     store_json(out)

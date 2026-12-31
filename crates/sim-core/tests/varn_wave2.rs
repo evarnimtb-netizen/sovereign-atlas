@@ -35,6 +35,10 @@ fn v9_wave2_16_laws_varn_hydration_verbs_and_v9p1_save() {
 
     // Enact one of the new laws (category 12: Education & Schools -> option 2)
     apply_command(&mut st, OP_START_LAW_ENACTMENT, 0, 12 | (2 << 8), 0.0);
+    if st.country_votes[0].active {
+        let vid = st.country_votes[0].id;
+        apply_command(&mut st, sim_core::engine::OP_RESOLVE_LAW_VOTE, 0 | (1 << 16), vid as i32, 0.0);
+    }
     assert!(st.country_enactments[0].active);
     assert_eq!(st.country_enactments[0].category, 12);
 
