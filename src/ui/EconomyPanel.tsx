@@ -15,6 +15,7 @@ import {
   fmtCompact,
   fmtMoney,
   fmtPct,
+  fmtSignedMoney,
   locateStateOnGlobe,
   pushToast,
   sendCommand,
@@ -64,7 +65,7 @@ export const EconomyPanel = memo(function EconomyPanel() {
   const incomeLines: Array<{ label: string; value: number; icon: UiIconName; badgeCls: string }> = [
     { label: 'Direct & Excise Taxes', value: taxes, icon: 'tax', badgeCls: 'econ-badge-pos' },
     { label: 'Customs Tariffs', value: tariffs, icon: 'trade', badgeCls: 'econ-badge-pos' },
-    ...(other > 0.5 ? [{ label: 'Minting & Dividends', value: other, icon: 'gdp' as UiIconName, badgeCls: 'econ-badge-brass' }] : []),
+    ...(other > 0.5 ? [{ label: 'Excises & Other', value: other, icon: 'gdp' as UiIconName, badgeCls: 'econ-badge-brass' }] : []),
   ];
   const expenseLines: Array<{ label: string; value: number; icon: UiIconName; badgeCls: string }> = [
     { label: 'Administration & Civic', value: adminExp, icon: 'decree', badgeCls: 'econ-badge-brass' },
@@ -156,7 +157,7 @@ export const EconomyPanel = memo(function EconomyPanel() {
               <div className="stat-box">
                 <div className="stat-box-label">FX Weekly Net</div>
                 <div className={`stat-box-val ${fxNet >= 0 ? 'pos' : 'neg'}`}>
-                  {isAutarky ? '0' : `${fxNet >= 0 ? '+' : ''}₠${fmtMoney(fxNet)}`}
+                  {isAutarky ? '0' : fmtSignedMoney(fxNet, '₠')}
                 </div>
               </div>
             </div>
@@ -174,11 +175,11 @@ export const EconomyPanel = memo(function EconomyPanel() {
               className={`num ${toneTextClass(treasuryStatus.tone)}`}
               title={
                 treasuryStatus.constructionSpend > 0.5
-                  ? `Fixed balance (no construction): ${treasuryStatus.structuralNet < 0 ? '−' : '+'}£${fmtMoney(Math.abs(treasuryStatus.structuralNet))}/wk · Construction: −£${fmtMoney(Math.abs(treasuryStatus.constructionSpend))}/wk`
+                  ? `Fixed balance (no construction): ${fmtSignedMoney(treasuryStatus.structuralNet, '£', '/wk')} · Construction: −£${fmtMoney(Math.abs(treasuryStatus.constructionSpend))}/wk`
                   : undefined
               }
             >
-              {treasuryStatus.effectiveNet < 0 ? '−' : '+'}£{fmtMoney(Math.abs(treasuryStatus.effectiveNet))}/wk
+              {fmtSignedMoney(treasuryStatus.effectiveNet, '£', '/wk')}
             </span>
           </div>
 
@@ -215,6 +216,7 @@ export const EconomyPanel = memo(function EconomyPanel() {
           </div>
 
           <NestedTooltip
+            className="nt-block"
             content={{
               title: 'Gold Reserve Soft Cap',
               value: `£${fmtMoney(country.treasury)} / £${fmtMoney(reserveCap)}`,
@@ -280,20 +282,25 @@ export const EconomyPanel = memo(function EconomyPanel() {
               <UiIcon name="arrow-down" size={15} tone="neg" />
               <span>Expenses (−£{fmtMoney(country.weeklyExpense)}/wk)</span>
             </div>
-            {expenseLines.map((l) => (
-              <div key={l.label} className="fiscal-line">
-                <span className="econ-line-label">
-                  <span className={`econ-icon-badge-sm ${l.badgeCls}`}>
-                    <UiIcon name={l.icon} size={19} />
+            {expenseLines.map((l) => {
+              const isZero = Math.abs(l.value) < 0.5;
+              return (
+                <div key={l.label} className="fiscal-line">
+                  <span className="econ-line-label">
+                    <span className={`econ-icon-badge-sm ${l.badgeCls}`}>
+                      <UiIcon name={l.icon} size={19} />
+                    </span>
+                    <span className="u-trunc">{l.label}</span>
                   </span>
-                  <span className="u-trunc">{l.label}</span>
-                </span>
-                <span className="fiscal-line-bar">
-                  <span className="fiscal-line-fill neg-fill" style={{ width: `${(l.value / maxLine) * 100}%` }} />
-                </span>
-                <span className="num neg">−£{fmtMoney(l.value)}</span>
-              </div>
-            ))}
+                  <span className="fiscal-line-bar">
+                    <span className="fiscal-line-fill neg-fill" style={{ width: `${(l.value / maxLine) * 100}%` }} />
+                  </span>
+                  <span className={`num ${isZero ? 'muted' : 'neg'}`}>
+                    {isZero ? '£0' : `−£${fmtMoney(l.value)}`}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </div>
 

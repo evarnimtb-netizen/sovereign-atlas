@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ASIA_POLITY_BY_KEY } from '../data/asiaPolities.ts';
 import { getCountryChronicle, type CountryChronicle } from '../data/countryChronicles.ts';
 import { getRegimeFlagSpec, type FlagSpec } from '../data/flags.ts';
 import { LAW_CATEGORIES } from '../data/politics.ts';
@@ -25,7 +26,7 @@ import { NestedTooltip } from './NestedTooltip.tsx';
 import { realmTitleFor } from './realmTitle.ts';
 import { resolveAtlasSkin, resolveFlagForm } from './skinResolver.ts';
 
-type RosterFilter = 'all' | 'great' | 'city' | 'republic';
+type RosterFilter = 'all' | 'europe' | 'asia' | 'great' | 'city' | 'republic';
 
 const GREAT_POWER_KEYS = new Set([
   'france',
@@ -38,6 +39,14 @@ const GREAT_POWER_KEYS = new Set([
   'poland',
   'sweden',
   'dutch',
+  'qing',
+  'mughal',
+  'safavid',
+  'tokugawa',
+  'maratha',
+  'bengal',
+  'joseon',
+  'ayutthaya',
 ]);
 
 const CITY_STATE_KEYS = new Set([
@@ -305,6 +314,9 @@ export const LobbyScreen = memo(function LobbyScreen() {
   const filteredCountries = useMemo(() => {
     const q = search.trim().toLowerCase();
     return countries.filter((c) => {
+      const isAsia = ASIA_POLITY_BY_KEY.has(c.key);
+      if (filter === 'europe' && isAsia) return false;
+      if (filter === 'asia' && !isAsia) return false;
       if (filter === 'great' && !GREAT_POWER_KEYS.has(c.key)) return false;
       if (filter === 'city' && !CITY_STATE_KEYS.has(c.key)) return false;
       if (filter === 'republic' && c.laws[0] !== 3 && c.laws[0] !== 4 && c.laws[0] !== 6) return false;
@@ -456,14 +468,14 @@ export const LobbyScreen = memo(function LobbyScreen() {
 
         {/* 3-Column Widescreen Desktop Setup Body */}
         <div className="lobby-columns">
-          {/* Left Column: All 28 Playable European Polities Directory */}
-          <section aria-label="Playable European Polities" className="card lobby-polity-col">
+          {/* Left Column: All 93 Playable Eurasian Polities Directory */}
+          <section aria-label="Playable Eurasian Polities" className="card lobby-polity-col">
             <div className="lobby-col-head">
               <span className="lobby-col-title">
                 <span className="folio-icon-badge is-sm">
                   <UiIcon name="europe" size={18} />
                 </span>
-                <span>European Polities</span>
+                <span>Eurasian Polities</span>
               </span>
               <span className="badge num">{filteredCountries.length} / {countries.length}</span>
             </div>
@@ -477,7 +489,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search realm or capital…"
-                aria-label="Search European polities"
+                aria-label="Search Eurasian polities"
                 className="lobby-search-input"
               />
             </div>
@@ -486,6 +498,8 @@ export const LobbyScreen = memo(function LobbyScreen() {
               {(
                 [
                   ['all', `All (${countries.length})`],
+                  ['europe', 'Europe'],
+                  ['asia', 'Asia (65)'],
                   ['great', 'Great Powers'],
                   ['city', 'City-States'],
                   ['republic', 'Republics'],

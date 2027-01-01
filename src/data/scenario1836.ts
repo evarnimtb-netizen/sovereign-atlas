@@ -1,3 +1,4 @@
+import { buildAsiaCountrySeeds, ASIA_POLITY_BY_KEY } from './asiaPolities.ts';
 import { BuildingId } from './buildings.ts';
 import { IgId, IdeologyId } from './politics.ts';
 import {
@@ -284,7 +285,17 @@ export const COUNTRIES_1836: readonly CountrySeed1836[] = COUNTRIES_1667.map((ba
         popScale: Number((base.popScale * 1.25).toFixed(2)),
         startingTechMask: ERA2_INDUSTRIAL_MASK,
       };
-    default:
+    default: {
+      const asia1836 = ASIA_POLITY_BY_KEY.has(base.key)
+        ? buildAsiaCountrySeeds(28, 1836).find((c) => c.key === base.key)
+        : undefined;
+      if (asia1836) {
+        return {
+          ...asia1836,
+          id: base.id,
+          startingTechMask: asia1836.techLevel >= 1 ? ERA1_MASK : 0,
+        };
+      }
       return {
         ...base,
         treasury: Math.round(base.treasury * 1.35),
@@ -293,6 +304,7 @@ export const COUNTRIES_1836: readonly CountrySeed1836[] = COUNTRIES_1667.map((ba
         popScale: Number((base.popScale * 1.20).toFixed(2)),
         startingTechMask: ERA1_MASK,
       };
+    }
   }
 });
 

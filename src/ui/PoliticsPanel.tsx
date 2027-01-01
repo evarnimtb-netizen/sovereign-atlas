@@ -23,6 +23,7 @@ import type {
 import type { VarnView } from '../types/simV9.ts';
 import {
   fmtPct,
+  fmtSignedMoney,
   openEntityRef,
   pushToast,
   sendCommand,
@@ -305,7 +306,7 @@ function buildInstitutionTooltip(
     const costDelta = target.weeklyUpkeep - cur.weeklyUpkeep;
     rows.push({
       label: `Next: Lv.${target.level} ${target.name}`,
-      value: `${costDelta >= 0 ? '+' : '-'}£${Math.abs(costDelta)}/wk`,
+      value: fmtSignedMoney(costDelta, '£', '/wk'),
       tone: costDelta > 0 ? 'warn' : 'pos',
     });
     for (const eff of target.effects) {
@@ -2256,7 +2257,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                             pushToast('Concessions made — bill enters 2nd Reading at 45%', 'info');
                           }}
                         >
-                          Compromise (Start 45%, £{Math.round(compromiseCost).toLocaleString()}, -6% Legit.)
+                          Compromise (Start 45%, £{Math.round(compromiseCost).toLocaleString()}, −6% Legit.)
                         </button>
                         {canEscalateRef && (
                           <button

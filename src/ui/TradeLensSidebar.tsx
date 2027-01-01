@@ -7,6 +7,7 @@ import type { BookmarkId } from '../types/sim.ts';
 import {
   clearLens,
   fmtMoney,
+  fmtSignedMoney,
   sendCommand,
   setActiveDrawer,
   setLens,
@@ -291,12 +292,16 @@ export const TradeLensSidebar = memo(function TradeLensSidebar() {
               const isActive = o.activeRouteId >= 0;
               const oppTooltip: TooltipContent = {
                 title: `${goodName} · ${isImport ? 'Import' : 'Export'}`,
-                value: `+£${fmtMoney(o.estProfit)}/wk`,
+                value: fmtSignedMoney(o.estProfit, '£', '/wk'),
                 category: 'economy',
                 rows: [
                   { label: 'Partner', value: partnerName },
                   { label: 'Volume', value: `${o.estVolume.toFixed(1)} /wk` },
-                  { label: 'Unit Margin', value: `+£${o.unitMargin.toFixed(1)}`, tone: 'pos' },
+                  {
+                    label: 'Unit Margin',
+                    value: `${o.unitMargin < 0 ? '−' : '+'}£${Math.abs(o.unitMargin).toFixed(1)}`,
+                    tone: o.unitMargin >= 0 ? 'pos' : 'neg',
+                  },
                   { label: 'Price Spread', value: `£${o.srcPrice.toFixed(1)} → £${o.dstPrice.toFixed(1)}` },
                   { label: 'Shipping', value: `−£${o.shipCost.toFixed(1)}`, tone: 'muted' },
                   {
@@ -320,7 +325,7 @@ export const TradeLensSidebar = memo(function TradeLensSidebar() {
                         <div className="lens-trade-line1">
                           <span className="lens-prov-name">{goodName}</span>
                           <span className={`lens-metric-pill num ${o.estProfit < -0.05 ? 'is-warn' : isImport ? 'is-import' : 'is-pos'}`}>
-                            +£{fmtMoney(o.estProfit)}/wk
+                            {fmtSignedMoney(o.estProfit, '£', '/wk')}
                           </span>
                         </div>
                         <div className="lens-trade-line2">
@@ -373,7 +378,7 @@ export const TradeLensSidebar = memo(function TradeLensSidebar() {
             const goodName = GOODS[r.goodId]?.name ?? `G${r.goodId}`;
             const routeTooltip: TooltipContent = {
               title: `${goodName} · ${r.embargoed ? 'Blocked' : isImport ? 'Import' : 'Export'}`,
-              value: `${r.profit >= 0 ? '+' : ''}£${fmtMoney(r.profit)}/wk`,
+              value: fmtSignedMoney(r.profit, '£', '/wk'),
               category: 'economy',
               rows: [
                 { label: 'Partner', value: partnerName },
@@ -400,7 +405,7 @@ export const TradeLensSidebar = memo(function TradeLensSidebar() {
                       <div className="lens-trade-line1">
                         <span className="lens-prov-name">{goodName}</span>
                         <span className={`lens-metric-pill num ${r.embargoed ? 'is-neg' : r.profit < -0.05 ? 'is-warn' : isImport ? 'is-import' : 'is-pos'}`}>
-                          {r.profit >= 0 ? '+' : ''}£{fmtMoney(r.profit)}/wk
+                          {fmtSignedMoney(r.profit, '£', '/wk')}
                         </span>
                       </div>
                       <div className="lens-trade-line2">

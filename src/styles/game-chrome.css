@@ -1693,13 +1693,26 @@
   gap: 6px !important;
 }
 
+.atlas-shell .outliner::after {
+  border-width: 5px !important;
+  opacity: 0.72 !important;
+}
+
 .atlas-shell .outliner-header {
   display: flex !important;
   align-items: center !important;
   justify-content: space-between !important;
-  min-height: 36px !important;
-  padding: 0 8px 0 12px !important;
+  min-height: 38px !important;
+  padding: 0 11px 0 14px !important;
   gap: 8px !important;
+}
+
+.atlas-shell .stat-grid > .nt-trigger,
+.atlas-shell .stat-grid-3 > .nt-trigger,
+.atlas-shell .lobby-kpi-grid > .nt-trigger {
+  display: block;
+  width: 100%;
+  min-width: 0;
 }
 
 .atlas-shell .outliner-header .outliner-title {
@@ -1761,6 +1774,12 @@
   display: flex !important;
   align-items: center !important;
   gap: 5px !important;
+  padding: 6px 10px !important;
+}
+
+.atlas-shell .map-dock-bar::after {
+  border-width: 5px !important;
+  opacity: 0.74 !important;
 }
 
 .atlas-shell .map-dock-bar .dock-cam-btn-compact {

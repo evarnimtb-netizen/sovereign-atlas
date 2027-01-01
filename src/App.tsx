@@ -485,7 +485,7 @@ const LoadingOverlay = memo(function LoadingOverlay() {
         <>
           <div className="atlas-spinner" />
           <div className="atlas-loading-sub">
-            {ready && loadingMap ? 'Building 3D European Atlas & Terrain…' : status}
+            {ready && loadingMap ? 'Building 3D Eurasian Atlas & Terrain…' : status}
           </div>
         </>
       )}

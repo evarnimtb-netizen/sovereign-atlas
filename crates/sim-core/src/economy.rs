@@ -474,18 +474,21 @@ pub fn seed_regional_good_endowments(state: &mut SimState) {
     for s in 0..ns {
         let base = s * GOOD_COUNT;
         let terrain = state.state_terrain[s]; // 0=plains,1=hills,2=mountains,3=forest,4=marsh,5=steppe
+        let climate = state.state_climate.get(s).copied().unwrap_or(0); // 0=temperate,1=arid/med,2=subtropical/monsoon,3=tropical/equatorial,4=boreal
         let coastal = state.state_coastal[s] != 0;
         let river = state.state_river[s] != 0;
         let harbor = state.state_harbor[s].clamp(0.0, 1.0);
         let cap_grain = state.state_res_caps[s * 6].max(0.0);
         let cap_fiber = state.state_res_caps[s * 6 + 4].max(0.0);
 
-    // Flat (n_states * GOOD_COUNT) — regional endowment. Colonial goods (sugar, coffee, tea,
-    // spices, rubber, exotic wood) cannot be extracted domestically in Europe until synthetic tech unlocks!
-        // Building 0 (Grain Farm) regional family — strictly European temperate crops;
-        // Sugar, Coffee, Tea, Spices come from Americas/Africa/Asia/Oceania (via Trade Companies) or synthetic tech!
-        state.state_good_endow[base + GOOD_GRAIN] =
-            1.15 + if terrain == 0 { 0.35 } else { 0.0 } + if river { 0.20 } else { 0.0 };
+        // Flat (n_states * GOOD_COUNT) — regional endowment derived purely from physical geography & climate.
+        // Temperate Europe (climate 0) cannot extract tropical/monsoon goods domestically until synthetics unlock;
+        // Arid (1), Subtropical/Monsoon (2), Tropical (3), and Boreal (4) zones unlock matching native crops!
+        state.state_good_endow[base + GOOD_GRAIN] = match climate {
+            4 => 0.55 + if river { 0.15 } else { 0.0 },
+            3 => 0.85 + if river { 0.30 } else { 0.0 },
+            _ => 1.15 + if terrain == 0 { 0.35 } else { 0.0 } + if river { 0.20 } else { 0.0 },
+        };
         state.state_good_endow[base + GOOD_MEAT] =
             if matches!(terrain, 0 | 1 | 5) { 0.38 } else { 0.16 };
         state.state_good_endow[base + GOOD_FISH] = if coastal {
@@ -495,49 +498,124 @@ pub fn seed_regional_good_endowments(state: &mut SimState) {
         } else {
             0.02
         };
-        state.state_good_endow[base + GOOD_WINE] = if terrain == 1 {
-            0.34
-        } else if terrain == 0 && cap_grain >= 2.0 {
-            0.20
-        } else {
-            0.06
+        state.state_good_endow[base + GOOD_WINE] = match climate {
+            2 | 3 | 4 => 0.04,
+            _ if terrain == 1 => 0.34,
+            _ if terrain == 0 && cap_grain >= 2.0 => 0.20,
+            _ => 0.06,
         };
-        state.state_good_endow[base + GOOD_SUGAR] = 0.0;
-        state.state_good_endow[base + crate::catalog::GOOD_SUGARCANE] = 0.0;
-        state.state_good_endow[base + GOOD_TOBACCO] =
-            if matches!(terrain, 0 | 1) && cap_fiber >= 1.5 { 0.06 } else { 0.0 };
-        state.state_good_endow[base + GOOD_SPICES] = 0.0;
-        state.state_good_endow[base + GOOD_COFFEE] = 0.0;
-        state.state_good_endow[base + GOOD_TEA] = 0.0;
-        // New European temperate & Mediterranean agricultural crops
-        state.state_good_endow[base + crate::catalog::GOOD_WHEAT] =
-            if terrain == 0 { 0.92 } else if terrain == 1 { 0.48 } else { 0.22 };
-        state.state_good_endow[base + crate::catalog::GOOD_FRUITS] =
-            if matches!(terrain, 0 | 1) { 0.42 + if river { 0.14 } else { 0.0 } } else { 0.14 };
-        state.state_good_endow[base + crate::catalog::GOOD_GRAPES] =
-            if terrain == 1 { 0.44 } else if terrain == 0 && cap_grain >= 2.0 { 0.22 } else { 0.05 };
-        state.state_good_endow[base + crate::catalog::GOOD_POTATOES] =
-            if matches!(terrain, 0 | 1 | 3) { 0.56 } else { 0.24 };
-        state.state_good_endow[base + crate::catalog::GOOD_OLIVES] =
-            if coastal && matches!(terrain, 0 | 1) { 0.36 } else if terrain == 1 { 0.12 } else { 0.0 };
+        state.state_good_endow[base + GOOD_SUGAR] = match climate {
+            3 => 0.52 + if river || coastal { 0.18 } else { 0.0 },
+            2 if matches!(terrain, 0 | 1) => 0.34 + if river { 0.12 } else { 0.0 },
+            _ => 0.0,
+        };
+        state.state_good_endow[base + crate::catalog::GOOD_SUGARCANE] = match climate {
+            3 => 0.72 + if river || coastal { 0.20 } else { 0.0 },
+            2 if matches!(terrain, 0 | 1) => 0.48 + if river { 0.14 } else { 0.0 },
+            _ => 0.0,
+        };
+        state.state_good_endow[base + GOOD_TOBACCO] = match climate {
+            3 => 0.28,
+            2 => 0.24,
+            1 if river || coastal => 0.14,
+            _ if matches!(terrain, 0 | 1) && cap_fiber >= 1.5 => 0.06,
+            _ => 0.0,
+        };
+        state.state_good_endow[base + GOOD_SPICES] = match climate {
+            3 => 0.85 + if coastal { 0.35 } else { 0.0 },
+            2 if coastal => 0.28,
+            1 if coastal => 0.10,
+            _ => 0.0,
+        };
+        state.state_good_endow[base + GOOD_COFFEE] = match climate {
+            3 if matches!(terrain, 1 | 2) => 0.58,
+            3 => 0.26,
+            1 if coastal && matches!(terrain, 1 | 2) => 0.42, // Yemeni/Red Sea coffee highlands
+            _ => 0.0,
+        };
+        state.state_good_endow[base + GOOD_TEA] = match climate {
+            2 if matches!(terrain, 1 | 2 | 3) => 0.78,
+            2 => 0.36,
+            3 if matches!(terrain, 1 | 2) => 0.44,
+            _ => 0.0,
+        };
+        // Temperate, Mediterranean & Asian agricultural crops
+        state.state_good_endow[base + crate::catalog::GOOD_WHEAT] = match climate {
+            3 => 0.14,
+            4 => 0.34,
+            _ if terrain == 0 => 0.92,
+            _ if terrain == 1 => 0.48,
+            _ => 0.22,
+        };
+        state.state_good_endow[base + crate::catalog::GOOD_FRUITS] = match climate {
+            3 => 0.62 + if coastal { 0.14 } else { 0.0 },
+            2 => 0.58 + if river { 0.16 } else { 0.0 },
+            1 => 0.44 + if river || coastal { 0.14 } else { 0.0 },
+            _ if matches!(terrain, 0 | 1) => 0.42 + if river { 0.14 } else { 0.0 },
+            _ => 0.14,
+        };
+        state.state_good_endow[base + crate::catalog::GOOD_GRAPES] = match climate {
+            2 | 3 | 4 => 0.04,
+            _ if terrain == 1 => 0.44,
+            _ if terrain == 0 && cap_grain >= 2.0 => 0.22,
+            _ => 0.05,
+        };
+        state.state_good_endow[base + crate::catalog::GOOD_POTATOES] = match climate {
+            3 => 0.18,
+            _ if matches!(terrain, 0 | 1 | 3) => 0.56,
+            _ => 0.24,
+        };
+        state.state_good_endow[base + crate::catalog::GOOD_OLIVES] = match climate {
+            1 if coastal || terrain == 1 => 0.46,
+            0 if coastal && matches!(terrain, 0 | 1) => 0.36,
+            0 if terrain == 1 => 0.12,
+            _ => 0.0,
+        };
         state.state_good_endow[base + crate::catalog::GOOD_DAIRY] =
-            if matches!(terrain, 0 | 1 | 5) { 0.46 } else { 0.22 };
+            if matches!(terrain, 0 | 1 | 5) && climate != 3 { 0.46 } else { 0.20 };
         state.state_good_endow[base + crate::catalog::GOOD_BEER] =
-            if matches!(terrain, 0 | 1) { 0.32 } else { 0.14 };
-        state.state_good_endow[base + crate::catalog::GOOD_NUTS_HERBS] =
-            if matches!(terrain, 1 | 3) { 0.26 } else { 0.12 };
-        state.state_good_endow[base + crate::catalog::GOOD_OPIUM] = 0.0;
-        state.state_good_endow[base + crate::catalog::GOOD_COCOA] = 0.0;
-        state.state_good_endow[base + crate::catalog::GOOD_COTTON] = 0.0;
+            if climate == 0 && matches!(terrain, 0 | 1) { 0.32 } else if climate != 3 { 0.12 } else { 0.04 };
+        state.state_good_endow[base + crate::catalog::GOOD_NUTS_HERBS] = match climate {
+            2 | 3 => 0.36,
+            _ if matches!(terrain, 1 | 3) => 0.26,
+            _ => 0.12,
+        };
+        state.state_good_endow[base + crate::catalog::GOOD_OPIUM] = match climate {
+            2 if matches!(terrain, 0 | 1) => 0.46,
+            1 if matches!(terrain, 1 | 2 | 5) => 0.38,
+            _ => 0.0,
+        };
+        state.state_good_endow[base + crate::catalog::GOOD_COCOA] = match climate {
+            3 => 0.24,
+            _ => 0.0,
+        };
+        state.state_good_endow[base + crate::catalog::GOOD_COTTON] = match climate {
+            2 => 0.68 + if river { 0.20 } else { 0.0 },
+            1 if river => 0.54,
+            1 if matches!(terrain, 0 | 1) => 0.22,
+            3 => 0.32,
+            _ => 0.0,
+        };
 
-        // Building 1 (Timber Camp) regional family — Rubber & Exotic Wood are strictly colonial!
+        // Building 1 (Timber Camp) regional family — Rubber & Exotic Wood unlock in Tropical/Monsoon!
         state.state_good_endow[base + GOOD_WOOD] = 1.15;
         state.state_good_endow[base + GOOD_NAVAL_STORES] =
             if coastal || terrain == 3 { 0.34 } else { 0.12 };
-        state.state_good_endow[base + GOOD_FURS] =
-            if matches!(terrain, 2 | 3 | 5) { 0.32 } else { 0.09 };
-        state.state_good_endow[base + GOOD_RUBBER] = 0.0;
-        state.state_good_endow[base + crate::catalog::GOOD_EXOTIC_WOOD] = 0.0;
+        state.state_good_endow[base + GOOD_FURS] = match climate {
+            4 => 0.88,
+            3 => 0.02,
+            _ if matches!(terrain, 2 | 3 | 5) => 0.32,
+            _ => 0.09,
+        };
+        state.state_good_endow[base + GOOD_RUBBER] = match climate {
+            3 => 0.66 + if terrain == 3 || coastal { 0.22 } else { 0.0 },
+            _ => 0.0,
+        };
+        state.state_good_endow[base + crate::catalog::GOOD_EXOTIC_WOOD] = match climate {
+            3 => 0.72 + if terrain == 3 { 0.22 } else { 0.0 },
+            2 if matches!(terrain, 1 | 3) => 0.34,
+            _ => 0.0,
+        };
         state.state_good_endow[base + crate::catalog::GOOD_WHALE_OIL] =
             if coastal && harbor >= 0.45 { 0.08 } else { 0.0 };
 
@@ -1201,77 +1279,128 @@ pub fn tick_economy_week(state: &mut SimState) {
         // Inject live physical supply from overseas colonies before union folding & price clearing.
         crate::colonization::inject_colonial_supply(state);
 
-        // ---- Pass 3: Fold national flows into Union totals + Warehouse Buffering ----
+        // ---- Pass 3 & 4: Fold national flows into Union totals + Warehouse Buffering + Bounded Market Clearing ----
+        let mut has_any_union = false;
         for c in 0..nc {
-            let root = sc.country_root[c];
-            sc.country_union_cap[root] += sc.country_storage_cap[c];
-            let c_off = c * GOOD_COUNT;
-            let r_off = root * GOOD_COUNT;
-            for g in 0..GOOD_COUNT {
-                sc.country_union_supply[r_off + g] += state.mkt_supply[c_off + g];
-                sc.country_union_demand[r_off + g] += state.mkt_demand[c_off + g];
-                sc.country_union_stock[r_off + g] += state.mkt_stockpile[c_off + g].max(0.0);
+            if sc.country_root[c] != c {
+                has_any_union = true;
+                break;
             }
         }
-
-        for r in 0..nc {
-            if sc.country_root[r] != r {
-                continue;
+        if !has_any_union {
+            // Fast in-place path when zero Customs Unions are active (eliminates 3x nc*68 union copies/wk!)
+            for c in 0..nc {
+                let cap = sc.country_storage_cap[c].max(60.0);
+                let gmask = state.country_good_mask[c];
+                let c_off = c * GOOD_COUNT;
+                for g in 0..GOOD_COUNT {
+                    let mi = c_off + g;
+                    let unlocked = (gmask & (1u128 << g)) != 0;
+                    if !unlocked {
+                        state.mkt_price[mi] = GOODS[g].base_price;
+                        if !GOODS[g].storable {
+                            state.mkt_stockpile[mi] = 0.0;
+                        }
+                        continue;
+                    }
+                    let mut supply = state.mkt_supply[mi];
+                    let mut demand = state.mkt_demand[mi];
+                    if GOODS[g].storable {
+                        let mut stock = state.mkt_stockpile[mi].clamp(0.0, cap);
+                        let diff = supply - demand;
+                        if diff > 0.0 && stock < cap {
+                            let store = (diff * 0.35).min(cap - stock);
+                            stock += store;
+                            demand += store;
+                        } else if diff < 0.0 && stock > 0.0 {
+                            let release = ((-diff) * 0.45).min(stock);
+                            stock -= release;
+                            supply += release;
+                        }
+                        state.mkt_stockpile[mi] = stock.clamp(0.0, cap);
+                    } else {
+                        state.mkt_stockpile[mi] = 0.0;
+                    }
+                    state.mkt_price[mi] = if demand < 0.01 && supply < 0.01 {
+                        GOODS[g].base_price
+                    } else {
+                        let eq = v3_price(demand, supply, g);
+                        clamp_price(0.65 * eq + 0.35 * state.mkt_prev_price[mi], g)
+                    };
+                }
             }
-            let cap = sc.country_union_cap[r].max(60.0);
-            let r_off = r * GOOD_COUNT;
-            for g in 0..GOOD_COUNT {
-                let gi = r_off + g;
-                if !GOODS[g].storable {
-                    state.mkt_stockpile[gi] = 0.0;
+        } else {
+            for c in 0..nc {
+                let root = sc.country_root[c];
+                sc.country_union_cap[root] += sc.country_storage_cap[c];
+                let c_off = c * GOOD_COUNT;
+                let r_off = root * GOOD_COUNT;
+                for g in 0..GOOD_COUNT {
+                    sc.country_union_supply[r_off + g] += state.mkt_supply[c_off + g];
+                    sc.country_union_demand[r_off + g] += state.mkt_demand[c_off + g];
+                    sc.country_union_stock[r_off + g] += state.mkt_stockpile[c_off + g].max(0.0);
+                }
+            }
+
+            for r in 0..nc {
+                if sc.country_root[r] != r {
                     continue;
                 }
-                let supply = sc.country_union_supply[gi];
-                let demand = sc.country_union_demand[gi];
-                let mut stock = sc.country_union_stock[gi].clamp(0.0, cap);
-                let diff = supply - demand;
-                if diff > 0.0 && stock < cap {
-                    let store = (diff * 0.35).min(cap - stock);
-                    stock += store;
-                    sc.country_union_demand[gi] += store;
-                } else if diff < 0.0 && stock > 0.0 {
-                    let release = ((-diff) * 0.45).min(stock);
-                    stock -= release;
-                    sc.country_union_supply[gi] += release;
+                let cap = sc.country_union_cap[r].max(60.0);
+                let r_off = r * GOOD_COUNT;
+                for g in 0..GOOD_COUNT {
+                    let gi = r_off + g;
+                    if !GOODS[g].storable {
+                        state.mkt_stockpile[gi] = 0.0;
+                        continue;
+                    }
+                    let supply = sc.country_union_supply[gi];
+                    let demand = sc.country_union_demand[gi];
+                    let mut stock = sc.country_union_stock[gi].clamp(0.0, cap);
+                    let diff = supply - demand;
+                    if diff > 0.0 && stock < cap {
+                        let store = (diff * 0.35).min(cap - stock);
+                        stock += store;
+                        sc.country_union_demand[gi] += store;
+                    } else if diff < 0.0 && stock > 0.0 {
+                        let release = ((-diff) * 0.45).min(stock);
+                        stock -= release;
+                        sc.country_union_supply[gi] += release;
+                    }
+                    sc.country_union_stock[gi] = stock.clamp(0.0, cap);
                 }
-                sc.country_union_stock[gi] = stock.clamp(0.0, cap);
             }
-        }
 
-        // ---- Pass 4: Victoria 3 Bounded Market Clearing ----
-        for c in 0..nc {
-            let root = sc.country_root[c];
-            let member_share = if sc.country_storage_cap[c] > 0.0 && sc.country_union_cap[root] > 0.0
-            {
-                (sc.country_storage_cap[c] / sc.country_union_cap[root]).clamp(0.0, 1.0)
-            } else {
-                1.0
-            };
-            let c_off = c * GOOD_COUNT;
-            let r_off = root * GOOD_COUNT;
-            for g in 0..GOOD_COUNT {
-                let gi = r_off + g;
-                let mi = c_off + g;
-                let buy = sc.country_union_demand[gi];
-                let sell = sc.country_union_supply[gi];
-                let price = if (buy < 0.01 && sell < 0.01) || (state.country_good_mask[c] & (1u128 << g)) == 0 {
-                    GOODS[g].base_price
+            for c in 0..nc {
+                let root = sc.country_root[c];
+                let gmask = state.country_good_mask[c];
+                let member_share = if sc.country_storage_cap[c] > 0.0 && sc.country_union_cap[root] > 0.0
+                {
+                    (sc.country_storage_cap[c] / sc.country_union_cap[root]).clamp(0.0, 1.0)
                 } else {
-                    let eq = v3_price(buy, sell, g);
-                    let prev = state.mkt_prev_price[mi];
-                    clamp_price(0.65 * eq + 0.35 * prev, g)
+                    1.0
                 };
-                state.mkt_price[mi] = price;
-                if root != c {
-                    state.mkt_supply[mi] = sell;
-                    state.mkt_demand[mi] = buy;
+                let c_off = c * GOOD_COUNT;
+                let r_off = root * GOOD_COUNT;
+                for g in 0..GOOD_COUNT {
+                    let gi = r_off + g;
+                    let mi = c_off + g;
+                    let buy = sc.country_union_demand[gi];
+                    let sell = sc.country_union_supply[gi];
+                    let price = if (buy < 0.01 && sell < 0.01) || (gmask & (1u128 << g)) == 0 {
+                        GOODS[g].base_price
+                    } else {
+                        let eq = v3_price(buy, sell, g);
+                        let prev = state.mkt_prev_price[mi];
+                        clamp_price(0.65 * eq + 0.35 * prev, g)
+                    };
+                    state.mkt_price[mi] = price;
+                    if root != c {
+                        state.mkt_supply[mi] = sell;
+                        state.mkt_demand[mi] = buy;
+                    }
+                    state.mkt_stockpile[mi] = sc.country_union_stock[gi] * member_share;
                 }
-                state.mkt_stockpile[mi] = sc.country_union_stock[gi] * member_share;
             }
         }
 
@@ -2561,5 +2690,50 @@ mod tests {
         load_full_bytes(&mut loaded, &saved).expect("V9X1 load");
         assert!((loaded.country_fx_reserve[0] - st.country_fx_reserve[0]).abs() < 1e-3);
         assert!(loaded.country_fx_weekly_net[0] > 0.0);
+    }
+
+    #[test]
+    fn climate_zones_unlock_asian_crops_without_changing_temperate_europe() {
+        let mut st = SimState::new(5, 1, 1667);
+        for s in 0..5 {
+            st.state_terrain[s] = 1; // hills
+            st.state_coastal[s] = 1;
+            st.state_river[s] = 1;
+            st.state_climate[s] = s as u8; // 0=temp, 1=arid, 2=monsoon, 3=tropical, 4=boreal
+        }
+        seed_regional_good_endowments(&mut st);
+
+        // Temperate (climate 0): keeps European colonial crop exclusion intact
+        assert_eq!(st.state_good_endow[GOOD_TEA], 0.0);
+        assert_eq!(st.state_good_endow[GOOD_SPICES], 0.0);
+        assert_eq!(st.state_good_endow[GOOD_RUBBER], 0.0);
+        assert_eq!(st.state_good_endow[crate::catalog::GOOD_SUGARCANE], 0.0);
+        assert_eq!(st.state_good_endow[crate::catalog::GOOD_OPIUM], 0.0);
+        assert_eq!(st.state_good_endow[crate::catalog::GOOD_COTTON], 0.0);
+
+        // Monsoon / Subtropical (climate 2): tea, sugarcane, cotton, opium
+        let m = 2 * GOOD_COUNT;
+        assert!(st.state_good_endow[m + GOOD_TEA] > 0.5);
+        assert!(st.state_good_endow[m + crate::catalog::GOOD_SUGARCANE] > 0.4);
+        assert!(st.state_good_endow[m + crate::catalog::GOOD_COTTON] > 0.6);
+        assert!(st.state_good_endow[m + crate::catalog::GOOD_OPIUM] > 0.3);
+
+        // Tropical (climate 3): spices, rubber, exotic wood, coffee, sugarcane
+        let t = 3 * GOOD_COUNT;
+        assert!(st.state_good_endow[t + GOOD_SPICES] > 0.8);
+        assert!(st.state_good_endow[t + GOOD_RUBBER] > 0.6);
+        assert!(st.state_good_endow[t + crate::catalog::GOOD_EXOTIC_WOOD] > 0.5);
+        assert!(st.state_good_endow[t + GOOD_COFFEE] > 0.4);
+
+        // Boreal (climate 4): rich furs, zero tropical crops
+        let b = 4 * GOOD_COUNT;
+        assert!(st.state_good_endow[b + GOOD_FURS] > 0.7);
+        assert_eq!(st.state_good_endow[b + GOOD_SPICES], 0.0);
+
+        // Round-trip climate via V9G1 save trailer
+        let saved = crate::engine::save_full_bytes(&st);
+        let mut loaded = SimState::new(5, 1, 1667);
+        crate::engine::load_full_bytes(&mut loaded, &saved).expect("V9G1 load");
+        assert_eq!(loaded.state_climate, vec![0, 1, 2, 3, 4]);
     }
 }

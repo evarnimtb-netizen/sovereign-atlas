@@ -1893,9 +1893,8 @@ fn run_diplomacy_domain(
                 play_back_down = Some(p.id);
                 break;
             }
-        } else if tier == 0 && c < 32 && p.initiator != c as u16 && p.target != c as u16 {
-            let bit = 1u32 << c;
-            if ((p.backers_init | p.backers_targ) & bit) == 0 {
+        } else if tier == 0 && c < 256 && p.initiator != c as u16 && p.target != c as u16 {
+            if !p.backers_init.contains(c) && !p.backers_targ.contains(c) {
                 if is_rival(state, c, p.initiator as usize)
                     && get_relation(state, c, p.target as usize) > -10.0
                 {

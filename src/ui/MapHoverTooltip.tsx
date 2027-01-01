@@ -5,7 +5,7 @@ import { GOODS } from '../data/goods.ts';
 import { assignMonumentsToStates } from '../data/monuments.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
 import { isFullScreenDrawer, useStoreSlice } from '../store/gameStore.ts';
-import { GoodIcon, MapModeIcon, MonumentIcon } from './icons/index.tsx';
+import { BuildingIcon, GoodIcon, MapModeIcon, MonumentIcon } from './icons/index.tsx';
 
 function capFirst(s: string): string {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
@@ -125,6 +125,7 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
   const lensBuildingId = useStoreSlice((s) => s.lensBuildingId);
   const lensScores = useStoreSlice((s) => (s.hoveredStateId !== null ? s.lensScores : null));
   const lensEligible = useStoreSlice((s) => (s.hoveredStateId !== null ? s.lensEligible : null));
+  const buildLensDetails = useStoreSlice((s) => (s.activeLens === 'build' ? s.buildLensDetails : null));
   const bookmark = useStoreSlice((s) => s.bookmark);
   const year = useStoreSlice((s) => s.clock.year);
   const inLobby = useStoreSlice((s) => s.inLobby);
@@ -267,10 +268,22 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
     const elig = lensEligible ? lensEligible[hoveredStateId] === 1 : false;
     const score = lensScores ? lensScores[hoveredStateId] : 0;
     const bName = BUILDINGS[lensBuildingId]?.name ?? 'Building';
+    const isProductive = lensBuildingId < 15;
+    const detailRow =
+      buildLensDetails && buildLensDetails.buildingId === lensBuildingId
+        ? buildLensDetails.rows.find((r) => r.stateId === hoveredStateId) ?? null
+        : null;
     line2Label = `Build ${bName}:`;
     if (elig) {
-      line2Val = `ROI ${Math.round(score * 100)}% · Click to queue`;
-      line2Tone = 'pos';
+      if (isProductive && detailRow) {
+        const p = detailRow.estProfit;
+        const pTxt = Math.abs(p) < 0.5 ? '£0/wk' : `${p < 0 ? '−' : '+'}£${Math.round(Math.abs(p)).toLocaleString('en-US')}/wk`;
+        line2Val = `${pTxt} · Click to queue`;
+        line2Tone = p >= 0 ? 'pos' : 'warn-txt';
+      } else {
+        line2Val = `${isProductive ? 'Score' : 'Impact'} ${score.toFixed(2)} · Click to queue`;
+        line2Tone = 'pos';
+      }
     } else {
       line2Val = 'Not eligible';
       line2Tone = 'neg';
@@ -442,7 +455,9 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
       </div>
       <div className="map-hover-line2 map-hover-detailed-line2">
         <span className="map-hover-detailed-label map-hover-rgo-inline">
-          {globeMode === 'resources' || globeMode === 'political' ? (
+          {activeLens === 'build' ? (
+            <BuildingIcon buildingId={lensBuildingId} size={22} />
+          ) : globeMode === 'resources' || globeMode === 'political' ? (
             <GoodIcon goodId={rgoGoodId} size={28} />
           ) : null}
           <span>{line2Label}</span>

@@ -7,6 +7,7 @@ import {
   fmtCompact,
   fmtMoney,
   fmtPct,
+  fmtSignedMoney,
   openEntityRef,
   openGoodDetail,
   pushToast,
@@ -109,8 +110,8 @@ const TARIFF_STANCES: readonly TariffStanceDef[] = [
     id: 'sub_high',
     lvl: -0.25,
     icon: 'treasury',
-    short: 'Sub -25%',
-    title: 'Heavy Subsidy / Bounty (-25%)',
+    short: 'Sub −25%',
+    title: 'Heavy Subsidy / Bounty (−25%)',
     impact: 'State subsidy/bounty · Lowers price & boosts flow · Costs Treasury',
     cls: 'tariff-subsidy-high',
     isSubsidy: true,
@@ -119,8 +120,8 @@ const TARIFF_STANCES: readonly TariffStanceDef[] = [
     id: 'sub_low',
     lvl: -0.1,
     icon: 'wage',
-    short: 'Sub -10%',
-    title: 'Light Subsidy / Bounty (-10%)',
+    short: 'Sub −10%',
+    title: 'Light Subsidy / Bounty (−10%)',
     impact: 'Mild state support · Eases shortages or promotes exports',
     cls: 'tariff-subsidy-low',
     isSubsidy: true,
@@ -222,7 +223,7 @@ const GOOD_CATEGORIES: readonly { id: number; label: string; icon: UiIconName }[
   { id: 4, label: 'Military', icon: 'war' },
 ];
 
-/** Category mapping backed by the 54-good catalog (with row override when present). */
+/** Category mapping backed by the 68-good catalog (with row override when present). */
 function goodCategoryOf(goodId: number, rowCat?: number): number {
   if (typeof rowCat === 'number') return rowCat;
   return GOODS[goodId]?.category ?? 3;
@@ -448,25 +449,26 @@ export const TradePanel = memo(function TradePanel() {
       {/* COL 1: Icon-First National Market with 5-Stance Subsidy & Tariff Popover */}
       <div className="folio-col">
         {isCmdEcon && (
-          <div className="card cmd-econ-banner" style={{ marginBottom: 0 }}>
+          <div className="card cmd-econ-banner">
             <div className="card-title">
               <span className="econ-card-heading">
                 <UiIcon name={isAutarky ? 'lock' : 'trade'} size={18} />
-                <span>{isAutarky ? 'Closed Autarky (Foreign Trade Halted)' : 'State-Directed Economy — Foreign Exchange Bridge'}</span>
+                <span>{isAutarky ? 'Closed Autarky' : 'Command Economy · FX Bridge'}</span>
               </span>
               <span className="num badge badge-sage">
-                {isAutarky ? 'Domestic Only' : `₠${fmtMoney(fxRes)} (${fxNet >= 0 ? '+' : ''}${fmtMoney(fxNet)}/w)`}
+                {isAutarky ? 'No Foreign Trade' : `₠${fmtMoney(fxRes)} (${fmtSignedMoney(fxNet, '₠', '/wk')})`}
               </span>
             </div>
-            <div className="muted" style={{ fontSize: '0.78rem', lineHeight: 1.4 }}>
+            <div className="muted u-fs-sm">
               {isAutarky
-                ? 'Under Command Economy + Isolationism, all foreign routes are halted. Supply scarce goods via domestic extraction, stockpiles, and synthetic chemistry techs.'
-                : 'Domestic production runs without money. Exports earn hard-currency FX credits (₠) to pay for imports from market economies; Trade Pacts, Customs Unions, and other Command Economies clear via direct barter.'}
+                ? 'Foreign routes halted — rely on domestic stock & synthetics.'
+                : 'Exports earn FX (₠) for market imports; pacts clear via barter.'}
             </div>
           </div>
         )}
         <div className="stat-grid">
           <NestedTooltip
+            className="nt-block"
             content={{
               title: 'Average Market Access',
               value: fmtPct(market.avgMarketAccess),
@@ -497,6 +499,7 @@ export const TradePanel = memo(function TradePanel() {
             </div>
           </NestedTooltip>
           <NestedTooltip
+            className="nt-block"
             content={{
               title: 'Average Freight Cost',
               value: `£${market.avgShipCost.toFixed(2)}/u`,
@@ -1014,7 +1017,7 @@ export const TradePanel = memo(function TradePanel() {
                         <div className="row-between muted num market-route-meta">
                           <span>Vol {r.volume.toFixed(1)} u/wk</span>
                           <span className={r.profit >= 0 ? 'pos' : 'neg'}>
-                            Profit {r.profit >= 0 ? '+' : ''}£{fmtMoney(r.profit)}/wk
+                            Profit {fmtSignedMoney(r.profit, '£', '/wk')}
                           </span>
                           <span>
                             {r.tariffPaid < -0.05

@@ -7,9 +7,9 @@ function sig(spec: FlagSpec): string {
 
 const HEX_RE = /^#[0-9a-f]{6}$/i;
 
-describe('Dynamic historical flags across all 28 countries & regimes', () => {
+describe('Dynamic historical flags across all 93 Eurasian countries & regimes', () => {
   it('returns valid hex colors for every country across every governance law (0..8)', () => {
-    expect(COUNTRY_FLAGS.length).toBe(28);
+    expect(COUNTRY_FLAGS.length).toBe(93);
     for (const c of COUNTRY_FLAGS) {
       for (const law of [0, 1, 2, 3, 4, 5, 6, 7, 8]) {
         const spec = getRegimeFlagSpec(c.key, law, '1667', law === 4 ? 4 : 0);

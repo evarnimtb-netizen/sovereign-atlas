@@ -2308,16 +2308,25 @@ pub extern "C" fn sim_get_diplomacy_json(country_id: u32, target_country_id: i32
         );
     }
     let gp_mask = warfare::great_power_mask(s);
-    let _ = write!(out, "],\"greatPowerMask\":{},\"plays\":[", gp_mask);
+    let _ = write!(out, "],\"greatPowerMask\":{},\"greatPowerIds\":", gp_mask.low_u32());
+    gp_mask.write_ids_json(&mut out);
+    out.push_str(",\"plays\":[");
     let mut first = true;
     for p in s.diplomatic_plays.iter().filter(|p| p.active) {
         if !first { out.push(','); }
         first = false;
         let _ = write!(
             out,
-            "{{\"id\":{},\"initiator\":{},\"target\":{},\"goalKind\":{},\"goalStateId\":{},\"stage\":{},\"weeksLeft\":{},\"escalation\":{:.1},\"backersInitMask\":{},\"backersTargMask\":{},\"backersInitCount\":{},\"backersTargCount\":{},\"congressOpen\":{},\"active\":true}}",
+            "{{\"id\":{},\"initiator\":{},\"target\":{},\"goalKind\":{},\"goalStateId\":{},\"stage\":{},\"weeksLeft\":{},\"escalation\":{:.1},\"backersInitMask\":{},\"backersTargMask\":{},\"backersInitIds\":",
             p.id, p.initiator, p.target, p.goal_kind, p.goal_state_id, p.stage, p.weeks_left,
-            f(p.escalation), p.backers_init, p.backers_targ,
+            f(p.escalation), p.backers_init.low_u32(), p.backers_targ.low_u32()
+        );
+        p.backers_init.write_ids_json(&mut out);
+        out.push_str(",\"backersTargIds\":");
+        p.backers_targ.write_ids_json(&mut out);
+        let _ = write!(
+            out,
+            ",\"backersInitCount\":{},\"backersTargCount\":{},\"congressOpen\":{},\"active\":true}}",
             p.backers_init.count_ones(), p.backers_targ.count_ones(),
             if p.stage >= 1 { "true" } else { "false" }
         );

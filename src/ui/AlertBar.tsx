@@ -5,6 +5,7 @@ import {
   fmtCompact,
   fmtMoney,
   fmtPct,
+  fmtSignedMoney,
   isFullScreenDrawer,
   openGoodDetail,
   openPendingEvent,
@@ -754,8 +755,8 @@ const AlertBarInner = memo(function AlertBarInner({
       icon: 'waste',
       details: [
         { label: 'Treasury / Cap', value: `£${fmtMoney(country.treasury)} / £${fmtMoney(reserveCap)}`, tone: 'warn' },
-        { label: 'Weekly Surplus', value: `+£${fmtMoney(country.weeklyBalance)}/wk`, tone: 'pos' },
-        { label: 'Overflow Penalty', value: '-75% surplus kept', tone: 'warn' },
+        { label: 'Weekly Surplus', value: fmtSignedMoney(country.weeklyBalance, '£', '/wk'), tone: 'pos' },
+        { label: 'Overflow Penalty', value: '−75% surplus kept', tone: 'warn' },
       ],
       actionLabel: 'Open Economy',
       onAction: () => {
@@ -775,13 +776,13 @@ const AlertBarInner = memo(function AlertBarInner({
     alerts.push({
       key: 'construction',
       title: 'Construction Capacity Idle',
-      summary: `Treasury surplus (+£${fmtMoney(country.weeklyBalance)}/wk) can fund new buildings.`,
+      summary: `Treasury surplus (${fmtSignedMoney(country.weeklyBalance, '£', '/wk')}) can fund new buildings.`,
       impact: 'Queue farms, workshops, roads, or universities to expand GDP and fix local shortages.',
       severity: 'info',
       icon: 'construction',
       details: [
         { label: 'Construction Points', value: `${fmtCompact(country.constructionPoints)} pts`, tone: 'pos' },
-        { label: 'Weekly Surplus', value: `+£${fmtMoney(country.weeklyBalance)}/wk`, tone: 'pos' },
+        { label: 'Weekly Surplus', value: fmtSignedMoney(country.weeklyBalance, '£', '/wk'), tone: 'pos' },
       ],
       actionLabel: 'Build on Map',
       onAction: () => {

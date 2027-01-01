@@ -15,6 +15,72 @@ pub const INSTITUTION_COUNT: usize = 5; // 0=Education, 1=Health, 2=Policing, 3=
 pub const HISTORY_CAP: usize = 120;
 pub const CHRONICLE_CAP: usize = 64;
 
+/// Fixed 256-bit country bitmask (zero heap allocation, supports up to 256 polities).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BitSet256(pub [u64; 4]);
+
+impl BitSet256 {
+    pub const ZERO: Self = Self([0; 4]);
+
+    #[inline]
+    pub const fn from_u32(low: u32) -> Self {
+        Self([low as u64, 0, 0, 0])
+    }
+
+    #[inline]
+    pub const fn low_u32(self) -> u32 {
+        self.0[0] as u32
+    }
+
+    #[inline]
+    pub fn set(&mut self, bit: usize) {
+        if bit < 256 {
+            self.0[bit >> 6] |= 1u64 << (bit & 63);
+        }
+    }
+
+    #[inline]
+    pub fn clear(&mut self, bit: usize) {
+        if bit < 256 {
+            self.0[bit >> 6] &= !(1u64 << (bit & 63));
+        }
+    }
+
+    #[inline]
+    pub fn contains(self, bit: usize) -> bool {
+        bit < 256 && (self.0[bit >> 6] & (1u64 << (bit & 63))) != 0
+    }
+
+    #[inline]
+    pub fn count_ones(self) -> u32 {
+        self.0[0].count_ones()
+            + self.0[1].count_ones()
+            + self.0[2].count_ones()
+            + self.0[3].count_ones()
+    }
+
+    #[inline]
+    pub fn write_ids_json(self, out: &mut String) {
+        use std::fmt::Write;
+        out.push('[');
+        let mut first = true;
+        for word in 0..4 {
+            let mut w = self.0[word];
+            while w != 0 {
+                let tz = w.trailing_zeros() as usize;
+                let id = (word << 6) + tz;
+                if !first {
+                    out.push(',');
+                }
+                first = false;
+                let _ = write!(out, "{}", id);
+                w &= w - 1;
+            }
+        }
+        out.push(']');
+    }
+}
+
 // ---- Deterministic PRNG ----
 
 #[derive(Clone, Debug)]
@@ -336,8 +402,8 @@ pub struct DiplomaticPlay {
     pub stage: u8,
     pub weeks_left: u8,
     pub escalation: f32,
-    pub backers_init: u32,
-    pub backers_targ: u32,
+    pub backers_init: BitSet256,
+    pub backers_targ: BitSet256,
     pub active: bool,
 }
 
@@ -451,6 +517,7 @@ pub struct SimState {
     pub state_owner: Vec<i32>,
     pub state_initial_owner: Vec<i32>,
     pub state_terrain: Vec<u8>, // 0=plains,1=hills,2=mountains,3=marsh,4=forest,5=steppe
+    pub state_climate: Vec<u8>, // 0=temperate,1=arid/med,2=subtropical/monsoon,3=tropical/equatorial,4=boreal
     pub state_coastal: Vec<u8>,
     pub state_harbor: Vec<f32>,
     pub state_river: Vec<u8>, // 0=none, 1..=9 river id
@@ -537,7 +604,7 @@ pub struct SimState {
     pub country_tech_unlocked: Vec<u32>,
     pub country_tech_pts: Vec<f32>,
     pub relations: Vec<f32>,
-    pub rival_mask: Vec<u32>,
+    pub rival_mask: Vec<BitSet256>,
     pub country_prestige: Vec<f32>,
     pub country_inflation: Vec<f32>,
     pub country_investment_pool: Vec<f32>,
@@ -724,6 +791,7 @@ impl SimState {
             state_owner: vec![0; n_states],
             state_initial_owner: vec![0; n_states],
             state_terrain: vec![0; n_states],
+            state_climate: vec![0; n_states],
             state_coastal: vec![0; n_states],
             state_harbor: vec![0.0; n_states],
             state_river: vec![0; n_states],
@@ -798,7 +866,7 @@ impl SimState {
             country_tech_unlocked: vec![0; n_countries],
             country_tech_pts: vec![0.0; n_countries],
             relations: vec![0.0; n_countries * n_countries],
-            rival_mask: vec![0; n_countries],
+            rival_mask: vec![BitSet256::ZERO; n_countries],
             country_prestige: vec![10.0; n_countries],
             country_inflation: vec![0.01; n_countries],
             country_investment_pool: vec![4_000.0; n_countries],

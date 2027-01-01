@@ -229,7 +229,7 @@ pub fn tax_breakdown(state: &SimState, country_id: usize) -> (f32, f32, f32, f32
     };
     let base_tax = base_tax_pool * tax_rate;
     let venality_rev = if laws[5] == 4 { gdp_fiscal * 0.04 } else { 0.0 }; // Venality of Offices (Paulette)
-    let effective_tax = base_tax * tax_eff + venality_rev;
+    let effective_tax = (base_tax * tax_eff + venality_rev) * TAX_REBALANCE_MULT;
 
     // Real collected customs duties from active trade routes (no flat double-count!)
     let tariff_income = state
@@ -406,6 +406,15 @@ pub fn army_law_upkeep_mult(army_law: u8) -> f32 {
     }
 }
 
+/// Shared fiscal tuning multipliers so `tax_breakdown()`, `fiscal_detail()`,
+/// and `tick_budget_week()` ALWAYS agree to the penny.
+const TAX_REBALANCE_MULT: f32 = 0.56;
+const INST_EXPENSE_MULT: f32 = 5.35;
+const ADMIN_EXPENSE_MULT: f32 = 2.65;
+const MIL_BASE_COST: f32 = 14.0;
+const MIL_TECH_COST: f32 = 4.5;
+const MIL_EXPENSE_MULT: f32 = 8.2;
+
 /// Computes transparent fiscal line items & wage effects on demand for `country_id`.
 pub fn fiscal_detail(state: &SimState, country_id: usize) -> FiscalDetail {
     if country_id >= state.n_countries {
@@ -495,15 +504,15 @@ pub fn fiscal_detail(state: &SimState, country_id: usize) -> FiscalDetail {
         + admin_inst_lvl * 0.65)
         * (pop_sum / 100_000.0).max(0.5)
         * (0.6 + 0.4 * admin_scale)
-        * 3.20
+        * INST_EXPENSE_MULT
         + crate::politics::political_stance_expense(state, country_id)
         + country_decree_expense(state, country_id);
-    let admin_expense = civic_log_upkeep * FISCAL_SCALE * 1.65 * admin_scale;
+    let admin_expense = civic_log_upkeep * FISCAL_SCALE * ADMIN_EXPENSE_MULT * admin_scale;
     let mob_upkeep = 1.0 + 0.45 * state.country_mob_progress.get(country_id).copied().unwrap_or(0.0).clamp(0.0, 1.0);
     let military_expense = barracks_lvl
-        * (10.0 + tech as f32 * 2.5)
+        * (MIL_BASE_COST + tech as f32 * MIL_TECH_COST)
         * FISCAL_SCALE
-        * 5.5
+        * MIL_EXPENSE_MULT
         * mil_scale
         * mil_factor_cost
         * mob_upkeep
@@ -703,7 +712,7 @@ pub fn tick_budget_week(state: &mut SimState) {
                 _ => gdp_fiscal * 1.14,
             };
             let venality_rev = if laws[5] == 4 { gdp_fiscal * 0.04 } else { 0.0 };
-            let tax_income = (base_tax_pool * tax_rate * tax_eff + venality_rev) * 0.56;
+            let tax_income = (base_tax_pool * tax_rate * tax_eff + venality_rev) * TAX_REBALANCE_MULT;
             let consumption_income = state.country_consumption_income[c].max(0.0);
 
             // Real collected customs duties from active trade routes (already deposited in treasury by trade.rs)
@@ -739,13 +748,13 @@ pub fn tick_budget_week(state: &mut SimState) {
                 + admin_inst_lvl * 0.65)
                 * (pop_sum / 100_000.0).max(0.5)
                 * (0.6 + 0.4 * state.country_admin_scale[c].clamp(0.4, 1.8))
-                * 5.35
+                * INST_EXPENSE_MULT
                 + crate::politics::political_stance_expense(state, c)
                 + sc.decree_expense[c];
 
             let admin_expense = sc.civic_log_upkeep[c]
                 * FISCAL_SCALE
-                * 2.65
+                * ADMIN_EXPENSE_MULT
                 * state.country_admin_scale[c].clamp(0.4, 1.8);
             let mil_factor_cost = (0.35 * state.country_mil_manpower[c]
                 + 0.35 * state.country_mil_quality[c]
@@ -753,9 +762,9 @@ pub fn tick_budget_week(state: &mut SimState) {
                 .clamp(0.35, 1.85);
             let mob_upkeep = 1.0 + 0.45 * state.country_mob_progress.get(c).copied().unwrap_or(0.0).clamp(0.0, 1.0);
             let military_expense = barracks_lvl
-                * (14.0 + tech as f32 * 4.5)
+                * (MIL_BASE_COST + tech as f32 * MIL_TECH_COST)
                 * FISCAL_SCALE
-                * 8.2
+                * MIL_EXPENSE_MULT
                 * state.country_military_scale[c].clamp(0.4, 1.8)
                 * mil_factor_cost
                 * army_law_upkeep_mult(laws[9])
@@ -1282,5 +1291,46 @@ mod tests {
             "above cap should keep 25% surplus: {gained_high} vs {}",
             net2 * 0.25
         );
+    }
+
+    #[test]
+    fn tax_breakdown_and_fiscal_detail_match_weekly_tick() {
+        let mut st = make_budget_state();
+        st.country_debt = vec![2500.0, 1200.0];
+        tick_budget_week(&mut st);
+
+        for c in 0..st.n_countries {
+            let (_, _, _, eff_tax, tariff_inc, interest_cost) = tax_breakdown(&st, c);
+            let fd = fiscal_detail(&st, c);
+            let sum_inc = fd.tax_income + fd.consumption_income + fd.tariff_income;
+            let sum_exp = fd.admin_expense
+                + fd.military_expense
+                + fd.inst_expense
+                + fd.welfare_expense
+                + fd.interest_expense;
+            assert!(
+                (eff_tax - fd.tax_income).abs() < 1e-3,
+                "tax_breakdown ({eff_tax}) must match fiscal_detail ({})",
+                fd.tax_income
+            );
+            assert!(
+                (tariff_inc - fd.tariff_income).abs() < 1e-3,
+                "tariff_inc mismatch"
+            );
+            assert!(
+                (interest_cost - fd.interest_expense).abs() < 1e-3,
+                "interest_cost mismatch"
+            );
+            assert!(
+                (sum_inc - st.country_income[c]).abs() < 1.0,
+                "country {c}: sum_inc ({sum_inc}) must match country_income ({})",
+                st.country_income[c]
+            );
+            assert!(
+                (sum_exp - st.country_expense[c]).abs() < 1.0,
+                "country {c}: sum_exp ({sum_exp}) must match country_expense ({})",
+                st.country_expense[c]
+            );
+        }
     }
 }

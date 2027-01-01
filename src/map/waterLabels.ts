@@ -394,6 +394,92 @@ export const RAW_SEA_LABELS: readonly RawWaterLabelDef[] = [
     tracking: 0.12,
     zoomWindow: [3.2, 4.3, 13.0, 18.0],
   },
+  // ── Asian Oceans, Seas, Gulfs, Straits & Inland Seas ──
+  {
+    id: 'indian_ocean', text: 'Indian Ocean', tier: 0, uppercase: true,
+    p0: [62.0, -7.5], p1: [76.0, -6.0], p2: [90.0, -8.0],
+    fontRange: [13, 20], tracking: 0.24, zoomWindow: [0.6, 1.0, 4.5, 7.0],
+  },
+  {
+    id: 'arabian_sea', text: 'Arabian Sea', tier: 1,
+    p0: [59.5, 16.5], p1: [64.5, 15.2], p2: [69.5, 14.5],
+    fontRange: [11, 16], tracking: 0.18, zoomWindow: [1.2, 1.8, 9.0, 13.0],
+  },
+  {
+    id: 'bay_of_bengal', text: 'Bay of Bengal', tier: 1,
+    p0: [84.5, 15.5], p1: [88.2, 14.5], p2: [92.0, 13.8],
+    fontRange: [11, 16], tracking: 0.18, zoomWindow: [1.2, 1.8, 9.0, 13.0],
+  },
+  {
+    id: 'south_china_sea', text: 'South China Sea', tier: 1,
+    p0: [110.5, 12.5], p1: [114.2, 14.2], p2: [117.5, 16.5],
+    fontRange: [10.5, 15.5], tracking: 0.16, zoomWindow: [1.3, 2.0, 10.0, 14.0],
+  },
+  {
+    id: 'east_china_sea', text: 'East China Sea', tier: 1,
+    p0: [122.8, 28.0], p1: [125.5, 29.8], p2: [128.0, 31.4],
+    fontRange: [10, 14], tracking: 0.14, zoomWindow: [1.8, 2.6, 11.0, 15.0],
+  },
+  {
+    id: 'sea_of_japan', text: 'Sea of Japan', tier: 1,
+    p0: [131.5, 38.2], p1: [134.8, 40.0], p2: [137.8, 41.8],
+    fontRange: [10, 14], tracking: 0.15, zoomWindow: [1.6, 2.4, 11.0, 15.0],
+  },
+  {
+    id: 'yellow_sea', text: 'Yellow Sea', tier: 2,
+    p0: [121.8, 36.2], p1: [123.5, 35.5], p2: [124.8, 34.6],
+    fontRange: [9.5, 13], tracking: 0.14, zoomWindow: [2.4, 3.3, 12.0, 16.0],
+  },
+  {
+    id: 'persian_gulf', text: 'Persian Gulf', tier: 2,
+    p0: [49.2, 28.2], p1: [51.8, 26.8], p2: [54.2, 25.8],
+    fontRange: [9.5, 13], tracking: 0.14, zoomWindow: [2.2, 3.1, 12.0, 16.0],
+  },
+  {
+    id: 'red_sea', text: 'Red Sea', tier: 2,
+    p0: [35.5, 24.5], p1: [38.2, 20.0], p2: [41.2, 15.8],
+    fontRange: [9.8, 13.5], tracking: 0.16, zoomWindow: [2.0, 2.8, 12.0, 16.0],
+  },
+  {
+    id: 'java_sea', text: 'Java Sea', tier: 2,
+    p0: [108.5, -5.0], p1: [111.5, -5.1], p2: [114.5, -5.2],
+    fontRange: [9.5, 13], tracking: 0.14, zoomWindow: [2.2, 3.1, 12.0, 16.0],
+  },
+  {
+    id: 'caspian_sea', text: 'Caspian Sea', tier: 1,
+    p0: [49.8, 44.8], p1: [50.7, 41.8], p2: [51.2, 38.8],
+    fontRange: [10, 14], tracking: 0.15, zoomWindow: [1.8, 2.6, 12.0, 16.0],
+  },
+  {
+    id: 'aral_sea', text: 'Aral Sea', tier: 2,
+    p0: [58.6, 45.2], p1: [59.6, 45.0], p2: [60.6, 44.8],
+    fontRange: [8.8, 11.5], tracking: 0.12, zoomWindow: [3.0, 4.0, 13.0, 18.0],
+  },
+  {
+    id: 'lake_baikal', text: 'Lake Baikal', tier: 2,
+    p0: [105.5, 51.8], p1: [107.8, 53.3], p2: [109.8, 54.8],
+    fontRange: [9.2, 12.5], tracking: 0.12, zoomWindow: [2.4, 3.4, 12.0, 16.0],
+  },
+  {
+    id: 'strait_malacca', text: 'Strait of Malacca', tier: 3,
+    p0: [99.2, 4.4], p1: [101.2, 2.6], p2: [103.2, 1.4],
+    fontRange: [8.6, 11.5], tracking: 0.10, zoomWindow: [3.2, 4.4, 14.0, 20.0],
+  },
+  {
+    id: 'strait_hormuz', text: 'Strait of Hormuz', tier: 3,
+    p0: [55.2, 26.7], p1: [56.3, 26.5], p2: [57.3, 26.1],
+    fontRange: [8.4, 11.0], tracking: 0.10, zoomWindow: [3.5, 4.8, 15.0, 22.0],
+  },
+  {
+    id: 'taiwan_strait', text: 'Taiwan Strait', tier: 3,
+    p0: [118.4, 23.8], p1: [119.5, 24.6], p2: [120.6, 25.4],
+    fontRange: [8.4, 11.0], tracking: 0.10, zoomWindow: [3.5, 4.8, 15.0, 22.0],
+  },
+  {
+    id: 'korea_strait', text: 'Korea Strait', tier: 3,
+    p0: [128.4, 34.4], p1: [129.3, 34.7], p2: [130.2, 35.1],
+    fontRange: [8.4, 11.0], tracking: 0.10, zoomWindow: [3.5, 4.8, 15.0, 22.0],
+  },
   {
     id: 'balearic_sea',
     text: 'Balearic Sea',

@@ -1,3 +1,4 @@
+import { ASIA_POLITY_BY_KEY } from '../data/asiaPolities.ts';
 import { assignMonumentsToStates } from '../data/monuments.ts';
 import {
   getBookmarkCountries,
@@ -235,8 +236,10 @@ function nameCultureCodeForCountry(key: string): number {
     case 'algiers':
     case 'tunis':
       return 8;
-    default:
-      return 0;
+    default: {
+      const asia = ASIA_POLITY_BY_KEY.get(key);
+      return asia ? asia.cultureCode : 0;
+    }
   }
 }
 
@@ -258,8 +261,13 @@ function culturePackCodeForCountry(key: string): number {
     case 'moldavia':
     case 'bulgaria':
       return 1;
-    default:
+    default: {
+      const asia = ASIA_POLITY_BY_KEY.get(key);
+      if (!asia) return 0;
+      if (asia.key === 'kartli' || asia.key === 'erevan') return 1;
+      if (asia.region === 'middle_east' || asia.region === 'central_asia' || asia.region === 'se_asia_maritime') return 2;
       return 0;
+    }
   }
 }
 
@@ -407,7 +415,22 @@ export function encodeScenarioInitBuffer(
     view.setUint8(off++, TERRAIN_MAP[s.terrain] ?? 0);
     view.setUint8(off++, s.coastal ? 1 : 0);
     view.setUint8(off++, s.riverId ? (RIVER_MAP[s.riverId] ?? 0) : 0);
-    view.setUint8(off++, 0);
+    // Byte +7: geographic climate zone (0=temperate/Europe, 1=arid/steppe, 2=subtropical/monsoon, 3=tropical/equatorial, 4=boreal)
+    let climateZone = 0;
+    if (s.lat >= 55 && s.lon >= 45) {
+      climateZone = 4; // Boreal Siberia / Ural taiga
+    } else if (s.lon >= 26) {
+      if (s.lat <= 19) {
+        climateZone = 3; // Tropical / equatorial (South India, SE Asia, Maritime Asia, Yemen)
+      } else if (s.lat <= 35 && s.lon >= 66) {
+        climateZone = s.terrain === 'mountains' || s.terrain === 'steppe' ? 1 : 2; // Subtropical / Monsoon (India, China, Indochina, Japan)
+      } else if (s.lat <= 41 && s.lon >= 115) {
+        climateZone = 2; // Warm East Asian coastal belt (North China, Korea, Honshu)
+      } else if (s.lat <= 46 && s.lon >= 26 && s.lon < 96) {
+        climateZone = 1; // Arid / Mediterranean / Silk Road steppe (Anatolia, Levant, Arabia, Persia, Central Asia)
+      }
+    }
+    view.setUint8(off++, climateZone);
     view.setFloat32(off, s.harborQuality, true); off += 4;
     view.setFloat32(off, s.areaKm2, true); off += 4;
     view.setFloat32(off, s.resources.grainCap, true); off += 4;

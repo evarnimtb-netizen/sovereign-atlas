@@ -1435,4 +1435,28 @@ mod tests {
         let c_embargo = transport_cost(&st, 0, 2);
         assert!(c_embargo > c_open * 3.0);
     }
+
+    #[test]
+    fn railway_complements_roads_without_replacing_them() {
+        let mut st = make_chain_state();
+        st.bld_level[SimState::bld_idx(0, BLD_ROAD_DEPOT)] = 2.0;
+        st.bld_level[SimState::bld_idx(1, BLD_ROAD_DEPOT)] = 2.0;
+        mark_dirty(&mut st);
+        recompute_logistics_if_dirty(&mut st);
+
+        let road_only_infra = st.state_infra[0];
+        let road_only_cost = transport_cost(&st, 0, 1);
+
+        // Adding a railway depot on top of roads must strictly add capacity and lower cost
+        // while keeping the road depot level completely intact.
+        st.bld_level[SimState::bld_idx(0, BLD_RAIL_DEPOT)] = 1.0;
+        st.bld_level[SimState::bld_idx(1, BLD_RAIL_DEPOT)] = 1.0;
+        mark_dirty(&mut st);
+        recompute_logistics_if_dirty(&mut st);
+
+        assert_eq!(st.bld_level[SimState::bld_idx(0, BLD_ROAD_DEPOT)], 2.0);
+        assert_eq!(st.bld_level[SimState::bld_idx(1, BLD_ROAD_DEPOT)], 2.0);
+        assert!(st.state_infra[0] > road_only_infra);
+        assert!(transport_cost(&st, 0, 1) < road_only_cost);
+    }
 }

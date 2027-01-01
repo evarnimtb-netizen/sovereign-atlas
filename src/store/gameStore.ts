@@ -2105,6 +2105,16 @@ export function fmtMoney(n: number, showSign = false): string {
   return `${sign}${Math.round(abs).toLocaleString('en-US')}`;
 }
 
+/**
+ * Formats signed currency with typographic minus before the currency symbol
+ * (e.g. `−£262/wk`, `+£906/wk`, `£0/wk`). Never emits `£-262`, `+£-262`, or `−£0`.
+ */
+export function fmtSignedMoney(n: number, symbol = '£', suffix = ''): string {
+  if (!Number.isFinite(n) || Math.abs(n) < 0.5) return `${symbol}0${suffix}`;
+  const sign = n < 0 ? '−' : '+';
+  return `${sign}${symbol}${fmtMoney(Math.abs(n))}${suffix}`;
+}
+
 export function fmtPct(n: number, decimals = 0): string {
   if (!Number.isFinite(n)) return '0%';
   return `${(n * 100).toFixed(decimals)}%`;

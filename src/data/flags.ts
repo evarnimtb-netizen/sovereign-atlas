@@ -1,4 +1,5 @@
 import type { BookmarkId } from '../types/sim.ts';
+import { ASIA_POLITIES } from './asiaPolities.ts';
 
 export type GovernanceLawId = number;
 
@@ -525,6 +526,39 @@ export const COUNTRY_FLAGS: readonly CountryFlagEntry[] = [
       identityStripe: '#8e3b3e',
     },
   },
+  // 28..92: 65 Asian polities (parametric SVG heraldry — zero external image assets)
+  ...ASIA_POLITIES.map((p, idx): CountryFlagEntry => {
+    const pattern: FlagPatternKind =
+      p.flagMotif === 'stripes' ? 'h-tricolor'
+      : p.flagMotif === 'tri' ? 'v-tricolor'
+      : p.flagMotif === 'chevron' ? 'h-bicolor'
+      : p.flagMotif === 'diamond' ? 'lozenge'
+      : 'bordered';
+    const emblem: FlagEmblemKind =
+      p.flagMotif === 'crescent' ? 'crescent'
+      : p.flagMotif === 'lion' ? 'lion'
+      : p.flagMotif === 'dragon' ? 'double-eagle'
+      : p.flagMotif === 'sun' ? 'gear_star'
+      : p.flagMotif === 'star' ? 'gear_star'
+      : p.flagMotif === 'lotus' ? 'fleur'
+      : p.flagMotif === 'wheel' ? 'republic_wreath'
+      : p.flagMotif === 'sword' ? 'crown'
+      : 'none';
+    const hem: FlagHem = p.region === 'se_asia_maritime' || p.region === 'east_asia' ? 'swallowtail' : 'pointed';
+    return {
+      countryId: 28 + idx,
+      key: p.key,
+      default1667: {
+        pattern,
+        colors: [p.flagPrimary, p.flagSecondary, p.flagAccent],
+        emblem,
+        emblemColor: p.flagSecondary,
+        hem,
+        identityStripe: p.color,
+        trimAccent: p.flagAccent,
+      },
+    };
+  }),
 ] as const;
 
 const KEY_ALIASES: Readonly<Record<string, string>> = {

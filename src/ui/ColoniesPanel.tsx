@@ -30,7 +30,7 @@ const ZONE_FILTERS: { id: string; label: string }[] = [
 const POLICY_OPTIONS: { id: 0 | 1 | 2; label: string; hint: string }[] = [
   { id: 0, label: 'Extraction', hint: '+35% goods output · higher resistance & autonomy drift' },
   { id: 1, label: 'Settler', hint: '+42% growth speed · higher upkeep · balanced unrest' },
-  { id: 2, label: 'Protectorate', hint: 'Lowers resistance & friction · -20% raw extraction' },
+  { id: 2, label: 'Protectorate', hint: 'Lowers resistance & friction · −20% raw extraction' },
 ];
 
 const FUND_COST = 4000;
@@ -84,7 +84,7 @@ export const ColoniesPanel = memo(function ColoniesPanel() {
       frontierId: f.id,
       policy: 1,
     });
-    pushToast(`Chartered Survey Expedition: ${f.name} (-${money(f.foundCost)})`);
+    pushToast(`Chartered Survey Expedition: ${f.name} (−${money(f.foundCost)})`);
     refreshSoon();
   };
 
@@ -114,8 +114,8 @@ export const ColoniesPanel = memo(function ColoniesPanel() {
     });
     pushToast(
       mode === 0
-        ? `Funded expedition boost in ${frontierName} (-${money(FUND_COST)})`
-        : `Dispatched pacification mission to ${frontierName} (-${money(PACIFY_COST)})`,
+        ? `Funded expedition boost in ${frontierName} (−${money(FUND_COST)})`
+        : `Dispatched pacification mission to ${frontierName} (−${money(PACIFY_COST)})`,
     );
     refreshSoon();
   };
@@ -166,7 +166,7 @@ export const ColoniesPanel = memo(function ColoniesPanel() {
         <div className="colonies-stat">
           <span className="colonies-stat-label">Convoy Status</span>
           <span className={`colonies-stat-value ${view.blockadePenalty > 0.01 ? 'is-neg' : 'is-pos'}`}>
-            {view.blockadePenalty > 0.01 ? `-${Math.round(view.blockadePenalty * 100)}%` : 'Clear'}
+            {view.blockadePenalty > 0.01 ? `−${Math.round(view.blockadePenalty * 100)}%` : 'Clear'}
           </span>
           <span className="colonies-stat-sub">
             {view.blockadePenalty > 0.01 ? 'War disruption' : 'Open sea lanes'}
@@ -361,7 +361,7 @@ export const ColoniesPanel = memo(function ColoniesPanel() {
                         className="colonies-act-btn"
                         disabled={view.treasury < PACIFY_COST || myStake.resistance <= 0.05}
                         onClick={() => handleInvest(myStake, 1, f.name)}
-                        title={`Spend ${money(PACIFY_COST)} to calm unrest (-24%) & autonomy (-12%)`}
+                        title={`Spend ${money(PACIFY_COST)} to calm unrest (−24%) & autonomy (−12%)`}
                       >
                         Pacify ({money(PACIFY_COST)})
                       </button>

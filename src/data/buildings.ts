@@ -533,8 +533,8 @@ export const BUILDINGS: readonly BuildingDef[] = [
     requiresRiver: false,
     resourceCapKey: null,
     effectKind: 'infrastructure',
-    shortRole: 'Adds road infrastructure so province goods reach market.',
-    effectLabel: '+Infrastructure',
+    shortRole: 'Cheap overland network for wheeled carts, coaches, and later motor lorries. Kept alongside rail.',
+    effectLabel: '+Road Infrastructure (Wheeled)',
     pms: [
       { index: 0, key: 'cobble_post', name: 'Post Roads & Carters', era: 1, techReq: 0, inputs: [{ goodId: GoodId.Wood, amount: 3 }, { goodId: GoodId.Grain, amount: 2 }], outputs: [], workforce: [{ professionId: 8, workers: 60 }, { professionId: 11, workers: 340 }], effectValue: 6 },
       { index: 1, key: 'macadam_turnpike', name: 'Macadam Turnpikes', era: 2, techReq: 1, inputs: [{ goodId: GoodId.Tools, amount: 3 }, { goodId: GoodId.Wood, amount: 4 }], outputs: [], workforce: [{ professionId: 8, workers: 80 }, { professionId: 9, workers: 60 }, { professionId: 11, workers: 300 }], effectValue: 12 },
@@ -602,8 +602,8 @@ export const BUILDINGS: readonly BuildingDef[] = [
     requiresRiver: false,
     resourceCapKey: null,
     effectKind: 'rail_throughput',
-    shortRole: 'High-capacity rail links ending inland market bottlenecks.',
-    effectLabel: '+Rail Infrastructure',
+    shortRole: 'Dedicated steel rail line for locomotives & heavy rail freight. Separate from roads — never replaces them.',
+    effectLabel: '+Rail Infrastructure (Trains)',
     pms: [
       { index: 0, key: 'early_steam_rail', name: 'Coal Locomotives', era: 2, techReq: 2, inputs: [{ goodId: GoodId.Coal, amount: 10 }, { goodId: GoodId.Steel, amount: 5 }], outputs: [], workforce: [{ professionId: 1, workers: 20 }, { professionId: 8, workers: 60 }, { professionId: 9, workers: 180 }, { professionId: 11, workers: 340 }], effectValue: 22 },
       { index: 1, key: 'steel_trunk', name: 'Steel Trunk Lines', era: 2, techReq: 3, inputs: [{ goodId: GoodId.Coal, amount: 14 }, { goodId: GoodId.Steel, amount: 8 }, { goodId: GoodId.Tools, amount: 3 }, { goodId: GoodId.MachinedParts, amount: 4 }, { goodId: GoodId.Engines, amount: 2.5 }], outputs: [], workforce: [{ professionId: 1, workers: 25 }, { professionId: 8, workers: 80 }, { professionId: 9, workers: 240 }, { professionId: 11, workers: 300 }], effectValue: 36 },

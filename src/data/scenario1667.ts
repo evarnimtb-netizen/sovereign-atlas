@@ -1,5 +1,6 @@
 import { BuildingId } from './buildings.ts';
 import { IgId, IdeologyId, type LawCategoryId } from './politics.ts';
+import { buildAsiaCountrySeeds } from './asiaPolities.ts';
 
 export interface BuildingSeed {
   readonly buildingId: BuildingId;
@@ -417,6 +418,7 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
       { name: 'Paul de la Valette', role: 'admiral', igId: IgId.ArmedForces, ideologyId: IdeologyId.Militarist, age: 43, admin: 6, econ: 6, diplo: 7, military: 9 },
     ],
   },
+  ...buildAsiaCountrySeeds(28, 1667),
 ] as const;
 
 export const COUNTRY_BY_KEY: Record<string, CountrySeed> = Object.fromEntries(

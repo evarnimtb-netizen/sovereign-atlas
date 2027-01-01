@@ -48,7 +48,7 @@ describe('WASM integration (real public/wasm/sim_core.wasm)', () => {
     expect(bridge.stateCount).toBeGreaterThanOrEqual(260);
     expect(bridge.stateCount).toBeLessThanOrEqual(360);
     expect(bridge.countryCount).toBe(COUNTRIES_1667.length);
-    expect(bridge.countryCount).toBe(28);
+    expect(bridge.countryCount).toBe(93);
     expect(bridge.totalWeeks).toBe(0);
 
     for (let w = 0; w < 52; w++) {
@@ -337,7 +337,7 @@ describe('WASM integration (real public/wasm/sim_core.wasm)', () => {
     // 3. DiplomacyView + BackDownPlay (26)
     const diplo = bridge.getDiplomacy(3, 5);
     expect(diplo.actorCountryId).toBe(3);
-    expect(diplo.relations.length).toBe(28);
+    expect(diplo.relations.length).toBe(93);
     expect(diplo.plays.length).toBeGreaterThanOrEqual(1);
     const activePlay = diplo.plays.find((p) => p.active);
     expect(activePlay).toBeDefined();
@@ -358,7 +358,7 @@ describe('WASM integration (real public/wasm/sim_core.wasm)', () => {
 
     // 5. LedgerView
     const ledger = bridge.getLedger(0);
-    expect(ledger.countries.length).toBe(28);
+    expect(ledger.countries.length).toBe(93);
     expect(ledger.playerHistory.length).toBeGreaterThanOrEqual(1);
     for (const row of ledger.countries) {
       expect(Number.isFinite(row.gdp)).toBe(true);
@@ -442,7 +442,7 @@ describe('WASM integration (real public/wasm/sim_core.wasm)', () => {
       if (owners1667[i] !== owners1836[i]) changedStates++;
       counts1836.set(owners1836[i], (counts1836.get(owners1836[i]) ?? 0) + 1);
     }
-    // Congress of Vienna transfers ~80 states while preserving all 28 polities
+    // Congress of Vienna transfers ~80 states while preserving all 28 European polities
     expect(changedStates).toBeGreaterThanOrEqual(60);
     expect(counts1836.size).toBe(28);
 

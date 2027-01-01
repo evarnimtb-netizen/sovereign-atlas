@@ -56,12 +56,12 @@ function riverCrossingBadge(riverId: string | null | undefined): {
   cls: string;
 } {
   if (riverId && MAJOR_RIVERS.has(riverId)) {
-    return { label: `Major River (${riverId}) · -28% Atk`, cls: 'badge-terracotta' };
+    return { label: `Major River (${riverId}) · −28% Atk`, cls: 'badge-terracotta' };
   }
   if (riverId && REGIONAL_RIVERS.has(riverId)) {
-    return { label: `Regional River (${riverId}) · -12% Atk`, cls: 'badge-ochre' };
+    return { label: `Regional River (${riverId}) · −12% Atk`, cls: 'badge-ochre' };
   }
-  return { label: 'Minor Stream · -2% Atk', cls: 'badge-cobalt' };
+  return { label: 'Minor Stream · −2% Atk', cls: 'badge-cobalt' };
 }
 
 function MiniWarFlag({ spec, width = 20, height = 13 }: { spec: FlagSpec; width?: number; height?: number }) {
@@ -778,7 +778,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
                             id: 0 as const,
                             label: 'Hold',
                             icon: 'defensive-pact' as UiIconName,
-                            desc: 'Entrench along rivers & fortifications (+24% defense, -32% casualties, slows enemy advance).',
+                            desc: 'Entrench along rivers & fortifications (+24% defense, −32% casualties, slows enemy advance).',
                           },
                           {
                             id: 1 as const,
@@ -790,7 +790,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
                             id: 2 as const,
                             label: 'Raid',
                             icon: 'radicals' as UiIconName,
-                            desc: 'Harass enemy logistics (-24% enemy supply, +devastation, -22% own casualties).',
+                            desc: 'Harass enemy logistics (−24% enemy supply, +devastation, −22% own casualties).',
                           },
                         ]
                       ).map((st) => (
@@ -1025,7 +1025,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
             </span>
             <div className="war-kpi-meta">
               <div className="war-stat-label">Upkeep</div>
-              <div className="war-stat-val num">{fmtMoney(estUpkeep)}/w</div>
+              <div className="war-stat-val num">£{fmtMoney(estUpkeep)}/wk</div>
             </div>
           </div>
           <div className="stat-box war-kpi-box">
@@ -1091,6 +1091,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
         </div>
         <div className="war-doctrine-list">
           <NestedTooltip
+            className="nt-block"
             content={{
               title: 'Manpower Size',
               value: `${Math.round(draftManpower * 100)}%`,
@@ -1125,6 +1126,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
           </NestedTooltip>
 
           <NestedTooltip
+            className="nt-block"
             content={{
               title: 'Troop Quality',
               value: `${Math.round(draftQuality * 100)}%`,
@@ -1159,6 +1161,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
           </NestedTooltip>
 
           <NestedTooltip
+            className="nt-block"
             content={{
               title: 'Supply & Logistics',
               value: `${Math.round(draftSupply * 100)}%`,
@@ -1281,7 +1284,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
                 </div>
                 <div className="war-confirm-stat">
                   <span className="muted">Est. Wartime Upkeep</span>
-                  <strong className="num">{fmtMoney(estWarUpkeep)}/wk</strong>
+                  <strong className="num">£{fmtMoney(estWarUpkeep)}/wk</strong>
                 </div>
               </div>
               {ourAlliesWithTarget && (

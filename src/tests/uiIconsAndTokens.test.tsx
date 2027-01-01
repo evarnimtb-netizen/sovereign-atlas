@@ -352,7 +352,7 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
       assertValidSvg(html, `TechDiscipline ${br}`);
     }
 
-    expect(HISTORICAL_MONUMENTS.length).toBe(26);
+    expect(HISTORICAL_MONUMENTS.length).toBe(46);
     for (const mon of HISTORICAL_MONUMENTS) {
       const html = renderToStaticMarkup(
         <MonumentIcon monumentId={mon.id} archetype={mon.archetype} size={16} />,

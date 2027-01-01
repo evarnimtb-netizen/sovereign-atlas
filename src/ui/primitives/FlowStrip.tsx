@@ -89,7 +89,9 @@ export const FlowStrip = memo(function FlowStrip({
             cashWeekly > 0.05 ? 'is-pos' : cashWeekly < -0.05 ? 'is-neg' : ''
           }`}
         >
-          {cashWeekly >= 0 ? '+' : '-'}£{Math.abs(cashWeekly) >= 100 ? Math.round(Math.abs(cashWeekly)) : Math.abs(cashWeekly).toFixed(1)}/w
+          {Math.abs(cashWeekly) < 0.05
+            ? '£0/w'
+            : `${cashWeekly < 0 ? '−' : '+'}£${Math.abs(cashWeekly) >= 100 ? Math.round(Math.abs(cashWeekly)) : Math.abs(cashWeekly).toFixed(1)}/w`}
         </span>
       )}
     </div>

@@ -210,9 +210,9 @@ pub fn peace_term_flag_for_goal(goal_kind: u8) -> u32 {
     }
 }
 
-/// Computes the top-6 Great Power bitmask (`c < 32`) by composite prestige + GDP score.
-pub fn great_power_mask(state: &SimState) -> u32 {
-    let nc = state.n_countries.min(32);
+/// Computes the top-6 Great Power bitmask (up to 256 countries) by composite prestige + GDP score.
+pub fn great_power_mask(state: &SimState) -> crate::state::BitSet256 {
+    let nc = state.n_countries.min(256);
     let mut scores: Vec<(f32, usize)> = Vec::with_capacity(nc);
     for c in 0..nc {
         let sc = state.country_prestige.get(c).copied().unwrap_or(0.0)
@@ -220,9 +220,9 @@ pub fn great_power_mask(state: &SimState) -> u32 {
         scores.push((sc, c));
     }
     scores.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-    let mut mask = 0u32;
+    let mut mask = crate::state::BitSet256::ZERO;
     for &(_, c) in scores.iter().take(6) {
-        mask |= 1u32 << c;
+        mask.set(c);
     }
     mask
 }
@@ -381,8 +381,7 @@ pub fn peace_max_cession_states(
     let elapsed_years = cur_year.saturating_sub(war.start_year);
     let dur_bonus = if elapsed_years >= 1 { 1 } else { 0 };
     let gp = great_power_mask(state);
-    let is_gp_war = (war.attacker_id < 32 && (gp & (1u32 << war.attacker_id)) != 0)
-        || (war.defender_id < 32 && (gp & (1u32 << war.defender_id)) != 0);
+    let is_gp_war = gp.contains(war.attacker_id as usize) || gp.contains(war.defender_id as usize);
     let scale_bonus = if is_gp_war || occ_by_me >= 3 { 1 } else { 0 };
     let max_states = (1 + cas_bonus + dur_bonus + scale_bonus).clamp(1, PEACE_ABSOLUTE_MAX_STATES as i32) as usize;
     (max_states, cas_bonus, dur_bonus, scale_bonus)
@@ -612,11 +611,11 @@ pub fn congress_intervene(
     action: u8,
 ) -> bool {
     let actor = actor_country_id as usize;
-    if actor >= state.n_countries || actor >= 32 || action > 3 {
+    if actor >= state.n_countries || actor >= 256 || action > 3 {
         return false;
     }
     let gp_mask = great_power_mask(state);
-    let is_gp = (gp_mask & (1u32 << actor)) != 0;
+    let is_gp = gp_mask.contains(actor);
     let Some(idx) = state
         .diplomatic_plays
         .iter()
@@ -629,7 +628,6 @@ pub fn congress_intervene(
     if actor_country_id == init || actor_country_id == targ {
         return false;
     }
-    let bit = 1u32 << actor;
     match action {
         0 => {
             // Mediate Truce: cool escalation & extend congress clock
@@ -651,8 +649,8 @@ pub fn congress_intervene(
         1 => {
             // Back Initiator
             let pl = &mut state.diplomatic_plays[idx];
-            pl.backers_targ &= !bit;
-            pl.backers_init |= bit;
+            pl.backers_targ.clear(actor);
+            pl.backers_init.set(actor);
             pl.escalation = (pl.escalation + 6.0).min(100.0);
             modify_relation(state, actor, init as usize, 10.0);
             modify_relation(state, actor, targ as usize, -12.0);
@@ -660,8 +658,8 @@ pub fn congress_intervene(
         2 => {
             // Back Target
             let pl = &mut state.diplomatic_plays[idx];
-            pl.backers_init &= !bit;
-            pl.backers_targ |= bit;
+            pl.backers_init.clear(actor);
+            pl.backers_targ.set(actor);
             pl.escalation = (pl.escalation - 4.0).max(0.0);
             modify_relation(state, actor, targ as usize, 10.0);
             modify_relation(state, actor, init as usize, -12.0);
@@ -762,10 +760,10 @@ pub fn modify_relation(state: &mut SimState, a: usize, b: usize, delta: f32) {
 
 #[inline]
 pub fn is_rival(state: &SimState, a: usize, b: usize) -> bool {
-    if a >= state.n_countries || b >= state.n_countries || b >= 32 || a >= 32 {
+    if a >= state.n_countries || b >= state.n_countries || a >= 256 || b >= 256 {
         return false;
     }
-    (state.rival_mask[a] & (1u32 << b)) != 0 || (state.rival_mask[b] & (1u32 << a)) != 0
+    state.rival_mask[a].contains(b) || state.rival_mask[b].contains(a)
 }
 
 #[inline]
@@ -863,9 +861,7 @@ pub fn apply_diplomatic_action(
         }
         2 => {
             // Declare rival
-            if b < 32 {
-                state.rival_mask[a] |= 1u32 << b;
-            }
+            state.rival_mask[a].set(b);
             modify_relation(state, a, b, -25.0);
             for ag in &mut state.agreements {
                 if ag.active
@@ -881,9 +877,7 @@ pub fn apply_diplomatic_action(
         }
         3 => {
             // End rivalry
-            if b < 32 {
-                state.rival_mask[a] &= !(1u32 << b);
-            }
+            state.rival_mask[a].clear(b);
             modify_relation(state, a, b, 10.0);
         }
         4 => {
@@ -1072,8 +1066,10 @@ pub fn start_diplomatic_play(
         return None;
     }
     let pid = state.alloc_id();
-    let mask_a = if a < 32 { 1u32 << a } else { 0 };
-    let mask_b = if b < 32 { 1u32 << b } else { 0 };
+    let mut mask_a = crate::state::BitSet256::ZERO;
+    let mut mask_b = crate::state::BitSet256::ZERO;
+    mask_a.set(a);
+    mask_b.set(b);
     state.diplomatic_plays.push(DiplomaticPlay {
         id: pid,
         initiator,
@@ -1110,7 +1106,7 @@ pub fn start_diplomatic_play(
 /// Allows a nation to back a side (`1=initiator`, `2=target`) in an active Diplomatic Play.
 pub fn support_play_side(state: &mut SimState, play_id: u32, country_id: u16, side: u8) -> bool {
     let c = country_id as usize;
-    if c >= state.n_countries || c >= 32 || (side != 1 && side != 2) {
+    if c >= state.n_countries || c >= 256 || (side != 1 && side != 2) {
         return false;
     }
     let Some(play) = state
@@ -1123,13 +1119,12 @@ pub fn support_play_side(state: &mut SimState, play_id: u32, country_id: u16, si
     if country_id == play.initiator || country_id == play.target {
         return false;
     }
-    let bit = 1u32 << c;
     if side == 1 {
-        play.backers_targ &= !bit;
-        play.backers_init |= bit;
+        play.backers_targ.clear(c);
+        play.backers_init.set(c);
     } else {
-        play.backers_init &= !bit;
-        play.backers_targ |= bit;
+        play.backers_init.clear(c);
+        play.backers_targ.set(c);
     }
     true
 }
@@ -1193,7 +1188,7 @@ pub fn back_down_play(state: &mut SimState, play_id: u32, country_id: u16) -> bo
 /// Weekly tick for all active Diplomatic Plays: escalates stage 0 -> 1 -> 2 -> War.
 pub fn tick_diplomatic_plays_week(state: &mut SimState) {
     let mut to_escalate: Vec<(usize, u16, u16, u8, i16)> = Vec::new();
-    let nc = state.n_countries.min(32);
+    let nc = state.n_countries.min(256);
 
     for i in 0..state.diplomatic_plays.len() {
         if !state.diplomatic_plays[i].active {
@@ -1227,8 +1222,7 @@ pub fn tick_diplomatic_plays_week(state: &mut SimState) {
                 if cu == init || cu == targ || cu == state.player_country_id {
                     continue;
                 }
-                let bit = 1u32 << c;
-                if (b_init & bit) != 0 || (b_targ & bit) != 0 {
+                if b_init.contains(c) || b_targ.contains(c) {
                     continue;
                 }
                 let rel_i = get_relation(state, c, init as usize);
@@ -1247,9 +1241,9 @@ pub fn tick_diplomatic_plays_week(state: &mut SimState) {
                             || (ag.country_a == init && ag.country_b == cu))
                 });
                 if allied_t || (rel_t > 45.0 && rel_t > rel_i + 25.0) || is_rival(state, c, init as usize) {
-                    b_targ |= bit;
+                    b_targ.set(c);
                 } else if allied_i || (rel_i > 50.0 && rel_i > rel_t + 30.0) || is_rival(state, c, targ as usize) {
-                    b_init |= bit;
+                    b_init.set(c);
                 }
             }
             state.diplomatic_plays[i].backers_init = b_init;
@@ -2797,6 +2791,6 @@ mod tests {
         assert!(congress_intervene(&mut st, pid, 2, 3));
         assert!(st.country_prestige[0] < prev_init_p);
         assert!(congress_intervene(&mut st, pid, 3, 2));
-        assert!((st.diplomatic_plays[0].backers_targ & (1u32 << 3)) != 0);
+        assert!(st.diplomatic_plays[0].backers_targ.contains(3));
     }
 }

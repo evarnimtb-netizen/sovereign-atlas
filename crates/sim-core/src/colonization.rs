@@ -152,7 +152,7 @@ pub const FRONTIERS: [FrontierDef; COLONIAL_FRONTIER_COUNT] = [
     FrontierDef {
         id: 6,
         key: "east_indies_spices",
-        name: "East Indies & Spice Archipelago",
+        name: "Outer Maluku & Spice Factory Concessions",
         goods: [
             (GOOD_SPICES as u8, 4.8),
             (GOOD_RUBBER as u8, 4.6),
@@ -168,7 +168,7 @@ pub const FRONTIERS: [FrontierDef; COLONIAL_FRONTIER_COUNT] = [
     FrontierDef {
         id: 7,
         key: "east_asian_silk_tea",
-        name: "East Asian Silk & Tea Littoral",
+        name: "Canton & Manila Treaty Port Factories",
         goods: [
             (GOOD_TEA as u8, 4.8),
             (GOOD_SILK as u8, 3.8),

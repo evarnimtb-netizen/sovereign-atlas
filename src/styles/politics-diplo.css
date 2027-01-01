@@ -803,7 +803,7 @@
 
 .pol-enact-stage {
   fill: var(--ink-muted);
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 700;
   font-family: var(--font-ui, system-ui, sans-serif);
 }

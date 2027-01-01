@@ -23,6 +23,7 @@ import type {
   EuropeLocationsData,
   TerrainKind,
 } from '../types/map.ts';
+import { mergeEurasiaGraphs, type AsiaGraphData } from '../map/eurasiaMerge.ts';
 import type { BookmarkId } from '../types/sim.ts';
 
 interface NodeFsLike {
@@ -34,6 +35,7 @@ const GRAPH_URL = new URL('../../public/maps/europe-graph.json', import.meta.url
 const LOCATIONS_URL = new URL('../../public/maps/europe-locations.json', import.meta.url);
 const TERRAIN_URL = new URL('../../public/maps/europe-terrain.bin', import.meta.url);
 const EGM_URL = new URL('../../public/maps/europe-globe-mesh.bin', import.meta.url);
+const ASIA_GRAPH_URL = new URL('../../public/maps/asia-graph.json', import.meta.url);
 
 const VALID_TERRAIN_KINDS: ReadonlySet<TerrainKind> = new Set([
   'plains',
@@ -323,12 +325,17 @@ describe('Map data CI invariants (europe-graph, europe-locations, europe-globe-m
 
   it('verifies 100% valid 1667 & 1836 country ownership, matching capitals, and zero stale overrides/endowments', async () => {
     const { graph } = await loadMapArtifacts();
-    const stateByName = new Map(graph.states.map((st) => [st.name, st]));
+    const fsMod = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsMod)) as NodeFsLike;
+    const asiaGraph = JSON.parse(fs.readFileSync(ASIA_GRAPH_URL, 'utf8')) as AsiaGraphData;
+    const { graph: merged } = mergeEurasiaGraphs(graph, asiaGraph, 0);
+    const euStateByName = new Map(graph.states.map((st) => [st.name, st]));
+    const stateByName = new Map(merged.states.map((st) => [st.name, st]));
     const bookmarks: BookmarkId[] = ['1667', '1836'];
     const ownersByBookmark: Record<BookmarkId, string[]> = { '1667': [], '1836': [] };
 
     // Zero stale scenario override / endowment keys
-    const staleOverrides = Object.keys(STATE_OWNER_OVERRIDES_1836).filter((k) => !stateByName.has(k));
+    const staleOverrides = Object.keys(STATE_OWNER_OVERRIDES_1836).filter((k) => !euStateByName.has(k));
     expect(staleOverrides, `Stale STATE_OWNER_OVERRIDES_1836 keys: ${staleOverrides.join(', ')}`).toEqual([]);
 
     const staleEndowments1667 = Object.keys(STATE_ENDOWMENTS_1667).filter((k) => !stateByName.has(k));
@@ -339,11 +346,11 @@ describe('Map data CI invariants (europe-graph, europe-locations, europe-globe-m
 
     for (const bookmark of bookmarks) {
       const countries = getBookmarkCountries(bookmark);
-      expect(countries.length).toBe(28);
+      expect(countries.length).toBe(93);
       const validKeys = new Set(countries.map((c) => c.key));
       const stateCountByCountry = new Map<string, number>();
 
-      for (const st of graph.states) {
+      for (const st of merged.states) {
         const ownerKey = resolveStateOwnerKey(st.name, st.initialCountryId, bookmark);
         expect(
           validKeys.has(ownerKey),
@@ -360,13 +367,13 @@ describe('Map data CI invariants (europe-graph, europe-locations, europe-globe-m
         ).toBeGreaterThanOrEqual(1);
       }
 
-      // Every playable country's capitalHubName must exist in europe-graph.json and belong to that country
+      // Every playable country's capitalHubName must exist in the merged Eurasia graph and belong to that country
       const seedList = bookmark === '1836' ? COUNTRIES_1836 : COUNTRIES_1667;
       for (const c of seedList) {
         const capState = stateByName.get(c.capitalHubName);
         expect(
           capState,
-          `Country "${c.key}" capitalHubName "${c.capitalHubName}" missing from europe-graph.json in ${bookmark}`,
+          `Country "${c.key}" capitalHubName "${c.capitalHubName}" missing from Eurasia graph in ${bookmark}`,
         ).toBeDefined();
         const capOwner = resolveStateOwnerKey(capState!.name, capState!.initialCountryId, bookmark);
         expect(

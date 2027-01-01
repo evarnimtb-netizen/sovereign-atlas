@@ -181,7 +181,7 @@ const HistoryChart = memo(function HistoryChart({
               x={padL - 5}
               y={y + 3}
               textAnchor="end"
-              fontSize={9.5}
+              fontSize={10}
               className="ledger-chart-axis-text"
             >
               {meta.fmt(val)}

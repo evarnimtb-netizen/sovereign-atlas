@@ -8,6 +8,7 @@ import {
   goodMetricTone,
   priceDeltaTone,
 } from '../ui/semanticTone.ts';
+import { fmtSignedMoney } from '../store/gameStore.ts';
 import type { CountrySnapshot } from '../types/sim.ts';
 
 function mockCountry(overrides: Partial<CountrySnapshot> = {}): CountrySnapshot {
@@ -121,5 +122,14 @@ describe('semanticTone (player-benefit color coding)', () => {
     expect(priceDeltaTone(0.18)).toBe('warn');
     expect(priceDeltaTone(-0.15)).toBe('pos');
     expect(priceDeltaTone(0.02)).toBe('neutral');
+  });
+
+  it('formats signed money cleanly with typographic minus before currency symbol', () => {
+    expect(fmtSignedMoney(-262, '£', '/wk')).toBe('−£262/wk');
+    expect(fmtSignedMoney(906, '£', '/wk')).toBe('+£906/wk');
+    expect(fmtSignedMoney(0, '£', '/wk')).toBe('£0/wk');
+    expect(fmtSignedMoney(-0.2, '£', '/wk')).toBe('£0/wk');
+    expect(fmtSignedMoney(-12500, '₠', '/wk')).toBe('−₠12.5k/wk');
+    expect(fmtSignedMoney(Number.NaN)).toBe('£0');
   });
 });

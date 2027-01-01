@@ -576,10 +576,12 @@ pub fn tick_trade_week(state: &mut SimState) {
             }
 
             if cmd_from {
-                let fx_gain = new_vol * p_src * FISCAL_SCALE * 0.50;
-                if fx_gain.is_finite() && fx_gain > 0.0 {
-                    state.country_fx_reserve[fc] += fx_gain;
-                    state.country_fx_weekly_net[fc] += fx_gain;
+                if !bilateral_barter {
+                    let fx_gain = new_vol * p_src * FISCAL_SCALE * 0.50;
+                    if fx_gain.is_finite() && fx_gain > 0.0 {
+                        state.country_fx_reserve[fc] += fx_gain;
+                        state.country_fx_weekly_net[fc] += fx_gain;
+                    }
                 }
             } else if exp_duty_paid.is_finite() && exp_duty_paid > 0.0 {
                 state.country_treasury[fc] += exp_duty_paid;

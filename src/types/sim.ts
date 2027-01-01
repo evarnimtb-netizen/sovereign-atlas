@@ -651,6 +651,8 @@ export interface DiplomaticPlayView {
   escalation: number;
   backersInitMask: number;
   backersTargMask: number;
+  backersInitIds?: number[];
+  backersTargIds?: number[];
   backersInitCount?: number;
   backersTargCount?: number;
   congressOpen?: boolean;
@@ -662,6 +664,7 @@ export interface DiplomacyView {
   targetCountryId: number;
   relations: CountryRelationRow[];
   greatPowerMask?: number;
+  greatPowerIds?: number[];
   plays: DiplomaticPlayView[];
   envoyCount?: number;
   envoys?: EnvoySlotView[];

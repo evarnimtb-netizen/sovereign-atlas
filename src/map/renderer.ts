@@ -55,6 +55,13 @@ import {
   type TerrainPackData,
 } from './pickBuffer.ts';
 import { WebGLGlobe, type WebGLRenderParams } from './webglGlobe.ts';
+import {
+  mergeCorridors,
+  mergeEgmMeshes,
+  mergeEurasiaGraphs,
+  mergeEurasiaLocations,
+  type AsiaGraphData,
+} from './eurasiaMerge.ts';
 import { resolveVerifiedRealCityCoord } from './realCityCoords.ts';
 import { getStoreSnapshot } from '../store/gameStore.ts';
 
@@ -539,7 +546,22 @@ export class GlobeRenderer {
   async init(): Promise<void> {
     if (this.destroyed) return;
 
-    const [egmRes, wcmRes, euTerRes, wdTerRes, graphRes, locsRes, roadsRes, sdfPngRes, parcelPngRes] = await Promise.all([
+    const [
+      egmRes,
+      wcmRes,
+      euTerRes,
+      wdTerRes,
+      graphRes,
+      locsRes,
+      roadsRes,
+      sdfPngRes,
+      parcelPngRes,
+      asEgmRes,
+      asTerRes,
+      asGraphRes,
+      asLocsRes,
+      asRoadsRes,
+    ] = await Promise.all([
       fetch(`${this.mapBaseUrl}/europe-globe-mesh.bin`),
       fetch(`${this.mapBaseUrl}/world-context-mesh.bin`),
       fetch(`${this.mapBaseUrl}/europe-terrain.bin`),
@@ -549,6 +571,11 @@ export class GlobeRenderer {
       fetch(`${this.mapBaseUrl}/europe-roads.json`).catch(() => null),
       fetch(`${this.mapBaseUrl}/europe-world-sdf.png`).catch(() => null),
       fetch(`${this.mapBaseUrl}/europe-parcel-map.png`).catch(() => null),
+      fetch(`${this.mapBaseUrl}/asia-globe-mesh.bin`).catch(() => null),
+      fetch(`${this.mapBaseUrl}/asia-terrain.bin`).catch(() => null),
+      fetch(`${this.mapBaseUrl}/asia-graph.json`).catch(() => null),
+      fetch(`${this.mapBaseUrl}/asia-locations.json`).catch(() => null),
+      fetch(`${this.mapBaseUrl}/asia-roads.json`).catch(() => null),
     ]);
 
     if (!egmRes.ok || !wcmRes.ok || !graphRes.ok || !locsRes.ok) {
@@ -579,7 +606,22 @@ export class GlobeRenderer {
       }
     };
 
-    const [egmBuf, wcmBuf, euTerBuf, wdTerBuf, graph, locsData, roadsData, preSdf, preParcel] = await Promise.all([
+    const [
+      egmBuf,
+      wcmBuf,
+      euTerBuf,
+      wdTerBuf,
+      euGraph,
+      euLocsData,
+      euRoadsData,
+      preSdf,
+      preParcel,
+      asEgmBuf,
+      asTerBuf,
+      asGraph,
+      asLocsData,
+      asRoadsData,
+    ] = await Promise.all([
       egmRes.arrayBuffer(),
       wcmRes.arrayBuffer(),
       euTerRes.ok ? euTerRes.arrayBuffer() : Promise.resolve(null),
@@ -593,14 +635,49 @@ export class GlobeRenderer {
         : Promise.resolve(null),
       decodePngRgba(sdfPngRes),
       decodePngRgba(parcelPngRes),
+      asEgmRes && asEgmRes.ok ? asEgmRes.arrayBuffer().catch(() => null) : Promise.resolve(null),
+      asTerRes && asTerRes.ok ? asTerRes.arrayBuffer().catch(() => null) : Promise.resolve(null),
+      asGraphRes && asGraphRes.ok
+        ? (asGraphRes.json() as Promise<AsiaGraphData>).catch(() => null)
+        : Promise.resolve(null),
+      asLocsRes && asLocsRes.ok
+        ? (asLocsRes.json() as Promise<EuropeLocationsData>).catch(() => null)
+        : Promise.resolve(null),
+      asRoadsRes && asRoadsRes.ok
+        ? (asRoadsRes.json() as Promise<{ version: number; corridors: BakedRoadCorridor[] }>).catch(
+            () => null,
+          )
+        : Promise.resolve(null),
     ]);
 
     if (this.destroyed) return;
 
-    const egm = parseEgmMesh(egmBuf);
+    const hasAsiaPack = Boolean(asEgmBuf && asGraph && asLocsData);
+    const euEgm = parseEgmMesh(egmBuf);
+    const egm = hasAsiaPack
+      ? mergeEgmMeshes(euEgm, parseEgmMesh(asEgmBuf!), euGraph.states.length, euLocsData.locations.length)
+      : euEgm;
+    const { graph } = hasAsiaPack
+      ? mergeEurasiaGraphs(euGraph, asGraph!, euLocsData.locations.length)
+      : { graph: euGraph };
+    const locsData = hasAsiaPack
+      ? mergeEurasiaLocations(euLocsData, asLocsData!, euGraph.states.length, euLocsData.locations.length)
+      : euLocsData;
+    const roadsData = euRoadsData || asRoadsData
+      ? {
+          version: 1,
+          corridors: mergeCorridors(
+            euRoadsData?.corridors ?? null,
+            asRoadsData?.corridors ?? null,
+            hasAsiaPack ? euGraph.states.length : 0,
+          ),
+        }
+      : null;
+
     const wcm = parseWcmMesh(wcmBuf);
-    const [europeTerrain, worldTerrain] = await Promise.all([
+    const [europeTerrain, asiaTerrain, worldTerrain] = await Promise.all([
       euTerBuf ? parseTerrainPackAsync(euTerBuf, 'ETM1') : Promise.resolve(null),
+      asTerBuf ? parseTerrainPackAsync(asTerBuf, 'ETM1').catch(() => null) : Promise.resolve(null),
       wdTerBuf ? parseTerrainPackAsync(wdTerBuf, 'WTM1') : Promise.resolve(null),
     ]);
     this.europeTerrain = europeTerrain;
@@ -630,10 +707,14 @@ export class GlobeRenderer {
 
     this.riverRenderer = new RiverRenderer(graph.rivers);
     const oceanProbe: ((lon: number, lat: number) => boolean) | null =
-      europeTerrain || worldTerrain
+      europeTerrain || asiaTerrain || worldTerrain
         ? (lon: number, lat: number): boolean => {
             if (europeTerrain) {
               const hit = sampleTerrainIsOcean(europeTerrain, lon, lat);
+              if (hit !== null) return hit;
+            }
+            if (asiaTerrain) {
+              const hit = sampleTerrainIsOcean(asiaTerrain, lon, lat);
               if (hit !== null) return hit;
             }
             if (worldTerrain) {
@@ -644,13 +725,17 @@ export class GlobeRenderer {
           }
         : null;
     if (oceanProbe) {
-      const elevProbe = europeTerrain
+      const elevProbe = europeTerrain || asiaTerrain
         ? (lon: number, lat: number): number | null => {
-            const { width, height, minLon, maxLon, minLat, maxLat, rgba } = europeTerrain;
-            if (lon < minLon || lon > maxLon || lat < minLat || lat > maxLat) return null;
-            const px = Math.min(width - 1, Math.max(0, Math.floor(((lon - minLon) / (maxLon - minLon)) * width)));
-            const py = Math.min(height - 1, Math.max(0, Math.floor(((maxLat - lat) / (maxLat - minLat)) * height)));
-            return rgba[(py * width + px) * 4];
+            for (const pack of [europeTerrain, asiaTerrain]) {
+              if (!pack) continue;
+              const { width, height, minLon, maxLon, minLat, maxLat, rgba } = pack;
+              if (lon < minLon || lon > maxLon || lat < minLat || lat > maxLat) continue;
+              const px = Math.min(width - 1, Math.max(0, Math.floor(((lon - minLon) / (maxLon - minLon)) * width)));
+              const py = Math.min(height - 1, Math.max(0, Math.floor(((maxLat - lat) / (maxLat - minLat)) * height)));
+              return rgba[(py * width + px) * 4];
+            }
+            return null;
           }
         : null;
       this.riverRenderer.setOceanProbe(oceanProbe, elevProbe);
@@ -716,8 +801,8 @@ export class GlobeRenderer {
       europeTerrain
         ? {
             minLon: europeTerrain.minLon,
-            maxLon: europeTerrain.maxLon,
-            minLat: europeTerrain.minLat,
+            maxLon: asiaTerrain ? Math.max(europeTerrain.maxLon, asiaTerrain.maxLon) : europeTerrain.maxLon,
+            minLat: asiaTerrain ? Math.min(europeTerrain.minLat, asiaTerrain.minLat) : europeTerrain.minLat,
             maxLat: europeTerrain.maxLat,
           }
         : undefined,
@@ -732,11 +817,17 @@ export class GlobeRenderer {
     if (oceanProbe) {
       this.cityRenderer.setOceanProbe(oceanProbe);
     }
-    if (europeTerrain) {
-      const euTer = europeTerrain;
-      this.cityRenderer.setElevationProbe((lon: number, lat: number) =>
-        sampleTerrainRawElevFromPack(euTer, lon, lat),
-      );
+    if (europeTerrain || asiaTerrain) {
+      const packs = [europeTerrain, asiaTerrain].filter((p): p is TerrainPackData => Boolean(p));
+      this.cityRenderer.setElevationProbe((lon: number, lat: number) => {
+        for (let i = 0; i < packs.length; i++) {
+          const p = packs[i];
+          if (lon >= p.minLon && lon <= p.maxLon && lat >= p.minLat && lat <= p.maxLat) {
+            return sampleTerrainRawElevFromPack(p, lon, lat);
+          }
+        }
+        return 0;
+      });
     }
 
     this.transportRenderer.setSettlementAnchors((stateId: number) =>
@@ -773,6 +864,7 @@ export class GlobeRenderer {
           isLake,
           lookupStateId,
           this.graphicsQuality,
+          asiaTerrain,
         );
         this.glGlobe.resize(this.cssWidth, this.cssHeight, this.dpr);
         if (preSdf && preParcel && preSdf.width === preParcel.width && preSdf.height === preParcel.height) {
@@ -2289,6 +2381,7 @@ export class GlobeRenderer {
       rp.animTimeSec = timeSec;
       rp.dayNightPhase = this.currentAtmoPhase;
       rp.seasonPhase = this.currentSeasonPhase;
+      rp.roadEraStage = this.transportRenderer?.getRoadEraStage() ?? 0;
       this.glGlobe.render(rp);
     }
 
@@ -2380,7 +2473,7 @@ export class GlobeRenderer {
       fastSpin,
     );
 
-    // 2a-bis. Living Provincial Countryside Diorama (skipped in Low-Tier PC mode!)
+    // 2a-bis. Living Provincial Countryside Diorama (skip 2D wagons when WebGL2 renders ground-synced 3D wagons!)
     if (!this.lensActive && GRAPHICS_QUALITY_META[this.graphicsQuality].countryside) {
       this.countrysideRenderer?.draw(
         ctx,
@@ -2389,6 +2482,7 @@ export class GlobeRenderer {
         timeSec,
         this.elevationBoostFn,
         fastSpin,
+        this.glGlobe !== null,
       );
     }
 

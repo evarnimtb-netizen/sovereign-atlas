@@ -1774,6 +1774,11 @@ body,
   cursor: help;
 }
 
+.nt-trigger.nt-block {
+  display: block;
+  width: 100%;
+}
+
 .nt-term {
   text-decoration: underline;
   text-decoration-color: var(--brass-dark);
@@ -2376,7 +2381,7 @@ body,
 .atlas-table th {
   text-align: left;
   font-weight: 700;
-  font-size: 9.5px;
+  font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--ink-muted);
@@ -2432,7 +2437,7 @@ body,
 }
 
 .stat-box-label {
-  font-size: 9px;
+  font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--ink-muted);
@@ -5055,7 +5060,7 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -5245,7 +5250,7 @@ body,
   border: 1px solid var(--parchment-line);
   background: #faf3e4;
   color: var(--ink);
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
@@ -5334,7 +5339,7 @@ body,
 }
 
 .tariff-option-impact {
-  font-size: 9.5px;
+  font-size: 10px;
   color: var(--ink-muted);
   line-height: 1.3;
 }
@@ -6538,7 +6543,7 @@ body,
 }
 
 .map-hover-minimal-line2 {
-  font-size: 9.8px;
+  font-size: 10px;
   opacity: 0.82;
   line-height: 1.18;
   margin-top: 1px;
@@ -6677,7 +6682,7 @@ body,
   align-items: center;
   gap: 4px;
   margin-top: 2px;
-  font-size: 9.8px;
+  font-size: 10px;
   font-weight: 700;
   line-height: 1.15;
   color: #f4d27a;
@@ -6777,7 +6782,7 @@ body,
   padding: 1px 5px;
   border-radius: 2px;
   border: none;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   line-height: 1.25;
   color: #fffaf0;
@@ -6802,7 +6807,7 @@ body,
   gap: 4px;
   padding-top: 3px;
   border-top: 1px solid var(--parchment-line-soft);
-  font-size: 9.5px;
+  font-size: 10px;
   color: var(--ink-muted);
   width: 100%;
 }
@@ -7258,7 +7263,7 @@ body,
 .u-min-w-0 { min-width: 0; }
 .u-full-w { width: 100%; }
 .u-trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.u-fs-xs { font-size: 9.5px; }
+.u-fs-xs { font-size: 10px; }
 .u-fs-sm { font-size: 11px; }
 .u-fs-md { font-size: 12.5px; }
 .u-fw-bold { font-weight: 700; }

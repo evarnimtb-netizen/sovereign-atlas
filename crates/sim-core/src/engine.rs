@@ -14,7 +14,7 @@ use crate::leaders;
 use crate::logistics;
 use crate::politics;
 use crate::state::{
-    Agreement, AgreementKind, AiLogEntry, ChronicleEntry, ConstructionItem, DiplomaticPlay,
+    Agreement, AgreementKind, AiLogEntry, BitSet256, ChronicleEntry, ConstructionItem, DiplomaticPlay,
     EdgeKind, GraphEdge, JournalEntry, LawEnactment, Leader, PendingEvent, SimState, Theater,
     TradeRoute, War, HISTORY_CAP, MAX_CABINET_ROLES,
 };
@@ -41,6 +41,8 @@ pub const V9K_TRAILER_MAGIC: [u8; 4] = *b"V9K1";
 pub const V9X_TRAILER_MAGIC: [u8; 4] = *b"V9X1";
 pub const V9B_TRAILER_MAGIC: [u8; 4] = *b"V9B1";
 pub const V9T_TRAILER_MAGIC: [u8; 4] = *b"V9T1";
+pub const V9U_TRAILER_MAGIC: [u8; 4] = *b"V9U1";
+pub const V9G_TRAILER_MAGIC: [u8; 4] = *b"V9G1";
 
 // Command opcodes strictly matching `src/types/commands.ts`
 pub const OP_BUILD: i32 = 1;
@@ -190,7 +192,7 @@ pub fn init_from_binary(bytes: &[u8]) -> Result<SimState, &'static str> {
         let terrain = read_u8(bytes, &mut off)?;
         let coastal = read_u8(bytes, &mut off)?;
         let river = read_u8(bytes, &mut off)?;
-        let _pad = read_u8(bytes, &mut off)?;
+        let climate = read_u8(bytes, &mut off)?;
         let harbor = read_f32(bytes, &mut off)?;
         let area = read_f32(bytes, &mut off)?;
         for r in 0..6 {
@@ -202,6 +204,7 @@ pub fn init_from_binary(bytes: &[u8]) -> Result<SimState, &'static str> {
         st.state_owner[s] = owner;
         st.state_initial_owner[s] = owner;
         st.state_terrain[s] = terrain;
+        st.state_climate[s] = climate.min(4);
         st.state_coastal[s] = coastal;
         st.state_river[s] = river;
         st.state_harbor[s] = harbor.clamp(0.0, 1.0);
@@ -396,7 +399,7 @@ pub fn init_from_binary(bytes: &[u8]) -> Result<SimState, &'static str> {
     // Seed initial trade routes across polities so maritime hubs & city-states live from day 1.
     if n_countries >= 4 {
         let mut seeded_routes = 0usize;
-        let max_routes = n_countries.min(28);
+        let max_routes = n_countries.min(128);
         for c in 0..n_countries {
             let next = (c + 1) % n_countries;
             let good_a = (c * 3) % 13;
@@ -1262,8 +1265,9 @@ pub fn step_week(state: &mut SimState) {
     politics::tick_varn_week(state);
     warfare::tick_warfare_week(state);
 
-    // Staggered AI: processes ~1/4 of nations per week instead of all on month end.
-    ai::tick_ai_slice(state, (state.total_weeks % 4) as usize, 4);
+    // Staggered AI: 4 slices on Europe (<=63c), 8 slices on Eurasia/World (>=64c) to halve weekly AI cost.
+    let ai_slices = if state.n_countries >= 64 { 8 } else { 4 };
+    ai::tick_ai_slice(state, (state.total_weeks % (ai_slices as u32)) as usize, ai_slices);
 
     state.total_weeks = state.total_weeks.wrapping_add(1);
 
@@ -1747,7 +1751,7 @@ pub fn save_full_bytes(state: &SimState) -> Vec<u8> {
     for &v in &state.country_tech_unlocked { out.extend_from_slice(&v.to_le_bytes()); }
     for &v in &state.country_tech_pts { out.extend_from_slice(&v.to_le_bytes()); }
     for &v in &state.relations { out.extend_from_slice(&v.to_le_bytes()); }
-    for &v in &state.rival_mask { out.extend_from_slice(&v.to_le_bytes()); }
+    for &v in &state.rival_mask { out.extend_from_slice(&v.low_u32().to_le_bytes()); }
 
     out.extend_from_slice(&(state.diplomatic_plays.len() as u32).to_le_bytes());
     for p in &state.diplomatic_plays {
@@ -1760,8 +1764,8 @@ pub fn save_full_bytes(state: &SimState) -> Vec<u8> {
         out.push(p.active as u8);
         out.extend_from_slice(&p.goal_state_id.to_le_bytes());
         out.extend_from_slice(&p.escalation.to_le_bytes());
-        out.extend_from_slice(&p.backers_init.to_le_bytes());
-        out.extend_from_slice(&p.backers_targ.to_le_bytes());
+        out.extend_from_slice(&p.backers_init.low_u32().to_le_bytes());
+        out.extend_from_slice(&p.backers_targ.low_u32().to_le_bytes());
     }
 
     out.extend_from_slice(&(state.journal_entries.len() as u32).to_le_bytes());
@@ -2042,6 +2046,28 @@ pub fn save_full_bytes(state: &SimState) -> Vec<u8> {
         out.extend_from_slice(&v.to_le_bytes());
     }
 
+    // Optional Uncapped BitSet256 sub-trailer ("V9U1"): full 256-bit rival & diplomatic-play backer masks
+    out.extend_from_slice(&V9U_TRAILER_MAGIC);
+    for c in 0..state.n_countries {
+        for word in 0..4 {
+            out.extend_from_slice(&state.rival_mask[c].0[word].to_le_bytes());
+        }
+    }
+    out.extend_from_slice(&(state.diplomatic_plays.len() as u32).to_le_bytes());
+    for p in &state.diplomatic_plays {
+        for word in 0..4 {
+            out.extend_from_slice(&p.backers_init.0[word].to_le_bytes());
+        }
+        for word in 0..4 {
+            out.extend_from_slice(&p.backers_targ.0[word].to_le_bytes());
+        }
+    }
+
+    // Optional Geography / Climate Zone sub-trailer ("V9G1")
+    out.extend_from_slice(&V9G_TRAILER_MAGIC);
+    out.extend_from_slice(&(state.n_states as u32).to_le_bytes());
+    out.extend_from_slice(&state.state_climate);
+
     out
 }
 
@@ -2308,7 +2334,7 @@ fn load_full_bytes_with_goods(state: &mut SimState, bytes: &[u8], saved_gc: usiz
         for s in &mut state.country_tech_unlocked { *s = read_u32(bytes, &mut off)?; }
         for s in &mut state.country_tech_pts { *s = read_f32(bytes, &mut off)?; }
         for s in &mut state.relations { *s = read_f32(bytes, &mut off)?; }
-        for s in &mut state.rival_mask { *s = read_u32(bytes, &mut off)?; }
+        for s in &mut state.rival_mask { *s = BitSet256::from_u32(read_u32(bytes, &mut off)?); }
 
         let n_plays = read_u32(bytes, &mut off)? as usize;
         state.diplomatic_plays.clear();
@@ -2322,8 +2348,8 @@ fn load_full_bytes_with_goods(state: &mut SimState, bytes: &[u8], saved_gc: usiz
             let active = read_u8(bytes, &mut off)? != 0;
             let goal_state_id = read_i16(bytes, &mut off)?;
             let escalation = read_f32(bytes, &mut off)?;
-            let backers_init = read_u32(bytes, &mut off)?;
-            let backers_targ = read_u32(bytes, &mut off)?;
+            let backers_init = BitSet256::from_u32(read_u32(bytes, &mut off)?);
+            let backers_targ = BitSet256::from_u32(read_u32(bytes, &mut off)?);
             state.diplomatic_plays.push(DiplomaticPlay {
                 id, initiator, target, goal_kind, goal_state_id, stage, weeks_left,
                 escalation, backers_init, backers_targ, active,
@@ -2845,6 +2871,51 @@ fn load_full_bytes_with_goods(state: &mut SimState, bytes: &[u8], saved_gc: usiz
             state.country_good_mask[c] = good_mask_for_tech(state.country_tech_level[c]);
         }
         state.mkt_export_tariff.fill(0.0);
+    }
+
+    // Optional Uncapped BitSet256 sub-trailer ("V9U1")
+    if off + 4 <= bytes.len() && &bytes[off..off + 4] == &V9U_TRAILER_MAGIC {
+        off += 4;
+        for c in 0..state.n_countries {
+            let mut words = [0u64; 4];
+            for w in 0..4 {
+                let lo = read_u32(bytes, &mut off)? as u64;
+                let hi = read_u32(bytes, &mut off)? as u64;
+                words[w] = lo | (hi << 32);
+            }
+            state.rival_mask[c] = BitSet256(words);
+        }
+        let n_plays = read_u32(bytes, &mut off)? as usize;
+        for i in 0..n_plays {
+            let mut wi = [0u64; 4];
+            let mut wt = [0u64; 4];
+            for w in 0..4 {
+                let lo = read_u32(bytes, &mut off)? as u64;
+                let hi = read_u32(bytes, &mut off)? as u64;
+                wi[w] = lo | (hi << 32);
+            }
+            for w in 0..4 {
+                let lo = read_u32(bytes, &mut off)? as u64;
+                let hi = read_u32(bytes, &mut off)? as u64;
+                wt[w] = lo | (hi << 32);
+            }
+            if i < state.diplomatic_plays.len() {
+                state.diplomatic_plays[i].backers_init = BitSet256(wi);
+                state.diplomatic_plays[i].backers_targ = BitSet256(wt);
+            }
+        }
+    }
+
+    // Optional Geography / Climate Zone sub-trailer ("V9G1")
+    if off + 8 <= bytes.len() && &bytes[off..off + 4] == &V9G_TRAILER_MAGIC {
+        off += 4;
+        let ns_saved = read_u32(bytes, &mut off)? as usize;
+        for s in 0..ns_saved {
+            let cz = read_u8(bytes, &mut off)?.min(4);
+            if s < state.state_climate.len() {
+                state.state_climate[s] = cz;
+            }
+        }
     }
 
     logistics::rebuild_rail_edges(state);
@@ -3660,6 +3731,9 @@ mod tests {
 
         let eur = build_synthetic_world(291, 28, 1667);
         profile_world("Europe-scale", eur, 520);
+
+        let eurasia = build_synthetic_world(571, 93, 1667);
+        profile_world("Eurasia-93c", eurasia, 260);
 
         let world = build_synthetic_world(1540, 220, 1667);
         profile_world("World-220c", world, 104);

@@ -626,6 +626,211 @@ export interface RoadAtlasPack {
   normalRough: Uint8Array;
 }
 
+export interface RoadAtlasArrayPack {
+  size: number;
+  layers: number;
+  /** Tightly packed RGBA8 layers: size * size * layers * 4 (RGB=albedo, A=height) */
+  albedoHeight: Uint8Array;
+  /** Tightly packed RGBA8 layers: size * size * layers * 4 (RG=Sobel normal, B=roughness, A=AO) */
+  normalRough: Uint8Array;
+}
+
+/**
+ * Bakes a mip-safe 5-layer TEXTURE_2D_ARRAY for Meridian 1667 roads & rails (ZERO cross-strip mip bleed!):
+ *   Layer 0: Rural twin-rut sandy-ochre earthen track with grassy center crown
+ *   Layer 1: Regional compacted warm-ochre gravel post-road with worn cart tracks
+ *   Layer 2: Imperial dressed European sandstone cobblestone highway with raised ashlar stone kerbs
+ *   Layer 3: Crushed granite railway ballast (ties & twin steel rails composited crisply in shader)
+ *   Layer 4: Tarred Macadam / early Asphalt arterial trunk (1900+ / Tech 5) with pale granite kerbstones
+ */
+export function buildRoadPbrArray(size = 256): RoadAtlasArrayPack {
+  const S = size;
+  const LAYERS = 5;
+  const layerPx = S * S;
+  const albedoHeight = new Uint8Array(layerPx * LAYERS * 4);
+  const normalRough = new Uint8Array(layerPx * LAYERS * 4);
+  const hBuf = new Float32Array(layerPx);
+  const rBuf = new Float32Array(layerPx);
+  const aoBuf = new Float32Array(layerPx);
+
+  for (let layer = 0; layer < LAYERS; layer++) {
+    const baseOff = layer * layerPx * 4;
+
+    for (let y = 0; y < S; y++) {
+      const v = y / S;
+      for (let x = 0; x < S; x++) {
+        const uLoc = (x + 0.5) / S; // 0..1 across road width
+        const rDist = Math.abs(uLoc - 0.5) * 2.0; // 0 = center crown, 1 = outer edge
+        const idx = y * S + x;
+
+        const dirtN = tileFbm(uLoc, v, 7, 3, 1201 + layer * 43);
+        const fineN = tileFbm(uLoc, v, 22, 2, 1307 + layer * 59);
+        const microN = hash2(x, y, 1733 + layer * 97);
+
+        let cr = 0.5;
+        let cg = 0.45;
+        let cb = 0.36;
+        let h = 0.5;
+        let rough = 0.85;
+        let ao = 1.0;
+
+        if (layer === 0) {
+          // Layer 0: Rural sunlit sandy-ochre twin-rut earthen track + natural olive-meadow center crown
+          const rut = Math.exp(-Math.pow((rDist - 0.31) / 0.14, 2));
+          const centerGrass = smoothstep(0.21, 0.04, rDist) * (0.38 + 0.52 * dirtN);
+          const shoulderLoam = smoothstep(0.56, 0.96, rDist);
+          cr = mix(0.76, 0.58, rut * 0.58) * (0.91 + 0.16 * fineN);
+          cg = mix(0.67, 0.49, rut * 0.58) * (0.91 + 0.16 * fineN);
+          cb = mix(0.47, 0.33, rut * 0.58) * (0.91 + 0.16 * fineN);
+          // Warm olive-meadow center tuft & subtle outer soil blend (no heavy baked green stripe)
+          cr = mix(cr, 0.46 * (0.90 + 0.18 * dirtN), centerGrass * 0.52);
+          cg = mix(cg, 0.55 * (0.90 + 0.18 * dirtN), centerGrass * 0.52);
+          cb = mix(cb, 0.27 * (0.90 + 0.18 * dirtN), centerGrass * 0.52);
+          cr = mix(cr, 0.51 * (0.92 + 0.14 * dirtN), shoulderLoam * 0.65);
+          cg = mix(cg, 0.45 * (0.92 + 0.14 * dirtN), shoulderLoam * 0.65);
+          cb = mix(cb, 0.31 * (0.92 + 0.14 * dirtN), shoulderLoam * 0.65);
+          h = clamp01(0.48 - rut * 0.22 + centerGrass * 0.14 + (fineN - 0.5) * 0.16 - shoulderLoam * 0.14);
+          rough = mix(0.90, 0.72, rut);
+          ao = clamp01(0.94 - rut * 0.18 - shoulderLoam * 0.10 + centerGrass * 0.06);
+        } else if (layer === 1) {
+          // Layer 1: Warm sunlit ochre-buff packed gravel post-road (clear compacted spine + subtle ruts)
+          const crown = 1.0 - smoothstep(0.0, 0.64, rDist);
+          const rut = Math.exp(-Math.pow((rDist - 0.28) / 0.13, 2));
+          const gravel = tileVoronoi(uLoc * 2.0, v * 4.0, 14, 1423);
+          const shoulder = smoothstep(0.60, 0.96, rDist);
+          cr = mix(0.81, 0.66, rut * 0.44) * (0.93 + 0.12 * gravel.cellId) * (0.95 + 0.08 * crown);
+          cg = mix(0.73, 0.58, rut * 0.44) * (0.93 + 0.12 * gravel.cellId) * (0.95 + 0.08 * crown);
+          cb = mix(0.53, 0.41, rut * 0.44) * (0.93 + 0.12 * gravel.cellId) * (0.95 + 0.08 * crown);
+          cr = mix(cr, 0.56 * (0.92 + 0.14 * dirtN), shoulder * 0.58);
+          cg = mix(cg, 0.49 * (0.92 + 0.14 * dirtN), shoulder * 0.58);
+          cb = mix(cb, 0.35 * (0.92 + 0.14 * dirtN), shoulder * 0.58);
+          h = clamp01(0.52 + crown * 0.12 - rut * 0.14 + smoothstep(0.05, 0.25, gravel.edge) * 0.10 + (microN - 0.5) * 0.04 - shoulder * 0.14);
+          rough = mix(0.86, 0.72, rut);
+          ao = clamp01(0.96 - rut * 0.14 - shoulder * 0.12 + crown * 0.04);
+        } else if (layer === 2) {
+          // Layer 2: Imperial dressed sandstone-limestone cobblestone highway + crisp raised ashlar kerbs
+          const cols = 12;
+          const rows = 28;
+          const gy = v * rows;
+          const rowI = Math.floor(gy);
+          const gx = uLoc * cols + (rowI % 2) * 0.5;
+          const colI = Math.floor(gx);
+          const fx = Math.abs(gx - colI - 0.5);
+          const fy = Math.abs(gy - rowI - 0.5);
+          const mortar = smoothstep(0.35, 0.48, Math.max(fx, fy));
+          const dome = 1.0 - smoothstep(0.18, 0.47, Math.max(fx * 1.02, fy * 1.08));
+          const stoneHash = hash2(colI, rowI % rows, 1511);
+
+          let sr = mix(0.69, 0.84, stoneHash) * (1.0 - 0.24 * mortar) * (0.95 + 0.08 * fineN);
+          let sg = mix(0.63, 0.77, stoneHash) * (1.0 - 0.24 * mortar) * (0.95 + 0.08 * fineN);
+          let sb = mix(0.49, 0.61, stoneHash) * (1.0 - 0.24 * mortar) * (0.95 + 0.08 * fineN);
+          const rut = Math.exp(-Math.pow((rDist - 0.27) / 0.12, 2));
+          sr = mix(sr, 0.63, rut * 0.28);
+          sg = mix(sg, 0.57, rut * 0.28);
+          sb = mix(sb, 0.43, rut * 0.28);
+
+          const kerb = smoothstep(0.62, 0.67, rDist) * (1.0 - smoothstep(0.75, 0.80, rDist));
+          const kerbJoint = smoothstep(0.41, 0.49, Math.abs(((v * 14) % 1) - 0.5));
+          const kr = 0.84 * (1.0 - 0.20 * kerbJoint);
+          const kg = 0.78 * (1.0 - 0.20 * kerbJoint);
+          const kb = 0.64 * (1.0 - 0.20 * kerbJoint);
+
+          const verge = smoothstep(0.78, 0.96, rDist);
+          cr = mix(mix(sr, kr, kerb), 0.54 * (0.92 + 0.14 * dirtN), verge * 0.72);
+          cg = mix(mix(sg, kg, kerb), 0.47 * (0.92 + 0.14 * dirtN), verge * 0.72);
+          cb = mix(mix(sb, kb, kerb), 0.34 * (0.92 + 0.14 * dirtN), verge * 0.72);
+          h = clamp01(
+            mix(
+              mix(0.46 + dome * 0.22 - mortar * 0.18 - rut * 0.06, 0.82 - kerbJoint * 0.16, kerb),
+              0.28 + fineN * 0.10,
+              verge,
+            ),
+          );
+          rough = mix(0.66, 0.88, Math.max(mortar, verge * 0.8));
+          ao = clamp01(mix(mix(0.98 - mortar * 0.26 - rut * 0.08, 0.96 - kerbJoint * 0.14, kerb), 0.82, verge));
+        } else if (layer === 3) {
+          // Layer 3: Crushed warm-grey granite railway ballast bed with subtle timber sleeper shadow variation
+          const ballast = tileVoronoi(uLoc * 3.0, v * 5.0, 16, 1811);
+          const shoulder = smoothstep(0.64, 0.95, rDist);
+          const grain = 0.84 + 0.26 * ballast.cellId + (microN - 0.5) * 0.08;
+          cr = mix(0.48 * grain, 0.44 * (0.9 + 0.14 * dirtN), shoulder * 0.65);
+          cg = mix(0.44 * grain, 0.40 * (0.9 + 0.14 * dirtN), shoulder * 0.65);
+          cb = mix(0.39 * grain, 0.31 * (0.9 + 0.14 * dirtN), shoulder * 0.65);
+          h = clamp01(0.54 + smoothstep(0.04, 0.26, ballast.edge) * 0.20 - shoulder * 0.30);
+          rough = mix(0.90, 0.94, shoulder);
+          ao = clamp01(0.92 - (1.0 - smoothstep(0.02, 0.20, ballast.edge)) * 0.18 - shoulder * 0.16);
+        } else {
+          // Layer 4: Tarred Macadam / Early Asphalt Arterial (1900+ / Tech 5) — matte slate aggregate + pale granite kerbs
+          const crown = 1.0 - smoothstep(0.0, 0.62, rDist);
+          const wheelPolish = Math.exp(-Math.pow((rDist - 0.28) / 0.11, 2));
+          const agg = 0.88 + 0.18 * fineN + (microN - 0.5) * 0.12;
+          let ar = mix(0.24, 0.29, crown * 0.55) * agg;
+          let ag = mix(0.25, 0.30, crown * 0.55) * agg;
+          let ab = mix(0.27, 0.32, crown * 0.55) * agg;
+          // Faint lighter mineral dust & darker polished tire tracks
+          ar = mix(ar, 0.20, wheelPolish * 0.32);
+          ag = mix(ag, 0.21, wheelPolish * 0.32);
+          ab = mix(ab, 0.23, wheelPolish * 0.32);
+          // Crisp pale granite curbstones framing asphalt carriageway
+          const kerb = smoothstep(0.64, 0.68, rDist) * (1.0 - smoothstep(0.76, 0.80, rDist));
+          const kerbJoint = smoothstep(0.42, 0.49, Math.abs(((v * 16) % 1) - 0.5));
+          const kr = 0.78 * (1.0 - 0.18 * kerbJoint);
+          const kg = 0.76 * (1.0 - 0.18 * kerbJoint);
+          const kb = 0.71 * (1.0 - 0.18 * kerbJoint);
+          const verge = smoothstep(0.80, 0.96, rDist);
+          cr = mix(mix(ar, kr, kerb), 0.47 * (0.92 + 0.12 * dirtN), verge * 0.68);
+          cg = mix(mix(ag, kg, kerb), 0.45 * (0.92 + 0.12 * dirtN), verge * 0.68);
+          cb = mix(mix(ab, kb, kerb), 0.34 * (0.92 + 0.12 * dirtN), verge * 0.68);
+          h = clamp01(
+            mix(
+              mix(0.50 + crown * 0.10 - wheelPolish * 0.05 + (microN - 0.5) * 0.08, 0.84 - kerbJoint * 0.14, kerb),
+              0.24 + fineN * 0.10,
+              verge,
+            ),
+          );
+          rough = mix(mix(0.76, 0.48, wheelPolish * 0.72), 0.86, Math.max(kerb * 0.5, verge));
+          ao = clamp01(mix(mix(0.95 - wheelPolish * 0.06, 0.97 - kerbJoint * 0.12, kerb), 0.80, verge));
+        }
+
+        hBuf[idx] = h;
+        rBuf[idx] = rough;
+        aoBuf[idx] = ao;
+        albedoHeight[baseOff + idx * 4] = Math.round(clamp01(cr) * 255);
+        albedoHeight[baseOff + idx * 4 + 1] = Math.round(clamp01(cg) * 255);
+        albedoHeight[baseOff + idx * 4 + 2] = Math.round(clamp01(cb) * 255);
+        albedoHeight[baseOff + idx * 4 + 3] = Math.round(clamp01(h) * 255);
+      }
+    }
+
+    // Per-layer Sobel normal map (strictly clamped in X within layer, wrapped seamlessly in Y!)
+    for (let y = 0; y < S; y++) {
+      const ym = (y - 1 + S) % S;
+      const yp = (y + 1) % S;
+      for (let x = 0; x < S; x++) {
+        const xm = Math.max(0, x - 1);
+        const xp = Math.min(S - 1, x + 1);
+        const idx = y * S + x;
+
+        const dX =
+          ((hBuf[ym * S + xp] + 2 * hBuf[y * S + xp] + hBuf[yp * S + xp]) -
+            (hBuf[ym * S + xm] + 2 * hBuf[y * S + xm] + hBuf[yp * S + xm])) *
+          4.2;
+        const dY =
+          ((hBuf[yp * S + xm] + 2 * hBuf[yp * S + x] + hBuf[yp * S + xp]) -
+            (hBuf[ym * S + xm] + 2 * hBuf[ym * S + x] + hBuf[ym * S + xp])) *
+          4.2;
+        const invL = 1.0 / Math.hypot(dX, dY, 1.0);
+        normalRough[baseOff + idx * 4] = Math.round(clamp01(-dX * invL * 0.5 + 0.5) * 255);
+        normalRough[baseOff + idx * 4 + 1] = Math.round(clamp01(-dY * invL * 0.5 + 0.5) * 255);
+        normalRough[baseOff + idx * 4 + 2] = Math.round(clamp01(rBuf[idx]) * 255);
+        normalRough[baseOff + idx * 4 + 3] = Math.round(clamp01(aoBuf[idx]) * 255);
+      }
+    }
+  }
+
+  return { size: S, layers: LAYERS, albedoHeight, normalRough };
+}
+
 /**
  * Bakes a dedicated 512x512 seamless PBR Road & Bridge Atlas (4 vertical strips, V wraps seamlessly!):
  *   Strip 0 (U 0.00..0.25): Rural sandy-ochre twin-rut dirt track with grassy center crown & feathered verges
