@@ -17,6 +17,11 @@ import {
 } from '../store/gameStore.ts';
 import { GoodIcon, UiIcon } from './icons/index.tsx';
 import { EmptyActionState, ThresholdBar } from './primitives/index.ts';
+import {
+  badMetricTone,
+  evaluateTreasuryStatus,
+  toneTextClass,
+} from './semanticTone.ts';
 
 const CONSUMPTION_TAX_GOODS = [0, 1, 10, 11, 12]; // Grain, Timber, Clothes, Furniture, Luxury
 const TAX_TIERS: readonly { rate: number; label: string; pct: string }[] = [
@@ -93,6 +98,8 @@ export const BudgetPanel = memo(function BudgetPanel({
     }
   };
 
+  const treasuryStatus = evaluateTreasuryStatus(country);
+  const infToneCls = toneTextClass(badMetricTone(country.inflation, 0.03, 0.06, 0.015));
   const debtRatio = country.creditLimit > 0 ? Math.min(1, country.debt / country.creditLimit) : 0;
   const reserveCap = country.goldReserveCap ?? Math.max(5_000, country.creditLimit * 0.45);
   const reservePct = reserveCap > 0 ? Math.min(100, Math.max(0, (country.treasury / reserveCap) * 100)) : 0;
@@ -130,8 +137,8 @@ export const BudgetPanel = memo(function BudgetPanel({
               </span>
               <span>Treasury &amp; Weekly Ledger</span>
             </span>
-            <span className={`num ${country.weeklyBalance >= 0 ? 'pos' : 'neg'}`}>
-              {fmtMoney(country.weeklyBalance, true)}/wk
+            <span className={`num ${toneTextClass(treasuryStatus.tone)}`}>
+              {treasuryStatus.effectiveNet < 0 ? '−' : '+'}£{fmtMoney(Math.abs(treasuryStatus.effectiveNet))}/wk
             </span>
           </div>
           <div className="stat-grid-3">
@@ -160,7 +167,7 @@ export const BudgetPanel = memo(function BudgetPanel({
                 </span>
                 <span>Inflation</span>
               </div>
-              <div className="stat-box-val">{fmtPct(country.inflation, 1)}</div>
+              <div className={`stat-box-val ${infToneCls}`}>{fmtPct(country.inflation, 1)}</div>
             </div>
           </div>
           <div className="econ-section-mt">

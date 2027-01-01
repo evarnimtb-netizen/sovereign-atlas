@@ -100,7 +100,7 @@ const OutlinerBody = memo(function OutlinerBody() {
               </span>
               <span>Diplomats</span>
             </span>
-            <span className="num">
+            <span className={`num ${activeEnvoys.length === totalEnvoys ? 'pos' : activeEnvoys.length > 0 ? '' : 'warn-txt'}`}>
               {activeEnvoys.length}/{totalEnvoys}
             </span>
           </div>
@@ -338,7 +338,7 @@ const OutlinerBody = memo(function OutlinerBody() {
               </span>
               <span>War Theaters</span>
             </span>
-            <span className="num">{warRoom?.theaters.length ?? 0}</span>
+            <span className={`num ${(warRoom?.theaters.length ?? 0) > 0 ? 'neg' : 'pos'}`}>{warRoom?.theaters.length ?? 0}</span>
           </div>
           {warRoom && warRoom.theaters.length > 0 ? (
             warRoom.theaters.slice(0, 4).map((th) => {

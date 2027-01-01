@@ -14,6 +14,13 @@ import { CountryFlag } from './CountryFlag.tsx';
 import { NestedTooltip } from './NestedTooltip.tsx';
 import { TimeTelegraph } from './TimeTelegraph.tsx';
 import { UiIcon } from './icons/index.tsx';
+import {
+  badMetricTone,
+  evaluateTreasuryStatus,
+  goodMetricDeltaTone,
+  goodMetricTone,
+  toneDeltaClass,
+} from './semanticTone.ts';
 import type { AtlasSkinId } from './skinResolver.ts';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -48,6 +55,12 @@ function toLegPct(v: number): number {
 function pushSeries(arr: number[], value: number) {
   arr.push(value);
   if (arr.length > MAX_HIST_POINTS) arr.shift();
+}
+
+function fmtSignedCash(val: number, symbol = '£', suffix = '/wk'): string {
+  const rounded = Math.round(val);
+  const sign = rounded < 0 ? '−' : rounded > 0 ? '+' : '';
+  return `${sign}${symbol}${fmtMoney(Math.abs(val))}${suffix}`;
 }
 
 const OrnateMenuEmblem = ({ activeSkin }: { activeSkin: AtlasSkinId }) => (
@@ -229,22 +242,58 @@ export const TopBar = memo(function TopBar({
   const techEra = TECH_ERAS[country?.techLevel ?? 0] ?? TECH_ERAS[0];
   const dateLabel = `${String(clock.day).padStart(2, '0')} ${MONTHS[(clock.month - 1) % 12] ?? 'Jan'} ${clock.year}`;
 
-  const weeklyToneCls = !country
-    ? 'is-neutral'
-    : (country.isCommandEconomy ?? econLaw === 4)
-      ? (country.fxWeeklyNet ?? 0) >= 0
-        ? 'is-pos'
-        : 'is-neg'
-      : country.weeklyBalance >= 0
-        ? 'is-pos'
-        : 'is-neg';
+  const treasuryStatus = evaluateTreasuryStatus(country);
   const isCmdEcon = country?.isCommandEconomy ?? econLaw === 4;
   const isAutarky = country?.isAutarky ?? (isCmdEcon && (country?.laws[3] ?? seed.laws[3]) === 0);
   const fxRes = country?.fxReserve ?? 0;
   const fxNet = country?.fxWeeklyNet ?? 0;
   const matCovPct = Math.round((country?.planMaterialCoverage ?? 1) * 100);
+  const weeklyTone = !country
+    ? 'neutral'
+    : isCmdEcon
+      ? isAutarky
+        ? goodMetricTone(matCovPct, 90, 75, 50)
+        : fxNet >= 0
+          ? 'pos'
+          : fxRes > 100
+            ? 'neutral'
+            : 'neg'
+      : treasuryStatus.tone;
+  const weeklyToneCls = toneDeltaClass(weeklyTone);
+  const gdpDeltaTone = gdpSeries.length >= 2 ? goodMetricDeltaTone(gdpSeries[gdpSeries.length - 1] - gdpSeries[0], 1) : 'neutral';
+  const popDeltaTone = popSeries.length >= 2 ? goodMetricDeltaTone(popSeries[popSeries.length - 1] - popSeries[0], 10) : 'neutral';
+  const solTone = country ? goodMetricTone(country.sol, 14, 10, 7) : 'neutral';
+  const litTone = country ? goodMetricTone(country.literacy, 0.55, 0.3, 0.15) : 'neutral';
+  const infTone = country ? badMetricTone(country.inflation, 0.03, 0.06, 0.015) : 'neutral';
 
   const [showMoreStats, setShowMoreStats] = useState(false);
+  const statDeckRef = useRef<HTMLDivElement>(null);
+
+  // Auto-close the secondary metrics dropdown whenever a folio/drawer opens
+  // so it never floats above Economy/Trade/Politics tabs.
+  useEffect(() => {
+    if (hasFullScreenFolio || activeDrawer !== null) {
+      setShowMoreStats(false);
+    }
+  }, [hasFullScreenFolio, activeDrawer]);
+
+  useEffect(() => {
+    if (!showMoreStats) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (statDeckRef.current && !statDeckRef.current.contains(e.target as Node)) {
+        setShowMoreStats(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowMoreStats(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showMoreStats]);
   const legToneCls =
     legPct >= 65 ? 'topbar-leg-tone-high' : legPct >= 45 ? 'topbar-leg-tone-mid' : 'topbar-leg-tone-low';
   const legBreakdown = country?.legitimacyBreakdown ?? [];
@@ -294,7 +343,7 @@ export const TopBar = memo(function TopBar({
         </button>
 
         {country && (
-          <div className="topbar-stat-deck" aria-label="Realm vital statistics">
+          <div ref={statDeckRef} className="topbar-stat-deck" aria-label="Realm vital statistics">
             {/* Upper Tier: Primary Economic & State Capacity */}
             <div className="topbar-tier-primary">
               {/* Treasury & Weekly Net Balance (or Command Economy FX Reserve / Autarky) */}
@@ -315,7 +364,7 @@ export const TopBar = memo(function TopBar({
                       },
                       {
                         label: 'FX Trade Balance',
-                        value: isAutarky ? 'Closed (Isolationism)' : `${fxNet >= 0 ? '+' : ''}₠${fmtMoney(fxNet)}/wk`,
+                        value: isAutarky ? 'Closed (Isolationism)' : fmtSignedCash(fxNet, '₠'),
                         tone: isAutarky ? 'muted' : fxNet >= 0 ? 'pos' : 'neg',
                       },
                       {
@@ -338,7 +387,7 @@ export const TopBar = memo(function TopBar({
                       {isAutarky ? `Plan ${matCovPct}%` : `₠${fmtMoney(fxRes)}`}
                     </span>
                     <span className={`topbar-stat-delta ${weeklyToneCls}`}>
-                      {isAutarky ? 'Autarky' : `${fxNet >= 0 ? '+' : ''}${fmtMoney(fxNet)} ₠/wk`}
+                      {isAutarky ? 'Autarky' : fmtSignedCash(fxNet, '₠')}
                     </span>
                     <span className="topbar-debt-tag is-plan">
                       {isAutarky ? 'Autarky' : 'Plan'}
@@ -357,8 +406,8 @@ export const TopBar = memo(function TopBar({
                     chart: {
                       label: 'Treasury Reserve Trend',
                       values: treasurySeries,
-                      color: country.weeklyBalance >= 0 ? '#2f7a4a' : '#a83127',
-                      latest: `${country.weeklyBalance >= 0 ? '+' : ''}£${fmtMoney(country.weeklyBalance)}/wk`,
+                      color: treasuryStatus.effectiveNet >= 0 ? '#2f7a4a' : '#a83127',
+                      latest: fmtSignedCash(treasuryStatus.effectiveNet),
                       zeroLine: true,
                     },
                     extraContent: (
@@ -389,10 +438,24 @@ export const TopBar = memo(function TopBar({
                     ),
                     rows: [
                       {
-                        label: 'Weekly Net Balance',
-                        value: `${country.weeklyBalance >= 0 ? '+' : ''}£${fmtMoney(country.weeklyBalance)}/wk`,
-                        tone: country.weeklyBalance >= 0 ? 'pos' : 'neg',
+                        label: 'Effective Net (with build)',
+                        value: fmtSignedCash(treasuryStatus.effectiveNet),
+                        tone: treasuryStatus.tone === 'warn' ? 'warn' : treasuryStatus.tone === 'pos' ? 'pos' : treasuryStatus.tone === 'neg' ? 'neg' : 'neutral',
                       },
+                      ...(treasuryStatus.constructionSpend > 0.5
+                        ? [
+                            {
+                              label: 'State Construction Spend',
+                              value: `−£${fmtMoney(Math.abs(treasuryStatus.constructionSpend))}/wk`,
+                              tone: 'muted' as const,
+                            },
+                            {
+                              label: 'Fixed Balance (no build)',
+                              value: fmtSignedCash(treasuryStatus.structuralNet),
+                              tone: treasuryStatus.structuralNet >= 0 ? ('pos' as const) : ('neg' as const),
+                            },
+                          ]
+                        : []),
                       {
                         label: 'Gold Reserve Cap',
                         value: `£${fmtMoney(country.treasury)} / £${fmtMoney(reserveCap)}`,
@@ -425,18 +488,20 @@ export const TopBar = memo(function TopBar({
                 >
                   <button
                     type="button"
-                    className="topbar-stat topbar-stat-btn"
+                    className={`topbar-stat topbar-stat-btn topbar-treasury-btn ${weeklyToneCls}`}
                     onClick={() => setActiveDrawer('market', true)}
                   >
                     <span className="topbar-stat-icon topbar-kpi-badge">
                       <UiIcon name="treasury" size={18} />
                     </span>
                     <span className="topbar-stat-val">£{fmtMoney(country.treasury)}</span>
-                    <span className={`topbar-stat-delta ${weeklyToneCls}`}>
-                      {country.weeklyBalance >= 0 ? '+' : ''}
-                      {fmtMoney(country.weeklyBalance)} £/wk
+                    <span className={`topbar-stat-delta num ${weeklyToneCls}`}>
+                      {fmtSignedCash(treasuryStatus.effectiveNet)}
                     </span>
                     {country.debt > 1 && <span className="topbar-debt-tag">Debt</span>}
+                    {reserveOverflow && treasuryStatus.effectiveNet >= 0 && (
+                      <span className="topbar-debt-tag is-warn">Cap</span>
+                    )}
                   </button>
                 </NestedTooltip>
               )}
@@ -479,7 +544,7 @@ export const TopBar = memo(function TopBar({
                     <UiIcon name="gdp" size={18} />
                   </span>
                   <span className="topbar-stat-unit">GDP</span>
-                  <span className="topbar-stat-val">£{fmtCompact(country.gdp)}</span>
+                  <span className={`topbar-stat-val sem-${gdpDeltaTone}`}>£{fmtCompact(country.gdp)}</span>
                 </button>
               </NestedTooltip>
 
@@ -567,7 +632,7 @@ export const TopBar = memo(function TopBar({
                   <span className="topbar-mini-icon-badge">
                     <UiIcon name="population" size={15} />
                   </span>
-                  <span className="num">{fmtCompact(country.population)}</span>
+                  <span className={`num sem-${popDeltaTone}`}>{fmtCompact(country.population)}</span>
                 </span>
               </NestedTooltip>
 
@@ -586,7 +651,7 @@ export const TopBar = memo(function TopBar({
                   },
                   rows: [
                     { label: 'Avg Market Access', value: fmtPct(country.avgMarketAccess), tone: country.avgMarketAccess >= 0.75 ? 'pos' : 'warn' },
-                    { label: 'Inflation', value: fmtPct(country.inflation), tone: country.inflation > 0.05 ? 'neg' : 'muted' },
+                    { label: 'Inflation', value: fmtPct(country.inflation), tone: infTone === 'pos' ? 'pos' : infTone === 'neg' ? 'neg' : infTone === 'warn' ? 'warn' : 'muted' },
                   ],
                   termKeys: ['sol', 'radicals'],
                 }}
@@ -596,7 +661,7 @@ export const TopBar = memo(function TopBar({
                     <UiIcon name="sol" size={15} />
                   </span>
                   <span className="topbar-mini-unit">SoL</span>
-                  <span className="num">{country.sol.toFixed(1)}</span>
+                  <span className={`num sem-${solTone}`}>{country.sol.toFixed(1)}</span>
                 </span>
               </NestedTooltip>
 
@@ -623,7 +688,7 @@ export const TopBar = memo(function TopBar({
                   <span className="topbar-mini-icon-badge">
                     <UiIcon name="literacy" size={15} />
                   </span>
-                  <span className="num">{fmtPct(country.literacy)}</span>
+                  <span className={`num sem-${litTone}`}>{fmtPct(country.literacy)}</span>
                 </span>
               </NestedTooltip>
 
@@ -656,7 +721,7 @@ export const TopBar = memo(function TopBar({
                   <span className="topbar-mini-icon-badge">
                     <UiIcon name="envoys" size={15} />
                   </span>
-                  <span className="num">{activeEnvoyCount > 0 ? `${activeEnvoyCount}/${totalEnvoys}` : `${totalEnvoys} Env`}</span>
+                  <span className={`num ${activeEnvoyCount > 0 ? 'sem-pos' : 'sem-warn'}`}>{activeEnvoyCount > 0 ? `${activeEnvoyCount}/${totalEnvoys}` : `${totalEnvoys} Env`}</span>
                 </button>
               </NestedTooltip>
 

@@ -2410,25 +2410,25 @@ export class GlobeRenderer {
     this.lastVisibleArcs = visibleArcs;
     if (visibleArcs.length > 0) {
       const player = this.playerCountryId;
-      const getArcRole = (a: PrecomputedArc): { label: string; color: string; glow: string } => {
+      const getArcRole = (a: PrecomputedArc): { label: string; color: string; textColor: string; glow: string } => {
         if (a.kind === 2) {
-          return { label: 'WAR / BLOCKADE', color: '#e0584f', glow: 'rgba(224, 88, 79, 0.24)' };
+          return { label: 'WAR / BLOCKADE', color: '#e85b52', textColor: '#ff8a80', glow: 'rgba(232, 91, 82, 0.28)' };
         }
         const fromOwner = this.owners[a.fromId];
         const toOwner = this.owners[a.toId];
         if (player !== null && fromOwner === player) {
           if (a.profit < -0.05) {
-            return { label: 'EXPORT (LOSS)', color: '#e08a52', glow: 'rgba(224, 138, 82, 0.22)' };
+            return { label: 'EXPORT (LOSS)', color: '#ea9252', textColor: '#f7b476', glow: 'rgba(234, 146, 82, 0.26)' };
           }
-          return { label: 'EXPORT', color: '#61cf8c', glow: 'rgba(97, 207, 140, 0.22)' };
+          return { label: 'EXPORT', color: '#58d68b', textColor: '#7cf0aa', glow: 'rgba(88, 214, 139, 0.26)' };
         }
         if (player !== null && toOwner === player) {
           if (a.profit < -0.05) {
-            return { label: 'IMPORT (COST)', color: '#e08a52', glow: 'rgba(224, 138, 82, 0.22)' };
+            return { label: 'IMPORT (COST)', color: '#ea9252', textColor: '#f7b476', glow: 'rgba(234, 146, 82, 0.26)' };
           }
-          return { label: 'IMPORT', color: '#5ec0e4', glow: 'rgba(94, 192, 228, 0.22)' };
+          return { label: 'IMPORT', color: '#56c2eb', textColor: '#78d8ff', glow: 'rgba(86, 194, 235, 0.26)' };
         }
-        return { label: a.kind === 1 ? 'RE-EXPORT' : 'TRADE', color: '#efbf6d', glow: 'rgba(239, 191, 109, 0.20)' };
+        return { label: a.kind === 1 ? 'RE-EXPORT' : 'TRADE', color: '#efbf6d', textColor: '#f7d894', glow: 'rgba(239, 191, 109, 0.22)' };
       };
 
       const hasHoveredArc = this.hoveredArcRef !== null;
@@ -2558,16 +2558,21 @@ export class GlobeRenderer {
         ctx.stroke();
       }
 
-      // Second pass: compact collision-avoided commodity pills showing WHAT each line carries & volume
-      ctx.font = '600 10.5px "Inter", system-ui, -apple-system, sans-serif';
+      // Second pass: rotated cartographic labels running cleanly ALONG each curved corridor (no chunky horizontal boxes!)
+      ctx.font = '700 10.5px "Inter", system-ui, -apple-system, sans-serif';
       ctx.textBaseline = 'middle';
-      ctx.textAlign = 'left';
+      ctx.textAlign = 'center';
       for (let i = 0; i < visibleArcs.length; i++) {
         const arc = visibleArcs[i];
         if (!arc.visibleOnScreen) continue;
         const isHovered = arc === this.hoveredArcRef;
         const good = arc.goodId >= 0 && arc.goodId < GOODS.length ? GOODS[arc.goodId] : null;
         if (!good && arc.kind !== 2) continue;
+        const dx = arc.screenEndX - arc.screenStartX;
+        const dy = arc.screenEndY - arc.screenStartY;
+        const screenDist = Math.hypot(dx, dy);
+        if (!isHovered && screenDist < 54) continue;
+
         const role = getArcRole(arc);
         const arrow =
           player !== null && this.owners[arc.fromId] === player
@@ -2578,61 +2583,69 @@ export class GlobeRenderer {
         const volStr = arc.volume >= 100 ? `${Math.round(arc.volume)}` : arc.volume.toFixed(arc.volume >= 10 ? 0 : 1);
         const label = arc.kind === 2 ? `Blockade · ${volStr}` : `${arrow}${good!.name} · ${volStr}`;
         const textW = ctx.measureText(label).width;
-        const dotPad = good ? 11 : 0;
-        const pillW = Math.ceil(textW + dotPad + 12);
-        const pillH = 18;
-        const px = Math.round(arc.screenMidX - pillW * 0.5);
-        const py = Math.round(arc.screenMidY - pillH * 0.5);
+        const totalW = textW + (good ? 11 : 0);
 
-        // Collision check (always show hovered pill!)
+        // Keep label readable left-to-right and always right-side-up along the Bezier tangent at t = 0.5
+        let ang = Math.atan2(dy, dx);
+        if (ang > Math.PI * 0.5 || ang < -Math.PI * 0.5) {
+          ang += Math.PI;
+        }
+        // Offset perpendicular above the dashed corridor line so flow arrows stay clear
+        const perpX = Math.sin(ang);
+        const perpY = -Math.cos(ang);
+        const lift = isHovered ? 10 : 8.5;
+        const lx = arc.screenMidX + perpX * lift;
+        const ly = arc.screenMidY + perpY * lift;
+
+        // Compact screen-aligned bounding box for collision avoidance & hover hit testing
+        const absC = Math.abs(Math.cos(ang));
+        const absS = Math.abs(Math.sin(ang));
+        const bw = totalW * absC + 14 * absS;
+        const bh = totalW * absS + 14 * absC;
+        const bx = lx - bw * 0.5;
+        const by = ly - bh * 0.5;
+
         if (!isHovered) {
           let overlaps = false;
           for (const [ox, oy, ow, oh] of placedPills) {
-            if (px < ox + ow + 4 && px + pillW + 4 > ox && py < oy + oh + 3 && py + pillH + 3 > oy) {
+            if (bx < ox + ow + 3 && bx + bw + 3 > ox && by < oy + oh + 3 && by + bh + 3 > oy) {
               overlaps = true;
               break;
             }
           }
           if (overlaps) continue;
         }
-        placedPills.push([px, py, pillW, pillH]);
-        arc.pillRect = [px, py, pillW, pillH];
+        placedPills.push([bx, by, bw, bh]);
+        arc.pillRect = [bx, by, bw, bh];
 
         ctx.save();
-        ctx.globalAlpha = hasHoveredArc && !isHovered ? 0.34 : 0.96;
-        // Rounded dark parchment-slate badge
-        const r = 9;
-        ctx.beginPath();
-        ctx.moveTo(px + r, py);
-        ctx.lineTo(px + pillW - r, py);
-        ctx.quadraticCurveTo(px + pillW, py, px + pillW, py + r);
-        ctx.lineTo(px + pillW, py + pillH - r);
-        ctx.quadraticCurveTo(px + pillW, py + pillH, px + pillW - r, py + pillH);
-        ctx.lineTo(px + r, py + pillH);
-        ctx.quadraticCurveTo(px, py + pillH, px, py + pillH - r);
-        ctx.lineTo(px, py + r);
-        ctx.quadraticCurveTo(px, py, px + r, py);
-        ctx.closePath();
-        ctx.fillStyle = isHovered ? 'rgba(28, 22, 15, 0.97)' : 'rgba(18, 15, 11, 0.86)';
-        ctx.fill();
-        ctx.strokeStyle = isHovered ? role.color : 'rgba(218, 185, 118, 0.42)';
-        ctx.lineWidth = isHovered ? 1.4 : 0.9;
-        ctx.stroke();
+        ctx.translate(lx, ly);
+        ctx.rotate(ang);
+        ctx.globalAlpha = hasHoveredArc && !isHovered ? 0.28 : 0.98;
 
-        // Commodity color swatch dot
-        let tx = px + 6;
+        const textOffsetX = good ? 5.5 : 0;
+        // Subtle cartographic halo for crisp legibility over sea, mountains, and country borders
+        ctx.strokeStyle = isHovered ? 'rgba(8, 6, 4, 0.96)' : 'rgba(12, 10, 8, 0.90)';
+        ctx.lineWidth = isHovered ? 4.0 : 3.2;
+        ctx.lineJoin = 'round';
+        ctx.miterLimit = 2;
+        ctx.strokeText(label, textOffsetX, 0);
+
+        // Commodity color swatch dot riding along the same baseline
         if (good) {
+          const dotX = -totalW * 0.5 + 3.5;
           ctx.beginPath();
-          ctx.arc(tx + 3.5, py + pillH * 0.5, 3.4, 0, Math.PI * 2);
+          ctx.arc(dotX, 0, 3.1, 0, Math.PI * 2);
           ctx.fillStyle = good.color;
           ctx.fill();
-          ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-          ctx.lineWidth = 0.6;
+          ctx.strokeStyle = 'rgba(12, 10, 8, 0.92)';
+          ctx.lineWidth = 1.0;
           ctx.stroke();
-          tx += 10;
         }
-        ctx.fillStyle = isHovered ? '#fff6e2' : '#f1e7d2';
-        ctx.fillText(label, tx, py + pillH * 0.5 + 0.5);
+
+        // Color-coded text matching the corridor role/profit health
+        ctx.fillStyle = isHovered ? '#fff9e6' : role.textColor;
+        ctx.fillText(label, textOffsetX, 0);
         ctx.restore();
       }
 

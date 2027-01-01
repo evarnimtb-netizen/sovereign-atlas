@@ -3284,3 +3284,116 @@ button.cq-idle-cell:hover .cq-cell-plus {
   min-width: 316px;
   max-width: 356px;
 }
+
+/* ============================================================================
+   PLAYER-BENEFIT SEMANTIC COLOR SYSTEM
+   - Green  (pos)     = clearly helps the player/realm
+   - Cream  (neutral) = normal, flat, or temporary discretionary spend (construction)
+   - Amber  (warn)    = caution / trade-off / reserve overflow / subsidized cost
+   - Red    (neg)     = genuinely harmful / true structural deficit / blockade
+   - Blue   (import)  = healthy import corridor flow
+   ============================================================================ */
+
+/* Dark TopBar semantic tints (>= 4.5:1 over dark lacquer) */
+.atlas-shell .sem-pos {
+  color: #8ee6aa !important;
+}
+
+.atlas-shell .sem-neutral {
+  color: var(--cream) !important;
+}
+
+.atlas-shell .sem-warn {
+  color: #f6cf78 !important;
+}
+
+.atlas-shell .sem-neg {
+  color: #ff9c92 !important;
+}
+
+.atlas-shell .topbar-stat-delta {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.atlas-shell .topbar-stat-delta.is-pos {
+  color: #8ee6aa !important;
+  background: rgba(56, 168, 98, 0.16);
+  border-color: rgba(114, 218, 152, 0.34);
+}
+
+.atlas-shell .topbar-stat-delta.is-neutral {
+  color: #ebdcb8 !important;
+  background: rgba(235, 220, 184, 0.08);
+  border-color: rgba(235, 220, 184, 0.2);
+}
+
+.atlas-shell .topbar-stat-delta.is-warn {
+  color: #f6cf78 !important;
+  background: rgba(218, 166, 54, 0.16);
+  border-color: rgba(242, 200, 98, 0.36);
+}
+
+.atlas-shell .topbar-stat-delta.is-neg {
+  color: #ff9c92 !important;
+  background: rgba(204, 62, 54, 0.18);
+  border-color: rgba(244, 128, 120, 0.38);
+}
+
+@media (max-width: 1120px) {
+  .atlas-shell .topbar-treasury-btn .topbar-stat-delta,
+  .atlas-shell .topbar-stat-btn .topbar-stat-delta {
+    display: inline-flex !important;
+    font-size: 10.5px;
+    padding: 1px 4px;
+  }
+}
+
+.atlas-shell .topbar-treasury-btn.is-neg .topbar-stat-val {
+  color: #ffb8b0 !important;
+}
+
+.atlas-shell .topbar-treasury-btn.is-warn .topbar-stat-val {
+  color: #f7d98e !important;
+}
+
+.atlas-shell .topbar-debt-tag.is-warn {
+  background: rgba(218, 166, 54, 0.24) !important;
+  border-color: rgba(242, 200, 98, 0.56) !important;
+  color: #fae094 !important;
+}
+
+/* Trade Corridor semantic pills synced with map lines */
+.atlas-shell .lens-metric-pill.is-import {
+  background: rgba(66, 152, 206, 0.22);
+  color: #96ddff;
+  border: 1px solid rgba(114, 204, 244, 0.4);
+}
+
+.atlas-shell .lens-metric-pill.is-warn {
+  background: rgba(226, 150, 68, 0.22);
+  color: #f8be82;
+  border: 1px solid rgba(242, 178, 102, 0.42);
+}
+
+/* Emphasize green exports & blue imports on trade row borders */
+.atlas-shell .lens-trade-row.is-export {
+  border-left: 3px solid #58d68b !important;
+}
+
+.atlas-shell .lens-trade-row.is-import {
+  border-left: 3px solid #56c2eb !important;
+}
+
+.atlas-shell .lens-dir-glyph.is-export {
+  background: rgba(66, 186, 114, 0.24);
+  color: #8ee8ad;
+}

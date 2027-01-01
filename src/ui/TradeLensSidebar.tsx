@@ -319,7 +319,7 @@ export const TradeLensSidebar = memo(function TradeLensSidebar() {
                       <div className="lens-trade-body">
                         <div className="lens-trade-line1">
                           <span className="lens-prov-name">{goodName}</span>
-                          <span className="lens-metric-pill is-pos num">
+                          <span className={`lens-metric-pill num ${o.estProfit < -0.05 ? 'is-warn' : isImport ? 'is-import' : 'is-pos'}`}>
                             +£{fmtMoney(o.estProfit)}/wk
                           </span>
                         </div>
@@ -399,7 +399,7 @@ export const TradeLensSidebar = memo(function TradeLensSidebar() {
                     <div className="lens-trade-body">
                       <div className="lens-trade-line1">
                         <span className="lens-prov-name">{goodName}</span>
-                        <span className={`lens-metric-pill num ${r.profit >= 0 ? 'is-pos' : 'is-neg'}`}>
+                        <span className={`lens-metric-pill num ${r.embargoed ? 'is-neg' : r.profit < -0.05 ? 'is-warn' : isImport ? 'is-import' : 'is-pos'}`}>
                           {r.profit >= 0 ? '+' : ''}£{fmtMoney(r.profit)}/wk
                         </span>
                       </div>

@@ -7,6 +7,11 @@ import { UiIcon, type UiIconName } from './icons/index.tsx';
 import { EmptyActionState, ThresholdBar } from './primitives/index.ts';
 import { NestedTooltip } from './NestedTooltip.tsx';
 import {
+  badMetricTone,
+  evaluateTreasuryStatus,
+  toneTextClass,
+} from './semanticTone.ts';
+import {
   fmtCompact,
   fmtMoney,
   fmtPct,
@@ -99,6 +104,9 @@ export const EconomyPanel = memo(function EconomyPanel() {
   const fxRes = country.fxReserve ?? 0;
   const fxNet = country.fxWeeklyNet ?? 0;
   const matCovPct = Math.round((country.planMaterialCoverage ?? 1) * 100);
+  const treasuryStatus = evaluateTreasuryStatus(country);
+  const infToneCls = toneTextClass(badMetricTone(country.inflation, 0.03, 0.06, 0.015));
+  const taxWasteToneCls = toneTextClass(badMetricTone(tb?.taxWastePct ?? 0, 0.05, 0.18, 0.02));
 
   return (
     <div className="folio-grid-2 econ-folio-grid">
@@ -162,9 +170,15 @@ export const EconomyPanel = memo(function EconomyPanel() {
               </span>
               <span>Treasury &amp; Weekly Ledger</span>
             </span>
-            <span className={`num ${country.weeklyBalance >= 0 ? 'pos' : 'neg'}`}>
-              {country.weeklyBalance >= 0 ? '+' : ''}
-              £{fmtMoney(country.weeklyBalance)}/wk
+            <span
+              className={`num ${toneTextClass(treasuryStatus.tone)}`}
+              title={
+                treasuryStatus.constructionSpend > 0.5
+                  ? `Fixed balance (no construction): ${treasuryStatus.structuralNet < 0 ? '−' : '+'}£${fmtMoney(Math.abs(treasuryStatus.structuralNet))}/wk · Construction: −£${fmtMoney(Math.abs(treasuryStatus.constructionSpend))}/wk`
+                  : undefined
+              }
+            >
+              {treasuryStatus.effectiveNet < 0 ? '−' : '+'}£{fmtMoney(Math.abs(treasuryStatus.effectiveNet))}/wk
             </span>
           </div>
 
@@ -176,7 +190,7 @@ export const EconomyPanel = memo(function EconomyPanel() {
                 </span>
                 <span>Bullion Reserve</span>
               </div>
-              <div className="stat-box-val">£{fmtMoney(country.treasury)}</div>
+              <div className={`stat-box-val ${isReserveOverflow ? 'warn-txt' : country.debt > 1 ? 'neg' : ''}`}>£{fmtMoney(country.treasury)}</div>
             </div>
             <div className="stat-box">
               <div className="stat-box-label econ-kpi-head">
@@ -185,7 +199,7 @@ export const EconomyPanel = memo(function EconomyPanel() {
                 </span>
                 <span>Tax Efficiency</span>
               </div>
-              <div className={`stat-box-val ${(tb?.taxWastePct ?? 0) > 0.05 ? 'warn-txt' : 'pos'}`}>
+              <div className={`stat-box-val ${taxWasteToneCls || 'pos'}`}>
                 {fmtPct(tb?.adminEfficiency ?? 1)}
               </div>
             </div>
@@ -196,7 +210,7 @@ export const EconomyPanel = memo(function EconomyPanel() {
                 </span>
                 <span>Inflation</span>
               </div>
-              <div className="stat-box-val">{fmtPct(country.inflation, 1)}</div>
+              <div className={`stat-box-val ${infToneCls}`}>{fmtPct(country.inflation, 1)}</div>
             </div>
           </div>
 

@@ -45,6 +45,7 @@ import {
 import { EmptyActionState, FlowStrip, ThresholdBar } from './primitives/index.ts';
 import { NestedTooltip } from './NestedTooltip.tsx';
 import { ProvinceSceneArt, resolveSettlementTier } from './ProvinceSceneArt.tsx';
+import { goodMetricTone, toneTextClass } from './semanticTone.ts';
 import { resolveAtlasSkin, resolveFlagForm } from './skinResolver.ts';
 
 const EMPTY_MONUMENTS: readonly HistoricalMonument[] = [];
@@ -489,7 +490,7 @@ export const StateInspector = memo(function StateInspector() {
                     </span>
                     <span>Living Std</span>
                   </div>
-                  <div className="stat-box-val">{data.sol.toFixed(1)}</div>
+                  <div className={`stat-box-val ${toneTextClass(goodMetricTone(data.sol, 14, 10, 7))}`}>{data.sol.toFixed(1)}</div>
                 </div>
               </NestedTooltip>
               <NestedTooltip
@@ -511,7 +512,7 @@ export const StateInspector = memo(function StateInspector() {
                     </span>
                     <span>Literacy</span>
                   </div>
-                  <div className="stat-box-val">{fmtPct(data.literacy)}</div>
+                  <div className={`stat-box-val ${toneTextClass(goodMetricTone(data.literacy, 0.55, 0.3, 0.15))}`}>{fmtPct(data.literacy)}</div>
                 </div>
               </NestedTooltip>
             </div>
