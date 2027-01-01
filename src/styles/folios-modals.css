@@ -746,15 +746,24 @@
   font-weight: 700;
   line-height: 1.15;
   color: var(--ink);
-  white-space: normal;
-  overflow-wrap: break-word;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .lobby-country-cap {
   font-size: 11.5px;
   line-height: 1.15;
   color: var(--ink-muted);
-  white-space: normal;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 900px) {
+  .lobby-country-row .lobby-regime-badge {
+    display: none;
+  }
 }
 
 .lobby-regime-badge {
@@ -841,7 +850,24 @@
   white-space: normal;
   overflow: visible;
   text-overflow: clip;
+  overflow-wrap: break-word;
+  min-width: 0;
   color: var(--brass-text);
+}
+
+@media (max-width: 900px) {
+  .council-chamber-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .council-seat-card {
+    min-width: 0;
+    overflow: visible;
+  }
+
+  .lobby-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .council-seat-name {

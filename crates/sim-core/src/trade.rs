@@ -174,7 +174,7 @@ pub fn close_trade_route(state: &mut SimState, route_id: u32) -> bool {
     }
 }
 
-/// Sets per-good tariff / subsidy stance (`-0.30..0.0` = State Good Subsidy, `0.0` = Free Trade, `0.0..0.75` = Tariff).
+/// Sets per-good import tariff / subsidy stance (`-0.30..0.0` = Import Subsidy/Rebate, `0.0` = Free, `0.0..0.75` = Import Duty).
 pub fn set_good_tariff(state: &mut SimState, country_id: usize, good_id: usize, tariff: f32) {
     if country_id < state.n_countries && good_id < GOOD_COUNT {
         state.mkt_tariff[SimState::mkt_idx(country_id, good_id)] =
@@ -182,7 +182,17 @@ pub fn set_good_tariff(state: &mut SimState, country_id: usize, good_id: usize, 
     }
 }
 
-/// Bulk-sets tariff / subsidy stance (`-0.30..=0.75`) across a category (`0..=4`) or all goods (`category == 255`).
+/// Sets per-good export duty / bounty stance (`-0.30..0.0` = Export Bounty, `0.0` = Free, `0.0..0.75` = Export Duty).
+pub fn set_good_export_tariff(state: &mut SimState, country_id: usize, good_id: usize, tariff: f32) {
+    if country_id < state.n_countries && good_id < GOOD_COUNT {
+        let idx = SimState::mkt_idx(country_id, good_id);
+        if idx < state.mkt_export_tariff.len() {
+            state.mkt_export_tariff[idx] = tariff.clamp(MIN_TARIFF_RATE, MAX_TARIFF_RATE);
+        }
+    }
+}
+
+/// Bulk-sets import tariff / subsidy stance (`-0.30..=0.75`) across a category (`0..=4`) or all goods (`category == 255`).
 pub fn set_bulk_tariff(state: &mut SimState, country_id: usize, category: u8, tariff: f32) {
     if country_id >= state.n_countries {
         return;
@@ -195,12 +205,27 @@ pub fn set_bulk_tariff(state: &mut SimState, country_id: usize, category: u8, ta
     }
 }
 
+/// Bulk-sets export duty / bounty stance (`-0.30..=0.75`) across a category (`0..=4`) or all goods (`category == 255`).
+pub fn set_bulk_export_tariff(state: &mut SimState, country_id: usize, category: u8, tariff: f32) {
+    if country_id >= state.n_countries {
+        return;
+    }
+    let clamped = tariff.clamp(MIN_TARIFF_RATE, MAX_TARIFF_RATE);
+    for g in 0..GOOD_COUNT {
+        if category == 255 || GOODS[g].category == category {
+            let idx = SimState::mkt_idx(country_id, g);
+            if idx < state.mkt_export_tariff.len() {
+                state.mkt_export_tariff[idx] = clamped;
+            }
+        }
+    }
+}
+
 #[inline]
-fn effective_country_tariff(state: &SimState, country_id: usize, good_id: usize) -> f32 {
+pub fn effective_import_tariff(state: &SimState, country_id: usize, good_id: usize) -> f32 {
     let good_tariff = state.mkt_tariff[SimState::mkt_idx(country_id, good_id)]
         .clamp(MIN_TARIFF_RATE, MAX_TARIFF_RATE);
     if good_tariff < 0.0 {
-        // Active Good Subsidy: lowers border friction & pulls imports / boosts exports while solvent.
         let credit_lim = state.country_credit_limit[country_id];
         let headroom =
             state.country_treasury[country_id] + credit_lim - state.country_debt[country_id];
@@ -210,22 +235,44 @@ fn effective_country_tariff(state: &SimState, country_id: usize, good_id: usize)
         return 0.0;
     }
     let trade_law = state.country_laws[country_id * LAW_CATEGORY_COUNT + 3];
-    let trade_rate = get_law_effects(3, trade_law).tariff_rate;
+    if trade_law == 3 {
+        // Historical Free Trade (post-1846 Britain / Cobden-Chevalier): revenue duties capped at 5% max.
+        return good_tariff.clamp(0.0, 0.05);
+    }
+    let law_rate = get_law_effects(3, trade_law).tariff_rate.max(0.0);
     let mut extra_tariff = 0.0f32;
     for cat in 0..LAW_CATEGORY_COUNT {
         if cat != 3 {
             extra_tariff += get_law_effects(cat, state.country_laws[country_id * LAW_CATEGORY_COUNT + cat]).tariff_rate;
         }
     }
-    let law_rate = (trade_rate + extra_tariff).max(0.0);
-    let slider = state.country_tariff_level[country_id].clamp(0.0, MAX_TARIFF_RATE);
-    let base = 0.5 * good_tariff + 0.5 * slider;
-    let eff = if trade_law == 3 {
-        (base * 0.20 + extra_tariff.max(0.0) * 0.35).max(0.0)
+    let eff = (0.75 * good_tariff + 0.25 * (law_rate + extra_tariff).max(0.0)).clamp(0.0, MAX_TARIFF_RATE);
+    eff
+}
+
+#[inline]
+pub fn effective_export_tariff(state: &SimState, country_id: usize, good_id: usize) -> f32 {
+    let idx = SimState::mkt_idx(country_id, good_id);
+    let raw = if idx < state.mkt_export_tariff.len() {
+        state.mkt_export_tariff[idx].clamp(MIN_TARIFF_RATE, MAX_TARIFF_RATE)
     } else {
-        base + law_rate * 0.5
+        0.0
     };
-    eff.clamp(0.0, MAX_TARIFF_RATE)
+    if raw < 0.0 {
+        let credit_lim = state.country_credit_limit[country_id];
+        let headroom =
+            state.country_treasury[country_id] + credit_lim - state.country_debt[country_id];
+        if credit_lim <= 0.0 || headroom > 200.0 {
+            return raw.clamp(MIN_TARIFF_RATE, 0.0);
+        }
+        return 0.0;
+    }
+    let trade_law = state.country_laws[country_id * LAW_CATEGORY_COUNT + 3];
+    if trade_law == 3 {
+        // Free Trade eliminates export taxes (free export of domestic goods).
+        return 0.0;
+    }
+    raw
 }
 
 /// Returns `(unit_margin, unit_transport_cost, unit_tariff)` for a route pair.
@@ -267,14 +314,14 @@ pub fn trade_route_margin(
     let p_src = clamp_price(state.mkt_price[SimState::mkt_idx(from_country, good_id)], good_id);
     let p_dst = clamp_price(state.mkt_price[SimState::mkt_idx(to_country, good_id)], good_id);
 
-    let t_imp = effective_country_tariff(state, to_country, good_id);
-    let t_exp = effective_country_tariff(state, from_country, good_id);
-    let tariff_rate = if in_cu || has_pact {
-        0.65 * t_imp.min(0.0) + 0.35 * t_exp.min(0.0)
+    let t_imp = effective_import_tariff(state, to_country, good_id);
+    let t_exp = effective_export_tariff(state, from_country, good_id);
+    let (eff_imp, eff_exp) = if in_cu || has_pact {
+        (t_imp.min(0.0), t_exp.min(0.0))
     } else {
-        0.65 * t_imp + 0.35 * t_exp
+        (t_imp, t_exp)
     };
-    let unit_tariff = p_dst * tariff_rate;
+    let unit_tariff = p_dst * eff_imp + p_src * eff_exp;
     let margin = p_dst - p_src - transport_cost - unit_tariff;
     (margin, transport_cost, unit_tariff)
 }
@@ -293,6 +340,9 @@ pub fn tick_trade_week(state: &mut SimState) {
     for c in 0..nc {
         if c < state.country_fx_weekly_net.len() {
             state.country_fx_weekly_net[c] = 0.0;
+        }
+        if c < state.country_tariff_collected.len() {
+            state.country_tariff_collected[c] = 0.0;
         }
     }
     if state.trade_routes.is_empty() {
@@ -408,7 +458,7 @@ pub fn tick_trade_week(state: &mut SimState) {
                 state.trade_routes[i].active = false;
                 continue;
             }
-            let gbit = 1u64 << g;
+            let gbit = 1u128 << g;
             if (state.country_good_mask[fc] & gbit) == 0 || (state.country_good_mask[tc] & gbit) == 0 {
                 state.trade_routes[i].volume = 0.0;
                 state.trade_routes[i].profit = 0.0;
@@ -441,14 +491,16 @@ pub fn tick_trade_week(state: &mut SimState) {
 
             let p_src = clamp_price(state.mkt_price[SimState::mkt_idx(fc, g)], g);
             let p_dst = clamp_price(state.mkt_price[SimState::mkt_idx(tc, g)], g);
-            let t_imp = effective_country_tariff(state, tc, g);
-            let t_exp = effective_country_tariff(state, fc, g);
-            let tariff_rate = if sc.waived_pair[pair_idx] != 0 {
-                0.65 * t_imp.min(0.0) + 0.35 * t_exp.min(0.0)
+            let t_imp = effective_import_tariff(state, tc, g);
+            let t_exp = effective_export_tariff(state, fc, g);
+            let (eff_imp, eff_exp) = if sc.waived_pair[pair_idx] != 0 {
+                (t_imp.min(0.0), t_exp.min(0.0))
             } else {
-                0.65 * t_imp + 0.35 * t_exp
+                (t_imp, t_exp)
             };
-            let unit_tariff = p_dst * tariff_rate;
+            let unit_imp_duty = p_dst * eff_imp;
+            let unit_exp_duty = p_src * eff_exp;
+            let unit_tariff = unit_imp_duty + unit_exp_duty;
             let margin = p_dst - p_src - ship_cost - unit_tariff;
 
             let max_convoy = sc.convoy_cap[fc].min(sc.convoy_cap[tc]);
@@ -456,23 +508,24 @@ pub fn tick_trade_week(state: &mut SimState) {
             let trade_law_to = state.country_laws[tc * LAW_CATEGORY_COUNT + 3];
             let cmd_from = crate::catalog::is_command_economy(state.country_laws[fc * LAW_CATEGORY_COUNT + 2]);
             let cmd_to = crate::catalog::is_command_economy(state.country_laws[tc * LAW_CATEGORY_COUNT + 2]);
-            // Autarky / "Juche Mode": Command Economy + Isolationism completely halts foreign trade!
+            // Closed Autarky (State-Directed + Isolationism) completely halts foreign trade!
             if (cmd_from && trade_law_from == 0) || (cmd_to && trade_law_to == 0) {
                 state.trade_routes[i].volume = 0.0;
                 state.trade_routes[i].profit = 0.0;
                 state.trade_routes[i].tariff_paid = 0.0;
                 continue;
             }
-            let eff_tariff = t_imp.max(t_exp);
-            let min_tariff = t_imp.min(t_exp);
+            let eff_tariff = eff_imp.max(eff_exp);
+            let min_tariff = eff_imp.min(eff_exp);
             let policy_mult = if trade_law_from == 0 || trade_law_to == 0 {
-                0.35
+                // Statutory Isolationism (e.g. Tokugawa Sakoku / Haijin): only trace licensed smuggling/treaty ports
+                0.20
             } else if min_tariff < -0.01 {
                 (1.45 + (-min_tariff) * 0.85).clamp(1.45, 1.72)
-            } else if trade_law_to == 3 || trade_law_from == 3 || eff_tariff <= 0.03 {
+            } else if trade_law_to == 3 || trade_law_from == 3 || eff_tariff <= 0.05 {
                 1.45
             } else {
-                (1.15 - eff_tariff * 0.8).clamp(0.55, 1.15)
+                (1.15 - eff_tariff * 0.8).clamp(0.45, 1.15)
             };
 
             let is_reexport = (sc.has_inbound[fc * GOOD_COUNT + g] != 0
@@ -500,12 +553,14 @@ pub fn tick_trade_week(state: &mut SimState) {
                 }
             }
             let profit = new_vol * margin * if is_reexport { 1.25 } else { 1.0 };
-            let tariff_paid = new_vol * unit_tariff * FISCAL_SCALE;
+            let imp_duty_paid = (new_vol * unit_imp_duty * FISCAL_SCALE).max(0.0);
+            let exp_duty_paid = (new_vol * unit_exp_duty * FISCAL_SCALE).max(0.0);
+            let tariff_paid = imp_duty_paid + exp_duty_paid;
 
             state.trade_routes[i].volume = new_vol;
             state.trade_routes[i].profit = if profit.is_finite() { profit } else { 0.0 };
             state.trade_routes[i].tariff_paid = if tariff_paid.is_finite() {
-                tariff_paid.max(0.0)
+                tariff_paid
             } else {
                 0.0
             };
@@ -526,6 +581,11 @@ pub fn tick_trade_week(state: &mut SimState) {
                     state.country_fx_reserve[fc] += fx_gain;
                     state.country_fx_weekly_net[fc] += fx_gain;
                 }
+            } else if exp_duty_paid.is_finite() && exp_duty_paid > 0.0 {
+                state.country_treasury[fc] += exp_duty_paid;
+                if fc < state.country_tariff_collected.len() {
+                    state.country_tariff_collected[fc] += exp_duty_paid;
+                }
             }
             if cmd_to {
                 if !bilateral_barter {
@@ -535,8 +595,11 @@ pub fn tick_trade_week(state: &mut SimState) {
                         state.country_fx_weekly_net[tc] -= fx_cost;
                     }
                 }
-            } else {
-                state.country_treasury[tc] += state.trade_routes[i].tariff_paid;
+            } else if imp_duty_paid.is_finite() && imp_duty_paid > 0.0 {
+                state.country_treasury[tc] += imp_duty_paid;
+                if tc < state.country_tariff_collected.len() {
+                    state.country_tariff_collected[tc] += imp_duty_paid;
+                }
             }
 
             let cap_f = state.country_capital_state[fc] as usize;
@@ -662,5 +725,27 @@ mod tests {
         });
         let (_, _, t_union) = trade_route_margin(&st, 0, 1, GOOD_CLOTHES);
         assert_eq!(t_union, 0.0);
+    }
+
+    #[test]
+    fn export_duty_bounty_and_free_trade_cap() {
+        let mut st = make_trade_state();
+        set_good_export_tariff(&mut st, 0, GOOD_CLOTHES, 0.25);
+        assert!((effective_export_tariff(&st, 0, GOOD_CLOTHES) - 0.25).abs() < 1e-5);
+        // Free Trade (3) eliminates export duties & caps import duties at 5% revenue-only
+        st.country_laws[0 * LAW_CATEGORY_COUNT + 3] = 3;
+        assert_eq!(effective_export_tariff(&st, 0, GOOD_CLOTHES), 0.0);
+        set_good_tariff(&mut st, 0, GOOD_CLOTHES, 0.50);
+        assert!((effective_import_tariff(&st, 0, GOOD_CLOTHES) - 0.05).abs() < 1e-5);
+        // Export bounty (-0.15) stays active & boosts margin
+        set_good_export_tariff(&mut st, 0, GOOD_CLOTHES, -0.15);
+        assert!((effective_export_tariff(&st, 0, GOOD_CLOTHES) - (-0.15)).abs() < 1e-5);
+        // Verify real collected tariffs populate country_tariff_collected (no double-count)
+        let rid = open_trade_route(&mut st, 0, 1, GOOD_CLOTHES as u8, 8.0).unwrap();
+        assert!(rid > 0);
+        let t1_before = st.country_treasury[1];
+        tick_trade_week(&mut st);
+        assert!(st.country_tariff_collected[1] > 0.0);
+        assert!((st.country_treasury[1] - t1_before - st.country_tariff_collected[1]).abs() < 0.05);
     }
 }

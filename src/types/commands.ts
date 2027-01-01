@@ -57,6 +57,10 @@ export const enum CommandOpcode {
   ColonyPolicy = 56,
   ColonyInvest = 57,
   ColonyDispute = 58,
+  CongressIntervene = 59,
+  SetExportTariff = 60,
+  SetBulkExportTariff = 61,
+  CancelConstruction = 62,
 }
 
 export const enum DiplomaticKind {
@@ -107,6 +111,8 @@ export type SimCommand =
   | { op: CommandOpcode.ForeignInvestBuilding; countryId: number; stateId: number; buildingId: number; levels?: number }
   | { op: CommandOpcode.SetConsumptionTax; countryId: number; goodId: number; rate: number }
   | { op: CommandOpcode.SetBulkTariff; countryId: number; category: number; level: number }
+  | { op: CommandOpcode.SetExportTariff; countryId: number; goodId: number; level: number }
+  | { op: CommandOpcode.SetBulkExportTariff; countryId: number; category: number; level: number }
   | { op: CommandOpcode.DeclareBankruptcy; countryId: number }
   | { op: CommandOpcode.SetMilitaryFactors; countryId: number; manpower: number; quality: number; supply: number }
   | { op: CommandOpcode.SetAiAutomation; countryId: number; mask: number }
@@ -131,7 +137,9 @@ export type SimCommand =
   | { op: CommandOpcode.ColonyFound; countryId: number; frontierId: number; policy: 0 | 1 | 2 }
   | { op: CommandOpcode.ColonyPolicy; countryId: number; colonyId: number; policy: 0 | 1 | 2 | 3 }
   | { op: CommandOpcode.ColonyInvest; countryId: number; colonyId: number; mode: 0 | 1 }
-  | { op: CommandOpcode.ColonyDispute; countryId: number; targetCountryId: number; frontierId: number };
+  | { op: CommandOpcode.ColonyDispute; countryId: number; targetCountryId: number; frontierId: number }
+  | { op: CommandOpcode.CongressIntervene; countryId: number; playId: number; action: 0 | 1 | 2 | 3 }
+  | { op: CommandOpcode.CancelConstruction; countryId: number; stateId: number; buildingId: number; fromPrivate?: boolean };
 
 /** Binary command buffer layout: 16 bytes per command (Int32 + Int32 + Int32 + Float32). */
 export const CMD_STRIDE_BYTES = 16 as const;

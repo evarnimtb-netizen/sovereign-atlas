@@ -116,14 +116,20 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
     const seenAtlas = new Set<string>();
     for (const g of GOODS) {
       const spriteKey = `goods/good_${g.key}`;
-      expect(UI_ATLAS_CARDS.sprites[spriteKey], `Missing atlas sprite ${spriteKey}`).toBeDefined();
+      if (g.id < 54) {
+        expect(UI_ATLAS_CARDS.sprites[spriteKey], `Missing atlas sprite ${spriteKey}`).toBeDefined();
 
-      const atlasHtml = renderToStaticMarkup(<GoodIcon goodId={g.id} size={18} />);
-      expect(atlasHtml, `Good ${g.id} (${g.name}) must render atlas sprite`).toContain(
-        `data-atlas-sprite="${spriteKey}"`,
-      );
-      expect(atlasHtml).toContain('assets/ui/atlas-cards.webp');
-      seenAtlas.add(atlasHtml);
+        const atlasHtml = renderToStaticMarkup(<GoodIcon goodId={g.id} size={18} />);
+        expect(atlasHtml, `Good ${g.id} (${g.name}) must render atlas sprite`).toContain(
+          `data-atlas-sprite="${spriteKey}"`,
+        );
+        expect(atlasHtml).toContain('assets/ui/atlas-cards.webp');
+        seenAtlas.add(atlasHtml);
+      } else {
+        // Newly added agricultural goods (54..67) render unique crisp engraved SVG icons
+        const renderedHtml = renderToStaticMarkup(<GoodIcon goodId={g.id} size={18} />);
+        assertValidSvg(renderedHtml, `Good ${g.id} (${g.name}) SVG icon`);
+      }
 
       const svgHtml = renderToStaticMarkup(<GoodIcon goodId={g.id} size={18} variant="svg" />);
       assertValidSvg(svgHtml, `Good ${g.id} (${g.name}) SVG fallback`);
@@ -132,7 +138,7 @@ describe('Stage 1 UI Icon Library, Primitives & Contrast Guardrails', () => {
       const directSvg = renderToStaticMarkup(<GoodIconSvg goodId={g.id} size={18} />);
       assertValidSvg(directSvg, `GoodIconSvg ${g.id} (${g.name})`);
     }
-    expect(seenAtlas.size).toBe(GOOD_COUNT);
+    expect(seenAtlas.size).toBe(54);
     expect(seenSvg.size).toBe(GOOD_COUNT);
   });
 

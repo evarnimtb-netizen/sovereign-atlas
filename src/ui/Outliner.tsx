@@ -129,7 +129,7 @@ const OutlinerBody = memo(function OutlinerBody() {
               onClick={() => setActiveDrawer('diplomacy', true)}
               title="Open Diplomatic Chancery to assign envoys"
             >
-              <span className="muted">{totalEnvoys} idle envoys</span>
+              <span className="muted">{totalEnvoys} idle</span>
               <span className="num outliner-action-cta">Assign →</span>
             </button>
           )}
@@ -174,7 +174,7 @@ const OutlinerBody = memo(function OutlinerBody() {
               onClick={() => setActiveDrawer('politics')}
               title="Open Constitutional Laws & Cabinet"
             >
-              <span className="muted">No active debate</span>
+              <span className="muted">Idle</span>
               <span className="num outliner-brass-cta">Laws →</span>
             </button>
           )}
@@ -232,7 +232,7 @@ const OutlinerBody = memo(function OutlinerBody() {
               );
             })
           ) : (
-            <div className="pos outliner-status-msg">Markets balanced</div>
+            <div className="pos outliner-status-msg">Balanced</div>
           )}
         </div>
 
@@ -361,7 +361,7 @@ const OutlinerBody = memo(function OutlinerBody() {
               );
             })
           ) : (
-            <div className="muted outliner-status-msg">Realm at peace</div>
+            <div className="muted outliner-status-msg">At peace</div>
           )}
         </div>
       </div>

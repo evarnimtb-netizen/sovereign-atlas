@@ -18,6 +18,8 @@ export interface LawOptionV9 {
   readonly summary: string;
   readonly effects: readonly LawEffectChip[];
   readonly esoteric?: boolean;
+  /** Minimum country tech era (0..6) required to enact this law. */
+  readonly minTechEra?: number;
 }
 
 export interface LawGroupV9 {
@@ -105,12 +107,14 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
         summary: 'Rule by engineers and academies; surges research and industry.',
         effects: [{ label: '+22% Research Speed', tone: 'pos' }, { label: '+14% Tax Reach', tone: 'pos' }, { label: '+40% Intelligentsia Clout', tone: 'neutral' }],
         esoteric: true,
+        minTechEra: 4,
       },
       {
         index: 8, key: 'syndicalist_commune', name: 'Syndicalist Council Commune',
         summary: 'Federated worker councils; Trade Unions lead collective economy.',
         effects: [{ label: '+50% Trade Union Clout', tone: 'neutral' }, { label: '+14% Mobility', tone: 'pos' }, { label: '+4% Welfare Cost', tone: 'neg' }],
         esoteric: true,
+        minTechEra: 4,
       },
     ],
   },
@@ -141,11 +145,13 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
         index: 3, key: 'universal_male', name: 'Universal Male Suffrage',
         summary: 'All adult men vote; boosts legitimacy and literacy.',
         effects: [{ label: '+8% Legitimacy', tone: 'pos' }, { label: '+6% Literacy', tone: 'pos' }, { label: '+8% Mobility', tone: 'pos' }],
+        minTechEra: 2,
       },
       {
         index: 4, key: 'universal_suffrage', name: 'Universal Suffrage',
         summary: 'Every citizen votes; highest legitimacy, lowest exclusion unrest.',
         effects: [{ label: '+12% Legitimacy', tone: 'pos' }, { label: '+9% Literacy', tone: 'pos' }, { label: '+12% Mobility', tone: 'pos' }],
+        minTechEra: 5,
       },
       {
         index: 5, key: 'venetian_sortition', name: 'Venetian Sortition (Ballot by Lot)',
@@ -177,22 +183,23 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 1, key: 'mercantilism', name: 'Mercantilism',
         summary: 'Trade charters; +10% tariffs, moderate private capital.',
-        effects: [{ label: '+10% Tariffs', tone: 'pos' }, { label: '25% Reinvestment', tone: 'neutral' }, { label: '-10% Heavy Industry', tone: 'neg' }],
+        effects: [{ label: '+10% Tariffs', tone: 'pos' }, { label: '18% Reinvestment', tone: 'neutral' }, { label: '-10% Heavy Industry', tone: 'neg' }],
       },
       {
         index: 2, key: 'interventionism', name: 'Interventionism',
         summary: 'State subsidies plus private factories; balanced growth.',
-        effects: [{ label: '+6% Heavy Industry', tone: 'pos' }, { label: '32% Reinvestment', tone: 'pos' }, { label: '70% State Build Share', tone: 'neutral' }],
+        effects: [{ label: '+6% Heavy Industry', tone: 'pos' }, { label: '25% Reinvestment', tone: 'pos' }, { label: '35% State Build Share', tone: 'neutral' }],
       },
       {
         index: 3, key: 'laissez_faire', name: 'Laissez-Faire',
         summary: 'Peak private industry and capital growth; light state role.',
-        effects: [{ label: '+14% Heavy Industry', tone: 'pos' }, { label: '45% Reinvestment', tone: 'pos' }, { label: '+6% Research Speed', tone: 'pos' }],
+        effects: [{ label: '+14% Heavy Industry', tone: 'pos' }, { label: '38% Reinvestment', tone: 'pos' }, { label: '+6% Research Speed', tone: 'pos' }],
       },
       {
         index: 4, key: 'state_directed', name: 'State-Directed Economy',
-        summary: 'State funds 90% of construction; peak tax capture.',
-        effects: [{ label: '+10% Heavy Industry', tone: 'pos' }, { label: '90% State Build Share', tone: 'neutral' }, { label: '+12% Tax Reach', tone: 'pos' }],
+        summary: 'State funds 75% of construction; peak tax capture.',
+        effects: [{ label: '+10% Heavy Industry', tone: 'pos' }, { label: '75% State Build Share', tone: 'neutral' }, { label: '+12% Tax Reach', tone: 'pos' }],
+        minTechEra: 4,
       },
       {
         index: 5, key: 'colbertist_manufactories', name: 'Colbertist Royal Manufactories',
@@ -224,23 +231,23 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
     options: [
       {
         index: 0, key: 'isolationism', name: 'Isolationism',
-        summary: 'Blocks foreign trade; shields workshops, slows tech.',
-        effects: [{ label: '45% Tariff Wall', tone: 'neutral' }, { label: '-5% Private Invest', tone: 'neg' }, { label: '-4% Literacy', tone: 'neg' }],
+        summary: 'Statutory port closure; only trace smuggling enters, slows tech.',
+        effects: [{ label: 'Closed Ports (-80% Flow)', tone: 'neutral' }, { label: '-5% Private Invest', tone: 'neg' }, { label: '-4% Literacy', tone: 'neg' }],
       },
       {
         index: 1, key: 'protectionism', name: 'Protectionism',
-        summary: 'High 22% tariffs fund treasury and shield factories.',
-        effects: [{ label: '+22% Tariff Income', tone: 'pos' }, { label: 'Shields Local Goods', tone: 'neutral' }],
+        summary: 'High duties (22% base, up to 50%) shield domestic industry.',
+        effects: [{ label: '+22% Base Duty', tone: 'pos' }, { label: 'Up to 50% Tariff', tone: 'neutral' }],
       },
       {
         index: 2, key: 'balanced_tariffs', name: 'Balanced Tariffs',
-        summary: 'Moderate 10% customs duties with open sea lanes.',
-        effects: [{ label: '10% Tariffs', tone: 'neutral' }, { label: '+2% Private Invest', tone: 'pos' }],
+        summary: 'Moderate 10–15% customs duties (Cobden-Chevalier style).',
+        effects: [{ label: '10% Base Duty', tone: 'neutral' }, { label: '+2% Private Invest', tone: 'pos' }],
       },
       {
         index: 3, key: 'free_trade', name: 'Free Trade',
-        summary: 'Zero tariffs; peak trade volume and cheaper goods.',
-        effects: [{ label: '0% Tariffs', tone: 'neutral' }, { label: '+6% Private Invest', tone: 'pos' }, { label: '+6% Mobility', tone: 'pos' }],
+        summary: 'Revenue-only duties (0–5% import cap, 0% export duty).',
+        effects: [{ label: '0–5% Import Cap', tone: 'pos' }, { label: '0% Export Duty', tone: 'pos' }, { label: '+6% Private Invest', tone: 'pos' }],
       },
     ],
   },
@@ -276,6 +283,7 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
         index: 4, key: 'progressive', name: 'Progressive Tax',
         summary: 'Taxes rich most; peak tax yield, calms workers.',
         effects: [{ label: '+22% Tax Yield', tone: 'pos' }, { label: '+6% Legitimacy', tone: 'pos' }, { label: '-6% Private Invest', tone: 'neg' }],
+        minTechEra: 3,
       },
       {
         index: 5, key: 'tax_farming', name: 'Tax Farming (Ferme Générale)',
@@ -349,22 +357,24 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 1, key: 'poor_laws', name: 'Poor Laws',
         summary: 'Basic local relief curbs extreme starvation.',
-        effects: [{ label: '-Unrest in Famine', tone: 'pos' }, { label: '+3% Welfare Cost', tone: 'neg' }],
+        effects: [{ label: '-Unrest in Famine', tone: 'pos' }, { label: '+1% Welfare Cost', tone: 'neg' }],
       },
       {
         index: 2, key: 'factory_acts', name: 'Factory Regulations',
         summary: 'Limits hours & child labor; lifts worker SoL.',
-        effects: [{ label: '+5% Literacy', tone: 'pos' }, { label: '-Strikes', tone: 'pos' }, { label: '+5% Welfare Cost', tone: 'neg' }],
+        effects: [{ label: '+3% Literacy', tone: 'pos' }, { label: '-Strikes', tone: 'pos' }, { label: '+3% Welfare Cost', tone: 'neg' }],
       },
       {
         index: 3, key: 'social_insurance', name: 'Social Insurance',
         summary: 'Worker pensions and safety rules steady cities.',
-        effects: [{ label: '+6% Legitimacy', tone: 'pos' }, { label: '+Worker SoL', tone: 'pos' }, { label: '+7% Welfare Cost', tone: 'neg' }],
+        effects: [{ label: '+5% Legitimacy', tone: 'pos' }, { label: '+5% Literacy', tone: 'pos' }, { label: '+5% Welfare Cost', tone: 'neg' }],
+        minTechEra: 3,
       },
       {
         index: 4, key: 'comprehensive_welfare', name: 'Comprehensive Welfare',
         summary: 'Full safety net; highest stability, heavy treasury cost.',
         effects: [{ label: '+8% Legitimacy', tone: 'pos' }, { label: '+8% Literacy', tone: 'pos' }, { label: '+9% Welfare Cost', tone: 'neg' }],
+        minTechEra: 4,
       },
     ],
   },
@@ -611,6 +621,7 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
         index: 3, key: 'public_health', name: 'Public Health System',
         summary: 'Universal care lifts pop growth and SoL.',
         effects: [{ label: '+Peak Pop Growth', tone: 'pos' }, { label: '+SoL Floor', tone: 'pos' }, { label: '+Health Upkeep', tone: 'neg' }],
+        minTechEra: 4,
       },
     ],
   },
@@ -641,6 +652,7 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
         index: 3, key: 'central_reserve', name: 'Central Reserve Credit',
         summary: 'Modern central bank; peak credit limit and cheap loans.',
         effects: [{ label: '+45% Credit Limit', tone: 'pos' }, { label: '-1.6% Loan APR', tone: 'pos' }],
+        minTechEra: 4,
       },
       {
         index: 4, key: 'public_giro_bank', name: 'Public Giro Bank & Monti di Pietà',
@@ -653,6 +665,7 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
         summary: 'Revolutionary fiat notes expand credit with inflation risk.',
         effects: [{ label: '+38% Credit Limit', tone: 'pos' }, { label: '+2.5% Loan APR', tone: 'neg' }, { label: '+3.5% Inflation', tone: 'neg' }],
         esoteric: true,
+        minTechEra: 2,
       },
     ],
   },

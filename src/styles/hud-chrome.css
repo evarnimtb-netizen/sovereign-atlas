@@ -142,11 +142,13 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
+  align-items: stretch;
   gap: 2px;
   padding: 3px 9px;
   min-width: 0;
   flex-shrink: 1;
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
 }
 
@@ -155,7 +157,7 @@
 }
 
 .realm-title-btn {
-  max-width: 190px;
+  max-width: 340px;
   overflow: hidden;
 }
 
@@ -169,8 +171,10 @@
 .topbar-tier-primary {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 5px;
   line-height: 1;
+  min-width: 0;
 }
 
 .topbar-tier-secondary {
@@ -317,6 +321,10 @@
     gap: 5px;
   }
 
+  .realm-title-btn {
+    max-width: 220px;
+  }
+
   .topbar-stat-deck {
     padding: 3px 7px;
   }
@@ -332,24 +340,6 @@
 
   .topbar-minister-btn {
     padding: 4px 7px;
-  }
-}
-
-@media (max-width: 1120px) {
-  .realm-title-btn {
-    max-width: 130px;
-  }
-
-  .time-telegraph {
-    width: 236px;
-  }
-
-  .topbar-stat-delta {
-    display: none;
-  }
-
-  .telegraph-season-badge > span {
-    display: none;
   }
 }
 
@@ -406,6 +396,112 @@
 .time-telegraph {
   width: 288px;
   height: 64px;
+}
+
+@media (max-width: 1120px) {
+  .realm-title-btn {
+    max-width: 150px;
+  }
+
+  .atlas-shell .time-telegraph {
+    width: 224px;
+  }
+
+  .topbar-stat-delta {
+    display: none;
+  }
+
+  .telegraph-season-badge > span {
+    display: none;
+  }
+}
+
+.folio-header-left {
+  flex-shrink: 0;
+}
+
+.folio-switcher {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: max-content;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.folio-switcher::-webkit-scrollbar {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .topbar {
+    gap: 4px;
+    padding: 0 6px;
+  }
+
+  .topbar-left-deck {
+    gap: 4px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .realm-title-btn {
+    max-width: 108px;
+    padding: 2px 5px;
+  }
+
+  .realm-title-sub {
+    display: none;
+  }
+
+  .atlas-shell .topbar-stat-deck {
+    flex: 1 1 280px;
+    min-width: 210px;
+    padding: 2px 6px;
+    align-items: flex-start;
+  }
+
+  .topbar-tier-primary,
+  .topbar-tier-secondary {
+    gap: 4px;
+    justify-content: flex-start;
+    max-width: 100%;
+    font-size: 11px;
+  }
+
+  .topbar-stat-deck .topbar-tier-primary > *,
+  .topbar-stat-deck .topbar-tier-secondary > * {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+
+  .topbar-right-cluster {
+    gap: 3px;
+  }
+
+  .era-badge {
+    display: none;
+  }
+
+  .topbar-minister-btn {
+    padding: 3px 5px;
+    font-size: 11px;
+  }
+
+  .atlas-shell .time-telegraph {
+    width: 184px;
+    padding: 2px 5px;
+  }
+
+  .folio-tab-btn {
+    font-size: 12px;
+    padding: 5px 8px;
+    flex-shrink: 0;
+  }
+
+  .folio-tab-key {
+    display: none;
+  }
 }
 
 .telegraph-conduit {
@@ -623,6 +719,39 @@
   filter: drop-shadow(0 5px 8px rgba(12, 8, 4, 0.68)) brightness(1.08);
 }
 
+.alert-pennant-btn.is-grand-crisis {
+  width: 52px;
+  height: 66px;
+  margin-right: 3px;
+  filter: drop-shadow(0 4px 9px rgba(128, 22, 18, 0.68)) drop-shadow(0 0 10px rgba(235, 180, 72, 0.42));
+}
+
+.alert-pennant-btn.is-grand-crisis.is-pulse {
+  animation: grand-crisis-pulse 2.2s ease-in-out infinite;
+}
+
+@keyframes grand-crisis-pulse {
+  0%, 100% {
+    filter: drop-shadow(0 4px 9px rgba(145, 22, 18, 0.72)) drop-shadow(0 0 8px rgba(235, 176, 66, 0.38));
+  }
+  50% {
+    filter: drop-shadow(0 5px 12px rgba(208, 48, 36, 0.88)) drop-shadow(0 0 15px rgba(248, 198, 92, 0.68));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alert-pennant-btn.is-grand-crisis.is-pulse {
+    animation: none;
+  }
+}
+
+.alert-popover-actions-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .alert-pennant-badge {
   position: absolute;
   right: -3px;
@@ -653,7 +782,7 @@
 
 .alert-popover {
   pointer-events: auto;
-  width: min(382px, calc(100vw - var(--ab-left, 92px) - 16px));
+  width: min(432px, calc(100vw - var(--ab-left, 92px) - 16px));
   max-width: calc(100vw - var(--ab-left, 92px) - 16px);
   padding: 0;
   overflow: hidden;
@@ -954,9 +1083,9 @@
 }
 
 .alert-detail-lead-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.25;
 }
 
 .alert-detail-right {
@@ -2458,7 +2587,7 @@
 }
 
 .lens-bld-groups-scroll {
-  max-height: 232px;
+  max-height: min(34vh, 340px);
   overflow-y: auto;
   padding: 4px 6px 6px;
   border-bottom: 1px solid rgba(212, 174, 98, 0.28);

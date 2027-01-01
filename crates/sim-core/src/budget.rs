@@ -7,8 +7,8 @@ use std::cell::RefCell;
 use crate::catalog::{
     aggregate_law_effects, good_mask_for_tech, law_banking_credit_and_apr, law_research_speed_mult,
     BLD_ADMIN_CENTER, BLD_BANK_EXCHANGE, BLD_BARRACKS,
-    BLD_PRESS_HOSPITAL, BLD_UNIVERSITY, BUILDINGS, GOODS, GOOD_COUNT, LAW_CATEGORY_COUNT,
-    TECH_COUNT, TECH_ERA_COSTS, TECH_ERA_COUNT, TECH_TREE,
+    BLD_PRESS_HOSPITAL, BLD_UNIVERSITY, BUILDINGS, GOODS, GOOD_COUNT, GOOD_GRAIN,
+    LAW_CATEGORY_COUNT, TECH_COUNT, TECH_ERA_COSTS, TECH_ERA_COUNT, TECH_TREE,
 };
 use crate::economy::FISCAL_SCALE;
 use crate::leaders;
@@ -231,23 +231,20 @@ pub fn tax_breakdown(state: &SimState, country_id: usize) -> (f32, f32, f32, f32
     let venality_rev = if laws[5] == 4 { gdp_fiscal * 0.04 } else { 0.0 }; // Venality of Offices (Paulette)
     let effective_tax = base_tax * tax_eff + venality_rev;
 
-    let mut import_val = 0.0f32;
-    for g in 0..GOOD_COUNT {
-        let mi = SimState::mkt_idx(country_id, g);
-        if state.mkt_tariff[mi] >= 0.0 {
-            import_val += state.mkt_imported[mi].max(0.0) * state.mkt_price[mi];
-        }
-    }
-    let tariff_income =
-        import_val * state.country_tariff_level[country_id].clamp(0.0, 0.60) * FISCAL_SCALE * 0.25;
+    // Real collected customs duties from active trade routes (no flat double-count!)
+    let tariff_income = state
+        .country_tariff_collected
+        .get(country_id)
+        .copied()
+        .unwrap_or(0.0)
+        .max(0.0);
     let interest_cost =
         state.country_debt[country_id].max(0.0) * (state.country_interest_rate[country_id] / 52.0);
     (base_tax, tax_waste, tax_eff, effective_tax, tariff_income, interest_cost)
 }
 
-/// Computes weekly treasury expense for active Good Subsidies (`mkt_tariff[c, g] < 0.0`).
-/// Scales sensibly to domestic supply + traded volume × subsidy rate × base price,
-/// and halts cleanly when fiscal credit headroom is exhausted.
+/// Computes weekly treasury expense for active Good Subsidies (`mkt_tariff[c, g] < 0.0`)
+/// and Export Bounties (`mkt_export_tariff[c, g] < 0.0`).
 pub fn good_subsidy_expense(state: &SimState, country_id: usize) -> f32 {
     if country_id >= state.n_countries {
         return 0.0;
@@ -260,14 +257,25 @@ pub fn good_subsidy_expense(state: &SimState, country_id: usize) -> f32 {
     let mut total = 0.0f32;
     let base_off = country_id * GOOD_COUNT;
     for g in 0..GOOD_COUNT {
-        let rate = state.mkt_tariff[base_off + g];
+        let mi = base_off + g;
+        let rate = state.mkt_tariff[mi];
         if rate < -1e-4 {
             let sub = (-rate).clamp(0.0, 0.30);
-            let mi = base_off + g;
             let dom_supply = state.mkt_supply[mi].max(0.0);
-            let traded_vol = state.mkt_imported[mi].max(0.0) + state.mkt_exported[mi].max(0.0);
-            let base_val = (dom_supply * 0.35 + traded_vol * 0.85) * GOODS[g].base_price;
+            let imp_vol = state.mkt_imported[mi].max(0.0);
+            let base_val = (dom_supply * 0.35 + imp_vol * 0.85) * GOODS[g].base_price;
             total += base_val * sub * FISCAL_SCALE * 0.28;
+        }
+        let exp_rate = if mi < state.mkt_export_tariff.len() {
+            state.mkt_export_tariff[mi]
+        } else {
+            0.0
+        };
+        if exp_rate < -1e-4 {
+            let bounty = (-exp_rate).clamp(0.0, 0.30);
+            let exp_vol = state.mkt_exported[mi].max(0.0);
+            let base_val = exp_vol * GOODS[g].base_price;
+            total += base_val * bounty * FISCAL_SCALE * 0.45;
         }
     }
     if !total.is_finite() || total <= 0.0 {
@@ -695,18 +703,17 @@ pub fn tick_budget_week(state: &mut SimState) {
                 _ => gdp_fiscal * 1.14,
             };
             let venality_rev = if laws[5] == 4 { gdp_fiscal * 0.04 } else { 0.0 };
-            let tax_income = base_tax_pool * tax_rate * tax_eff + venality_rev;
+            let tax_income = (base_tax_pool * tax_rate * tax_eff + venality_rev) * 0.56;
             let consumption_income = state.country_consumption_income[c].max(0.0);
 
-            let mut import_val = 0.0f32;
-            for g in 0..GOOD_COUNT {
-                let mi = SimState::mkt_idx(c, g);
-                if state.mkt_tariff[mi] >= 0.0 {
-                    import_val += state.mkt_imported[mi].max(0.0) * state.mkt_price[mi];
-                }
-            }
-            let tariff_income =
-                import_val * state.country_tariff_level[c].clamp(0.0, 0.60) * FISCAL_SCALE * 0.25;
+            // Real collected customs duties from active trade routes (already deposited in treasury by trade.rs)
+            let tariff_income = state
+                .country_tariff_collected
+                .get(c)
+                .copied()
+                .unwrap_or(0.0)
+                .max(0.0);
+            // Only tax & consumption income are added to treasury here; tariffs were already deposited in trade.rs!
             let income = (tax_income + consumption_income + tariff_income).max(0.0);
 
             let inst = state.country_institutions[c];
@@ -732,13 +739,13 @@ pub fn tick_budget_week(state: &mut SimState) {
                 + admin_inst_lvl * 0.65)
                 * (pop_sum / 100_000.0).max(0.5)
                 * (0.6 + 0.4 * state.country_admin_scale[c].clamp(0.4, 1.8))
-                * 3.20
+                * 5.35
                 + crate::politics::political_stance_expense(state, c)
                 + sc.decree_expense[c];
 
             let admin_expense = sc.civic_log_upkeep[c]
                 * FISCAL_SCALE
-                * 1.65
+                * 2.65
                 * state.country_admin_scale[c].clamp(0.4, 1.8);
             let mil_factor_cost = (0.35 * state.country_mil_manpower[c]
                 + 0.35 * state.country_mil_quality[c]
@@ -746,9 +753,9 @@ pub fn tick_budget_week(state: &mut SimState) {
                 .clamp(0.35, 1.85);
             let mob_upkeep = 1.0 + 0.45 * state.country_mob_progress.get(c).copied().unwrap_or(0.0).clamp(0.0, 1.0);
             let military_expense = barracks_lvl
-                * (10.0 + tech as f32 * 2.5)
+                * (14.0 + tech as f32 * 4.5)
                 * FISCAL_SCALE
-                * 5.5
+                * 8.2
                 * state.country_military_scale[c].clamp(0.4, 1.8)
                 * mil_factor_cost
                 * army_law_upkeep_mult(laws[9])
@@ -801,6 +808,8 @@ pub fn tick_budget_week(state: &mut SimState) {
             state.country_expense[c] = if expense.is_finite() { expense } else { 0.0 };
 
             let is_cmd = crate::catalog::is_command_economy(laws[2]);
+            // Note: tariff_income was already credited directly into treasury by trade.rs::tick_trade_week
+            let net_treasury_delta = (tax_income + consumption_income) - state.country_expense[c];
             let net = state.country_income[c] - state.country_expense[c];
             if is_cmd {
                 // Command Economy: domestic money is superseded by direct allocation.
@@ -812,28 +821,31 @@ pub fn tick_budget_week(state: &mut SimState) {
                 state.country_debt[c] = 0.0;
                 state.country_inflation[c] = 0.0;
                 state.country_interest_rate[c] = 0.0;
-            } else if net >= 0.0 {
+            } else if net_treasury_delta >= 0.0 {
                 let repay = if state.country_debt[c] > 0.0 {
-                    let r = (net * 0.35).min(state.country_debt[c]);
+                    let r = (net_treasury_delta * 0.35).min(state.country_debt[c]);
                     state.country_debt[c] -= r;
                     r
                 } else {
                     0.0
                 };
-                let surplus = (net - repay).max(0.0);
-                // Victoria 3 Gold Reserve Soft Cap (20% of Annual Fiscal GDP): surplus above cap enters at 25% efficiency.
+                let surplus = (net_treasury_delta - repay).max(0.0);
+                // Victoria 3 Gold Reserve Soft Cap (20% of Annual Fiscal GDP): surplus above cap enters at 25% efficiency,
+                // hard-ceiled at 2× soft cap (40% of Annual Fiscal GDP) so realms cannot hoard absurd billions.
                 let reserve_cap = gold_reserve_cap(state, c);
+                let hard_cap = reserve_cap * 2.0;
                 let cur_t = state.country_treasury[c];
-                if cur_t >= reserve_cap {
-                    state.country_treasury[c] = cur_t + surplus * 0.25;
+                let next_t = if cur_t >= reserve_cap {
+                    cur_t + surplus * 0.25
                 } else if cur_t + surplus > reserve_cap {
                     let room = reserve_cap - cur_t;
-                    state.country_treasury[c] = reserve_cap + (surplus - room) * 0.25;
+                    cur_t + room + (surplus - room) * 0.25
                 } else {
-                    state.country_treasury[c] = cur_t + surplus;
-                }
+                    cur_t + surplus
+                };
+                state.country_treasury[c] = next_t.min(hard_cap.max(cur_t));
             } else {
-                state.country_treasury[c] += net;
+                state.country_treasury[c] += net_treasury_delta;
                 if state.country_treasury[c] < 0.0 {
                     let borrow = -state.country_treasury[c];
                     state.country_treasury[c] = 0.0;
@@ -851,7 +863,27 @@ pub fn tick_budget_week(state: &mut SimState) {
             };
             let assignat_inf = if laws[15] == 5 { 0.035 } else { 0.0 };
             if !is_cmd {
-                let inf_target = (0.008 + 0.045 * debt_ratio + 0.025 * deficit_ratio.max(0.0) + assignat_inf)
+                let reserve_cap = gold_reserve_cap(state, c);
+                let grain_ratio = (state.mkt_price[SimState::mkt_idx(c, GOOD_GRAIN)]
+                    / GOODS[GOOD_GRAIN].base_price)
+                    .clamp(0.5, 2.5);
+                let grain_inf = (grain_ratio - 1.0).clamp(0.0, 0.8) * 0.025;
+                let hoard_inf = if reserve_cap > 1.0 && state.country_treasury[c] > reserve_cap {
+                    ((state.country_treasury[c] / reserve_cap - 1.0).clamp(0.0, 1.0)) * 0.015
+                } else {
+                    0.0
+                };
+                let at_war = state.wars.iter().any(|w| {
+                    w.active && (w.attacker_id == c as u16 || w.defender_id == c as u16)
+                });
+                let war_inf = if at_war { 0.018 } else { 0.0 };
+                let inf_target = (0.014
+                    + 0.048 * debt_ratio
+                    + 0.032 * deficit_ratio.max(0.0)
+                    + grain_inf
+                    + hoard_inf
+                    + war_inf
+                    + assignat_inf)
                     .clamp(-0.01, 0.25);
                 state.country_inflation[c] =
                     (0.95 * state.country_inflation[c] + 0.05 * inf_target).clamp(-0.02, 0.25);
@@ -1106,8 +1138,8 @@ pub fn tick_research_month(state: &mut SimState) {
             }
 
             let press_law = state.country_laws[SimState::law_idx(c, 10)].min(3) as usize;
-            let press_spread = [1.12f32, 1.22, 1.32, 1.42][press_law];
-            let press_base = [0.95f32, 1.00, 1.04, 1.08][press_law];
+            let press_spread = [1.08f32, 1.15, 1.22, 1.30][press_law];
+            let press_base = [0.94f32, 0.99, 1.03, 1.06][press_law];
             let spread_mult = if active >= 0
                 && (sc.neighbor_tech_mask[c] & (1u32 << (active as usize))) != 0
             {
@@ -1116,7 +1148,7 @@ pub fn tick_research_month(state: &mut SimState) {
                 press_base
             };
 
-            let gain = state.country_innovation[c].max(0.1) * 1.0 * spread_mult;
+            let gain = state.country_innovation[c].max(0.1) * 1.05 * spread_mult;
             state.country_tech_progress[c] += gain;
 
             if active >= 0 {

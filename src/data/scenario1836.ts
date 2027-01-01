@@ -67,9 +67,9 @@ export const COUNTRIES_1836: readonly CountrySeed1836[] = COUNTRIES_1667.map((ba
         techLevel: 3,
         baseLiteracy: 0.64,
         popScale: 1.55,
-        laws: [2, 2, 3, 3, 3, 3, 2],
+        laws: [2, 2, 3, 1, 3, 3, 2],
         taxRate: 0.22,
-        tariffLevel: 0.06,
+        tariffLevel: 0.22,
         startingTechMask: ERA2_LEADING_MASK,
         cabinet: [
           { name: 'William IV', role: 'ruler', igId: IgId.Landowners, ideologyId: IdeologyId.Liberal, age: 70, admin: 6, econ: 6, diplo: 7, military: 6 },

@@ -1,12 +1,14 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { getRegimeFlagSpec, type FlagSpec } from '../data/flags.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
+import { PEACE_CLAUSES, WAR_GOALS, WarGoalId } from '../data/warGoals.ts';
 import { CommandOpcode } from '../types/commands.ts';
 import {
   flyToState,
   fmtCompact,
   fmtMoney,
   fmtPct,
+  offerPeaceDeal,
   openEntityRef,
   openGoodDetail,
   pushToast,
@@ -26,14 +28,6 @@ import {
 } from './icons/index.tsx';
 import { EmptyActionState, ThresholdBar } from './primitives/index.ts';
 import { NestedTooltip, type TooltipRow } from './NestedTooltip.tsx';
-
-const WAR_GOALS = [
-  { id: 0, label: 'Open Market' },
-  { id: 1, label: 'Tariff Cap' },
-  { id: 2, label: 'War Reparations' },
-  { id: 3, label: 'Forced Customs Union' },
-  { id: 4, label: 'State Cession' },
-];
 
 const MAJOR_RIVERS = new Set(['Rhine', 'Danube', 'Volga', 'Vistula', 'Rhone', 'Po', 'Elbe']);
 const REGIONAL_RIVERS = new Set(['Seine', 'Thames']);
@@ -156,9 +150,12 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
   const warExt = (warRoom ?? null) as (typeof warRoom & WarRoomExtFields) | null;
 
   const [targetCountryId, setTargetCountryId] = useState<number>(playerCountryId === 7 ? 3 : 7);
-  const [goalKind, setGoalKind] = useState<number>(0);
+  const [goalKind, setGoalKind] = useState<number>(WarGoalId.Reparations);
   const [goalStateId, setGoalStateId] = useState<number>(0);
   const [confirmingWar, setConfirmingWar] = useState<boolean>(false);
+  const [peaceOpenWarId, setPeaceOpenWarId] = useState<number | null>(null);
+  const [peaceTermMask, setPeaceTermMask] = useState<number>(0);
+  const [peaceStates, setPeaceStates] = useState<number[]>([]);
 
   // Debounced military sliders (commit WASM + SFX on pointer-up / blur / key-up)
   const [draftManpower, setDraftManpower] = useState<number>(prefs.milManpower);
@@ -211,9 +208,9 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
 
   // Known diplomatic allies/warnings for war confirmation
   const ourAlliesWithTarget = targetRel?.allied || targetRel?.defensivePact;
-  const targetGoalLabel = WAR_GOALS[goalKind]?.label ?? 'Open Market';
+  const targetGoalLabel = WAR_GOALS[goalKind]?.label ?? 'Humiliate';
   const targetStateName =
-    goalKind === 4
+    goalKind === WarGoalId.StateCession
       ? targetOwnedStates.find((s) => s.id === goalStateId)?.name ?? 'Border Province'
       : null;
 
@@ -223,7 +220,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
       attackerId: playerCountryId,
       defenderId: targetCountryId,
       goalKind,
-      goalStateId: goalKind === 4 ? goalStateId : 0,
+      goalStateId: goalKind === WarGoalId.StateCession ? goalStateId : 0,
     });
     setConfirmingWar(false);
     pushToast(`Declared war on ${targetSeed.shortName} (${targetGoalLabel})`, 'warn');
@@ -332,69 +329,217 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
                   <div className="meter-fill war-support-b" style={{ width: `${supportBPct}%` }} />
                 </div>
 
-                {isMine && (
-                  <div className="pd-between-tight pd-mt-1">
-                    <NestedTooltip
-                      content={{
-                        title: 'Offer White Peace',
-                        value: pb ? `${pb.willAccept ? 'Will Accept' : 'Will Refuse'} (${pb.acceptance >= 0 ? '+' : ''}${Math.round(pb.acceptance)})` : 'Negotiate',
-                        category: 'military',
-                        description: 'Ends the war with status quo borders and no reparations.',
-                        rows: peaceRows,
-                      }}
-                    >
-                      <button
-                        type="button"
-                        className={`btn btn-xs u-flex-1 ${peaceWillAccept ? 'btn-sage' : ''}`}
-                        onClick={() =>
-                          sendCommand({
-                            op: CommandOpcode.OfferPeace,
-                            warId: w.warId,
-                            fromCountryId: playerCountryId,
-                            whitePeace: true,
-                          })
-                        }
-                      >
-                        <UiIcon
-                          name={peaceWillRefuse ? 'cross' : 'truce'}
-                          size={14}
-                          tone={peaceWillRefuse ? 'neg' : undefined}
-                        />
-                        <span>White Peace</span>
-                      </button>
-                    </NestedTooltip>
-                    <NestedTooltip
-                      content={{
-                        title: `Enforce ${goal}`,
-                        value: peaceBadgeText ?? 'Press Demand',
-                        category: 'military',
-                        description:
-                          'Demands full victory terms. Enemy accepts once war support and front progress tip decisively in your favor.',
-                        rows: peaceRows,
-                      }}
-                    >
-                      <button
-                        type="button"
-                        className={`btn btn-xs u-flex-1 ${peaceWillAccept ? 'btn-sage' : ''}`}
-                        onClick={() =>
-                          sendCommand({
-                            op: CommandOpcode.OfferPeace,
-                            warId: w.warId,
-                            fromCountryId: playerCountryId,
-                            whitePeace: false,
-                          })
-                        }
-                      >
-                        <UiIcon
-                          name={peaceWillAccept ? 'check' : 'cross'}
-                          size={14}
-                          tone={peaceWillAccept ? undefined : 'neg'}
-                        />
-                        <span>{peaceBadgeText ? `Enforce (${peaceBadgeText})` : 'Enforce Goal'}</span>
-                      </button>
-                    </NestedTooltip>
-                  </div>
-                )}
+                {isMine && (() => {
+                  const isOpenBuilder = peaceOpenWarId === w.warId;
+                  const budget = w.warScoreBudget ?? 0;
+                  const maxStates = w.maxCessionStates ?? 1;
+                  const candidates = w.cessionCandidates ?? [];
+                  const selectedCost =
+                    PEACE_CLAUSES.reduce((acc, cl) => acc + ((peaceTermMask & cl.flag) !== 0 ? cl.cost : 0), 0) +
+                    peaceStates.reduce((acc, sid) => {
+                      const c = candidates.find((x) => x.stateId === sid);
+                      return acc + (c?.cost ?? 20);
+                    }, 0);
+                  const enemyWs = w.attackerId === playerCountryId ? w.warSupportB : w.warSupportA;
+                  const canAcceptCustom =
+                    (peaceTermMask === 0 && peaceStates.length === 0) ||
+                    (peaceStates.length <= maxStates &&
+                      (selectedCost <= budget || (enemyWs < 10 && selectedCost <= budget + 15)));
+                  const scaleReasons: string[] = [];
+                  if ((w.casBonus ?? 0) > 0) scaleReasons.push(`+${w.casBonus} casualties`);
+                  if ((w.durBonus ?? 0) > 0) scaleReasons.push(`+${w.durBonus} duration`);
+                  if ((w.scaleBonus ?? 0) > 0) scaleReasons.push(`+${w.scaleBonus} scale`);
+
+                  return (
+                    <>
+                      <div className="pd-between-tight pd-mt-1">
+                        <NestedTooltip
+                          content={{
+                            title: 'Offer White Peace',
+                            value: pb ? `${pb.willAccept ? 'Will Accept' : 'Will Refuse'} (${pb.acceptance >= 0 ? '+' : ''}${Math.round(pb.acceptance)})` : 'Negotiate',
+                            category: 'military',
+                            description: 'Ends the war with status quo borders and no reparations.',
+                            rows: peaceRows,
+                          }}
+                        >
+                          <button
+                            type="button"
+                            className={`btn btn-xs u-flex-1 ${peaceWillAccept ? 'btn-sage' : ''}`}
+                            onClick={() =>
+                              sendCommand({
+                                op: CommandOpcode.OfferPeace,
+                                warId: w.warId,
+                                fromCountryId: playerCountryId,
+                                whitePeace: true,
+                              })
+                            }
+                          >
+                            <UiIcon
+                              name={peaceWillRefuse ? 'cross' : 'truce'}
+                              size={14}
+                              tone={peaceWillRefuse ? 'neg' : undefined}
+                            />
+                            <span>White Peace</span>
+                          </button>
+                        </NestedTooltip>
+                        <button
+                          type="button"
+                          className={`btn btn-xs u-flex-1 ${isOpenBuilder ? 'btn-primary' : ''}`}
+                          onClick={() => {
+                            if (isOpenBuilder) {
+                              setPeaceOpenWarId(null);
+                            } else {
+                              setPeaceOpenWarId(w.warId);
+                              setPeaceTermMask(w.primaryGoalFlag ?? 0);
+                              setPeaceStates(
+                                w.goalKind === WarGoalId.StateCession && w.goalStateId >= 0
+                                  ? [w.goalStateId]
+                                  : [],
+                              );
+                            }
+                          }}
+                        >
+                          <UiIcon name="decree" size={14} />
+                          <span>{isOpenBuilder ? 'Close Treaty' : 'Peace Treaty'}</span>
+                        </button>
+                        <NestedTooltip
+                          content={{
+                            title: `Enforce ${goal}`,
+                            value: peaceBadgeText ?? 'Press Demand',
+                            category: 'military',
+                            description:
+                              'Demands primary war goal immediately. Enemy accepts once war support and front progress tip decisively in your favor.',
+                            rows: peaceRows,
+                          }}
+                        >
+                          <button
+                            type="button"
+                            className={`btn btn-xs u-flex-1 ${peaceWillAccept ? 'btn-sage' : ''}`}
+                            onClick={() =>
+                              sendCommand({
+                                op: CommandOpcode.OfferPeace,
+                                warId: w.warId,
+                                fromCountryId: playerCountryId,
+                                whitePeace: false,
+                              })
+                            }
+                          >
+                            <UiIcon
+                              name={peaceWillAccept ? 'check' : 'cross'}
+                              size={14}
+                              tone={peaceWillAccept ? undefined : 'neg'}
+                            />
+                            <span>{peaceBadgeText ? `Enforce (${peaceBadgeText})` : 'Enforce'}</span>
+                          </button>
+                        </NestedTooltip>
+                      </div>
+
+                      {isOpenBuilder && (
+                        <div className="peace-builder-box">
+                          <div className="pd-between">
+                            <span className="peace-builder-title">Multi-Province Treaty Builder</span>
+                            <span className={`badge num ${selectedCost > budget ? 'badge-terracotta' : 'badge-sage'}`}>
+                              Score {selectedCost} / {budget}
+                            </span>
+                          </div>
+                          <div className="meter pd-meter-sm">
+                            <div
+                              className={`meter-fill ${selectedCost > budget ? 'is-danger' : 'is-sage'}`}
+                              style={{ width: `${Math.min(100, budget > 0 ? (selectedCost / budget) * 100 : selectedCost > 0 ? 100 : 0)}%` }}
+                            />
+                          </div>
+                          <div className="peace-clause-grid">
+                            {PEACE_CLAUSES.map((cl) => {
+                              const checked = (peaceTermMask & cl.flag) !== 0;
+                              return (
+                                <button
+                                  key={cl.flag}
+                                  type="button"
+                                  className={`peace-clause-chip ${checked ? 'is-active' : ''}`}
+                                  title={cl.hint}
+                                  onClick={() => setPeaceTermMask((m) => m ^ cl.flag)}
+                                >
+                                  <span>{cl.label}</span>
+                                  <span className="num">{cl.cost}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="pd-between muted pd-muted-xs">
+                            <span>
+                              Provinces: <strong className="num">{peaceStates.length} / {maxStates}</strong>
+                              {scaleReasons.length > 0 ? ` (${scaleReasons.join(', ')})` : ' (small war cap)'}
+                            </span>
+                            <span>Occupied: −20% cost</span>
+                          </div>
+                          {candidates.length === 0 ? (
+                            <div className="muted pd-muted-xs">No non-capital enemy provinces eligible for cession.</div>
+                          ) : (
+                            <div className="peace-state-list">
+                              {candidates.map((cc) => {
+                                const stName = graph?.states[cc.stateId]?.name ?? `State ${cc.stateId}`;
+                                const picked = peaceStates.includes(cc.stateId);
+                                const atCap = !picked && peaceStates.length >= maxStates;
+                                return (
+                                  <button
+                                    key={cc.stateId}
+                                    type="button"
+                                    disabled={atCap}
+                                    className={`peace-state-row ${picked ? 'is-selected' : ''}`}
+                                    onClick={() =>
+                                      setPeaceStates((prev) =>
+                                        prev.includes(cc.stateId)
+                                          ? prev.filter((id) => id !== cc.stateId)
+                                          : prev.length < maxStates
+                                            ? [...prev, cc.stateId]
+                                            : prev,
+                                      )
+                                    }
+                                  >
+                                    <span className="peace-state-name">
+                                      <span>{stName}</span>
+                                      {cc.occupied && <span className="peace-occ-tag">Occupied −20%</span>}
+                                    </span>
+                                    <span className="num peace-state-cost">{cc.cost} ws</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                          <div className="pd-between-tight pd-mt-1">
+                            <button
+                              type="button"
+                              className="btn btn-xs btn-sage u-flex-1"
+                              disabled={!canAcceptCustom}
+                              onClick={() => {
+                                offerPeaceDeal(w.warId, peaceTermMask, peaceStates);
+                                pushToast(
+                                  peaceStates.length > 0 || peaceTermMask > 0
+                                    ? `Sent treaty (${selectedCost} ws, ${peaceStates.length} province${peaceStates.length === 1 ? '' : 's'})`
+                                    : 'Offered white peace',
+                                  'info',
+                                );
+                                setPeaceOpenWarId(null);
+                              }}
+                            >
+                              {canAcceptCustom ? `Send Treaty (${selectedCost} ws)` : 'Exceeds War Score'}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-xs"
+                              onClick={() => {
+                                setPeaceTermMask(0);
+                                setPeaceStates([]);
+                              }}
+                            >
+                              Clear
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             );
           })}
@@ -533,6 +678,33 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
                 <span className="badge num pd-badge-sm">
                   Cas {fmtCompact(th.casualtiesA)}/{fmtCompact(th.casualtiesB)}
                 </span>
+                {th.isBlockadingA && (
+                  <span
+                    className="badge badge-cobalt num pd-badge-sm"
+                    title="Port-weighted naval blockade cutting enemy supply, treasury, and war support"
+                  >
+                    <UiIcon name="trade" size={11} />
+                    <span>{atkName} Blockade {Math.round((th.blockadeStrengthA ?? 0) * 100)}%</span>
+                  </span>
+                )}
+                {th.isBlockadingB && (
+                  <span
+                    className="badge badge-cobalt num pd-badge-sm"
+                    title="Port-weighted naval blockade cutting attacker supply, treasury, and war support"
+                  >
+                    <UiIcon name="trade" size={11} />
+                    <span>{defName} Blockade {Math.round((th.blockadeStrengthB ?? 0) * 100)}%</span>
+                  </span>
+                )}
+                {th.isAmphibious && (
+                  <span
+                    className="badge badge-terracotta num pd-badge-sm"
+                    title="Overseas amphibious landing across sea/strait mitigated by port capacity & tech"
+                  >
+                    <UiIcon name="globe" size={11} />
+                    <span>Amphibious −{Math.round((1 - (th.amphibiousMult ?? 1)) * 100)}%</span>
+                  </span>
+                )}
                 {battleMods && (
                   <span className="badge badge-ochre num pd-badge-sm">
                     Drain {battleMods.weeklyDrainA.toFixed(1)}/{battleMods.weeklyDrainB.toFixed(1)}/w
@@ -1071,7 +1243,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
               </select>
             </div>
           </div>
-          {goalKind === 4 && targetOwnedStates.length > 0 && (
+          {goalKind === WarGoalId.StateCession && targetOwnedStates.length > 0 && (
             <div className="war-select-wrap">
               <UiIcon name="pin" size={22} tone="brass" />
               <select

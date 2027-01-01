@@ -3157,7 +3157,7 @@ body,
 }
 
 .atlas-shell[data-flag-form='banner'] .folio-header {
-  padding-left: 64px;
+  padding-left: 84px;
 }
 
 .folio-body {
@@ -3589,6 +3589,12 @@ body,
   box-shadow: 0 10px 26px rgba(10, 6, 3, 0.56);
   color: var(--ink);
   overflow: hidden;
+}
+
+.atlas-shell[data-atmo='night'] .debug-overlay {
+  background: #141c2c;
+  border-color: rgba(214, 184, 118, 0.52);
+  color: #efe4ca;
 }
 
 .debug-overlay-head {
@@ -4835,15 +4841,15 @@ body,
 }
 
 .council-seat-office {
-  font-size: 9px;
+  font-size: 9.5px;
   font-weight: 700;
-  letter-spacing: 0.07em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--brass-dark);
-  line-height: 1.1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.15;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .council-seat-name {

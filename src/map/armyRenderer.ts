@@ -76,6 +76,7 @@ export class ArmyRenderer {
   private warRoom: WarRoomView | null = null;
   private govByCountry: Map<number, number> = new Map();
   private garrisons: GarrisonAnchor[] = [];
+  private readonly capitalByCountry = new Map<number, GarrisonAnchor>();
   private readonly flagCache = new Map<number, FlagSpec>();
   private readonly activeTheaterStates = new Set<number>();
 
@@ -157,6 +158,10 @@ export class ArmyRenderer {
     }
 
     this.garrisons = list;
+    this.capitalByCountry.clear();
+    for (let i = 0; i < list.length; i++) {
+      this.capitalByCountry.set(list[i].countryId, list[i]);
+    }
   }
 
   setWarRoom(
@@ -488,6 +493,85 @@ export class ArmyRenderer {
     ctx.restore();
   }
 
+  private drawMarchingColumn(
+    ctx: CanvasRenderingContext2D,
+    fromX: number,
+    fromY: number,
+    toX: number,
+    toY: number,
+    spec: FlagSpec,
+    timeSec: number,
+    scale: number,
+    phaseOffset: number,
+  ): void {
+    const dx = toX - fromX;
+    const dy = toY - fromY;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 28) return;
+
+    const ux = dx / dist;
+    const uy = dy / dist;
+    // Repeating smooth march cycle from staging hub toward the frontline
+    const t = (timeSec * 0.22 + phaseOffset) % 1;
+    const mx = fromX + dx * (0.14 + t * 0.72);
+    const my = fromY + dy * (0.14 + t * 0.72);
+    const strideBob = Math.abs(Math.sin(timeSec * 8.5 + phaseOffset * 6.0)) * 1.4 * scale;
+
+    // Dashed march / reinforcement route line
+    ctx.strokeStyle = 'rgba(232, 204, 138, 0.34)';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash(FRONT_LINE_DASH);
+    ctx.beginPath();
+    ctx.moveTo(fromX, fromY);
+    ctx.lineTo(toX, toY);
+    ctx.stroke();
+    ctx.setLineDash(EMPTY_DASH);
+
+    // Subtle trailing dust puffs behind the marching column
+    ctx.fillStyle = 'rgba(214, 198, 166, 0.36)';
+    for (let d = 1; d <= 2; d++) {
+      const dustX = mx - ux * d * 7 * scale;
+      const dustY = my - uy * d * 7 * scale + (d === 1 ? -0.5 : 0.8) * scale;
+      ctx.beginPath();
+      ctx.arc(dustX, dustY, (1.8 + d * 0.8) * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Two miniature marching soldiers + pennant
+    const coat = spec.colors[0] === '#f6f1e1' || spec.colors[0] === '#f5f2ea' ? spec.colors[2] : spec.colors[0];
+    ctx.save();
+    ctx.translate(mx, my - strideBob);
+    for (let i = 0; i < 2; i++) {
+      const ox = -ux * i * 4.5 * scale;
+      const oy = -uy * i * 4.5 * scale;
+      ctx.fillStyle = coat;
+      ctx.beginPath();
+      ctx.roundRect(ox - 1.4 * scale, oy - 4.4 * scale, 2.8 * scale, 4.2 * scale, 0.9 * scale);
+      ctx.fill();
+      ctx.fillStyle = '#241b15';
+      ctx.beginPath();
+      ctx.arc(ox, oy - 5.4 * scale, 1.2 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      // Slanted musket
+      ctx.strokeStyle = '#e5dcc9';
+      ctx.lineWidth = 0.75;
+      ctx.beginPath();
+      ctx.moveTo(ox, oy - 3.2 * scale);
+      ctx.lineTo(ox + ux * 3.0 * scale, oy - 8.6 * scale);
+      ctx.stroke();
+    }
+    // Small marching guidon flag
+    ctx.fillStyle = spec.colors[1] || coat;
+    ctx.fillRect(-1.0 * scale, -11.4 * scale, 5.2 * scale, 3.2 * scale);
+    ctx.strokeStyle = '#3a2819';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(-1.0 * scale, 0);
+    ctx.lineTo(-1.0 * scale, -11.4 * scale);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   draw(
     ctx: CanvasRenderingContext2D,
     camVec: [number, number, number],
@@ -534,6 +618,42 @@ export class ArmyRenderer {
         const shiftPx = (th.frontProgress - 0.5) * 14;
         const atkSpec = this.flagForCountry(th.attackerId);
         const defSpec = this.flagForCountry(th.defenderId);
+
+        // Attacker & Defender marching reinforcement columns from staging capitals toward the front
+        const atkCap = this.capitalByCountry.get(th.attackerId);
+        if (atkCap && atkCap.stateId !== th.focusStateId) {
+          const apt = projectLonLat(atkCap.lon, atkCap.lat);
+          if (apt) {
+            this.drawMarchingColumn(
+              ctx,
+              apt[0],
+              apt[1],
+              px - spreadPx + shiftPx,
+              py,
+              atkSpec,
+              timeSec,
+              warScale * 0.92,
+              i * 0.37,
+            );
+          }
+        }
+        const defCap = this.capitalByCountry.get(th.defenderId);
+        if (defCap && defCap.stateId !== th.focusStateId) {
+          const dpt = projectLonLat(defCap.lon, defCap.lat);
+          if (dpt) {
+            this.drawMarchingColumn(
+              ctx,
+              dpt[0],
+              dpt[1],
+              px + spreadPx + shiftPx,
+              py,
+              defSpec,
+              timeSec,
+              warScale * 0.92,
+              i * 0.37 + 0.5,
+            );
+          }
+        }
 
         // Frontline dashed engagement line between opposing field armies (zero array allocations!)
         ctx.strokeStyle = 'rgba(214, 72, 58, 0.65)';

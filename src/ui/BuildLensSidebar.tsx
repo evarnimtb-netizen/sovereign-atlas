@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import {
   BUILDINGS,
   BUILD_GROUPS,
@@ -82,24 +82,6 @@ export const BuildLensSidebar = memo(function BuildLensSidebar() {
   const [group, setGroup] = useState<GroupFilter>('all');
   const [sortBy, setSortBy] = useState<SortKey>('score');
   const [showIneligible, setShowIneligible] = useState(false);
-  const [confirmDemolishStateId, setConfirmDemolishStateId] = useState<number | null>(null);
-  const demolishTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    setConfirmDemolishStateId(null);
-    if (demolishTimerRef.current !== null) {
-      window.clearTimeout(demolishTimerRef.current);
-      demolishTimerRef.current = null;
-    }
-  }, [lensBuildingId]);
-
-  useEffect(() => {
-    return () => {
-      if (demolishTimerRef.current !== null) {
-        window.clearTimeout(demolishTimerRef.current);
-      }
-    };
-  }, []);
 
   const groupedSections = useMemo(() => {
     const groupsToShow =
@@ -143,30 +125,25 @@ export const BuildLensSidebar = memo(function BuildLensSidebar() {
     });
   };
 
-  const handleDemolish = (stateId: number) => {
-    if (confirmDemolishStateId !== stateId) {
-      setConfirmDemolishStateId(stateId);
-      if (demolishTimerRef.current !== null) {
-        window.clearTimeout(demolishTimerRef.current);
-      }
-      demolishTimerRef.current = window.setTimeout(() => {
-        setConfirmDemolishStateId(null);
-        demolishTimerRef.current = null;
-      }, 3000);
+  const handleDownsize = (stateId: number, curLevel: number, queuedLevels: number) => {
+    if (queuedLevels > 0 && curLevel < 1) {
+      sendCommand({
+        op: CommandOpcode.CancelConstruction,
+        countryId: playerCountryId,
+        stateId,
+        buildingId: selectedBuilding.id,
+      });
       return;
     }
-    if (demolishTimerRef.current !== null) {
-      window.clearTimeout(demolishTimerRef.current);
-      demolishTimerRef.current = null;
+    if (curLevel >= 1) {
+      sendCommand({
+        op: CommandOpcode.Demolish,
+        countryId: playerCountryId,
+        stateId,
+        buildingId: selectedBuilding.id,
+        levels: 1,
+      });
     }
-    setConfirmDemolishStateId(null);
-    sendCommand({
-      op: CommandOpcode.Demolish,
-      countryId: playerCountryId,
-      stateId,
-      buildingId: selectedBuilding.id,
-      levels: 1,
-    });
   };
 
   const renderTile = (b: (typeof BUILDINGS)[number]) => {
@@ -341,9 +318,9 @@ export const BuildLensSidebar = memo(function BuildLensSidebar() {
 
       {/* Column Header */}
       <div className="lens-col-head">
-        <span>Province · Built</span>
+        <span>Province</span>
         <span>
-          {isProductive ? (isCmdEcon ? 'Est. Surplus/wk' : 'Weekly Profit') : 'Impact (score)'} · Workers
+          {isProductive ? (isCmdEcon ? 'Surplus/wk' : 'Profit/wk') : 'Impact'} · Pop
         </span>
       </div>
 
@@ -415,23 +392,23 @@ export const BuildLensSidebar = memo(function BuildLensSidebar() {
                 <div className="lens-action-pair">
                   <button
                     type="button"
-                    className={`lens-action-btn is-minus ${confirmDemolishStateId === row.stateId ? 'is-confirm' : ''}`}
-                    disabled={row.curLevel < 1}
-                    onClick={() => handleDemolish(row.stateId)}
+                    className="lens-action-btn is-minus"
+                    disabled={row.curLevel < 1 && row.queuedLevels < 1}
+                    onClick={() => handleDownsize(row.stateId, row.curLevel, row.queuedLevels)}
                     title={
-                      confirmDemolishStateId === row.stateId
-                        ? 'Click again to demolish 1 level'
+                      row.queuedLevels > 0 && row.curLevel < 1
+                        ? `Cancel queued ${selectedBuilding.name} in ${stName}`
                         : row.curLevel >= 1
-                          ? `Downsize −1 ${selectedBuilding.name} in ${stName}`
-                          : 'No built levels to downsize'
+                          ? `Downsize −1 ${selectedBuilding.name} in ${stName} (instant)`
+                          : 'Nothing built or queued'
                     }
                     aria-label={
-                      confirmDemolishStateId === row.stateId
-                        ? `Confirm demolishing 1 level of ${selectedBuilding.name} in ${stName}`
+                      row.queuedLevels > 0 && row.curLevel < 1
+                        ? `Cancel queued ${selectedBuilding.name} in ${stName}`
                         : `Downsize ${selectedBuilding.name} in ${stName}`
                     }
                   >
-                    {confirmDemolishStateId === row.stateId ? '?' : '−'}
+                    {row.queuedLevels > 0 && row.curLevel < 1 ? '×' : '−'}
                   </button>
                   <button
                     type="button"

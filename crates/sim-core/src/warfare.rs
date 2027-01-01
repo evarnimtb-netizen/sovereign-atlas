@@ -4,7 +4,7 @@
 
 use std::cell::RefCell;
 
-use crate::catalog::{BLD_BARRACKS, GOOD_ARMS, GOOD_GRAIN, GOOD_GUNPOWDER, GOOD_STEEL};
+use crate::catalog::{BLD_BARRACKS, BLD_PORT_DOCK, GOOD_ARMS, GOOD_GRAIN, GOOD_GUNPOWDER, GOOD_STEEL};
 use crate::leaders::{cabinet_bonuses, compute_all_cabinet_bonuses};
 use crate::state::{
     Agreement, AgreementKind, ChronicleEntry, DiplomaticPlay, EdgeKind, Notification, SimState,
@@ -185,6 +185,512 @@ pub const GOAL_STATE_CESSION: u8 = 1;
 pub const GOAL_REPARATIONS: u8 = 2;
 pub const GOAL_OPEN_MARKET: u8 = 3;
 pub const GOAL_CUSTOMS_UNION: u8 = 4;
+pub const GOAL_COLONIAL_DISPUTE: u8 = 5;
+
+// Multi-Province Peace Deal clause bitmask
+pub const PEACE_TERM_REPARATIONS: u32 = 1 << 0;
+pub const PEACE_TERM_OPEN_MARKET: u32 = 1 << 1;
+pub const PEACE_TERM_CUSTOMS_UNION: u32 = 1 << 2;
+pub const PEACE_TERM_HUMILIATE: u32 = 1 << 3;
+
+pub const PEACE_COST_REPARATIONS: i32 = 22;
+pub const PEACE_COST_OPEN_MARKET: i32 = 18;
+pub const PEACE_COST_CUSTOMS_UNION: i32 = 26;
+pub const PEACE_COST_HUMILIATE: i32 = 14;
+pub const PEACE_ABSOLUTE_MAX_STATES: usize = 5;
+
+#[inline]
+pub fn peace_term_flag_for_goal(goal_kind: u8) -> u32 {
+    match goal_kind {
+        GOAL_REPARATIONS => PEACE_TERM_REPARATIONS,
+        GOAL_OPEN_MARKET => PEACE_TERM_OPEN_MARKET,
+        GOAL_CUSTOMS_UNION => PEACE_TERM_CUSTOMS_UNION,
+        GOAL_HUMILIATE => PEACE_TERM_HUMILIATE,
+        _ => 0,
+    }
+}
+
+/// Computes the top-6 Great Power bitmask (`c < 32`) by composite prestige + GDP score.
+pub fn great_power_mask(state: &SimState) -> u32 {
+    let nc = state.n_countries.min(32);
+    let mut scores: Vec<(f32, usize)> = Vec::with_capacity(nc);
+    for c in 0..nc {
+        let sc = state.country_prestige.get(c).copied().unwrap_or(0.0)
+            + state.country_gdp.get(c).copied().unwrap_or(0.0) * 0.004;
+        scores.push((sc, c));
+    }
+    scores.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    let mut mask = 0u32;
+    for &(_, c) in scores.iter().take(6) {
+        mask |= 1u32 << c;
+    }
+    mask
+}
+
+/// Returns `(has_coast, port_score)` for naval blockade & amphibious calculations.
+pub fn country_port_score(state: &SimState, country_id: usize) -> (bool, f32) {
+    if country_id >= state.n_countries {
+        return (false, 0.0);
+    }
+    let owner = country_id as i32;
+    let mut has_coast = false;
+    let mut score = 0.0f32;
+    for s in 0..state.n_states {
+        if state.state_owner[s] == owner && state.state_coastal[s] != 0 {
+            has_coast = true;
+            let ports = state.bld_level[SimState::bld_idx(s, BLD_PORT_DOCK)];
+            score += 0.5 + ports * 0.75 + state.state_harbor[s].clamp(0.0, 1.0) * 0.35;
+        }
+    }
+    (has_coast, score)
+}
+
+/// Computes whether a `blockader` with `posture` imposes a port-weighted naval blockade on `target`.
+pub fn compute_blockade_strength(
+    state: &SimState,
+    blockader: usize,
+    target: usize,
+    posture: u8,
+) -> (bool, f32) {
+    if posture != POSTURE_RAID_BLOCKADE {
+        return (false, 0.0);
+    }
+    let (atk_coast, atk_ports) = country_port_score(state, blockader);
+    let (def_coast, def_ports) = country_port_score(state, target);
+    if !atk_coast || !def_coast || atk_ports <= 0.1 {
+        return (false, 0.0);
+    }
+    let ratio = (atk_ports / (def_ports + 1.5)).min(1.35);
+    let strength = (0.25 + ratio * 0.56).clamp(0.20, 1.0);
+    (true, strength)
+}
+
+/// Detects an amphibious landing when `focus_state` is coastal and `attacker_id` lacks a land/river edge to it.
+pub fn theater_amphibious_mult(
+    state: &SimState,
+    focus_state: usize,
+    attacker_id: u16,
+) -> (bool, f32) {
+    if focus_state >= state.n_states || state.state_coastal[focus_state] == 0 {
+        return (false, 1.0);
+    }
+    let atk = attacker_id as i32;
+    if state.state_owner[focus_state] == atk {
+        return (false, 1.0);
+    }
+    let has_land_link = if state.adj_offset.len() > focus_state + 1 {
+        let start = state.adj_offset[focus_state];
+        let end = state.adj_offset[focus_state + 1];
+        (start..end).any(|k| {
+            let e = state.edges[state.adj_edge_idx[k]];
+            let nb = state.adj_neighbors[k] as usize;
+            (e.kind == EdgeKind::Land || e.kind == EdgeKind::River)
+                && nb < state.n_states
+                && state.state_owner[nb] == atk
+        })
+    } else {
+        state.edges.iter().any(|e| {
+            if e.kind != EdgeKind::Land && e.kind != EdgeKind::River {
+                return false;
+            }
+            let f = e.from as usize;
+            let t = e.to as usize;
+            (t == focus_state && f < state.n_states && state.state_owner[f] == atk)
+                || (f == focus_state && t < state.n_states && state.state_owner[t] == atk)
+        })
+    };
+    if has_land_link {
+        return (false, 1.0);
+    }
+    let (_, port_score) = country_port_score(state, attacker_id as usize);
+    let tech = state
+        .country_tech_level
+        .get(attacker_id as usize)
+        .copied()
+        .unwrap_or(0) as f32;
+    let mult = (0.76 + (port_score * 0.015).min(0.11) + tech * 0.015).clamp(0.76, 0.96);
+    (true, mult)
+}
+
+/// Counts how many enemy states are currently occupied by `occupier`.
+fn count_occupied_enemy_states(state: &SimState, occupier: u16, owner: u16) -> usize {
+    let occ_i = occupier as i32;
+    let own_i = owner as i32;
+    let mut n = 0usize;
+    let lim = state.state_occupied_by.len().min(state.n_states);
+    for sid in 0..lim {
+        if state.state_occupied_by[sid] == occ_i && state.state_owner[sid] == own_i {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// Computes the dynamic War Score budget (`0..=100`) available to `from_country_id` in `war_id`.
+pub fn peace_war_score_budget(state: &SimState, war_id: u32, from_country_id: u16) -> i32 {
+    let Some(war) = state.wars.iter().find(|w| w.id == war_id && w.active) else {
+        return 0;
+    };
+    if from_country_id != war.attacker_id && from_country_id != war.defender_id {
+        return 0;
+    }
+    let is_attacker = from_country_id == war.attacker_id;
+    let enemy_id = if is_attacker { war.defender_id } else { war.attacker_id };
+    let progress = state
+        .theaters
+        .iter()
+        .find(|t| t.war_id == war_id && t.active)
+        .map(|t| t.front_progress)
+        .unwrap_or(0.0);
+    let my_prog = if is_attacker { progress } else { -progress };
+    let enemy_ws = if is_attacker { war.war_support_b } else { war.war_support_a };
+    let occ_by_me = count_occupied_enemy_states(state, from_country_id, enemy_id);
+    let raw = my_prog.max(0.0) * 0.65 + (100.0 - enemy_ws).max(0.0) * 0.45 + occ_by_me as f32 * 8.0;
+    raw.round().clamp(0.0, 100.0) as i32
+}
+
+/// Dynamic conflict-scaled province cession cap (`1..=5`).
+/// Returns `(max_states, cas_bonus, dur_bonus, scale_bonus)`.
+pub fn peace_max_cession_states(
+    state: &SimState,
+    war_id: u32,
+    from_country_id: u16,
+) -> (usize, i32, i32, i32) {
+    let Some(war) = state.wars.iter().find(|w| w.id == war_id && w.active) else {
+        return (1, 0, 0, 0);
+    };
+    let enemy_id = if from_country_id == war.attacker_id {
+        war.defender_id
+    } else {
+        war.attacker_id
+    };
+    let (total_cas, occ_by_me) = state
+        .theaters
+        .iter()
+        .find(|t| t.war_id == war_id && t.active)
+        .map(|t| (t.casualties_a + t.casualties_b, count_occupied_enemy_states(state, from_country_id, enemy_id)))
+        .unwrap_or((0.0, 0));
+    let cas_bonus = if total_cas >= 60_000.0 {
+        2
+    } else if total_cas >= 20_000.0 {
+        1
+    } else {
+        0
+    };
+    let (cur_year, _, _) = state.calendar_ymd();
+    let elapsed_years = cur_year.saturating_sub(war.start_year);
+    let dur_bonus = if elapsed_years >= 1 { 1 } else { 0 };
+    let gp = great_power_mask(state);
+    let is_gp_war = (war.attacker_id < 32 && (gp & (1u32 << war.attacker_id)) != 0)
+        || (war.defender_id < 32 && (gp & (1u32 << war.defender_id)) != 0);
+    let scale_bonus = if is_gp_war || occ_by_me >= 3 { 1 } else { 0 };
+    let max_states = (1 + cas_bonus + dur_bonus + scale_bonus).clamp(1, PEACE_ABSOLUTE_MAX_STATES as i32) as usize;
+    (max_states, cas_bonus, dur_bonus, scale_bonus)
+}
+
+/// Computes the War Score cost of annexing `state_id` (`18..=32` base, `-20%` discount if occupied).
+pub fn peace_state_cession_cost(
+    state: &SimState,
+    state_id: usize,
+    occupied_by_requester: bool,
+) -> i32 {
+    if state_id >= state.n_states {
+        return 32;
+    }
+    let pop = state.state_pop_total[state_id].max(0.0);
+    let gdp = state.state_gdp[state_id].max(0.0);
+    let base = (18.0 + (pop / 400_000.0).min(10.0) + (gdp / 1200.0).min(4.0)).round() as i32;
+    let clamped = base.clamp(18, 32);
+    if occupied_by_requester {
+        ((clamped as f32 * 0.80).round() as i32).max(12)
+    } else {
+        clamped
+    }
+}
+
+/// Computes total War Score cost of a multi-province treaty packet `(cost, budget, max_states, states_valid)`.
+pub fn peace_deal_cost(
+    state: &SimState,
+    war_id: u32,
+    from_country_id: u16,
+    term_flags: u32,
+    ceded_states: &[u16],
+) -> (i32, i32, usize, bool) {
+    let Some(war) = state.wars.iter().find(|w| w.id == war_id && w.active) else {
+        return (0, 0, 1, false);
+    };
+    if from_country_id != war.attacker_id && from_country_id != war.defender_id {
+        return (0, 0, 1, false);
+    }
+    let enemy_id = if from_country_id == war.attacker_id {
+        war.defender_id
+    } else {
+        war.attacker_id
+    };
+    let enemy_u = enemy_id as usize;
+    let budget = peace_war_score_budget(state, war_id, from_country_id);
+    let (max_states, _, _, _) = peace_max_cession_states(state, war_id, from_country_id);
+
+    let mut cost = 0i32;
+    if (term_flags & PEACE_TERM_REPARATIONS) != 0 {
+        cost += PEACE_COST_REPARATIONS;
+    }
+    if (term_flags & PEACE_TERM_OPEN_MARKET) != 0 {
+        cost += PEACE_COST_OPEN_MARKET;
+    }
+    if (term_flags & PEACE_TERM_CUSTOMS_UNION) != 0 {
+        cost += PEACE_COST_CUSTOMS_UNION;
+    }
+    if (term_flags & PEACE_TERM_HUMILIATE) != 0 {
+        cost += PEACE_COST_HUMILIATE;
+    }
+
+    let mut valid = ceded_states.len() <= max_states;
+    let enemy_cap = state.country_capital_state.get(enemy_u).copied().unwrap_or(u16::MAX);
+    let req_i = from_country_id as i32;
+    let enemy_i = enemy_id as i32;
+    for (idx, &sid_u16) in ceded_states.iter().enumerate() {
+        let sid = sid_u16 as usize;
+        if sid >= state.n_states
+            || sid_u16 == enemy_cap
+            || state.state_owner[sid] != enemy_i
+            || ceded_states[..idx].contains(&sid_u16)
+        {
+            valid = false;
+            continue;
+        }
+        let occ = state.state_occupied_by.get(sid).copied().unwrap_or(-1) == req_i;
+        cost += peace_state_cession_cost(state, sid, occ);
+    }
+    (cost, budget, max_states, valid)
+}
+
+fn execute_peace_clause(state: &mut SimState, win_id: u16, lose_id: u16, clause_flag: u32) {
+    let win_u = win_id as usize;
+    let lose_u = lose_id as usize;
+    match clause_flag {
+        PEACE_TERM_REPARATIONS => {
+            let rep = (state.country_gdp[lose_u] * 5.0).clamp(3_000.0, 40_000.0);
+            if crate::catalog::is_command_economy(state.country_laws[SimState::law_idx(lose_u, 2)]) {
+                let paid = state.country_fx_reserve[lose_u].min(rep);
+                state.country_fx_reserve[lose_u] = (state.country_fx_reserve[lose_u] - paid).max(0.0);
+                state.country_treasury[win_u] += paid;
+            } else {
+                state.country_treasury[lose_u] -= rep;
+                if state.country_treasury[lose_u] < 0.0 {
+                    state.country_debt[lose_u] += -state.country_treasury[lose_u];
+                    state.country_treasury[lose_u] = 0.0;
+                }
+                state.country_treasury[win_u] += rep;
+            }
+        }
+        PEACE_TERM_OPEN_MARKET => {
+            state.country_tariff_level[lose_u] = 0.0;
+            state.country_laws[SimState::law_idx(lose_u, 3)] = 3; // Free Trade
+        }
+        PEACE_TERM_CUSTOMS_UNION => {
+            if !state.agreements.iter().any(|a| {
+                a.active
+                    && a.kind == AgreementKind::CustomsUnion
+                    && ((a.country_a == win_id && a.country_b == lose_id)
+                        || (a.country_a == lose_id && a.country_b == win_id))
+            }) {
+                state.agreements.push(Agreement {
+                    country_a: win_id,
+                    country_b: lose_id,
+                    kind: AgreementKind::CustomsUnion,
+                    active: true,
+                    started_week: state.total_weeks,
+                });
+            }
+        }
+        PEACE_TERM_HUMILIATE => {
+            state.country_prestige[win_u] += 25.0;
+            state.country_prestige[lose_u] = (state.country_prestige[lose_u] - 15.0).max(0.0);
+        }
+        _ => {}
+    }
+}
+
+/// Executes a custom multi-province peace treaty within the dynamic conflict-scaled cap & War Score budget.
+pub fn offer_peace_deal(
+    state: &mut SimState,
+    war_id: u32,
+    from_country_id: u16,
+    term_flags: u32,
+    ceded_states: &[u16],
+) -> bool {
+    if term_flags == 0 && ceded_states.is_empty() {
+        return offer_peace(state, war_id, from_country_id, true);
+    }
+    let Some(widx) = state.wars.iter().position(|w| w.id == war_id && w.active) else {
+        return false;
+    };
+    let war = state.wars[widx];
+    let is_attacker = from_country_id == war.attacker_id;
+    let is_defender = from_country_id == war.defender_id;
+    if !is_attacker && !is_defender {
+        return false;
+    }
+    let (cost, budget, _max_states, valid) =
+        peace_deal_cost(state, war_id, from_country_id, term_flags, ceded_states);
+    if !valid {
+        return false;
+    }
+    let enemy_ws = if is_attacker { war.war_support_b } else { war.war_support_a };
+    let accepted = cost <= budget || (enemy_ws < 10.0 && cost <= budget + 15);
+    if !accepted {
+        return false;
+    }
+
+    let win_id = from_country_id;
+    let lose_id = if is_attacker { war.defender_id } else { war.attacker_id };
+    for &sid_u16 in ceded_states {
+        let sid = sid_u16 as usize;
+        if sid < state.n_states && state.state_owner[sid] == lose_id as i32 {
+            state.state_owner[sid] = win_id as i32;
+            state.state_occupied_by[sid] = -1;
+            state.state_control[sid] = 0.55;
+        }
+    }
+    for flag in [
+        PEACE_TERM_REPARATIONS,
+        PEACE_TERM_OPEN_MARKET,
+        PEACE_TERM_CUSTOMS_UNION,
+        PEACE_TERM_HUMILIATE,
+    ] {
+        if (term_flags & flag) != 0 {
+            execute_peace_clause(state, win_id, lose_id, flag);
+        }
+    }
+    state.country_prestige[win_id as usize] += 10.0 + (ceded_states.len() as f32) * 5.0;
+    state.logistics_dirty = true;
+
+    state.wars[widx].active = false;
+    for th in &mut state.theaters {
+        if th.war_id == war_id {
+            th.active = false;
+        }
+    }
+    let att_i = war.attacker_id as i32;
+    let def_i = war.defender_id as i32;
+    for sid in 0..state.state_occupied_by.len().min(state.n_states) {
+        let occ = state.state_occupied_by[sid];
+        if (occ == att_i && state.state_owner[sid] == def_i)
+            || (occ == def_i && state.state_owner[sid] == att_i)
+            || (occ == att_i && !is_country_at_war(state, war.attacker_id))
+            || (occ == def_i && !is_country_at_war(state, war.defender_id))
+        {
+            state.state_occupied_by[sid] = -1;
+        }
+    }
+    push_chronicle(
+        state,
+        CHRON_PEACE_SIGNED,
+        war.attacker_id as i16,
+        war.defender_id as i16,
+        (ceded_states.len() as i32).max(1),
+    );
+    let nid = state.alloc_id();
+    state.notifications.push(Notification {
+        id: nid,
+        week: state.total_weeks,
+        severity: 1,
+        code: 201,
+        country_id: from_country_id as i16,
+        state_id: ceded_states.first().map(|&x| x as i16).unwrap_or(-1),
+    });
+    true
+}
+
+/// Great-Power Crisis Congress intervention (`OP_CONGRESS_INTERVENE = 59`).
+/// Actions: `0 = Mediate Truce`, `1 = Back Initiator`, `2 = Back Target`, `3 = Demand Concession (GP only)`.
+pub fn congress_intervene(
+    state: &mut SimState,
+    play_id: u32,
+    actor_country_id: u16,
+    action: u8,
+) -> bool {
+    let actor = actor_country_id as usize;
+    if actor >= state.n_countries || actor >= 32 || action > 3 {
+        return false;
+    }
+    let gp_mask = great_power_mask(state);
+    let is_gp = (gp_mask & (1u32 << actor)) != 0;
+    let Some(idx) = state
+        .diplomatic_plays
+        .iter()
+        .position(|p| p.id == play_id && p.active)
+    else {
+        return false;
+    };
+    let init = state.diplomatic_plays[idx].initiator;
+    let targ = state.diplomatic_plays[idx].target;
+    if actor_country_id == init || actor_country_id == targ {
+        return false;
+    }
+    let bit = 1u32 << actor;
+    match action {
+        0 => {
+            // Mediate Truce: cool escalation & extend congress clock
+            let cost = 250.0f32;
+            let drop = if state.country_treasury[actor] >= cost {
+                state.country_treasury[actor] -= cost;
+                18.0
+            } else {
+                12.0
+            };
+            let pl = &mut state.diplomatic_plays[idx];
+            pl.escalation = (pl.escalation - drop).max(0.0);
+            pl.weeks_left = pl.weeks_left.saturating_add(4).min(24);
+            pl.stage = if pl.escalation < 35.0 { 0 } else if pl.escalation < 75.0 { 1 } else { 2 };
+            modify_relation(state, actor, init as usize, 6.0);
+            modify_relation(state, actor, targ as usize, 6.0);
+            state.country_prestige[actor] += 4.0;
+        }
+        1 => {
+            // Back Initiator
+            let pl = &mut state.diplomatic_plays[idx];
+            pl.backers_targ &= !bit;
+            pl.backers_init |= bit;
+            pl.escalation = (pl.escalation + 6.0).min(100.0);
+            modify_relation(state, actor, init as usize, 10.0);
+            modify_relation(state, actor, targ as usize, -12.0);
+        }
+        2 => {
+            // Back Target
+            let pl = &mut state.diplomatic_plays[idx];
+            pl.backers_init &= !bit;
+            pl.backers_targ |= bit;
+            pl.escalation = (pl.escalation - 4.0).max(0.0);
+            modify_relation(state, actor, targ as usize, 10.0);
+            modify_relation(state, actor, init as usize, -12.0);
+        }
+        3 => {
+            // Demand Concession (Great Power only)
+            if !is_gp {
+                return false;
+            }
+            let pl = &mut state.diplomatic_plays[idx];
+            pl.escalation = (pl.escalation - 10.0).max(0.0);
+            pl.weeks_left = pl.weeks_left.saturating_add(2).min(24);
+            pl.stage = if pl.escalation < 35.0 { 0 } else if pl.escalation < 75.0 { 1 } else { 2 };
+            let init_u = init as usize;
+            state.country_prestige[init_u] = (state.country_prestige[init_u] - 8.0).max(0.0);
+            modify_relation(state, actor, init_u, -6.0);
+            state.country_prestige[actor] += 3.0;
+        }
+        _ => return false,
+    }
+    push_chronicle(
+        state,
+        CHRON_DIPLO_ACTION,
+        actor_country_id as i16,
+        init as i16,
+        (20 + action) as i32,
+    );
+    true
+}
 
 // Theater postures
 pub const POSTURE_HOLD: u8 = 0;
@@ -474,14 +980,25 @@ pub fn execute_war_goal(
                     && state.country_capital_state[lose_u] != sid as u16
                 {
                     state.state_owner[sid] = win_id as i32;
+                    state.state_occupied_by[sid] = -1;
                     state.state_control[sid] = 0.55;
                 }
             }
         }
         GOAL_REPARATIONS => {
             let rep = (state.country_gdp[lose_u] * 5.0).clamp(3_000.0, 40_000.0);
-            state.country_treasury[lose_u] -= rep;
-            state.country_treasury[win_u] += rep;
+            if crate::catalog::is_command_economy(state.country_laws[SimState::law_idx(lose_u, 2)]) {
+                let paid = state.country_fx_reserve[lose_u].min(rep);
+                state.country_fx_reserve[lose_u] = (state.country_fx_reserve[lose_u] - paid).max(0.0);
+                state.country_treasury[win_u] += paid;
+            } else {
+                state.country_treasury[lose_u] -= rep;
+                if state.country_treasury[lose_u] < 0.0 {
+                    state.country_debt[lose_u] += -state.country_treasury[lose_u];
+                    state.country_treasury[lose_u] = 0.0;
+                }
+                state.country_treasury[win_u] += rep;
+            }
         }
         GOAL_OPEN_MARKET => {
             state.country_tariff_level[lose_u] = 0.0;
@@ -502,6 +1019,25 @@ pub fn execute_war_goal(
                     started_week: state.total_weeks,
                 });
             }
+        }
+        GOAL_COLONIAL_DISPUTE => {
+            // Decode frontier index stored as -((frontier_id) + 1)
+            if goal_state_id < 0 {
+                let fid = ((-goal_state_id) - 1) as u8;
+                for col in &mut state.colonies {
+                    if !col.active || col.frontier_id != fid {
+                        continue;
+                    }
+                    if col.country_id == lose_id {
+                        col.active = false;
+                    } else if col.country_id == win_id {
+                        col.autonomy = (col.autonomy - 0.15).max(0.0);
+                        col.progress = (col.progress + 12.0).min(100.0);
+                    }
+                }
+            }
+            state.country_prestige[win_u] += 18.0;
+            state.country_prestige[lose_u] = (state.country_prestige[lose_u] - 10.0).max(0.0);
         }
         _ => {
             state.country_prestige[win_u] += 25.0;
@@ -1462,11 +1998,31 @@ pub fn tick_warfare_week(state: &mut SimState) {
                 (prio_arms_draw, 1.5f32, theater_general_mult(state, a, gen_idx), 1.0f32)
             };
 
+            let (atk_blk, atk_blk_str) =
+                compute_blockade_strength(state, a, d, state.theaters[i].attacker_posture);
+            let (def_blk, def_blk_str) =
+                compute_blockade_strength(state, d, a, state.theaters[i].defender_posture);
             if state.theaters[i].attacker_posture == POSTURE_RAID_BLOCKADE {
-                sup_d *= 0.76;
+                sup_d *= if atk_blk {
+                    (0.76 - atk_blk_str * 0.16).max(0.50)
+                } else {
+                    0.76
+                };
             }
             if state.theaters[i].defender_posture == POSTURE_RAID_BLOCKADE {
-                sup_a *= 0.76;
+                sup_a *= if def_blk {
+                    (0.76 - def_blk_str * 0.16).max(0.50)
+                } else {
+                    0.76
+                };
+            }
+            if atk_blk {
+                let squeeze = (state.country_gdp[d] * 0.008 * atk_blk_str).clamp(0.0, 1200.0);
+                state.country_treasury[d] -= squeeze;
+            }
+            if def_blk {
+                let squeeze = (state.country_gdp[a] * 0.008 * def_blk_str).clamp(0.0, 1200.0);
+                state.country_treasury[a] -= squeeze;
             }
 
             let (posture_mult_a, cas_mult_a, swing_mult_a) = match state.theaters[i].attacker_posture {
@@ -1486,6 +2042,11 @@ pub fn tick_warfare_week(state: &mut SimState) {
             } else {
                 1.0
             };
+            let (_, amph_mult) = if state.theaters[i].attacker_posture == POSTURE_ADVANCE && focus < ns {
+                theater_amphibious_mult(state, focus, state.theaters[i].attacker_id)
+            } else {
+                (false, 1.0)
+            };
 
             let def_mon_mult = if state.has_any_monument {
                 let local_def = if focus < ns { state.state_monuments[focus].defense_pct } else { 0.0 };
@@ -1493,7 +2054,12 @@ pub fn tick_warfare_week(state: &mut SimState) {
             } else {
                 1.0
             };
-            let str_a = state.country_military_power[a] * sup_a * posture_mult_a * river_mult * gen_mult_a;
+            let str_a = state.country_military_power[a]
+                * sup_a
+                * posture_mult_a
+                * river_mult
+                * amph_mult
+                * gen_mult_a;
             let str_d = state.country_military_power[d] * sup_d * posture_mult_d * def_mon_mult * gen_mult_d;
 
             state.mkt_stockpile[SimState::mkt_idx(a, GOOD_ARMS)] =
@@ -1593,11 +2159,13 @@ pub fn tick_warfare_week(state: &mut SimState) {
                 let drain_a = 0.65
                     + (if prog < 0.0 { -prog * 0.04 } else { 0.0 })
                     + (if sup_a < 0.5 { 1.2 } else { 0.0 })
-                    + (occ_by_d as f32) * 0.45;
+                    + (occ_by_d as f32) * 0.45
+                    + (if def_blk { 0.25 + 0.30 * def_blk_str } else { 0.0 });
                 let drain_b = 0.65
                     + (if prog > 0.0 { prog * 0.04 } else { 0.0 })
                     + (if sup_d < 0.5 { 1.2 } else { 0.0 })
-                    + (occ_by_a as f32) * 0.45;
+                    + (occ_by_a as f32) * 0.45
+                    + (if atk_blk { 0.25 + 0.30 * atk_blk_str } else { 0.0 });
                 w.war_support_a = (w.war_support_a - drain_a).clamp(0.0, 100.0);
                 w.war_support_b = (w.war_support_b - drain_b).clamp(0.0, 100.0);
                 if w.war_support_a <= 0.0 {
@@ -2121,5 +2689,114 @@ mod tests {
         tick_warfare_week(&mut st_a);
         let (mp_a, q_a2, _) = military_factors(&st_a, 0);
         assert!((st_a.country_military_power[0] - (mp_a * q_a2).max(5.0)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn multi_province_peace_deal_respects_dynamic_cap_budget_and_capitals() {
+        let mut st = SimState::new(6, 2, 11);
+        st.state_owner = vec![0, 1, 1, 1, 1, 1];
+        st.country_capital_state = vec![0, 1];
+        st.state_pop_total = vec![100_000.0; 6];
+        st.state_gdp = vec![500.0; 6];
+        st.country_prestige = vec![100.0, 20.0];
+        st.country_gdp = vec![1000.0, 500.0];
+        let wid = declare_war(&mut st, 0, 1, GOAL_STATE_CESSION, 2).expect("war created");
+
+        // Fresh small war: budget is 0, dynamic cap is 2 (base 1 + GP scale 1).
+        let (max_early, _, _, gp_b) = peace_max_cession_states(&st, wid, 0);
+        assert_eq!(gp_b, 1);
+        assert_eq!(max_early, 2);
+        assert!(!offer_peace_deal(&mut st, wid, 0, PEACE_TERM_REPARATIONS, &[2]));
+
+        // Simulate heavy, protracted war with occupied states.
+        st.total_weeks = 60;
+        st.state_occupied_by[2] = 0;
+        st.state_occupied_by[3] = 0;
+        st.state_occupied_by[4] = 0;
+        {
+            let th = st.theaters.iter_mut().find(|t| t.war_id == wid).unwrap();
+            th.front_progress = 72.0;
+            th.casualties_a = 35_000.0;
+            th.casualties_b = 35_000.0;
+        }
+        {
+            let w = st.wars.iter_mut().find(|w| w.id == wid).unwrap();
+            w.war_support_b = 18.0;
+        }
+        let (max_late, cas_b, dur_b, _) = peace_max_cession_states(&st, wid, 0);
+        assert_eq!(cas_b, 2);
+        assert_eq!(dur_b, 1);
+        assert_eq!(max_late, PEACE_ABSOLUTE_MAX_STATES);
+
+        // Enemy capital (state 1) must always be rejected.
+        assert!(!offer_peace_deal(&mut st, wid, 0, 0, &[1]));
+
+        // Occupied discount (-20%): 20 * 0.8 = 16 each; 3 states + Humiliate (14) = 62 <= budget (100).
+        let (cost, budget, _, valid) = peace_deal_cost(&st, wid, 0, PEACE_TERM_HUMILIATE, &[2, 3, 4]);
+        assert!(valid && cost <= budget, "cost={cost} budget={budget}");
+        let prev_prestige = st.country_prestige[0];
+        assert!(offer_peace_deal(&mut st, wid, 0, PEACE_TERM_HUMILIATE, &[2, 3, 4]));
+        assert_eq!(st.state_owner[2], 0);
+        assert_eq!(st.state_owner[3], 0);
+        assert_eq!(st.state_owner[4], 0);
+        assert_eq!(st.state_owner[1], 1); // capital intact
+        assert!(st.country_prestige[0] > prev_prestige);
+        assert!(!st.wars.iter().any(|w| w.id == wid && w.active));
+    }
+
+    #[test]
+    fn naval_blockade_and_amphibious_landing_modifiers() {
+        let mut st = SimState::new(3, 2, 13);
+        st.state_owner = vec![0, 1, 1];
+        st.state_coastal = vec![1, 1, 0];
+        st.state_harbor = vec![0.8, 0.5, 0.0];
+        st.bld_level[SimState::bld_idx(0, BLD_PORT_DOCK)] = 4.0;
+        st.bld_level[SimState::bld_idx(1, BLD_PORT_DOCK)] = 1.0;
+        st.country_capital_state = vec![0, 1];
+        st.edges.push(crate::state::GraphEdge {
+            from: 0,
+            to: 1,
+            distance_km: 120.0,
+            terrain_mult: 1.0,
+            kind: EdgeKind::Sea,
+        });
+        st.rebuild_adjacency();
+
+        let (blk_on, blk_str) = compute_blockade_strength(&st, 0, 1, POSTURE_RAID_BLOCKADE);
+        assert!(blk_on && blk_str > 0.5, "Expected active blockade, got ({blk_on}, {blk_str})");
+        let (blk_off, _) = compute_blockade_strength(&st, 0, 1, POSTURE_HOLD);
+        assert!(!blk_off);
+
+        let (is_amph, amph_mult) = theater_amphibious_mult(&st, 1, 0);
+        assert!(is_amph && amph_mult >= 0.76 && amph_mult <= 0.96, "Expected amphibious mult, got {amph_mult}");
+        let (inland_amph, inland_mult) = theater_amphibious_mult(&st, 2, 0);
+        assert!(!inland_amph && (inland_mult - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn crisis_congress_intervention_and_gp_gate() {
+        let mut st = SimState::new(4, 8, 17);
+        st.country_prestige = vec![100.0, 90.0, 80.0, 70.0, 60.0, 50.0, 5.0, 2.0];
+        st.country_gdp = vec![500.0; 8];
+        st.country_treasury = vec![1000.0; 8];
+        let pid = start_diplomatic_play(&mut st, 0, 1, GOAL_HUMILIATE, -1).expect("play created");
+
+        // Escalate into congress stage
+        st.diplomatic_plays[0].escalation = 50.0;
+        st.diplomatic_plays[0].stage = 1;
+        st.diplomatic_plays[0].weeks_left = 10;
+
+        // Non-GP (country 7) cannot Demand Concession (action 3), but CAN Mediate (action 0).
+        assert!(!congress_intervene(&mut st, pid, 7, 3));
+        assert!(congress_intervene(&mut st, pid, 7, 0));
+        assert!(st.diplomatic_plays[0].escalation < 50.0);
+        assert_eq!(st.diplomatic_plays[0].weeks_left, 14);
+
+        // GP (country 2) CAN Demand Concession and back sides.
+        let prev_init_p = st.country_prestige[0];
+        assert!(congress_intervene(&mut st, pid, 2, 3));
+        assert!(st.country_prestige[0] < prev_init_p);
+        assert!(congress_intervene(&mut st, pid, 3, 2));
+        assert!((st.diplomatic_plays[0].backers_targ & (1u32 << 3)) != 0);
     }
 }

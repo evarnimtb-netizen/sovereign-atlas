@@ -40,6 +40,7 @@ pub const V9I_TRAILER_MAGIC: [u8; 4] = *b"V9I1";
 pub const V9K_TRAILER_MAGIC: [u8; 4] = *b"V9K1";
 pub const V9X_TRAILER_MAGIC: [u8; 4] = *b"V9X1";
 pub const V9B_TRAILER_MAGIC: [u8; 4] = *b"V9B1";
+pub const V9T_TRAILER_MAGIC: [u8; 4] = *b"V9T1";
 
 // Command opcodes strictly matching `src/types/commands.ts`
 pub const OP_BUILD: i32 = 1;
@@ -100,6 +101,10 @@ pub const OP_COLONY_FOUND: i32 = 55;
 pub const OP_COLONY_POLICY: i32 = 56;
 pub const OP_COLONY_INVEST: i32 = 57;
 pub const OP_COLONY_DISPUTE: i32 = 58;
+pub const OP_CONGRESS_INTERVENE: i32 = 59;
+pub const OP_SET_EXPORT_TARIFF: i32 = 60;
+pub const OP_SET_BULK_EXPORT_TARIFF: i32 = 61;
+pub const OP_CANCEL_CONSTRUCTION: i32 = 62;
 
 #[inline]
 fn read_u8(buf: &[u8], off: &mut usize) -> Result<u8, &'static str> {
@@ -978,6 +983,43 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
                 val.clamp(trade::MIN_TARIFF_RATE, trade::MAX_TARIFF_RATE),
             );
         }
+        OP_SET_EXPORT_TARIFF => {
+            let cid = arg1 as usize;
+            let gid = arg2 as usize;
+            trade::set_good_export_tariff(
+                state,
+                cid,
+                gid,
+                val.clamp(trade::MIN_TARIFF_RATE, trade::MAX_TARIFF_RATE),
+            );
+        }
+        OP_SET_BULK_EXPORT_TARIFF => {
+            let cid = arg1 as usize;
+            let cat = (arg2 & 0xFF) as u8;
+            trade::set_bulk_export_tariff(
+                state,
+                cid,
+                cat,
+                val.clamp(trade::MIN_TARIFF_RATE, trade::MAX_TARIFF_RATE),
+            );
+        }
+        OP_CANCEL_CONSTRUCTION => {
+            let sid = (arg1 & 0xFFFF) as usize;
+            let bid = ((arg1 >> 16) & 0xFFFF) as usize;
+            let cid = arg2 as usize;
+            if sid < state.n_states && bid < BUILDING_COUNT && cid < state.n_countries {
+                let any_lane = val < -0.5;
+                let want_private = val >= 0.5;
+                if let Some(pos) = state.construction_queue.iter().rposition(|q| {
+                    q.country_id as usize == cid
+                        && q.state_id as usize == sid
+                        && q.building_id as usize == bid
+                        && (any_lane || q.from_private == want_private)
+                }) {
+                    state.construction_queue.remove(pos);
+                }
+            }
+        }
         OP_DECLARE_BANKRUPTCY => {
             let cid = arg1 as usize;
             budget::declare_bankruptcy(state, cid);
@@ -1173,6 +1215,12 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
             let target = ((arg1 >> 16) & 0xFFFF) as usize;
             let frontier_id = arg2 as u8;
             crate::colonization::dispute_frontier_rival(state, cid, target, frontier_id);
+        }
+        OP_CONGRESS_INTERVENE => {
+            let cid = (arg1 & 0xFFFF) as u16;
+            let action = ((arg1 >> 16) & 0xFF) as u8;
+            let play_id = arg2 as u32;
+            warfare::congress_intervene(state, play_id, cid, action);
         }
         OP_SET_THEATER_META => {
             let tid = arg1 as u32;
@@ -1761,7 +1809,7 @@ pub fn save_full_bytes(state: &SimState) -> Vec<u8> {
     out.extend_from_slice(&V9_TRAILER_MAGIC);
     for &v in &state.state_good_endow { out.extend_from_slice(&v.to_le_bytes()); }
     for &v in &state.bld_locked { out.push(v); }
-    for &v in &state.country_good_mask { out.extend_from_slice(&v.to_le_bytes()); }
+    for &v in &state.country_good_mask { out.extend_from_slice(&(v as u64).to_le_bytes()); }
     for &v in &state.country_consumption_income { out.extend_from_slice(&v.to_le_bytes()); }
     for &v in &state.country_bankrupt_week { out.extend_from_slice(&v.to_le_bytes()); }
     for &v in &state.country_mil_manpower { out.extend_from_slice(&v.to_le_bytes()); }
@@ -1983,11 +2031,29 @@ pub fn save_full_bytes(state: &SimState) -> Vec<u8> {
         out.extend_from_slice(&state.country_comeback_weeks.get(c).copied().unwrap_or(0).to_le_bytes());
     }
 
+    // Optional Export Duties/Bounties & Extended u128 Good Mask sub-trailer ("V9T1")
+    out.extend_from_slice(&V9T_TRAILER_MAGIC);
+    out.extend_from_slice(&(GOOD_COUNT as u16).to_le_bytes());
+    for c in 0..state.n_countries {
+        let hi = (state.country_good_mask[c] >> 64) as u64;
+        out.extend_from_slice(&hi.to_le_bytes());
+    }
+    for &v in &state.mkt_export_tariff {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+
     out
 }
 
-/// Loads full simulation state (supports header-only saves and `"EXT1"` full saves).
+/// Loads full simulation state (supports header-only saves, legacy 54-good saves, and `"EXT1"` full saves).
 pub fn load_full_bytes(state: &mut SimState, bytes: &[u8]) -> Result<(), &'static str> {
+    if load_full_bytes_with_goods(state, bytes, GOOD_COUNT).is_ok() {
+        return Ok(());
+    }
+    load_full_bytes_with_goods(state, bytes, 54)
+}
+
+fn load_full_bytes_with_goods(state: &mut SimState, bytes: &[u8], saved_gc: usize) -> Result<(), &'static str> {
     state.load_header_bytes(bytes)?;
     let header_len = 24
         + state.n_states * 4
@@ -2023,9 +2089,36 @@ pub fn load_full_bytes(state: &mut SimState, bytes: &[u8]) -> Result<(), &'stati
     for s in &mut state.country_military_scale { *s = read_f32(bytes, &mut off)?; }
     for s in &mut state.country_infra_scale { *s = read_f32(bytes, &mut off)?; }
 
-    for s in &mut state.mkt_price { *s = read_f32(bytes, &mut off)?; }
-    for s in &mut state.mkt_stockpile { *s = read_f32(bytes, &mut off)?; }
-    for s in &mut state.mkt_tariff { *s = read_f32(bytes, &mut off)?; }
+    for c in 0..state.n_countries {
+        let base = c * GOOD_COUNT;
+        for g in 0..saved_gc {
+            let v = read_f32(bytes, &mut off)?;
+            if g < GOOD_COUNT { state.mkt_price[base + g] = v; }
+        }
+        for g in saved_gc..GOOD_COUNT {
+            state.mkt_price[base + g] = GOODS[g].base_price;
+        }
+    }
+    for c in 0..state.n_countries {
+        let base = c * GOOD_COUNT;
+        for g in 0..saved_gc {
+            let v = read_f32(bytes, &mut off)?;
+            if g < GOOD_COUNT { state.mkt_stockpile[base + g] = v; }
+        }
+        for g in saved_gc..GOOD_COUNT {
+            state.mkt_stockpile[base + g] = 50.0;
+        }
+    }
+    for c in 0..state.n_countries {
+        let base = c * GOOD_COUNT;
+        for g in 0..saved_gc {
+            let v = read_f32(bytes, &mut off)?;
+            if g < GOOD_COUNT { state.mkt_tariff[base + g] = v; }
+        }
+        for g in saved_gc..GOOD_COUNT {
+            state.mkt_tariff[base + g] = 0.0;
+        }
+    }
 
     for s in &mut state.ig_in_gov { *s = read_u8(bytes, &mut off)?; }
     for s in &mut state.ig_clout { *s = read_f32(bytes, &mut off)?; }
@@ -2295,11 +2388,17 @@ pub fn load_full_bytes(state: &mut SimState, bytes: &[u8]) -> Result<(), &'stati
     // Optional v9 sub-trailer ("V9E1")
     if off + 4 <= bytes.len() && &bytes[off..off + 4] == &V9_TRAILER_MAGIC {
         off += 4;
-        for s in &mut state.state_good_endow { *s = read_f32(bytes, &mut off)?; }
+        for s in 0..state.n_states {
+            let base = s * GOOD_COUNT;
+            for g in 0..saved_gc {
+                let v = read_f32(bytes, &mut off)?;
+                if g < GOOD_COUNT { state.state_good_endow[base + g] = v; }
+            }
+        }
         for s in &mut state.bld_locked { *s = read_u8(bytes, &mut off)?; }
         for s in &mut state.country_good_mask {
-            let lo = read_u32(bytes, &mut off)? as u64;
-            let hi = read_u32(bytes, &mut off)? as u64;
+            let lo = read_u32(bytes, &mut off)? as u128;
+            let hi = read_u32(bytes, &mut off)? as u128;
             *s = lo | (hi << 32);
         }
         for s in &mut state.country_consumption_income { *s = read_f32(bytes, &mut off)?; }
@@ -2308,7 +2407,16 @@ pub fn load_full_bytes(state: &mut SimState, bytes: &[u8]) -> Result<(), &'stati
         for s in &mut state.country_mil_quality { *s = read_f32(bytes, &mut off)?.clamp(0.4, 2.0); }
         for s in &mut state.country_mil_supply { *s = read_f32(bytes, &mut off)?.clamp(0.4, 2.0); }
         for s in &mut state.country_auto_mask { *s = read_u16(bytes, &mut off)?; }
-        for s in &mut state.mkt_consumption_tax { *s = read_f32(bytes, &mut off)?.clamp(0.0, 0.40); }
+        for c in 0..state.n_countries {
+            let base = c * GOOD_COUNT;
+            for g in 0..saved_gc {
+                let v = read_f32(bytes, &mut off)?.clamp(0.0, 0.40);
+                if g < GOOD_COUNT { state.mkt_consumption_tax[base + g] = v; }
+            }
+            for g in saved_gc..GOOD_COUNT {
+                state.mkt_consumption_tax[base + g] = 0.0;
+            }
+        }
         let n_lr = read_u32(bytes, &mut off)? as usize;
         state.locked_routes.clear();
         for _ in 0..n_lr {
@@ -2705,6 +2813,38 @@ pub fn load_full_bytes(state: &mut SimState, bytes: &[u8]) -> Result<(), &'stati
                 state.country_comeback_weeks[c] = wks;
             }
         }
+    }
+
+    // Optional Export Duties/Bounties & Extended u128 Good Mask sub-trailer ("V9T1")
+    if off + 6 <= bytes.len() && &bytes[off..off + 4] == &V9T_TRAILER_MAGIC {
+        off += 4;
+        let gc = read_u16(bytes, &mut off)? as usize;
+        for c in 0..state.n_countries {
+            let lo_hi = read_u32(bytes, &mut off)? as u128;
+            let hi_hi = read_u32(bytes, &mut off)? as u128;
+            state.country_good_mask[c] = (state.country_good_mask[c] & 0xFFFF_FFFF_FFFF_FFFFu128) | (lo_hi << 64) | (hi_hi << 96);
+        }
+        if state.mkt_export_tariff.len() != state.n_countries * GOOD_COUNT {
+            state.mkt_export_tariff.resize(state.n_countries * GOOD_COUNT, 0.0);
+        }
+        for c in 0..state.n_countries {
+            let base = c * GOOD_COUNT;
+            for g in 0..gc {
+                let v = read_f32(bytes, &mut off)?;
+                if g < GOOD_COUNT {
+                    state.mkt_export_tariff[base + g] = v.clamp(trade::MIN_TARIFF_RATE, trade::MAX_TARIFF_RATE);
+                }
+            }
+        }
+    } else {
+        // Legacy 54-good save: refresh endowments & good masks for newly added goods (54..GOOD_COUNT).
+        if saved_gc < GOOD_COUNT {
+            economy::seed_regional_good_endowments(state);
+        }
+        for c in 0..state.n_countries {
+            state.country_good_mask[c] = good_mask_for_tech(state.country_tech_level[c]);
+        }
+        state.mkt_export_tariff.fill(0.0);
     }
 
     logistics::rebuild_rail_edges(state);
@@ -3634,5 +3774,34 @@ mod tests {
         assert_eq!(loaded.country_name_culture, vec![0, 7]);
         assert_eq!(loaded.theaters[0].priority, 1);
         assert_eq!(loaded.theaters[0].general_idx, 2);
+    }
+
+    #[test]
+    fn test_cancel_construction_opcode() {
+        let mut st = SimState::new(4, 2, 123);
+        st.state_owner[0] = 0;
+        let arg1 = 0i32 | (0i32 << 16);
+        apply_command(&mut st, OP_BUILD, arg1, 0, 1.0);
+        apply_command(&mut st, OP_BUILD, arg1, 0, 1.0);
+        st.construction_queue.push(ConstructionItem {
+            country_id: 0,
+            state_id: 0,
+            building_id: 0,
+            target_levels: 1,
+            progress: 10.0,
+            total_cost: 100.0,
+            from_private: true,
+        });
+        assert_eq!(st.construction_queue.len(), 3);
+        // Cancel private lane item only
+        apply_command(&mut st, OP_CANCEL_CONSTRUCTION, arg1, 0, 1.0);
+        assert_eq!(st.construction_queue.len(), 2);
+        assert!(st.construction_queue.iter().all(|q| !q.from_private));
+        // Cancel one state item via any-lane (-1.0)
+        apply_command(&mut st, OP_CANCEL_CONSTRUCTION, arg1, 0, -1.0);
+        assert_eq!(st.construction_queue.len(), 1);
+        // Cancel remaining state item explicitly
+        apply_command(&mut st, OP_CANCEL_CONSTRUCTION, arg1, 0, 0.0);
+        assert!(st.construction_queue.is_empty());
     }
 }

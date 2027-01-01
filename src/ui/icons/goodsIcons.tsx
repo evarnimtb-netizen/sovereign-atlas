@@ -445,6 +445,136 @@ function renderGoodGlyph(goodId: number): ReactNode {
           <path d="M15.8 6.8c.9 1.4 1.8 2.4 1.8 3.4a1.8 1.8 0 0 1-3.6 0c0-1 .9-2 1.8-3.4z" fill="#ffbe3b" stroke="#7d4f07" strokeWidth="0.8" />
         </>
       );
+    case 54: // Wheat (golden twin sheaves)
+      return (
+        <>
+          <path d="M9 20.5L11.5 5M15 20.5L12.5 5" stroke="#8f6814" strokeWidth="1.5" strokeLinecap="round" />
+          <ellipse cx="9.2" cy="9.5" rx="2.1" ry="3.2" transform="rotate(-18 9.2 9.5)" fill="#e4be55" stroke="#7d5812" strokeWidth="0.7" />
+          <ellipse cx="14.8" cy="9.5" rx="2.1" ry="3.2" transform="rotate(18 14.8 9.5)" fill="#e4be55" stroke="#7d5812" strokeWidth="0.7" />
+          <ellipse cx="8.6" cy="14" rx="2" ry="3" transform="rotate(-22 8.6 14)" fill="#d6aa3c" stroke="#7d5812" strokeWidth="0.7" />
+          <ellipse cx="15.4" cy="14" rx="2" ry="3" transform="rotate(22 15.4 14)" fill="#d6aa3c" stroke="#7d5812" strokeWidth="0.7" />
+        </>
+      );
+    case 55: // Fruits (apple + citrus + leaf)
+      return (
+        <>
+          <circle cx="9.5" cy="14" r="5" fill="#c94b3a" stroke="#632018" strokeWidth="1" />
+          <circle cx="15.5" cy="13.2" r="4.6" fill="#e59d34" stroke="#70440c" strokeWidth="1" />
+          <path d="M12.2 6.8c2.2-1.8 4.4-1.2 4.6.4-1.8 1.2-3.4 1-4.6-.4z" fill="#5e8c3d" stroke="#2f4d1d" strokeWidth="0.7" />
+          <path d="M9.6 9.1c.2-1.5.9-2.7 1.9-3.2" fill="none" stroke="#533519" strokeWidth="1.2" strokeLinecap="round" />
+        </>
+      );
+    case 56: // Grapes (clustered vineyard bunch)
+      return (
+        <>
+          <path d="M12 4.8v2.6" stroke="#533519" strokeWidth="1.4" strokeLinecap="round" />
+          <path d="M12.4 6.2c2.2-1.4 4.2-.6 4.4.8-1.6 1-3.2.8-4.4-.8z" fill="#5e8a3e" stroke="#2d471d" strokeWidth="0.7" />
+          <g fill="#7d3b6f" stroke="#3f1a38" strokeWidth="0.8">
+            <circle cx="9.5" cy="10" r="2.6" />
+            <circle cx="14.5" cy="10" r="2.6" />
+            <circle cx="12" cy="12.6" r="2.6" />
+            <circle cx="8.6" cy="14.6" r="2.4" />
+            <circle cx="15.4" cy="14.6" r="2.4" />
+            <circle cx="12" cy="17.6" r="2.5" />
+          </g>
+        </>
+      );
+    case 57: // Sugarcane (segmented tropical stalks)
+      return (
+        <>
+          <path d="M6.8 19.5l3.8-14.5M12.2 19.5l3.8-14.5" stroke="#85a646" strokeWidth="3.2" strokeLinecap="round" />
+          <path d="M7.6 16l2.4.6M8.8 11.4l2.4.6M13 16l2.4.6M14.2 11.4l2.4.6" stroke="#485d22" strokeWidth="1.1" />
+          <path d="M10.4 5.4c2.8-1.6 5.2-.6 6.2 1.2M15.8 5.4c2.2-.8 3.6.4 3.8 2" fill="none" stroke="#5e8c3d" strokeWidth="1.2" strokeLinecap="round" />
+        </>
+      );
+    case 58: // Potatoes (paired russet tubers)
+      return (
+        <>
+          <ellipse cx="9.4" cy="13.8" rx="5.2" ry="3.8" transform="rotate(-18 9.4 13.8)" fill="#b38956" stroke="#593f22" strokeWidth="1" />
+          <ellipse cx="14.8" cy="10.4" rx="4.6" ry="3.4" transform="rotate(24 14.8 10.4)" fill="#c9a06a" stroke="#593f22" strokeWidth="1" />
+          <circle cx="8.2" cy="13" r="0.6" fill="#593f22" />
+          <circle cx="11.2" cy="15" r="0.6" fill="#593f22" />
+          <circle cx="15.4" cy="9.8" r="0.6" fill="#593f22" />
+        </>
+      );
+    case 59: // Olives & Oil (green olives + twig)
+      return (
+        <>
+          <path d="M6.5 9.2c3.5-2.6 7.5-2.8 11.2-1.2" fill="none" stroke="#533f1e" strokeWidth="1.3" strokeLinecap="round" />
+          <ellipse cx="9.2" cy="14" rx="3.4" ry="4.4" transform="rotate(-14 9.2 14)" fill="#7d8f3c" stroke="#3c4719" strokeWidth="1" />
+          <ellipse cx="15.2" cy="13.6" rx="3.2" ry="4.2" transform="rotate(18 15.2 13.6)" fill="#5b6d2e" stroke="#2d3814" strokeWidth="1" />
+          <circle cx="9" cy="12.2" r="0.9" fill="#b9c87a" />
+        </>
+      );
+    case 60: // Dairy (cheese wedge & milk jug)
+      return (
+        <>
+          <path d="M5 17.5l7.5-9 6.5 4.2v4.8z" fill="#f0d27a" stroke="#805e1a" strokeWidth="1" />
+          <path d="M5 17.5h14v2.2H5z" fill="#d9b24c" stroke="#805e1a" strokeWidth="0.8" />
+          <circle cx="11.2" cy="15.2" r="1.2" fill="#ba9132" />
+          <circle cx="15.2" cy="15.8" r="0.9" fill="#ba9132" />
+        </>
+      );
+    case 61: // Flax & Hemp (bundled bast stalks + blue blossom)
+      return (
+        <>
+          <path d="M8.5 19.5l3.2-14M12 19.5V5M15.5 19.5l-3.2-14" stroke="#a69e66" strokeWidth="1.8" strokeLinecap="round" />
+          <rect x="8.2" y="13.2" width="7.6" height="2" rx="0.8" fill="#826338" stroke="#423018" strokeWidth="0.7" />
+          <circle cx="12" cy="5.5" r="2.2" fill="#6b93c4" stroke="#2d496e" strokeWidth="0.7" />
+        </>
+      );
+    case 62: // Beer & Ale (frothy wooden/brass tankard)
+      return (
+        <>
+          <rect x="6.5" y="8.4" width="9.5" height="11" rx="1.6" fill="#c78328" stroke="#59350b" strokeWidth="1.1" />
+          <path d="M16 10.6h2.2a1.8 1.8 0 0 1 1.8 1.8v2.6a1.8 1.8 0 0 1-1.8 1.8H16" fill="none" stroke="#805e28" strokeWidth="1.8" />
+          <path d="M6.2 8.4a2.2 2.2 0 0 1 3-2.2 2.4 2.4 0 0 1 4.4 0 2.1 2.1 0 0 1 2.6 2.2z" fill="#f5efe0" stroke="#7d6e52" strokeWidth="0.8" />
+        </>
+      );
+    case 63: // Nuts & Herbs (acorn/almond + green sprig)
+      return (
+        <>
+          <ellipse cx="10.2" cy="14" rx="3.8" ry="4.8" transform="rotate(-16 10.2 14)" fill="#9c6c3f" stroke="#4a3018" strokeWidth="1" />
+          <path d="M14.2 18c1.6-4.2 3.2-7.8 4.4-11" fill="none" stroke="#3c5e28" strokeWidth="1.3" strokeLinecap="round" />
+          <ellipse cx="16.4" cy="11.2" rx="2.6" ry="1.3" transform="rotate(-24 16.4 11.2)" fill="#6a9443" stroke="#2f4719" strokeWidth="0.6" />
+          <ellipse cx="15.2" cy="14.6" rx="2.6" ry="1.3" transform="rotate(20 15.2 14.6)" fill="#587d37" stroke="#2f4719" strokeWidth="0.6" />
+        </>
+      );
+    case 64: // Cannabis & Hashish (distinct botanical palmate leaf)
+      return (
+        <>
+          <path d="M12 20v-5" stroke="#2f4a1e" strokeWidth="1.5" strokeLinecap="round" />
+          <path d="M12 5.2c1.4 3 1.4 6.2 0 9.6-1.4-3.4-1.4-6.6 0-9.6zM6.8 8.2c2.8 1.4 4.4 3.6 5.2 6.6-2.8-1-4.6-3.2-5.2-6.6zM17.2 8.2c-2.8 1.4-4.4 3.6-5.2 6.6 2.8-1 4.6-3.2 5.2-6.6zM4.8 13.4c2.8-.2 5 .4 7.2 1.6-2.4 1-4.8.6-7.2-1.6zM19.2 13.4c-2.8-.2-5 .4-7.2 1.6 2.4 1 4.8.6 7.2-1.6z" fill="#52803a" stroke="#243c18" strokeWidth="0.7" />
+        </>
+      );
+    case 65: // Opium (scarlet poppy capsule & petals)
+      return (
+        <>
+          <path d="M12 20v-6.5" stroke="#3c5e2d" strokeWidth="1.6" strokeLinecap="round" />
+          <circle cx="8.8" cy="10.2" r="3.6" fill="#b33939" stroke="#521616" strokeWidth="0.8" />
+          <circle cx="15.2" cy="10.2" r="3.6" fill="#b33939" stroke="#521616" strokeWidth="0.8" />
+          <circle cx="12" cy="7.2" r="3.4" fill="#c94a4a" stroke="#521616" strokeWidth="0.8" />
+          <circle cx="12" cy="10.6" r="2.8" fill="#5e6b46" stroke="#2c331e" strokeWidth="0.8" />
+        </>
+      );
+    case 66: // Cocoa (split cacao pod & beans)
+      return (
+        <>
+          <ellipse cx="12" cy="12" rx="5.6" ry="7.4" transform="rotate(-24 12 12)" fill="#7a4526" stroke="#3b1d0d" strokeWidth="1.1" />
+          <path d="M9.2 6.8l5.6 10.4" stroke="#d49e5c" strokeWidth="1.2" strokeLinecap="round" />
+          <circle cx="11" cy="10" r="1.2" fill="#e5c89e" />
+          <circle cx="13" cy="14" r="1.2" fill="#e5c89e" />
+        </>
+      );
+    case 67: // Cotton (open soft boll)
+      return (
+        <>
+          <circle cx="12" cy="9.2" r="3.8" fill="#f7f3ea" stroke="#857b68" strokeWidth="0.9" />
+          <circle cx="8.6" cy="12.6" r="3.4" fill="#f0eae0" stroke="#857b68" strokeWidth="0.9" />
+          <circle cx="15.4" cy="12.6" r="3.4" fill="#f0eae0" stroke="#857b68" strokeWidth="0.9" />
+          <path d="M7.5 16.5l4.5 3.4 4.5-3.4-4.5-1.4z" fill="#6b5034" stroke="#382616" strokeWidth="0.8" />
+        </>
+      );
   }
 }
 

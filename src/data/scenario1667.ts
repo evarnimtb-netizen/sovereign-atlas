@@ -55,7 +55,7 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
     id: 0, key: 'venice', name: 'Republic of Venice', shortName: 'Venice',
     color: '#2f6f7e', capitalHubName: 'Venice', treasury: 2800, techLevel: 0,
     baseLiteracy: 0.44, popScale: 1.05,
-    laws: [3, 2, 1, 2, 2, 2, 2], taxRate: 0.22, tariffLevel: 0.12,
+    laws: [6, 5, 1, 2, 2, 2, 2], taxRate: 0.22, tariffLevel: 0.12,
     cabinet: [
       { name: 'Domenico Contarini', role: 'ruler', igId: IgId.PetiteBourgeoisie, ideologyId: IdeologyId.Mercantile, age: 58, admin: 7, econ: 8, diplo: 7, military: 5 },
       { name: 'Angelo Correr', role: 'chancellor', igId: IgId.Intelligentsia, ideologyId: IdeologyId.Liberal, age: 49, admin: 8, econ: 7, diplo: 8, military: 4 },
@@ -94,7 +94,7 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
     id: 3, key: 'france', name: 'Kingdom of France', shortName: 'France',
     color: '#3e5f8a', capitalHubName: 'Île-de-France', treasury: 3200, techLevel: 0,
     baseLiteracy: 0.28, popScale: 1.25,
-    laws: [0, 0, 1, 1, 1, 1, 1], taxRate: 0.31, tariffLevel: 0.22,
+    laws: [0, 0, 5, 1, 5, 4, 1], taxRate: 0.31, tariffLevel: 0.22,
     cabinet: [
       { name: 'Louis XIV', role: 'ruler', igId: IgId.Landowners, ideologyId: IdeologyId.Statist, age: 29, admin: 8, econ: 6, diplo: 8, military: 7 },
       { name: 'Hugues de Lionne', role: 'chancellor', igId: IgId.Intelligentsia, ideologyId: IdeologyId.Statist, age: 55, admin: 7, econ: 6, diplo: 9, military: 5 },
@@ -224,7 +224,7 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
     id: 13, key: 'poland', name: 'Polish-Lithuanian Commonwealth', shortName: 'Poland-Lith.',
     color: '#9a4c6e', capitalHubName: 'Mazovia', treasury: 1100, techLevel: 0,
     baseLiteracy: 0.18, popScale: 0.94,
-    laws: [1, 1, 0, 2, 0, 0, 0], taxRate: 0.18, tariffLevel: 0.12,
+    laws: [5, 1, 0, 2, 0, 0, 0], taxRate: 0.18, tariffLevel: 0.12,
     cabinet: [
       { name: 'John II Casimir', role: 'ruler', igId: IgId.Landowners, ideologyId: IdeologyId.Aristocratic, age: 58, admin: 4, econ: 4, diplo: 6, military: 6 },
       { name: 'Mikolaj Prazmowski', role: 'chancellor', igId: IgId.Traditionalists, ideologyId: IdeologyId.Traditionalist, age: 50, admin: 6, econ: 5, diplo: 6, military: 4 },

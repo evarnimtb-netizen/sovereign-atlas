@@ -1,16 +1,18 @@
 import { memo, useState } from 'react';
 import { BUILDINGS } from '../data/buildings.ts';
+import { CommandOpcode } from '../types/commands.ts';
 import {
   flyToState,
   fmtCompact,
   fmtMoney,
+  sendCommand,
   setLens,
   setSelectedState,
   useStoreSlice,
 } from '../store/gameStore.ts';
 import type { ConstructionQueueItemView } from '../types/sim.ts';
 import { BuildingIcon, UiIcon } from './icons/index.tsx';
-import { ThresholdBar } from './primitives/index.ts';
+import { NestedTooltip, type TooltipContent } from './NestedTooltip.tsx';
 
 function estimateEtaWeeks(item: ConstructionQueueItemView, lanePts: number, laneCount: number): number | null {
   const remaining = Math.max(0, item.totalCost - item.progress);
@@ -22,8 +24,10 @@ function estimateEtaWeeks(item: ConstructionQueueItemView, lanePts: number, lane
 
 export const ConstructionQueueWidget = memo(function ConstructionQueueWidget() {
   const country = useStoreSlice((s) => s.snapshot?.country ?? null);
+  const playerCountryId = useStoreSlice((s) => s.playerCountryId);
   const graph = useStoreSlice((s) => s.graph);
   const [expanded, setExpanded] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
 
   const queue = country?.constructionQueue ?? [];
   const totalPts = country?.constructionPoints ?? 0;
@@ -38,158 +42,333 @@ export const ConstructionQueueWidget = memo(function ConstructionQueueWidget() {
   const privItems = queue.filter((q) => q.fromPrivate);
   const govTotal = country?.constructionGovLen ?? govItems.length;
   const privTotal = country?.constructionPrivLen ?? privItems.length;
-
-  const activeGov = govItems[0] ?? null;
-  const activePriv = privItems[0] ?? null;
+  const totalQueued = govTotal + privTotal;
+  const hasAnyItem = govItems.length > 0 || privItems.length > 0;
   const showMaxPerLane = expanded ? 5 : 1;
 
-  const renderItem = (item: ConstructionQueueItemView, idx: number, lane: 'gov' | 'priv', lanePts: number, laneCount: number) => {
+  const govBarPct = totalPts > 0.01 ? Math.max(0, Math.min(100, (govPts / totalPts) * 100)) : pubShare * 100;
+  const privBarPct = isCmdEcon ? 0 : Math.max(0, 100 - govBarPct);
+  const matTone = matCovPct >= 90 ? 'pos' : matCovPct >= 60 ? 'warn' : 'neg';
+
+  const headerTooltip: TooltipContent = {
+    title: 'Construction',
+    value: `${totalPts.toFixed(1)} pts/wk`,
+    category: 'economy',
+    rows: isCmdEcon
+      ? [
+          { label: 'Allocation', value: '100% State Plan' },
+          { label: 'Material Coverage', value: `${matCovPct}%`, tone: matTone },
+          { label: 'Queued Projects', value: String(totalQueued) },
+        ]
+      : [
+          { label: 'State (Treasury)', value: `${govPts.toFixed(1)} pts/wk (${Math.round(govBarPct)}%)` },
+          { label: 'Private (Pool)', value: `${privPts.toFixed(1)} pts/wk (${Math.round(privBarPct)}%)` },
+          { label: 'Investment Pool', value: `£${fmtMoney(invPool)}`, tone: 'pos' },
+          { label: 'Queued Projects', value: `${govTotal} state · ${privTotal} private` },
+        ],
+    description: isCmdEcon
+      ? 'Command Economy allocates all construction directly from physical materials.'
+      : 'Weekly build capacity split between Treasury-funded State works and autonomous Private investment.',
+  };
+
+  const govTooltip: TooltipContent = {
+    title: isCmdEcon ? 'State Plan Queue' : 'State Construction',
+    value: `${govPts.toFixed(1)} pts/wk`,
+    category: 'economy',
+    rows: [
+      { label: 'Queued', value: String(isCmdEcon ? totalQueued : govTotal) },
+      { label: 'Share', value: `${Math.round(isCmdEcon ? 100 : govBarPct)}%` },
+      ...(isCmdEcon
+        ? [{ label: 'Material Coverage', value: `${matCovPct}%`, tone: matTone as 'pos' | 'warn' | 'neg' }]
+        : [{ label: 'Funding', value: 'National Treasury' }]),
+    ],
+    description: 'Click to open the Build Menu and queue a state project.',
+  };
+
+  const privTooltip: TooltipContent = {
+    title: 'Private Construction',
+    value: `£${fmtCompact(invPool)}`,
+    category: 'economy',
+    rows: [
+      { label: 'Capacity', value: `${privPts.toFixed(1)} pts/wk (${Math.round(privBarPct)}%)` },
+      { label: 'Pool Reserve', value: `£${fmtMoney(invPool)}`, tone: 'pos' },
+      { label: 'Queued', value: String(privTotal) },
+    ],
+    description: 'Private investors automatically spend the Investment Pool on profitable buildings.',
+  };
+
+  const renderItem = (
+    item: ConstructionQueueItemView,
+    idx: number,
+    lane: 'gov' | 'priv',
+    lanePts: number,
+    laneCount: number,
+  ) => {
     const stateLabel = item.stateName ?? graph?.states[item.stateId]?.name ?? `State #${item.stateId}`;
     const bName = BUILDINGS[item.buildingId]?.name ?? `Building #${item.buildingId}`;
     const pct = Math.max(0, Math.min(100, Math.round(item.progressPct * 100)));
     const eta = estimateEtaWeeks(item, lanePts, laneCount);
+    const remaining = Math.max(0, item.totalCost - item.progress);
+    const itemTip: TooltipContent = {
+      title: `${bName}${item.targetLevels > 1 ? ` ×${item.targetLevels}` : ''}`,
+      value: `${pct}%`,
+      category: 'economy',
+      rows: [
+        { label: 'Province', value: stateLabel },
+        { label: 'Queue', value: lane === 'gov' ? 'State' : 'Private' },
+        { label: 'Remaining', value: `${remaining.toFixed(1)} pts` },
+        { label: 'ETA', value: eta !== null ? `${eta} wk${eta === 1 ? '' : 's'}` : 'Stalled', tone: eta === null ? 'warn' : 'neutral' },
+      ],
+      description: 'Click to focus this province.',
+    };
+
     return (
-      <button
+      <div
         key={`${lane}-${item.stateId}-${item.buildingId}-${idx}`}
-        type="button"
         className={`cq-item is-${lane}`}
-        onClick={() => {
-          flyToState(item.stateId);
-          setSelectedState(item.stateId);
-        }}
-        title={`${lane === 'gov' ? 'Government' : 'Private'} · ${bName} in ${stateLabel} (${pct}%) — click to inspect`}
       >
-        <div className="cq-item-top">
-          <span className="cq-item-lead">
+        <NestedTooltip content={itemTip} className="cq-item-wrap">
+          <button
+            type="button"
+            className="cq-item-main"
+            onClick={() => {
+              flyToState(item.stateId);
+              setSelectedState(item.stateId);
+            }}
+          >
             <span className="cq-item-icon">
               <BuildingIcon buildingId={item.buildingId} size={20} />
             </span>
-            <span className="cq-item-name">
-              {stateLabel} · {bName}
-              {item.targetLevels > 1 ? ` ×${item.targetLevels}` : ''}
+            <span className="cq-item-body">
+              <span className="cq-item-name">
+                {bName}
+                {item.targetLevels > 1 ? ` ×${item.targetLevels}` : ''}
+              </span>
+              <span className="cq-item-state">{stateLabel}</span>
             </span>
-          </span>
-          <span className="num cq-item-meta">
-            {eta !== null ? `${eta} wks` : '—'} · {pct}%
-          </span>
-        </div>
-        <ThresholdBar
-          value={pct}
-          thresholds={[50]}
-          tone={lane === 'gov' ? 'brass' : 'pos'}
-          height={4}
-          ariaLabel={`${bName} progress in ${stateLabel}`}
-        />
-      </button>
+            <span className="num cq-item-eta">{eta !== null ? `${eta}w` : '—'}</span>
+          </button>
+        </NestedTooltip>
+        <button
+          type="button"
+          className="cq-item-cancel"
+          title={`Cancel ${bName} in ${stateLabel}`}
+          aria-label={`Cancel ${bName} in ${stateLabel}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            sendCommand({
+              op: CommandOpcode.CancelConstruction,
+              countryId: playerCountryId,
+              stateId: item.stateId,
+              buildingId: item.buildingId,
+              fromPrivate: lane === 'priv',
+            });
+          }}
+        >
+          ×
+        </button>
+        <span className="cq-item-bar" aria-hidden="true">
+          <span className="cq-item-bar-fill" style={{ width: `${pct}%` }} />
+        </span>
+      </div>
     );
   };
 
+  if (!hasAnyItem && !panelOpen) {
+    return (
+      <button
+        type="button"
+        className="cq-collapsed-pill"
+        onClick={() => setPanelOpen(true)}
+        title={`Construction capacity: ${totalPts.toFixed(1)}/wk (State ${govPts.toFixed(1)} · Private ${privPts.toFixed(1)} · Pool £${fmtCompact(invPool)})`}
+        aria-label="Open Construction Queue"
+      >
+        <UiIcon name="construction" size={13} />
+        <span className="num">{totalPts.toFixed(1)}</span>
+      </button>
+    );
+  }
+
   return (
-    <section className="cq-widget" aria-label="Construction Queues">
+    <section
+      className={`cq-widget ${hasAnyItem || expanded ? 'is-busy' : 'is-idle'}`}
+      aria-label="Construction Queues"
+    >
       <div className="cq-header">
-        <span className="cq-header-title">
-          <UiIcon name="construction" size={13} />
-          <span>Construction</span>
-          <span className="num cq-total-pts">{fmtCompact(totalPts)} pts/wk</span>
-        </span>
+        <NestedTooltip content={headerTooltip}>
+          <div className="cq-header-title">
+            <UiIcon name="construction" size={14} />
+            <span className="cq-header-label">Build</span>
+            <span className="num cq-total-val">{totalPts.toFixed(1)}</span>
+            <span className="cq-total-unit">/wk</span>
+            {totalQueued > 0 && <span className="num cq-total-badge">{totalQueued}</span>}
+          </div>
+        </NestedTooltip>
         <div className="cq-header-actions">
           <button
             type="button"
-            className="cq-mini-btn"
+            className="cq-icon-btn is-add"
             onClick={() => setLens('build')}
-            title="Open Build Menu to queue new buildings"
-            style={{ whiteSpace: 'nowrap' }}
+            title="Open Build Menu"
+            aria-label="Open Build Menu"
           >
             +
           </button>
-          <button
-            type="button"
-            className="cq-mini-btn"
-            onClick={() => setExpanded((v) => !v)}
-            title={expanded ? 'Collapse queue list' : 'Show more queued buildings'}
-            aria-expanded={expanded}
-            style={{ whiteSpace: 'nowrap' }}
-          >
-            {expanded ? 'Less' : 'More'}
-          </button>
-        </div>
-      </div>
-
-      <div className="cq-lanes">
-        {/* Government / State Queue */}
-        <div className="cq-lane is-gov">
-          <div className="cq-lane-head">
-            <span className="cq-lane-label">
-              <span className="cq-lane-dot is-gov" />
-              <span>{isCmdEcon ? 'State Plan (Materials)' : 'State (Treasury)'}</span>
-              <span className="cq-lane-count num">{isCmdEcon ? govTotal + privTotal : govTotal}</span>
-            </span>
-            <span className="num cq-lane-pts">
-              {isCmdEcon ? `${govPts.toFixed(1)} pts/wk · ${matCovPct}% mats` : `${govPts.toFixed(1)} pts/wk`}
-            </span>
-          </div>
-          {govItems.length > 0 ? (
-            <div className="cq-lane-list">
-              {govItems.slice(0, showMaxPerLane).map((it, idx) =>
-                renderItem(it, idx, 'gov', govPts, govItems.length),
-              )}
-              {!expanded && govTotal > 1 && (
-                <button type="button" className="cq-more-btn" onClick={() => setExpanded(true)}>
-                  +{govTotal - 1} queued
-                </button>
-              )}
-            </div>
+          {hasAnyItem ? (
+            <button
+              type="button"
+              className={`cq-icon-btn cq-toggle-btn ${expanded ? 'is-open' : ''}`}
+              onClick={() => setExpanded((v) => !v)}
+              title={expanded ? 'Collapse queue' : 'Expand queue'}
+              aria-label={expanded ? 'Collapse construction queue' : 'Expand construction queue'}
+              aria-expanded={expanded}
+            >
+              <UiIcon name="chevron-down" size={11} />
+            </button>
           ) : (
             <button
               type="button"
-              className="cq-idle-btn"
-              onClick={() => setLens('build')}
-              title="Queue a treasury-funded state building"
+              className="cq-icon-btn"
+              onClick={() => setPanelOpen(false)}
+              title="Minimize Build tray"
+              aria-label="Minimize Construction Queue"
             >
-              <span>No state build queued</span>
-              <span className="cq-idle-cta">Build →</span>
+              <UiIcon name="close" size={11} />
             </button>
           )}
         </div>
+      </div>
 
-        {/* Private / Investment Pool Queue (disabled under Command Economy) */}
-        {!isCmdEcon ? (
-          <div className="cq-lane is-priv">
+      {/* Slim split capacity gauge — instant visual read of State vs Private ratio */}
+      <div className="cq-split-rail" aria-hidden="true">
+        <span className="cq-split-gov" style={{ width: `${isCmdEcon ? 100 : govBarPct}%` }} />
+        {!isCmdEcon && <span className="cq-split-priv" style={{ width: `${privBarPct}%` }} />}
+      </div>
+
+      {!hasAnyItem && !expanded ? (
+        isCmdEcon ? (
+          <NestedTooltip content={govTooltip} className="cq-strip-wrap">
+            <button
+              type="button"
+              className="cq-idle-cell is-gov is-full"
+              onClick={() => setLens('build')}
+            >
+              <span className="cq-cell-lead">
+                <span className="cq-lane-dot is-gov" />
+                <span className="cq-cell-name">Plan</span>
+              </span>
+              <span className="cq-cell-vals">
+                <span className={`num cq-mat-pill is-${matTone}`}>{matCovPct}%</span>
+                <span className="cq-cell-plus" aria-hidden="true">+</span>
+              </span>
+            </button>
+          </NestedTooltip>
+        ) : (
+          <div className="cq-idle-strip">
+            <NestedTooltip content={govTooltip} className="cq-strip-cell-wrap">
+              <button
+                type="button"
+                className="cq-idle-cell is-gov"
+                onClick={() => setLens('build')}
+              >
+                <span className="cq-cell-lead">
+                  <span className="cq-lane-dot is-gov" />
+                  <span className="cq-cell-name">State</span>
+                </span>
+                <span className="num cq-cell-pts">{govPts.toFixed(1)}</span>
+                <span className="cq-cell-plus" aria-hidden="true">+</span>
+              </button>
+            </NestedTooltip>
+            <span className="cq-idle-divider" aria-hidden="true" />
+            <NestedTooltip content={privTooltip} className="cq-strip-cell-wrap">
+              <div className="cq-idle-cell is-priv" role="status">
+                <span className="cq-cell-lead">
+                  <span className="cq-lane-dot is-priv" />
+                  <span className="num cq-cell-pts">{privPts.toFixed(1)}</span>
+                </span>
+                <span className="num cq-cell-pool">£{fmtCompact(invPool)}</span>
+              </div>
+            </NestedTooltip>
+          </div>
+        )
+      ) : (
+        <div className="cq-lanes">
+          {/* State / Plan Lane */}
+          <div className={`cq-lane is-gov ${govItems.length === 0 ? 'is-empty' : ''}`}>
             <div className="cq-lane-head">
-              <span className="cq-lane-label">
-                <span className="cq-lane-dot is-priv" />
-                <span>Private</span>
-                <span className="cq-lane-count num">{privTotal}</span>
-              </span>
-              <span className="num cq-lane-pts" title={`Investment Pool reserve: £${fmtMoney(invPool)}`}>
-                {privPts.toFixed(1)} pts/wk · £{fmtCompact(invPool)}
-              </span>
-            </div>
-            {privItems.length > 0 ? (
-              <div className="cq-lane-list">
-                {privItems.slice(0, showMaxPerLane).map((it, idx) =>
-                  renderItem(it, idx, 'priv', privPts, privItems.length),
-                )}
-                {!expanded && privTotal > 1 && (
-                  <button type="button" className="cq-more-btn" onClick={() => setExpanded(true)}>
-                    +{privTotal - 1} queued
+              <NestedTooltip content={govTooltip}>
+                <span className="cq-lane-label">
+                  <span className="cq-lane-dot is-gov" />
+                  <span>{isCmdEcon ? 'Plan' : 'State'}</span>
+                  {govTotal > 0 && (
+                    <span className="cq-lane-count num">
+                      {isCmdEcon ? totalQueued : govTotal}
+                    </span>
+                  )}
+                </span>
+              </NestedTooltip>
+              <span className="cq-lane-right">
+                <span className="num cq-lane-pts">{govPts.toFixed(1)}</span>
+                {isCmdEcon && <span className={`num cq-mat-pill is-${matTone}`}>{matCovPct}%</span>}
+                {!expanded && govTotal > 1 && (
+                  <button type="button" className="cq-more-pill num" onClick={() => setExpanded(true)}>
+                    +{govTotal - 1}
                   </button>
                 )}
-              </div>
-            ) : (
-              <div className="cq-idle-row" title="Private investors automatically spend your Investment Pool to construct profitable buildings">
-                <span>Auto-build pool: £{fmtCompact(invPool)}</span>
-                <span className="cq-idle-sub">{activePriv ? 'Building' : activeGov ? 'Waiting' : 'Idle'}</span>
+                {govItems.length === 0 && (
+                  <button
+                    type="button"
+                    className="cq-inline-add"
+                    onClick={() => setLens('build')}
+                    title="Queue state building"
+                    aria-label="Queue state building"
+                  >
+                    +
+                  </button>
+                )}
+              </span>
+            </div>
+            {govItems.length > 0 && (
+              <div className="cq-lane-list">
+                {govItems.slice(0, showMaxPerLane).map((it, idx) =>
+                  renderItem(it, idx, 'gov', govPts, govItems.length),
+                )}
               </div>
             )}
           </div>
-        ) : (
-          <div className="cq-idle-row" title="Under State Command Economy, all production and construction are directly allocated using physical materials and labor instead of private capital.">
-            <span>100% State-planned · £0 domestic cash</span>
-            <span className="cq-idle-sub">Mats {matCovPct}%</span>
-          </div>
-        )}
-      </div>
+
+          {/* Private Lane */}
+          {!isCmdEcon && (
+            <div className={`cq-lane is-priv ${privItems.length === 0 ? 'is-empty' : ''}`}>
+              <div className="cq-lane-head">
+                <NestedTooltip content={privTooltip}>
+                  <span className="cq-lane-label">
+                    <span className="cq-lane-dot is-priv" />
+                    <span>Private</span>
+                    {privTotal > 0 && <span className="cq-lane-count num">{privTotal}</span>}
+                  </span>
+                </NestedTooltip>
+                <span className="cq-lane-right">
+                  <span className="num cq-lane-pts">{privPts.toFixed(1)}</span>
+                  <span className="num cq-cell-pool">£{fmtCompact(invPool)}</span>
+                  {!expanded && privTotal > 1 && (
+                    <button type="button" className="cq-more-pill is-priv num" onClick={() => setExpanded(true)}>
+                      +{privTotal - 1}
+                    </button>
+                  )}
+                </span>
+              </div>
+              {privItems.length > 0 && (
+                <div className="cq-lane-list">
+                  {privItems.slice(0, showMaxPerLane).map((it, idx) =>
+                    renderItem(it, idx, 'priv', privPts, privItems.length),
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 });

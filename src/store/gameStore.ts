@@ -357,7 +357,7 @@ let state: GameStoreState = {
   railEdges: null,
   activeDrawer: 'state',
   activeAlertPopover: null,
-  outlinerOpen: true,
+  outlinerOpen: false,
   hasInspectedPop: loadHasInspectedPop(),
   aiActionLog: [],
 
@@ -1700,6 +1700,25 @@ export function supportPlaySide(playId: number, side: 1 | 2) {
     playId,
     countryId: state.playerCountryId,
     side,
+  });
+}
+
+export function congressIntervene(playId: number, action: 0 | 1 | 2 | 3) {
+  sendCommand({
+    op: CommandOpcode.CongressIntervene,
+    countryId: state.playerCountryId,
+    playId,
+    action,
+  });
+}
+
+export function offerPeaceDeal(warId: number, termFlags: number, cededStates: number[]) {
+  post({
+    type: 'offer_peace_deal',
+    warId,
+    fromCountryId: state.playerCountryId,
+    termFlags,
+    cededStates,
   });
 }
 

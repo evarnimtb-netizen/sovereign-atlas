@@ -99,7 +99,7 @@ export const IDEOLOGIES: readonly IdeologyDef[] = [
   { id: IdeologyId.Agrarian, key: 'agrarian', name: 'Agrarian', preferredLaws: [2, 3, 0, 1, 3, 2, 2, 3, 1, 2, 2, 2, 2, 0, 2, 1], opposedLaws: [0, 1, 3, 3, 0, 1, 0, 0, 3, 3, 0, 0, 0, 3, 0, 2] },
   { id: IdeologyId.Statist, key: 'statist', name: 'Statist', preferredLaws: [0, 0, 4, 1, 3, 3, 3, 2, 2, 3, 1, 2, 3, 2, 3, 3], opposedLaws: [3, 2, 3, 3, 0, 1, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0] },
   { id: IdeologyId.Reformist, key: 'reformist', name: 'Reformist', preferredLaws: [2, 3, 2, 2, 4, 3, 4, 3, 2, 2, 3, 3, 3, 1, 3, 3], opposedLaws: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0] },
-  { id: IdeologyId.Reactionary, key: 'reactionary', name: 'Reactionary', preferredLaws: [0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], opposedLaws: [4, 4, 3, 3, 4, 3, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3] },
+  { id: IdeologyId.Reactionary, key: 'reactionary', name: 'Reactionary', preferredLaws: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], opposedLaws: [4, 4, 3, 3, 4, 3, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3] },
 ] as const;
 
 /**

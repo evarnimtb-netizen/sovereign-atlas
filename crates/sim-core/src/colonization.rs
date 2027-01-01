@@ -13,10 +13,11 @@
 //!   overseas scarcity, creating a genuine strategic fork.
 
 use crate::catalog::{
-    BLD_PORT_DOCK, BLD_TRADE_COMPANY, GOOD_CERAMICS, GOOD_COFFEE, GOOD_COPPER, GOOD_COUNT,
-    GOOD_DYES, GOOD_EXOTIC_WOOD, GOOD_FISH, GOOD_FURS, GOOD_IRON, GOOD_NAVAL_STORES, GOOD_OIL,
-    GOOD_RUBBER, GOOD_SILK, GOOD_SILVER, GOOD_SPICES, GOOD_SUGAR, GOOD_TEA, GOOD_TOBACCO,
-    GOOD_WHALE_OIL, GOOD_WINE, GOOD_WOOD, GOOD_WOOL,
+    BLD_PORT_DOCK, BLD_TRADE_COMPANY, GOOD_CANNABIS, GOOD_COCOA, GOOD_COFFEE,
+    GOOD_COPPER, GOOD_COTTON, GOOD_COUNT, GOOD_DYES, GOOD_EXOTIC_WOOD, GOOD_FISH, GOOD_FURS,
+    GOOD_IRON, GOOD_NAVAL_STORES, GOOD_OIL, GOOD_OPIUM, GOOD_RUBBER, GOOD_SILK, GOOD_SILVER,
+    GOOD_SPICES, GOOD_SUGAR, GOOD_SUGARCANE, GOOD_TEA, GOOD_TOBACCO, GOOD_WHALE_OIL, GOOD_WINE,
+    GOOD_WOOD, GOOD_WOOL,
 };
 use crate::state::{AgreementKind, Notification, SimState};
 use crate::warfare;
@@ -29,7 +30,7 @@ pub const COLONY_POLICY_PROTECTORATE: u8 = 2;
 pub const COLONY_POLICY_ABANDON: u8 = 3;
 
 /// Diplomatic Play goal kind for a colonial frontier dispute.
-pub const PLAY_GOAL_COLONIAL_DISPUTE: u8 = 4;
+pub const PLAY_GOAL_COLONIAL_DISPUTE: u8 = 5;
 
 /// Static catalog definition for an Overseas Charter Frontier.
 #[derive(Clone, Copy, Debug)]
@@ -57,10 +58,10 @@ pub const FRONTIERS: [FrontierDef; COLONIAL_FRONTIER_COUNT] = [
         key: "caribbean_sugar_isles",
         name: "Caribbean & Sugar Isles",
         goods: [
-            (GOOD_SUGAR as u8, 5.2),
-            (GOOD_TOBACCO as u8, 3.8),
-            (GOOD_SPICES as u8, 1.8),
-            (GOOD_EXOTIC_WOOD as u8, 2.2),
+            (GOOD_SUGARCANE as u8, 5.2),
+            (GOOD_SUGAR as u8, 3.6),
+            (GOOD_TOBACCO as u8, 3.4),
+            (GOOD_COCOA as u8, 2.8),
         ],
         capacity: 14.0,
         climate_severity: 0.38,
@@ -121,10 +122,10 @@ pub const FRONTIERS: [FrontierDef; COLONIAL_FRONTIER_COUNT] = [
         key: "west_african_coast",
         name: "West African Trade Coast",
         goods: [
-            (GOOD_DYES as u8, 3.8),
-            (GOOD_EXOTIC_WOOD as u8, 3.6),
-            (GOOD_SPICES as u8, 2.6),
-            (GOOD_RUBBER as u8, 3.6),
+            (GOOD_DYES as u8, 3.6),
+            (GOOD_COCOA as u8, 3.2),
+            (GOOD_COTTON as u8, 3.6),
+            (GOOD_RUBBER as u8, 3.2),
         ],
         capacity: 16.0,
         climate_severity: 0.78,
@@ -169,10 +170,10 @@ pub const FRONTIERS: [FrontierDef; COLONIAL_FRONTIER_COUNT] = [
         key: "east_asian_silk_tea",
         name: "East Asian Silk & Tea Littoral",
         goods: [
-            (GOOD_TEA as u8, 5.2),
-            (GOOD_SILK as u8, 4.2),
-            (GOOD_CERAMICS as u8, 3.4),
-            (GOOD_DYES as u8, 2.4),
+            (GOOD_TEA as u8, 4.8),
+            (GOOD_SILK as u8, 3.8),
+            (GOOD_OPIUM as u8, 4.2),
+            (GOOD_CANNABIS as u8, 2.6),
         ],
         capacity: 16.0,
         climate_severity: 0.40,
@@ -733,7 +734,7 @@ pub fn inject_colonial_supply(state: &mut SimState) {
         let gmask = state.country_good_mask[c];
         for &(g_id, base_yield) in &f.goods {
             let g = g_id as usize;
-            if g < 64 && (gmask & (1u64 << g)) == 0 {
+            if g < 128 && (gmask & (1u128 << g)) == 0 {
                 continue;
             }
             state.mkt_supply[c_off + g] += base_yield * eff;
@@ -1020,7 +1021,7 @@ pub fn pick_ai_best_frontier(state: &SimState, c: usize, colonial_scarcity: f32)
         let mut val = 0.0f32;
         for &(g_id, y) in &f.goods {
             let g = g_id as usize;
-            if g < 64 && (gmask & (1u64 << g)) == 0 {
+            if g < 128 && (gmask & (1u128 << g)) == 0 {
                 continue;
             }
             let ratio = (state.mkt_price[c_off + g] / crate::catalog::GOODS[g].base_price.max(1.0)).clamp(0.4, 2.0);
@@ -1109,8 +1110,8 @@ mod tests {
         st.state_owner[1] = 1;
         st.state_coastal[0] = 1;
         st.state_coastal[1] = 1;
-        st.country_good_mask[0] = u64::MAX;
-        st.country_good_mask[1] = u64::MAX;
+        st.country_good_mask[0] = u128::MAX;
+        st.country_good_mask[1] = u128::MAX;
         st.country_laws[SimState::law_idx(0, 13)] = 2;
         st.country_laws[SimState::law_idx(1, 13)] = 2;
         st.country_treasury[0] = 50_000.0;
@@ -1129,12 +1130,14 @@ mod tests {
         }
         assert!(st.colonies[0].tier >= 1, "expected charter to promote to Trading Post");
 
-        // Physical Sugar & Exotic Wood supply enters owner's market immediately!
+        // Physical Sugarcane, Sugar & Cocoa supply enters owner's market immediately!
+        let before_cane = st.mkt_supply[GOOD_SUGARCANE];
         let before_sugar = st.mkt_supply[GOOD_SUGAR];
-        let before_exo = st.mkt_supply[GOOD_EXOTIC_WOOD];
+        let before_cocoa = st.mkt_supply[GOOD_COCOA];
         inject_colonial_supply(&mut st);
+        assert!(st.mkt_supply[GOOD_SUGARCANE] > before_cane, "Sugarcane must flow from Caribbean charter");
         assert!(st.mkt_supply[GOOD_SUGAR] > before_sugar, "Sugar must flow from Caribbean charter");
-        assert!(st.mkt_supply[GOOD_EXOTIC_WOOD] > before_exo, "Exotic Wood must flow from Caribbean charter");
+        assert!(st.mkt_supply[GOOD_COCOA] > before_cocoa, "Cocoa must flow from Caribbean charter");
 
         // Rival dispute launches a real Diplomatic Play with encoded frontier ID
         let pid = dispute_frontier_rival(&mut st, 0, 1, 0).expect("launch colonial dispute");

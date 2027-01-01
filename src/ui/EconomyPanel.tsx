@@ -132,14 +132,9 @@ export const EconomyPanel = memo(function EconomyPanel() {
                 <span className="econ-icon-badge econ-badge-pos">
                   <UiIcon name={isAutarky ? 'lock' : 'construction'} size={20} />
                 </span>
-                <span>{isAutarky ? 'Autarky Plan (Juche Mode)' : 'Command Economy — Direct Allocation'}</span>
+                <span>{isAutarky ? 'Autarky Plan' : 'Command Economy'}</span>
               </span>
-              <span className="badge badge-sage">{isAutarky ? 'Closed Trade' : 'FX Bridge Active'}</span>
-            </div>
-            <div className="muted" style={{ fontSize: '0.8rem', lineHeight: 1.45, marginBottom: '8px' }}>
-              {isAutarky
-                ? 'Domestic money is superseded and Isolationism halts foreign trade. All factories and construction run directly on domestic materials, labor, stockpiles, and synthetic chemistry.'
-                : 'Domestic production and construction run without money via physical materials and state labor. Foreign trade clears through your hard-currency FX reserve (₠) or bilateral barter pacts.'}
+              <span className="badge badge-sage">{isAutarky ? 'Closed Trade' : 'FX Bridge'}</span>
             </div>
             <div className="stat-grid-3 econ-stat-grid">
               <div className="stat-box">

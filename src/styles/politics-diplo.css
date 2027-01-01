@@ -1749,3 +1749,146 @@
   outline: 2px solid var(--brass-bright, #d4af37);
   outline-offset: 1px;
 }
+
+/* ---------- Multi-Province Peace Treaty Builder & Crisis Congresses ---------- */
+
+.peace-builder-box {
+  margin-top: 8px;
+  padding: 8px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(196, 158, 86, 0.42);
+  background: rgba(24, 17, 11, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.atlas-shell[data-atmo='night'] .peace-builder-box {
+  background: rgba(12, 18, 28, 0.46);
+  border-color: rgba(188, 158, 98, 0.36);
+}
+
+.peace-builder-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--brass-text);
+}
+
+.peace-clause-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.peace-clause-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 4px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(160, 128, 76, 0.42);
+  background: transparent;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.peace-clause-chip.is-active {
+  background: rgba(66, 118, 82, 0.24);
+  border-color: #5c9e72;
+  color: var(--ink);
+}
+
+.peace-state-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 152px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.peace-state-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 7px;
+  border-radius: 4px;
+  border: 1px solid rgba(160, 128, 76, 0.28);
+  background: transparent;
+  color: var(--ink);
+  font-size: 11.5px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.peace-state-row:hover:not(:disabled) {
+  border-color: rgba(212, 174, 98, 0.65);
+}
+
+.peace-state-row.is-selected {
+  background: rgba(164, 116, 44, 0.24);
+  border-color: #d4a84f;
+  font-weight: 700;
+}
+
+.peace-state-row:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.peace-state-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.peace-occ-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(154, 42, 36, 0.22);
+  color: var(--neg, #b53c32);
+  white-space: nowrap;
+}
+
+.peace-state-cost {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--brass-text);
+  white-space: nowrap;
+}
+
+.congress-balance-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.congress-balance-bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(58, 92, 134, 0.55);
+  overflow: hidden;
+}
+
+.congress-balance-init {
+  height: 100%;
+  background: linear-gradient(90deg, #b84434, #df7b4d);
+}
+
+.congress-action-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}

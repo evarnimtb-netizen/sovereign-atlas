@@ -1405,34 +1405,9 @@
 
 .atlas-shell .map-dock-bar .dock-sep {
   width: 2px !important;
+  height: 30px !important;
   background: linear-gradient(180deg, transparent, var(--ui-brass-hi), var(--ui-brass-lo), transparent) !important;
-  opacity: 0.72;
-}
-
-.atlas-shell .map-dock-bar .lens-btn-compact {
-  border-radius: 2px !important;
-  border: 1px solid rgba(226, 190, 114, 0.48) !important;
-  border-bottom: 2px solid var(--ui-brass-lo) !important;
-  background: linear-gradient(180deg, rgba(64, 46, 26, 0.88), rgba(30, 21, 13, 0.95)) !important;
-  color: #f6e7c6 !important;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.88);
-  box-shadow: inset 0 1px 0 rgba(255, 244, 210, 0.22), 0 1px 3px rgba(0, 0, 0, 0.55) !important;
-}
-
-.atlas-shell .map-dock-bar .lens-btn-compact:hover {
-  border-color: var(--ui-brass-hi) !important;
-  filter: brightness(1.08);
-}
-
-.atlas-shell .map-dock-bar .lens-btn-compact.active {
-  background: linear-gradient(180deg, #dfba68 0%, #b58834 58%, #855e1a 100%) !important;
-  border-color: #fae6ae !important;
-  border-bottom-color: #4f350c !important;
-  color: #1c1206 !important;
-  text-shadow: 0 1px 0 rgba(255, 248, 224, 0.48);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 252, 232, 0.72),
-    0 0 10px rgba(235, 192, 92, 0.42) !important;
+  opacity: 0.78;
 }
 
 .atlas-shell .map-dock-bar .dock-icon-btn {
@@ -1682,4 +1657,1630 @@
 .atlas-shell .state-action-row select {
   min-width: 0;
   flex: 1 1 auto;
+}
+
+/* ============================================================================
+   GAME UI VISUAL HIERARCHY & PRECISION OPTICAL ALIGNMENT PASS
+   Grounds Meridian 1667 in Paradox CK3 / Vic3 / Anno 1800 / Total War principles:
+   - 6-step game type scale with >= 10px readability floor
+   - Strict weight separation (400/500 body & meta, 600 sections/controls, 700 titles & KPIs)
+   - Optical cap-height vertical centering for Crimson Pro serif buttons & headers
+   - Unclipped Construction Queue lanes & crisp icon-to-label alignment
+   ============================================================================ */
+
+.atlas-shell {
+  --fs-display: 20px;
+  --fs-title: 15px;
+  --fs-section: 12.5px;
+  --fs-kpi: 16px;
+  --fs-body: 12px;
+  --fs-meta: 10.5px;
+}
+
+/* --- 1. Unclipped Construction Queue & Precise Header / Button Alignment --- */
+.atlas-shell .cq-lanes {
+  max-height: 320px !important;
+  gap: 6px !important;
+  padding: 6px 10px 10px 12px !important;
+}
+
+.atlas-shell .cq-empty {
+  padding: 5px 8px !important;
+  line-height: 1.3 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 6px !important;
+}
+
+.atlas-shell .outliner-header {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  min-height: 36px !important;
+  padding: 0 8px 0 12px !important;
+  gap: 8px !important;
+}
+
+.atlas-shell .outliner-header .outliner-title {
+  display: inline-flex !important;
+  align-items: center !important;
+  font-size: var(--fs-title) !important;
+  font-weight: 700 !important;
+  line-height: 1 !important;
+  letter-spacing: 0.06em !important;
+  margin: 0 !important;
+  padding-top: 2px !important; /* optical cap-height centering for Crimson Pro */
+}
+
+.atlas-shell .outliner-header .outliner-close-btn {
+  width: 24px !important;
+  height: 24px !important;
+  padding: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex-shrink: 0 !important;
+}
+
+.atlas-shell .outliner .section-label {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  min-height: 22px !important;
+  font-size: var(--fs-meta) !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.07em !important;
+  line-height: 1 !important;
+}
+
+.atlas-shell .outliner-sec-title {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  line-height: 1 !important;
+}
+
+.atlas-shell .outliner-sec-icon {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 20px !important;
+  height: 20px !important;
+  flex-shrink: 0 !important;
+}
+
+.atlas-shell .outliner .section-label > .num {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  line-height: 1 !important;
+}
+
+/* --- 2. Bottom-Right Map Dock Optical Button Alignment (EUROPE / GLOBE / Lenses) --- */
+.atlas-shell .map-dock-bar {
+  display: flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+}
+
+.atlas-shell .map-dock-bar .dock-cam-btn-compact {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  height: 34px !important;
+  padding: 2px 11px 0 11px !important; /* optical cap-height center for Crimson Pro */
+  line-height: 1 !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.04em !important;
+  white-space: nowrap !important;
+  vertical-align: middle !important;
+}
+
+.atlas-shell .map-dock-bar .dock-icon-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 34px !important;
+  height: 34px !important;
+  padding: 0 !important;
+}
+
+/* --- 3. Strict 3-Tier Visual Hierarchy Across ALL Folios, Drawers & Modals --- */
+
+/* Tier 1 — Primary Display Titles & Hero KPI Numbers (ONLY these shout at 700) */
+.atlas-shell .folio-title,
+.atlas-shell .modal-title {
+  font-size: var(--fs-display) !important;
+  font-weight: 700 !important;
+  line-height: 1.15 !important;
+  letter-spacing: 0.03em !important;
+}
+
+.atlas-shell .drawer-title {
+  font-size: var(--fs-title) !important;
+  font-weight: 700 !important;
+  line-height: 1.15 !important;
+}
+
+.atlas-shell .stat-box-val {
+  font-size: var(--fs-kpi) !important;
+  font-weight: 700 !important;
+  line-height: 1.2 !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+/* Tier 2 — Card Titles & Section Headings (600 weight, calm rhythm) */
+.atlas-shell .card-title {
+  font-size: var(--fs-section) !important;
+  font-weight: 600 !important;
+  line-height: 1.25 !important;
+  letter-spacing: 0.02em !important;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.atlas-shell .section-label {
+  font-size: var(--fs-meta) !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.07em !important;
+  text-transform: uppercase;
+}
+
+/* Tier 3 — Body Copy, Table Cells, Badges, Pills & Secondary Buttons (de-bolded to 500) */
+.atlas-shell .atlas-table tbody td {
+  font-size: var(--fs-body);
+  font-weight: 500;
+  vertical-align: middle !important;
+}
+
+.atlas-shell .atlas-table thead th {
+  font-size: var(--fs-meta) !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.05em !important;
+  text-transform: uppercase;
+  vertical-align: middle !important;
+}
+
+.atlas-shell .stat-box-label {
+  font-size: var(--fs-meta) !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.04em !important;
+  text-transform: uppercase;
+  opacity: 0.88;
+}
+
+.atlas-shell .badge {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  line-height: 1.1 !important;
+  font-size: var(--fs-meta) !important;
+  font-weight: 500 !important;
+  padding: 2px 6px !important;
+  vertical-align: middle !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+}
+
+/* Shared button optical alignment & calm weight separation */
+.atlas-shell .btn,
+.atlas-shell .subtab-btn,
+.atlas-shell .pm-pill,
+.atlas-shell .tariff-trigger-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  line-height: 1.1 !important;
+  font-weight: 500;
+  gap: 5px;
+  vertical-align: middle;
+}
+
+.atlas-shell .btn-primary,
+.atlas-shell .subtab-btn.active,
+.atlas-shell .pm-pill.active {
+  font-weight: 600 !important;
+}
+
+/* Hard >= 10px readability floor on tiny helper tags */
+.atlas-shell .pd-badge-xs,
+.atlas-shell .market-badge-xs,
+.atlas-shell .pol-esoteric-tag,
+.atlas-shell .pol-voting-party-tag,
+.atlas-shell .market-kpi-sub,
+.atlas-shell .econ-meta-xs {
+  font-size: 10px !important;
+  line-height: 1.2 !important;
+}
+
+/* --- 4. Import / Export Customs Switcher & Era-Locked Laws --- */
+.atlas-shell .tariff-popover {
+  width: 318px !important;
+  max-height: min(440px, calc(100vh - 180px)) !important;
+  overflow-y: auto !important;
+  padding: 7px 8px !important;
+}
+
+.atlas-shell .tariff-popover-head {
+  padding-bottom: 4px !important;
+  margin-bottom: 5px !important;
+}
+
+.atlas-shell .tariff-popover .nt-close-btn {
+  width: 22px !important;
+  height: 22px !important;
+  background: #e5d5b3 !important;
+  border: 1px solid #7d5b2e !important;
+  color: #241a12 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex-shrink: 0 !important;
+}
+
+.atlas-shell[data-atmo='night'] .tariff-popover .nt-close-btn {
+  background: #23334e !important;
+  border-color: #c9a45c !important;
+  color: #f6e7c6 !important;
+}
+
+.atlas-shell .tariff-popover .nt-close-btn:hover {
+  background: #8c2e26 !important;
+  border-color: #f6d990 !important;
+  color: #fff8ea !important;
+}
+
+.atlas-shell .tariff-popover .col-gap-sm {
+  gap: 3px !important;
+}
+
+.atlas-shell .tariff-option-card {
+  padding: 5px 7px !important;
+  gap: 2px !important;
+}
+
+.atlas-shell .tariff-option-impact {
+  font-size: 10.5px !important;
+  line-height: 1.25 !important;
+}
+
+.atlas-shell .tariff-mode-tabs {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+  gap: 4px !important;
+  margin-bottom: 5px !important;
+}
+
+.atlas-shell .nt-disabled-wrap {
+  display: inline-flex;
+  cursor: not-allowed;
+}
+
+.atlas-shell .nt-disabled-wrap > button:disabled {
+  pointer-events: none;
+}
+
+.atlas-shell .tariff-mode-tabs .subtab-btn {
+  font-size: 10.5px !important;
+  padding: 4px 6px !important;
+  white-space: nowrap !important;
+}
+
+.atlas-shell .tariff-trigger-btn {
+  min-width: 104px;
+  font-size: 10.5px !important;
+  padding: 3px 7px !important;
+  white-space: nowrap !important;
+}
+
+.atlas-shell .law-opt-chip.is-era-locked {
+  opacity: 0.62;
+  border-style: dashed !important;
+  cursor: not-allowed !important;
+}
+
+.atlas-shell .law-opt-chip.is-era-locked:hover {
+  filter: none !important;
+  transform: none !important;
+}
+
+/* Fix tight padding/alignment on muted helper text inside cards */
+.atlas-shell .muted {
+  font-weight: 400;
+}
+
+/* Ensure serif titles on drawers/folios keep optical vertical balance */
+.atlas-shell .drawer-header,
+.atlas-shell .folio-header,
+.atlas-shell .modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.atlas-shell .folio-header .folio-title {
+  line-height: 1.05 !important;
+  padding-top: 2px;
+}
+
+/* Consistent icon+text vertical alignment inside TopBar vital deck & Realm title */
+.atlas-shell .realm-title-btn {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: center !important;
+  gap: 1px !important;
+}
+
+.atlas-shell .realm-title-main {
+  font-size: 13.5px !important;
+  font-weight: 700 !important;
+  line-height: 1.08 !important;
+  letter-spacing: 0.03em !important;
+}
+
+.atlas-shell .realm-title-sub {
+  font-size: 10px !important;
+  font-weight: 500 !important;
+  line-height: 1.1 !important;
+  opacity: 0.85;
+}
+
+/* --- 5. Ornate Heirloom Build & Trade Command Plaques (Bottom-Right Dock) --- */
+.atlas-shell .map-dock-bar .dock-lenses-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 1px 2px 1px 1px;
+  flex-shrink: 0;
+}
+
+.atlas-shell .map-dock-bar .lens-btn-ornate {
+  position: relative;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 9px !important;
+  height: 42px !important;
+  min-width: 112px;
+  padding: 4px 14px 4px 5px !important;
+  border-radius: 4px !important;
+  border: 1.5px solid var(--ui-brass-mid) !important;
+  border-top-color: var(--ui-brass-hi) !important;
+  border-bottom: 2.5px solid var(--ui-brass-lo) !important;
+  color: #fcf1d6 !important;
+  font-family: var(--font-display) !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92), 0 0 8px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  overflow: visible;
+  transition:
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 140ms ease,
+    border-color 140ms ease,
+    box-shadow 160ms ease;
+  box-shadow:
+    0 0 0 1px rgba(8, 5, 2, 0.92),
+    0 3px 10px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(255, 246, 212, 0.34),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.62) !important;
+}
+
+/* Inner filigree hairline border + 4 forged corner brass rivets */
+.atlas-shell .map-dock-bar .lens-btn-ornate::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 2px;
+  border: 1px solid rgba(250, 228, 168, 0.30);
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 4px 4px, rgba(255, 238, 190, 0.85) 0 1.2px, rgba(64, 42, 12, 0.85) 1.5px, transparent 2px),
+    radial-gradient(circle at calc(100% - 4px) 4px, rgba(255, 238, 190, 0.85) 0 1.2px, rgba(64, 42, 12, 0.85) 1.5px, transparent 2px),
+    radial-gradient(circle at 4px calc(100% - 4px), rgba(255, 238, 190, 0.72) 0 1.2px, rgba(64, 42, 12, 0.85) 1.5px, transparent 2px),
+    radial-gradient(circle at calc(100% - 4px) calc(100% - 4px), rgba(255, 238, 190, 0.72) 0 1.2px, rgba(64, 42, 12, 0.85) 1.5px, transparent 2px);
+  z-index: 2;
+}
+
+/* Build Plaque — Verdigris / Imperial Emerald Lacquer (matches Realm Tracker Build badges) */
+.atlas-shell .map-dock-bar .lens-btn-build {
+  background-image:
+    linear-gradient(180deg, rgba(255, 246, 210, 0.14) 0%, transparent 42%, rgba(0, 0, 0, 0.32) 100%),
+    linear-gradient(160deg, #215137 0%, #143323 56%, #0c1f15 100%) !important;
+}
+
+/* Trade Plaque — Maritime Lapis / Teal Lacquer (matches Realm Tracker Trade badges) */
+.atlas-shell .map-dock-bar .lens-btn-trade {
+  background-image:
+    linear-gradient(180deg, rgba(255, 246, 210, 0.14) 0%, transparent 42%, rgba(0, 0, 0, 0.32) 100%),
+    linear-gradient(160deg, #1b4b5f 0%, #10303f 56%, #0a1c26 100%) !important;
+}
+
+/* Diagonal burnished sheen sweep on hover (GPU transform only, zero idle cost) */
+.atlas-shell .map-dock-bar .lens-ornate-sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.atlas-shell .map-dock-bar .lens-ornate-sheen::after {
+  content: '';
+  position: absolute;
+  top: -30%;
+  left: -65%;
+  width: 48%;
+  height: 160%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 244, 206, 0.10) 40%,
+    rgba(255, 248, 224, 0.34) 52%,
+    rgba(255, 244, 206, 0.08) 65%,
+    transparent 100%
+  );
+  transform: skewX(-24deg) translateX(0);
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+  opacity: 0;
+}
+
+.atlas-shell .map-dock-bar .lens-btn-ornate:hover .lens-ornate-sheen::after {
+  opacity: 1;
+  transform: skewX(-24deg) translateX(460%);
+}
+
+/* Top-center forged brass clasp diamond jewel */
+.atlas-shell .map-dock-bar .lens-ornate-pip {
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  transform: translateX(-50%) rotate(45deg);
+  border: 1px solid #231507;
+  background: linear-gradient(135deg, #fff1c2 0%, var(--ui-brass-hi) 46%, var(--ui-brass-lo) 100%);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  pointer-events: none;
+  z-index: 5;
+  transition: transform 150ms ease, box-shadow 160ms ease, background 160ms ease;
+}
+
+/* Recessed Beveled Brass Enamel Medallion */
+.atlas-shell .map-dock-bar .lens-medallion {
+  position: relative;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  color: #fce7b2;
+  border: 1.5px solid var(--ui-brass-hi);
+  box-shadow:
+    0 0 0 1px rgba(10, 6, 3, 0.90),
+    inset 0 2px 5px rgba(0, 0, 0, 0.72),
+    inset 0 -1px 0 rgba(255, 240, 198, 0.35),
+    0 1px 3px rgba(0, 0, 0, 0.55);
+  transition: transform 140ms ease, box-shadow 160ms ease, color 140ms ease;
+}
+
+.atlas-shell .map-dock-bar .lens-btn-build .lens-medallion {
+  background: radial-gradient(circle at 32% 28%, #348759 0%, #194d31 54%, #0a2215 100%);
+}
+
+.atlas-shell .map-dock-bar .lens-btn-trade .lens-medallion {
+  background: radial-gradient(circle at 32% 28%, #2a85a4 0%, #13475c 54%, #08202b 100%);
+}
+
+.atlas-shell .map-dock-bar .lens-medallion-icon {
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.9));
+}
+
+/* Display Label + Engraved Filigree Micro-Rule */
+.atlas-shell .map-dock-bar .lens-ornate-label-stack {
+  position: relative;
+  z-index: 3;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  gap: 3px;
+  padding-top: 2px; /* optical cap-height balance for Cinzel / Display serif */
+}
+
+.atlas-shell .map-dock-bar .lens-ornate-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.10em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.atlas-shell .map-dock-bar .lens-ornate-flourish {
+  position: relative;
+  width: 34px;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(246, 214, 134, 0.72) 50%,
+    transparent 100%
+  );
+  opacity: 0.78;
+  transition: width 160ms ease, opacity 160ms ease;
+}
+
+.atlas-shell .map-dock-bar .lens-ornate-flourish::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3px;
+  height: 3px;
+  transform: translate(-50%, -50%) rotate(45deg);
+  background: var(--ui-brass-hi);
+}
+
+/* Hover State — Tactile Lift & Warm Burnished Rim */
+.atlas-shell .map-dock-bar .lens-btn-ornate:hover {
+  transform: translateY(-1px);
+  border-color: #fff0be !important;
+  filter: brightness(1.12);
+  box-shadow:
+    0 0 0 1px rgba(8, 5, 2, 0.95),
+    0 5px 14px rgba(0, 0, 0, 0.58),
+    0 0 10px rgba(235, 194, 102, 0.28),
+    inset 0 1px 0 rgba(255, 250, 228, 0.48),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.6) !important;
+}
+
+.atlas-shell .map-dock-bar .lens-btn-ornate:hover .lens-medallion {
+  transform: scale(1.05);
+  color: #fff6d8;
+}
+
+.atlas-shell .map-dock-bar .lens-btn-ornate:hover .lens-ornate-pip {
+  transform: translateX(-50%) rotate(45deg) scale(1.18);
+  box-shadow: 0 0 6px rgba(252, 224, 140, 0.72), 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+.atlas-shell .map-dock-bar .lens-btn-ornate:hover .lens-ornate-flourish {
+  width: 44px;
+  opacity: 1;
+}
+
+.atlas-shell .map-dock-bar .lens-btn-ornate:active {
+  transform: translateY(1px);
+  filter: brightness(0.98);
+}
+
+/* Active State — Jewel-Lit Burnished Seal (distinct per lens + non-color bottom jewel bar) */
+.atlas-shell .map-dock-bar .lens-btn-ornate.active {
+  border-color: #fff0be !important;
+  border-bottom-width: 3px !important;
+  border-bottom-color: #f8de92 !important;
+  color: #fffbef !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.88), 0 0 10px rgba(255, 232, 160, 0.42);
+}
+
+.atlas-shell .map-dock-bar .lens-btn-build.active {
+  background-image:
+    linear-gradient(180deg, rgba(255, 248, 214, 0.22) 0%, transparent 45%, rgba(0, 0, 0, 0.22) 100%),
+    linear-gradient(160deg, #328a58 0%, #1d5938 56%, #113621 100%) !important;
+  box-shadow:
+    0 0 0 1px rgba(10, 6, 3, 0.94),
+    0 0 14px rgba(102, 214, 146, 0.42),
+    0 3px 10px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(255, 250, 224, 0.65),
+    inset 0 0 12px rgba(118, 226, 158, 0.24) !important;
+}
+
+.atlas-shell .map-dock-bar .lens-btn-trade.active {
+  background-image:
+    linear-gradient(180deg, rgba(255, 248, 214, 0.22) 0%, transparent 45%, rgba(0, 0, 0, 0.22) 100%),
+    linear-gradient(160deg, #2b89a8 0%, #185870 56%, #0d3444 100%) !important;
+  box-shadow:
+    0 0 0 1px rgba(10, 6, 3, 0.94),
+    0 0 14px rgba(96, 198, 234, 0.42),
+    0 3px 10px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(255, 250, 224, 0.65),
+    inset 0 0 12px rgba(112, 214, 245, 0.24) !important;
+}
+
+.atlas-shell .map-dock-bar .lens-btn-ornate.active::before {
+  border-color: rgba(255, 242, 194, 0.68);
+}
+
+.atlas-shell .map-dock-bar .lens-btn-ornate.active .lens-medallion {
+  color: #fffaf0;
+  border-color: #fff2c6;
+  box-shadow:
+    0 0 0 1px rgba(12, 7, 3, 0.92),
+    0 0 9px rgba(255, 228, 146, 0.55),
+    inset 0 1px 3px rgba(0, 0, 0, 0.48),
+    inset 0 -1px 0 rgba(255, 248, 220, 0.55);
+}
+
+.atlas-shell .map-dock-bar .lens-btn-ornate.active .lens-ornate-pip {
+  background: linear-gradient(135deg, #ffffff 0%, #fde69e 50%, #c6912e 100%);
+  transform: translateX(-50%) rotate(45deg) scale(1.22);
+  box-shadow: 0 0 8px rgba(255, 236, 158, 0.92), 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+.atlas-shell .map-dock-bar .lens-btn-ornate.active .lens-ornate-flourish {
+  width: 48px;
+  opacity: 1;
+}
+
+.atlas-shell .map-dock-bar .lens-btn-ornate:focus-visible {
+  outline: 2px solid #fff0b4;
+  outline-offset: 2px;
+}
+
+/* Skin-specific hardware silhouette harmonization */
+.atlas-shell[data-skin='merchant-republic'] .map-dock-bar .lens-btn-ornate {
+  border-color: #e4bc5e !important;
+}
+
+.atlas-shell[data-skin='merchant-republic'] .map-dock-bar .lens-ornate-pip {
+  background: linear-gradient(135deg, #ffd7d2 0%, #d4443b 48%, #701612 100%);
+}
+
+.atlas-shell[data-skin='victorian-monarchy'] .map-dock-bar .lens-btn-ornate {
+  border-radius: 7px 7px 3px 3px !important;
+}
+
+.atlas-shell[data-skin='victorian-monarchy'] .map-dock-bar .lens-btn-ornate::before {
+  border-radius: 5px 5px 2px 2px;
+}
+
+.atlas-shell[data-skin='vanguard-steel'] .map-dock-bar .lens-btn-ornate {
+  border-radius: 0 !important;
+  border-color: #b83a2c !important;
+  border-top-color: #e0dcd0 !important;
+  box-shadow:
+    2px 2px 0 rgba(6, 7, 10, 0.96),
+    inset 0 1px 0 rgba(244, 238, 224, 0.24) !important;
+}
+
+.atlas-shell[data-skin='vanguard-steel'] .map-dock-bar .lens-btn-ornate::before {
+  border-radius: 0;
+  border-color: rgba(232, 224, 206, 0.28);
+}
+
+.atlas-shell[data-skin='vanguard-steel'] .map-dock-bar .lens-medallion {
+  border-radius: 2px;
+}
+
+.atlas-shell[data-skin='vanguard-steel'] .map-dock-bar .lens-ornate-pip {
+  background: linear-gradient(135deg, #ffdad2 0%, #c9372a 55%, #5c1610 100%);
+}
+
+.atlas-shell[data-skin='modern-bakelite'] .map-dock-bar .lens-btn-ornate {
+  border-radius: 7px !important;
+  border-color: #cfd5dc !important;
+  border-top-color: #eef2f6 !important;
+}
+
+.atlas-shell[data-skin='modern-bakelite'] .map-dock-bar .lens-btn-ornate::before {
+  border-radius: 5px;
+  border-color: rgba(232, 238, 244, 0.28);
+}
+
+/* Night mode — richer backlit instrument warmth */
+.atlas-shell[data-atmo='night'] .map-dock-bar .lens-btn-build {
+  background-image:
+    linear-gradient(180deg, rgba(255, 246, 210, 0.12) 0%, transparent 45%, rgba(0, 0, 0, 0.42) 100%),
+    linear-gradient(160deg, #1b4d35 0%, #0f2c1f 58%, #081811 100%) !important;
+}
+
+.atlas-shell[data-atmo='night'] .map-dock-bar .lens-btn-trade {
+  background-image:
+    linear-gradient(180deg, rgba(255, 246, 210, 0.12) 0%, transparent 45%, rgba(0, 0, 0, 0.42) 100%),
+    linear-gradient(160deg, #164459 0%, #0c2735 58%, #06151e 100%) !important;
+}
+
+/* Compact dock harmony at narrow viewports */
+@media (max-width: 1220px) {
+  .atlas-shell .map-dock-bar .lens-btn-ornate {
+    height: 38px !important;
+    min-width: 102px;
+    padding: 3px 11px 3px 4px !important;
+    gap: 7px !important;
+  }
+  .atlas-shell .map-dock-bar .lens-medallion {
+    width: 28px;
+    height: 28px;
+  }
+}
+
+/* ============================================================================
+   LACONIC GRAND-STRATEGY CONSTRUCTION GAUGE & TRADE CORRIDOR TICKETS
+   Replaces verbose web-stat boxes with iconic, zero-prose game instrumentation.
+   Full causal breakdowns live in pinnable NestedTooltips.
+   ============================================================================ */
+
+/* --- 1. Laconic Forged Construction Gauge --- */
+.atlas-shell .right-hud-stack > .cq-widget {
+  width: 268px !important;
+  margin-right: 10px !important;
+  margin-top: 4px !important;
+  border-radius: 3px !important;
+  border: 1.5px solid var(--ui-brass-mid) !important;
+  box-shadow:
+    0 6px 18px rgba(4, 3, 2, 0.58),
+    0 0 0 1px rgba(10, 7, 4, 0.92),
+    inset 0 1px 0 rgba(255, 244, 210, 0.16) !important;
+}
+
+.atlas-shell .cq-widget::after {
+  border-width: 6px !important;
+  opacity: 0.72;
+}
+
+.atlas-shell .cq-header {
+  min-height: 30px !important;
+  padding: 0 6px 0 10px !important;
+  gap: 6px;
+}
+
+.atlas-shell .cq-header-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f8eed8;
+  line-height: 1;
+}
+
+.atlas-shell .cq-header-label {
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 11px;
+  color: #eadcc0;
+}
+
+.atlas-shell .cq-total-val {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 700;
+  color: #f5d37e;
+  margin-left: 2px;
+  line-height: 1;
+}
+
+.atlas-shell .cq-total-unit {
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 500;
+  color: #bcae92;
+  margin-left: -3px;
+}
+
+.atlas-shell .cq-total-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  margin-left: 2px;
+  border-radius: 2px;
+  background: rgba(231, 190, 98, 0.22);
+  border: 1px solid rgba(231, 190, 98, 0.48);
+  color: #fce29a;
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.atlas-shell .cq-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.atlas-shell .cq-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 2px;
+  border: 1px solid rgba(216, 180, 108, 0.44);
+  background: linear-gradient(180deg, rgba(56, 40, 26, 0.9), rgba(28, 20, 13, 0.95));
+  color: #f4e3be;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 210, 0.18), 0 1px 2px rgba(0, 0, 0, 0.5);
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+
+.atlas-shell .cq-icon-btn:hover {
+  border-color: var(--ui-brass-hi);
+  background: linear-gradient(180deg, rgba(88, 64, 38, 0.94), rgba(44, 31, 19, 0.98));
+  color: #fff8e4;
+}
+
+.atlas-shell .cq-icon-btn.is-add:hover {
+  border-color: #7ee0a2;
+  background: linear-gradient(180deg, #2d7a4c, #1a4c2f);
+  color: #f2fff6;
+}
+
+.atlas-shell .cq-toggle-btn svg {
+  transition: transform 160ms ease;
+}
+
+.atlas-shell .cq-toggle-btn.is-open svg {
+  transform: rotate(180deg);
+}
+
+/* Razor-thin State / Private allocation bar */
+.atlas-shell .cq-split-rail {
+  display: flex;
+  width: 100%;
+  height: 3px;
+  background: rgba(8, 6, 4, 0.85);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+
+.atlas-shell .cq-split-gov {
+  height: 100%;
+  background: linear-gradient(90deg, #b88a34, #f0cb6e);
+  transition: width 220ms ease;
+}
+
+.atlas-shell .cq-split-priv {
+  height: 100%;
+  background: linear-gradient(90deg, #2e9a87, #6ee0ca);
+  transition: width 220ms ease;
+}
+
+/* Idle compact two-cell instrument strip */
+.atlas-shell .cq-idle-strip {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  height: 32px;
+  position: relative;
+  z-index: 2;
+}
+
+.atlas-shell .cq-strip-wrap,
+.atlas-shell .cq-strip-cell-wrap {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.atlas-shell .cq-idle-divider {
+  width: 1px;
+  margin: 5px 0;
+  background: linear-gradient(180deg, transparent, rgba(218, 182, 110, 0.36), transparent);
+  flex-shrink: 0;
+}
+
+.atlas-shell .cq-idle-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  border: none;
+  background: transparent;
+  color: #efe2c6;
+  font-size: 11.5px;
+  line-height: 1;
+  transition: background 120ms ease;
+}
+
+button.cq-idle-cell {
+  cursor: pointer;
+}
+
+button.cq-idle-cell:hover {
+  background: rgba(231, 190, 98, 0.14);
+}
+
+.atlas-shell .cq-idle-cell.is-full {
+  padding: 0 10px;
+}
+
+.atlas-shell .cq-cell-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.atlas-shell .cq-cell-vals {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.atlas-shell .cq-cell-name {
+  font-size: 11px;
+  font-weight: 600;
+  color: #e6d7b8;
+  letter-spacing: 0.02em;
+}
+
+.atlas-shell .cq-cell-pts {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #f8eed8;
+}
+
+.atlas-shell .cq-cell-pool {
+  font-size: 11px;
+  font-weight: 600;
+  color: #7ee3cf;
+}
+
+.atlas-shell .cq-cell-plus {
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(240, 206, 126, 0.52);
+  transition: color 120ms ease;
+}
+
+button.cq-idle-cell:hover .cq-cell-plus {
+  color: #fce092;
+}
+
+.atlas-shell .cq-mat-pill {
+  padding: 1px 4px;
+  border-radius: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.atlas-shell .cq-mat-pill.is-pos {
+  background: rgba(58, 166, 98, 0.22);
+  color: #96eab1;
+}
+
+.atlas-shell .cq-mat-pill.is-warn {
+  background: rgba(226, 174, 62, 0.22);
+  color: #f6d57a;
+}
+
+.atlas-shell .cq-mat-pill.is-neg {
+  background: rgba(196, 62, 52, 0.24);
+  color: #ffaaa0;
+}
+
+/* Busy / expanded sleek lane rows */
+.atlas-shell .cq-lanes {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px 7px !important;
+  max-height: 290px !important;
+}
+
+.atlas-shell .cq-lane {
+  padding: 4px 6px !important;
+  gap: 4px !important;
+}
+
+.atlas-shell .cq-lane.is-empty {
+  padding: 3px 6px !important;
+}
+
+.atlas-shell .cq-lane-head {
+  min-height: 18px;
+}
+
+.atlas-shell .cq-lane-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #e9dac0;
+}
+
+.atlas-shell .cq-lane-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.atlas-shell .cq-lane-pts {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f5ecd6;
+}
+
+.atlas-shell .cq-more-pill {
+  padding: 0 4px;
+  height: 15px;
+  border-radius: 2px;
+  border: 1px solid rgba(231, 190, 98, 0.45);
+  background: rgba(231, 190, 98, 0.14);
+  color: #fae098;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.atlas-shell .cq-more-pill.is-priv {
+  border-color: rgba(89, 201, 180, 0.45);
+  background: rgba(89, 201, 180, 0.14);
+  color: #82e6d2;
+}
+
+.atlas-shell .cq-inline-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border-radius: 2px;
+  border: 1px solid rgba(231, 190, 98, 0.42);
+  background: rgba(231, 190, 98, 0.1);
+  color: #f5d888;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.atlas-shell .cq-inline-add:hover {
+  background: rgba(231, 190, 98, 0.28);
+  border-color: #f5d888;
+}
+
+.atlas-shell .cq-item-wrap {
+  display: block;
+  width: 100%;
+}
+
+.atlas-shell .cq-item {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 4px 6px 6px;
+  border-radius: 2px;
+  background: rgba(10, 8, 6, 0.5);
+  border: 1px solid rgba(255, 240, 200, 0.13);
+  overflow: hidden;
+}
+
+.atlas-shell .cq-item-body {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.atlas-shell .cq-item-name {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #f8eed8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.atlas-shell .cq-item-state {
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.1;
+  color: #bcae92;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.atlas-shell .cq-item-eta {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f4d689;
+  flex-shrink: 0;
+}
+
+.atlas-shell .cq-item.is-priv .cq-item-eta {
+  color: #7ee3cf;
+}
+
+.atlas-shell .cq-item-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.5px;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.atlas-shell .cq-item-bar-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #c29238, #f7db86);
+  transition: width 260ms ease;
+}
+
+.atlas-shell .cq-item.is-priv .cq-item-bar-fill {
+  background: linear-gradient(90deg, #2b9481, #72e6cf);
+}
+
+/* --- 2. Laconic Trade Corridor Tickets (zero inline formula clutter) --- */
+.atlas-shell .lens-trade-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  background: rgba(34, 24, 15, 0.58);
+  border-bottom: 1px solid rgba(212, 174, 98, 0.28);
+}
+
+.atlas-shell .lens-trade-filter-name {
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f8eed8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.atlas-shell .lens-trade-filter-bar .lens-sort-row {
+  flex: 1 0 auto;
+  min-width: 156px;
+}
+
+.atlas-shell .lens-trade-row {
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px !important;
+  min-height: 46px;
+}
+
+.atlas-shell .lens-trade-row.is-blocked {
+  border-left: 3px solid #d45248 !important;
+}
+
+.atlas-shell .lens-trade-tip-wrap {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.atlas-shell .lens-trade-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.atlas-shell .lens-trade-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 2px;
+  background: #140f0b;
+  border: 1px solid var(--ui-brass-mid);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.65);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.atlas-shell .lens-trade-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.atlas-shell .lens-trade-line1 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.atlas-shell .lens-trade-line1 .lens-prov-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #f8eed8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.atlas-shell .lens-trade-line2 {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.atlas-shell .lens-dir-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 14px;
+  border-radius: 2px;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.atlas-shell .lens-dir-glyph.is-import {
+  background: rgba(66, 152, 206, 0.28);
+  color: #9ee0ff;
+}
+
+.atlas-shell .lens-dir-glyph.is-export {
+  background: rgba(212, 166, 66, 0.28);
+  color: #fae098;
+}
+
+.atlas-shell .lens-dir-glyph.is-war {
+  background: rgba(196, 52, 42, 0.36);
+  color: #ffaaa0;
+}
+
+.atlas-shell .lens-mini-flag {
+  border-radius: 1px;
+  box-shadow: 0 0 0 1px rgba(255, 240, 200, 0.28), 0 1px 2px rgba(0, 0, 0, 0.6);
+  flex-shrink: 0;
+}
+
+.atlas-shell .lens-partner-name {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: #d9cbb0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.atlas-shell .lens-blocked-tag {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 700;
+  color: #ffaaa0;
+  flex-shrink: 0;
+}
+
+.atlas-shell .lens-trade-row .lens-action-btn {
+  width: 28px;
+  height: 30px;
+  align-self: center;
+}
+
+/* Skin silhouette harmonization for laconic CQ widget */
+.atlas-shell[data-skin='vanguard-steel'] .right-hud-stack > .cq-widget {
+  border-radius: 0 !important;
+  border-color: #a83a2c !important;
+}
+
+.atlas-shell[data-skin='vanguard-steel'] .cq-icon-btn {
+  border-radius: 0;
+}
+
+.atlas-shell[data-skin='modern-bakelite'] .right-hud-stack > .cq-widget {
+  border-radius: 5px !important;
+}
+
+/* ============================================================================
+   CALM DEFAULT MAP HUD, INSTANT DOWNSIZE & MINIMAL BUILDING ROWS
+   - Default open map collapses Realm Tracker & Construction Queue to tiny pills
+   - TopBar hides secondary metrics behind a clean dropdown chevron
+   - Cancel (×) buttons right on queued Construction items
+   - Minimal 1-line building rows with instant (−) (+) & collapsible details
+   - Fixes 3px bottom overlap at 1280×800 and NestedTooltip title wrapping
+   ============================================================================ */
+
+/* Prevent Realm Tracker from touching bottom dock at 1280×800 */
+.atlas-shell .right-hud-stack {
+  max-height: calc(100vh - var(--topbar-h) - 82px) !important;
+}
+
+/* Collapsed right-corner pill row (matches outliner-collapsed-btn) */
+.atlas-shell .cq-collapsed-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  margin-right: 10px;
+  margin-top: 8px;
+  border-radius: 3px;
+  border: 1.5px solid var(--ui-brass-mid);
+  background: var(--ui-panel-bg);
+  color: #f5d888;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(4, 3, 2, 0.5), inset 0 1px 0 rgba(255, 244, 210, 0.16);
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+
+.atlas-shell .cq-collapsed-pill:hover {
+  border-color: var(--ui-brass-hi);
+  background: var(--ui-panel-bg-hover);
+  color: #fff6dc;
+}
+
+.atlas-shell .right-hud-stack > .outliner-collapsed-btn {
+  margin-top: 6px !important;
+  height: 28px;
+  padding: 0 11px;
+  font-size: 11.5px;
+}
+
+/* Queued item main clickable button + instant × cancel button */
+.atlas-shell .cq-item {
+  padding: 0 !important;
+  gap: 0 !important;
+  align-items: stretch !important;
+}
+
+.atlas-shell .cq-item-wrap {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex !important;
+}
+
+.atlas-shell .cq-item-main {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 6px 6px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.atlas-shell .cq-item-main:hover {
+  background: rgba(255, 240, 200, 0.08);
+}
+
+.atlas-shell .cq-item-cancel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  flex-shrink: 0;
+  border: none;
+  border-left: 1px solid rgba(255, 240, 200, 0.12);
+  background: rgba(140, 38, 32, 0.22);
+  color: #f3aba3;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 0 0 2px;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.atlas-shell .cq-item-cancel:hover {
+  background: rgba(186, 48, 38, 0.78);
+  color: #ffffff;
+}
+
+/* Calm single-tier TopBar with collapsible secondary metrics strip */
+.atlas-shell .topbar-stat-deck {
+  position: relative;
+  justify-content: center;
+  overflow: visible !important;
+}
+
+.atlas-shell .topbar-more-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 22px;
+  padding: 0;
+  margin-left: 2px;
+  border-radius: 3px;
+  border: 1px solid rgba(216, 180, 108, 0.34);
+  background: rgba(24, 17, 11, 0.55);
+  color: #e6d5b2;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease, transform 150ms ease;
+}
+
+.atlas-shell .topbar-more-toggle:hover {
+  border-color: var(--ui-brass-hi);
+  background: rgba(88, 64, 38, 0.72);
+  color: #fff6dc;
+}
+
+.atlas-shell .topbar-more-toggle svg {
+  transition: transform 150ms ease;
+}
+
+.atlas-shell .topbar-more-toggle.is-open svg {
+  transform: rotate(180deg);
+}
+
+.atlas-shell .topbar-tier-secondary.is-dropdown {
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 3px;
+  border: 1.5px solid var(--ui-brass-mid);
+  background: linear-gradient(180deg, rgba(28, 19, 13, 0.96), rgba(16, 11, 8, 0.97));
+  box-shadow: 0 10px 26px rgba(4, 3, 2, 0.72), inset 0 1px 0 rgba(255, 244, 210, 0.16);
+  white-space: nowrap;
+}
+
+.atlas-shell[data-atmo='night'] .topbar-tier-secondary.is-dropdown {
+  background: linear-gradient(180deg, rgba(16, 24, 38, 0.96), rgba(9, 15, 26, 0.98));
+}
+
+/* Minimal 1-line StateInspector building rows + collapsible details drawer */
+.atlas-shell .building-card.is-compact {
+  padding: 5px 7px !important;
+  gap: 0 !important;
+}
+
+.atlas-shell .state-bld-head-compact {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 30px;
+}
+
+.atlas-shell .state-bld-tile-sm {
+  width: 28px !important;
+  height: 28px !important;
+  flex-shrink: 0;
+}
+
+.atlas-shell .state-bld-name-stack {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.atlas-shell .state-bld-name-stack .building-name {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.atlas-shell .state-bld-profit-pill {
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  margin-right: 2px;
+}
+
+.atlas-shell .state-bld-step-btn {
+  min-width: 24px !important;
+  height: 24px !important;
+  padding: 0 6px !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  line-height: 1 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+.atlas-shell .state-bld-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  border-radius: 3px;
+  border: 1px solid rgba(130, 102, 58, 0.35);
+  background: rgba(20, 14, 9, 0.08);
+  color: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.atlas-shell .state-bld-expand-btn:hover {
+  border-color: var(--ui-brass-mid);
+  background: rgba(182, 138, 60, 0.2);
+}
+
+.atlas-shell .state-bld-expand-btn svg {
+  transition: transform 150ms ease;
+}
+
+.atlas-shell .state-bld-expand-btn.is-open svg {
+  transform: rotate(180deg);
+}
+
+.atlas-shell .state-bld-details {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(140, 108, 60, 0.28);
+}
+
+.atlas-shell .state-bld-detail-meta {
+  font-size: 11px;
+  gap: 6px;
+}
+
+/* Keep pinned NestedTooltip titles from wrapping into 3 skinny lines */
+.nt-header {
+  gap: 8px;
+}
+
+.nt-header-left {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.nt-title {
+  line-height: 1.2 !important;
+}
+
+.nt-header-right {
+  flex-shrink: 0;
+}
+
+.nt-portal {
+  min-width: 316px;
+  max-width: 356px;
 }

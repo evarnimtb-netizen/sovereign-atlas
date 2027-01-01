@@ -1503,7 +1503,7 @@ fn run_trade_domain(
             let m_c = c * GOOD_COUNT;
             let m_p = p * GOOD_COUNT;
             for g in 0..GOOD_COUNT {
-                if g == GOOD_ELECTRICITY || (gmask & (1u64 << g)) == 0 || !good_unlocked(g, tech) {
+                if g == GOOD_ELECTRICITY || (gmask & (1u128 << g)) == 0 || !good_unlocked(g, tech) {
                     continue;
                 }
                 if sc.existing_routes_good[g] >= 2 {
@@ -1795,7 +1795,7 @@ fn run_military_domain(state: &mut SimState, sc: &AiScratch, c: usize, mem: &AiM
                 0 // Hold & rebuild supply
             } else if ratio >= 1.18 && my_sup >= 0.70 {
                 1 // Advance decisively
-            } else if w_mar > 0.52 {
+            } else if w_mar > 0.36 {
                 2 // Maritime Raid & Blockade
             } else {
                 0
@@ -1922,8 +1922,9 @@ fn run_diplomacy_domain(
             let rv_pow = state.country_military_power[rv];
             // Declare rival if comparable & competitive; end rival if overwhelmingly weak.
             if !is_rival(state, c, rv)
-                && rv_pow <= my_pow * 1.65
-                && get_relation(state, c, rv) < -10.0
+                && rv_pow >= my_pow * 0.55
+                && rv_pow <= my_pow * 1.80
+                && get_relation(state, c, rv) <= 12.0
                 && state.rival_mask[c].count_ones() < 2
             {
                 act = Some((rv, 2));
@@ -1931,23 +1932,35 @@ fn run_diplomacy_domain(
                 act = Some((rv, 3));
             }
         }
-        // Seek Defensive Pact or Alliance with a strong friendly neighbor/hub.
+        // Seek Defensive Pact or Alliance with a strong friendly neighbor/hub (high threshold so Europe stays dynamic).
         if act.is_none() {
-            for k in 0..sc.top_partner_count {
-                let p = sc.top_partners[k] as usize;
-                if p == c || is_rival(state, c, p) || are_countries_at_war(state, c as u16, p as u16) {
-                    continue;
-                }
-                let rel = get_relation(state, c, p);
-                if rel >= 28.0 && !sc.has_ag_fast(c, p, AgreementKind::Alliance) {
-                    act = Some((p, 4));
-                    break;
-                } else if rel >= 14.0
-                    && !sc.has_ag_fast(c, p, AgreementKind::DefensivePact)
-                    && w_cri < 0.70
-                {
-                    act = Some((p, 5));
-                    break;
+            let max_allies = if tier == 0 { 2 } else { 1 };
+            let cur_allies = state
+                .agreements
+                .iter()
+                .filter(|a| {
+                    a.active
+                        && matches!(a.kind, AgreementKind::Alliance | AgreementKind::DefensivePact)
+                        && (a.country_a as usize == c || a.country_b as usize == c)
+                })
+                .count();
+            if cur_allies < max_allies {
+                for k in 0..sc.top_partner_count {
+                    let p = sc.top_partners[k] as usize;
+                    if p == c || is_rival(state, c, p) || are_countries_at_war(state, c as u16, p as u16) {
+                        continue;
+                    }
+                    let rel = get_relation(state, c, p);
+                    if rel >= 45.0 && !sc.has_ag_fast(c, p, AgreementKind::Alliance) {
+                        act = Some((p, 4));
+                        break;
+                    } else if rel >= 32.0
+                        && !sc.has_ag_fast(c, p, AgreementKind::DefensivePact)
+                        && w_cri < 0.70
+                    {
+                        act = Some((p, 5));
+                        break;
+                    }
                 }
             }
         }
@@ -1959,13 +1972,19 @@ fn run_diplomacy_domain(
     }
 
     // 4. Opportunistic Diplomatic Play (NEVER suicidal, respects `AUTO_GUARD_NO_WAR`!).
+    let active_wars_total = state.wars.iter().filter(|w| w.active).count();
+    let play_chance = if tier == 0 { 0.055 } else { 0.018 };
     if !no_war
-        && tier == 0
+        && tier <= 1
+        && active_wars_total < 3
         && sc.at_war[c] == 0
-        && mem.war_prep_score >= 165
-        && (w_mil > 0.48 || (mem.primary_archetype == AI_ARCH_INDUSTRIAL && state.country_tech_level[c] >= 3))
+        && mem.war_prep_score >= 140
+        && (w_mil > 0.35
+            || mem.primary_archetype == AI_ARCH_MILITARIST
+            || (tier == 0 && w_col > 0.40)
+            || (mem.primary_archetype == AI_ARCH_INDUSTRIAL && state.country_tech_level[c] >= 3))
         && state.diplomatic_plays.iter().filter(|p| p.active && p.initiator == c as u16).count() == 0
-        && state.rng.next_f32() < 0.08
+        && state.rng.next_f32() < play_chance
     {
         let bs = sc.border_offsets[c];
         let be = sc.border_offsets[c + 1];
@@ -1976,12 +1995,13 @@ fn run_diplomacy_domain(
             }
             if sc.has_ag_fast(c, nu, AgreementKind::Alliance)
                 || sc.has_ag_fast(c, nu, AgreementKind::DefensivePact)
-                || get_relation(state, c, nu) > 15.0
+                || get_relation(state, c, nu) > 22.0
             {
                 continue;
             }
             let en_pow = state.country_military_power[nu].max(1.0);
-            if my_pow >= en_pow * 1.55 {
+            let req_ratio = if is_rival(state, c, nu) { 1.12 } else { 1.28 };
+            if my_pow >= en_pow * req_ratio {
                 let goal = if mem.primary_archetype == AI_ARCH_MARITIME {
                     GOAL_OPEN_MARKET
                 } else {
@@ -2097,8 +2117,8 @@ pub fn pick_smart_tech(state: &SimState, c: usize) -> i8 {
             }
             _ => {}
         }
-        // Gentle efficiency bias toward reachable costs (prevents stalling on distant tiers).
-        let cost_factor = 1000.0 / (node.cost + 450.0);
+        // Gentle efficiency bias toward reachable costs (prevents stalling without ignoring high-value synthetic breakthroughs).
+        let cost_factor = 1000.0 / (node.cost.sqrt() * 26.0 + 450.0);
         let score = (branch_bonus + need_bonus) * cost_factor;
         if score > best_score {
             best_score = score;

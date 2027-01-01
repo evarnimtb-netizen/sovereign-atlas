@@ -503,11 +503,32 @@ pub fn seed_regional_good_endowments(state: &mut SimState) {
             0.06
         };
         state.state_good_endow[base + GOOD_SUGAR] = 0.0;
+        state.state_good_endow[base + crate::catalog::GOOD_SUGARCANE] = 0.0;
         state.state_good_endow[base + GOOD_TOBACCO] =
             if matches!(terrain, 0 | 1) && cap_fiber >= 1.5 { 0.06 } else { 0.0 };
         state.state_good_endow[base + GOOD_SPICES] = 0.0;
         state.state_good_endow[base + GOOD_COFFEE] = 0.0;
         state.state_good_endow[base + GOOD_TEA] = 0.0;
+        // New European temperate & Mediterranean agricultural crops
+        state.state_good_endow[base + crate::catalog::GOOD_WHEAT] =
+            if terrain == 0 { 0.92 } else if terrain == 1 { 0.48 } else { 0.22 };
+        state.state_good_endow[base + crate::catalog::GOOD_FRUITS] =
+            if matches!(terrain, 0 | 1) { 0.42 + if river { 0.14 } else { 0.0 } } else { 0.14 };
+        state.state_good_endow[base + crate::catalog::GOOD_GRAPES] =
+            if terrain == 1 { 0.44 } else if terrain == 0 && cap_grain >= 2.0 { 0.22 } else { 0.05 };
+        state.state_good_endow[base + crate::catalog::GOOD_POTATOES] =
+            if matches!(terrain, 0 | 1 | 3) { 0.56 } else { 0.24 };
+        state.state_good_endow[base + crate::catalog::GOOD_OLIVES] =
+            if coastal && matches!(terrain, 0 | 1) { 0.36 } else if terrain == 1 { 0.12 } else { 0.0 };
+        state.state_good_endow[base + crate::catalog::GOOD_DAIRY] =
+            if matches!(terrain, 0 | 1 | 5) { 0.46 } else { 0.22 };
+        state.state_good_endow[base + crate::catalog::GOOD_BEER] =
+            if matches!(terrain, 0 | 1) { 0.32 } else { 0.14 };
+        state.state_good_endow[base + crate::catalog::GOOD_NUTS_HERBS] =
+            if matches!(terrain, 1 | 3) { 0.26 } else { 0.12 };
+        state.state_good_endow[base + crate::catalog::GOOD_OPIUM] = 0.0;
+        state.state_good_endow[base + crate::catalog::GOOD_COCOA] = 0.0;
+        state.state_good_endow[base + crate::catalog::GOOD_COTTON] = 0.0;
 
         // Building 1 (Timber Camp) regional family — Rubber & Exotic Wood are strictly colonial!
         state.state_good_endow[base + GOOD_WOOD] = 1.15;
@@ -543,6 +564,10 @@ pub fn seed_regional_good_endowments(state: &mut SimState) {
         state.state_good_endow[base + crate::catalog::GOOD_FIBER] = 1.10;
         state.state_good_endow[base + GOOD_WOOL] =
             if matches!(terrain, 0 | 1 | 5) { 0.44 } else { 0.18 };
+        state.state_good_endow[base + crate::catalog::GOOD_HEMP_FLAX] =
+            if matches!(terrain, 0 | 1 | 4) { 0.46 } else { 0.18 };
+        state.state_good_endow[base + crate::catalog::GOOD_CANNABIS] =
+            if coastal && matches!(terrain, 0 | 1 | 5) { 0.10 } else if river { 0.04 } else { 0.0 };
         // Trace Mediterranean mulberry Silk & natural Dyes only on top harbors/river valleys;
         // mass Silk & Pigments require Trade Companies or Era 4-5 synthetic chemistry!
         state.state_good_endow[base + GOOD_SILK] =
@@ -679,7 +704,7 @@ pub fn tick_economy_week(state: &mut SimState) {
                         let mut w_tot = 0.0f32;
                         for m in members {
                             let g = m.good_id as usize;
-                            if (gmask & (1u64 << g)) != 0 {
+                            if (gmask & (1u128 << g)) != 0 {
                                 w_tot += m.weight;
                             }
                         }
@@ -690,7 +715,7 @@ pub fn tick_economy_week(state: &mut SimState) {
                             let s2 = BASKET_STRATUM_SHARE[bk][2] * inv_wt;
                             for m in members {
                                 let g = m.good_id as usize;
-                                if (gmask & (1u64 << g)) == 0 {
+                                if (gmask & (1u128 << g)) == 0 {
                                     continue;
                                 }
                                 let gw = m.weight * GOOD_INV_BASE_PRICE[g];
@@ -720,7 +745,7 @@ pub fn tick_economy_week(state: &mut SimState) {
                     let mut w_tot = 0.0f32;
                     for m in members {
                         let g = m.good_id as usize;
-                        if (gmask & (1u64 << g)) != 0 {
+                        if (gmask & (1u128 << g)) != 0 {
                             w_tot += m.weight;
                         }
                     }
@@ -731,7 +756,7 @@ pub fn tick_economy_week(state: &mut SimState) {
                         let s2 = BASKET_STRATUM_SHARE[bk][2] * inv_wt;
                         for m in members {
                             let g = m.good_id as usize;
-                            if (gmask & (1u64 << g)) == 0 {
+                            if (gmask & (1u128 << g)) == 0 {
                                 continue;
                             }
                             let ctax_mult = if has_ctax != 0 {
@@ -802,7 +827,7 @@ pub fn tick_economy_week(state: &mut SimState) {
                 let mats = crate::catalog::building_construction_materials(item.building_id as usize);
                 for m in mats {
                     let g = m.good_id as usize;
-                    if (gmask & (1u64 << g)) != 0 {
+                    if (gmask & (1u128 << g)) != 0 {
                         state.mkt_demand[c_off + g] += m.amount * base;
                     }
                 }
@@ -925,7 +950,7 @@ pub fn tick_economy_week(state: &mut SimState) {
                 let mut max_input_ratio = 0.0f32;
                 for inp in pm.inputs {
                     let g = inp.good_id as usize;
-                    if (gmask & (1u64 << g)) == 0 {
+                    if (gmask & (1u128 << g)) == 0 {
                         continue;
                     }
                     let ratio = state.mkt_prev_price[r_g_off + g] * GOOD_INV_BASE_PRICE[g];
@@ -954,7 +979,7 @@ pub fn tick_economy_week(state: &mut SimState) {
 
                 for inp in pm.inputs {
                     let g = inp.good_id as usize;
-                    if (gmask & (1u64 << g)) == 0 {
+                    if (gmask & (1u128 << g)) == 0 {
                         continue;
                     }
                     let amt = inp.amount * throughput;
@@ -965,7 +990,7 @@ pub fn tick_economy_week(state: &mut SimState) {
                 let mut fam_inv_wsum = 0.0f32;
                 for out in pm.outputs {
                     let g = out.good_id as usize;
-                    if (gmask & (1u64 << g)) == 0 {
+                    if (gmask & (1u128 << g)) == 0 {
                         continue;
                     }
                     let total_amt = out.amount * throughput;
@@ -973,7 +998,7 @@ pub fn tick_economy_week(state: &mut SimState) {
                         let mut wsum = 0.0f32;
                         for &fg in fam {
                             let fgu = fg as usize;
-                            if (gmask & (1u64 << fgu)) != 0 {
+                            if (gmask & (1u128 << fgu)) != 0 {
                                 wsum += state.state_good_endow[s_g_off + fgu].max(0.0);
                             }
                         }
@@ -982,7 +1007,7 @@ pub fn tick_economy_week(state: &mut SimState) {
                             let scale = total_amt * fam_inv_wsum;
                             for &fg in fam {
                                 let fgu = fg as usize;
-                                if (gmask & (1u64 << fgu)) == 0 {
+                                if (gmask & (1u128 << fgu)) == 0 {
                                     continue;
                                 }
                                 let w = state.state_good_endow[s_g_off + fgu].max(0.0);
@@ -1117,7 +1142,7 @@ pub fn tick_economy_week(state: &mut SimState) {
                 let mut avail_sum = 0.0f32;
                 for m in members {
                     let g = m.good_id as usize;
-                    if (gmask & (1u64 << g)) != 0 && un < 16 {
+                    if (gmask & (1u128 << g)) != 0 && un < 16 {
                         let la = sc.state_supply[s_g_off + g] + 0.05 * state.mkt_supply[o_g_off + g];
                         ug[un] = g;
                         uw[un] = m.weight;
@@ -1234,7 +1259,7 @@ pub fn tick_economy_week(state: &mut SimState) {
                 let mi = c_off + g;
                 let buy = sc.country_union_demand[gi];
                 let sell = sc.country_union_supply[gi];
-                let price = if (buy < 0.01 && sell < 0.01) || (state.country_good_mask[c] & (1u64 << g)) == 0 {
+                let price = if (buy < 0.01 && sell < 0.01) || (state.country_good_mask[c] & (1u128 << g)) == 0 {
                     GOODS[g].base_price
                 } else {
                     let eq = v3_price(buy, sell, g);
@@ -1279,7 +1304,7 @@ pub fn tick_economy_week(state: &mut SimState) {
                 }
                 for g in 0..GOOD_COUNT {
                     let nat_p = nat[g];
-                    if (gmask & (1u64 << g)) == 0 {
+                    if (gmask & (1u128 << g)) == 0 {
                         loc[g] = nat_p;
                         continue;
                     }
@@ -1343,7 +1368,7 @@ pub fn tick_economy_week(state: &mut SimState) {
                 let mut rev_unit = 0.0f32;
                 for out in pm.outputs {
                     let g = out.good_id as usize;
-                    if (gmask & (1u64 << g)) == 0 {
+                    if (gmask & (1u128 << g)) == 0 {
                         continue;
                     }
                     if fam_inv > 0.0 && !fam.is_empty() && fam[0] as usize == g {
@@ -1351,7 +1376,7 @@ pub fn tick_economy_week(state: &mut SimState) {
                         let mut fam_rev = 0.0f32;
                         for &fg in fam {
                             let fgu = fg as usize;
-                            if (gmask & (1u64 << fgu)) == 0 {
+                            if (gmask & (1u128 << fgu)) == 0 {
                                 continue;
                             }
                             let w = endow_slice[fgu].max(0.0);
@@ -1368,7 +1393,7 @@ pub fn tick_economy_week(state: &mut SimState) {
                 let mut inp_unit = 0.0f32;
                 for inp in pm.inputs {
                     let g = inp.good_id as usize;
-                    if (gmask & (1u64 << g)) == 0 {
+                    if (gmask & (1u128 << g)) == 0 {
                         continue;
                     }
                     inp_unit += inp.amount * loc_p_slice[g];
@@ -1609,7 +1634,7 @@ pub fn collect_good_detail(
             let fam = EXTRACTION_FAMILY[b];
             for out in pm.outputs {
                 let og = out.good_id as usize;
-                if (gmask & (1u64 << og)) == 0 {
+                if (gmask & (1u128 << og)) == 0 {
                     continue;
                 }
                 if !fam.is_empty() && fam[0] as usize == og {
@@ -1617,7 +1642,7 @@ pub fn collect_good_detail(
                     let mut target_w = 0.0f32;
                     for &fg in fam {
                         let fgu = fg as usize;
-                        if (gmask & (1u64 << fgu)) != 0 {
+                        if (gmask & (1u128 << fgu)) != 0 {
                             let w = state.state_good_endow[s * GOOD_COUNT + fgu].max(0.0);
                             wsum += w;
                             if fgu == good_id {
@@ -1635,7 +1660,7 @@ pub fn collect_good_detail(
                 }
             }
             for inp in pm.inputs {
-                if inp.good_id as usize == good_id && (gmask & (1u64 << good_id)) != 0 {
+                if inp.good_id as usize == good_id && (gmask & (1u128 << good_id)) != 0 {
                     ld += inp.amount * throughput;
                 }
             }
@@ -2005,7 +2030,7 @@ pub fn tick_construction_week(state: &mut SimState) {
                 let base = (item.target_levels as f32).max(1.0);
                 for m in crate::catalog::building_construction_materials(item.building_id as usize) {
                     let g = m.good_id as usize;
-                    if (gmask & (1u64 << g)) == 0 {
+                    if (gmask & (1u128 << g)) == 0 {
                         continue;
                     }
                     let need = m.amount * base;
@@ -2204,17 +2229,38 @@ pub fn tick_pops_month(state: &mut SimState) {
                 - 0.025 * inst[2] as f32
                 + decree_unrest_mod;
 
+            // Historical demographic transition: modest rise through early industrialization,
+            // peaking around SoL 12-14, declining toward replacement at high SoL, and damped by
+            // grain scarcity or wartime devastation (~4.5x-5.5x European growth over 1667-1936).
             let health_growth_bonus =
-                health_lvl * 0.00015 + relief_law * 0.00018 + inst[1] as f32 * 0.00014;
+                health_lvl * 0.00010 + relief_law * 0.00009 + inst[1] as f32 * 0.00007;
+            let grain_ratio = (state.mkt_price[SimState::mkt_idx(owner, GOOD_GRAIN)]
+                / GOODS[GOOD_GRAIN].base_price)
+                .clamp(0.5, 2.5);
+            let grain_mult = if grain_ratio > 1.15 {
+                (1.0 - (grain_ratio - 1.15) * 0.85).clamp(0.35, 1.0)
+            } else {
+                1.0
+            };
+            let famine_drag = if grain_ratio > 1.75 {
+                (grain_ratio - 1.75) * 0.0012
+            } else {
+                0.0
+            };
 
             let p_base = s * PROFESSION_COUNT;
             for p in 0..PROFESSION_COUNT {
                 let pi = p_base + p;
                 let sol = state.pop_sol[pi];
-                let growth = if sol >= 6.0 {
-                    0.0004 + (sol - 6.0).min(12.0) * 0.00012 + health_growth_bonus - dev * 0.004
+                let growth = if sol >= 5.0 {
+                    let base_g = if sol <= 12.5 {
+                        0.00046 + (sol - 5.0) * 0.000095
+                    } else {
+                        (0.00117 - (sol - 12.5) * 0.000072).max(0.00032)
+                    };
+                    (base_g + health_growth_bonus) * grain_mult - famine_drag - dev * 0.0032
                 } else {
-                    -0.0018 * (6.0 - sol).min(5.0) * 0.2 - dev * 0.005
+                    -0.0009 * (5.0 - sol).min(4.0) * 0.25 - famine_drag - dev * 0.004
                 };
                 state.pop_count[pi] = (state.pop_count[pi] * (1.0 + growth)).max(0.0);
 

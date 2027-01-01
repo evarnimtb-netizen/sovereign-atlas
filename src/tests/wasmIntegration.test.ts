@@ -516,9 +516,15 @@ describe('WASM integration (real public/wasm/sim_core.wasm)', () => {
       bridge.stepWeek();
     }
 
-    // 1. 54 goods with era gating in 1667 (Oil=5, Electricity=9, Chemicals=36, Automobiles=41, Aircraft=43, Coke=44, Propulsion=51 inactive; ExoticWood=52, WhaleOil=53 active colonial)
+    // 1. 68 goods with era gating in 1667 (new agricultural goods 54..67 + exportTariff field)
     const market = bridge.getMarket(0);
-    expect(market.goods.length).toBe(54);
+    expect(market.goods.length).toBe(68);
+    expect(typeof market.goods[0].exportTariff).toBe('number');
+    expect((market.goods[54] as typeof market.goods[0] & { active?: boolean }).active).toBe(true); // Wheat
+    expect((market.goods[64] as typeof market.goods[0] & { active?: boolean }).active).toBe(true); // Cannabis
+    expect((market.goods[65] as typeof market.goods[0] & { active?: boolean }).active).toBe(true); // Opium
+    expect((market.goods[58] as typeof market.goods[0] & { active?: boolean }).active).toBe(false); // Potatoes (Era 1)
+    expect((market.goods[67] as typeof market.goods[0] & { active?: boolean }).active).toBe(false); // Cotton (Era 1)
     const g0 = market.goods[0] as typeof market.goods[0] & { active?: boolean };
     const g5 = market.goods[5] as typeof market.goods[0] & { active?: boolean };
     const g9 = market.goods[9] as typeof market.goods[0] & { active?: boolean };
@@ -546,7 +552,7 @@ describe('WASM integration (real public/wasm/sim_core.wasm)', () => {
     const fiscal = bridge.getFiscalJson(0);
     expect(Number.isFinite(fiscal.consumptionIncome)).toBe(true);
     expect(Number.isFinite(fiscal.creditLimit)).toBe(true);
-    expect(fiscal.consumptionTaxes.length).toBe(54);
+    expect(fiscal.consumptionTaxes.length).toBe(68);
     expect(fiscal.consumptionTaxes[0]).toBeCloseTo(0.12, 2);
 
     const military = bridge.getMilitaryJson(0);

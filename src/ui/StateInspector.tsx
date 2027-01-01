@@ -147,6 +147,7 @@ export const StateInspector = memo(function StateInspector() {
   const [sectionTab, setSectionTab] = useState<'overview' | 'buildings' | 'pops'>('overview');
   const [userPillar, setUserPillar] = useState<BuildingPillar | null>(null);
   const [lockedBuildings, setLockedBuildings] = useState<Record<string, boolean>>({});
+  const [expandedBuildings, setExpandedBuildings] = useState<Record<string, boolean>>({});
 
   // Request live country profile whenever inspected owner changes or Country tab is opened
   useEffect(() => {
@@ -891,14 +892,19 @@ export const StateInspector = memo(function StateInspector() {
                     hint = 'Port Full → Expand Port';
                   else if (level > 0 && emp < 0.5) hint = 'Short on workers → Raise wages';
 
+                  const bldKey = `${data.stateId}:${b.id}`;
+                  const isBldExpanded = !!expandedBuildings[bldKey];
+                  const toggleBldExpand = () =>
+                    setExpandedBuildings((prev) => ({ ...prev, [bldKey]: !prev[bldKey] }));
+
                   return (
-                    <div key={b.id} className="building-card">
-                      <div className="building-head">
+                    <div key={b.id} className={`building-card is-compact ${isBldExpanded ? 'is-expanded' : ''}`}>
+                      <div className="building-head state-bld-head-compact">
                         <div className="state-bld-head-left">
-                          <span className="econ-icon-tile">
-                            <BuildingIcon buildingId={b.id} size={34} />
+                          <span className="econ-icon-tile state-bld-tile-sm">
+                            <BuildingIcon buildingId={b.id} size={26} />
                           </span>
-                          <div>
+                          <div className="state-bld-name-stack">
                             <div className="building-name">
                               <button
                                 type="button"
@@ -910,55 +916,31 @@ export const StateInspector = memo(function StateInspector() {
                                     stateId: data.stateId,
                                   })
                                 }
-                                title={`Inspect ${b.name} production methods, inputs, workforce & ownership`}
+                                title={`Inspect ${b.name} dossier`}
                               >
                                 {b.name}
                               </button>{' '}
-                              <span className="num muted state-bld-lv">Level {level}</span>
+                              <span className="num muted state-bld-lv">Lv.{level}</span>
                             </div>
-                            {level > 0 && (
-                              <div className="muted state-bld-meta">
-                                Staff {fmtPct(emp)} ·{' '}
-                                <span className={profit >= 0 ? 'pos' : 'neg'}>
-                                  {fmtMoney(profit, true)}/wk
-                                </span>
-                              </div>
-                            )}
                           </div>
                         </div>
 
                         <div className="row-center state-bld-actions">
-                          {isOwned && level > 0 && (() => {
-                            const lockKey = `${data.stateId}:${b.id}`;
-                            const isLocked = !!lockedBuildings[lockKey];
-                            return (
-                              <button
-                                type="button"
-                                className={`btn btn-xs u-row u-gap-1 ${isLocked ? 'btn-active' : ''}`}
-                                title={isLocked ? 'Locked from AI Minister automation' : 'Lock building from AI Minister'}
-                                onClick={() => {
-                                  const next = !isLocked;
-                                  setLockedBuildings((prev) => ({ ...prev, [lockKey]: next }));
-                                  sendCommand({
-                                    op: 37 as CommandOpcode,
-                                    countryId: playerCountryId,
-                                    stateId: data.stateId,
-                                    buildingId: b.id,
-                                    locked: next,
-                                  } as unknown as Parameters<typeof sendCommand>[0]);
-                                }}
-                              >
-                                <UiIcon name={isLocked ? 'lock' : 'unlock'} size={13} />
-                                <span>{isLocked ? 'Locked' : 'Lock'}</span>
-                              </button>
-                            );
-                          })()}
+                          {level > 0 && (
+                            <span
+                              className={`num state-bld-profit-pill ${profit >= 0 ? 'pos' : 'neg'}`}
+                              title={`Staff ${fmtPct(emp)} · Weekly profit ${fmtMoney(profit, true)}/wk`}
+                            >
+                              {fmtMoney(profit, true)}
+                            </span>
+                          )}
                           {isOwned && (
                             <button
                               type="button"
-                              className="btn btn-xs btn-danger"
+                              className="btn btn-xs btn-danger state-bld-step-btn"
                               disabled={level <= 0}
-                              title={level > 0 ? `Downsize ${b.name} (−1 level)` : 'No built levels to downsize'}
+                              title={level > 0 ? `Downsize ${b.name} (−1 instant)` : 'No built levels'}
+                              aria-label={`Downsize ${b.name}`}
                               onClick={() =>
                                 sendCommand({
                                   op: CommandOpcode.Demolish,
@@ -969,20 +951,21 @@ export const StateInspector = memo(function StateInspector() {
                                 })
                               }
                             >
-                              −1
+                              −
                             </button>
                           )}
                           <button
                             type="button"
-                            className="btn btn-xs btn-primary"
+                            className="btn btn-xs btn-primary state-bld-step-btn"
                             disabled={!isOwned || blockedCoastal || blockedRiver}
                             title={
                               blockedCoastal
                                 ? 'Requires coastal state'
                                 : blockedRiver
                                   ? 'Requires navigable river'
-                                  : `Queue ${b.name} (${b.constructionCost} pts)`
+                                  : `Queue +1 ${b.name} (${b.constructionCost} pts)`
                             }
+                            aria-label={`Build ${b.name}`}
                             onClick={() =>
                               sendCommand({
                                 op: CommandOpcode.Build,
@@ -993,58 +976,101 @@ export const StateInspector = memo(function StateInspector() {
                               })
                             }
                           >
-                            +1
+                            +
+                          </button>
+                          <button
+                            type="button"
+                            className={`state-bld-expand-btn ${isBldExpanded ? 'is-open' : ''}`}
+                            onClick={toggleBldExpand}
+                            aria-expanded={isBldExpanded}
+                            title={isBldExpanded ? 'Hide methods & ownership' : 'Methods, inputs & ownership'}
+                            aria-label={`${isBldExpanded ? 'Collapse' : 'Expand'} ${b.name} details`}
+                          >
+                            <UiIcon name="chevron-down" size={12} />
                           </button>
                         </div>
                       </div>
 
-                      {(currentPm.inputs.length > 0 || currentPm.outputs.length > 0) && (
-                        <FlowStrip
-                          inputs={currentPm.inputs}
-                          outputs={currentPm.outputs}
-                          iconSize={28}
-                          onClickGood={openGoodDetail}
-                          className="state-bld-flow"
-                        />
-                      )}
+                      {isBldExpanded && (
+                        <div className="state-bld-details">
+                          <div className="row-between state-bld-detail-meta">
+                            <span className="muted num">
+                              Staff {fmtPct(emp)} · {currentPm.name}
+                            </span>
+                            {isOwned && level > 0 && (() => {
+                              const lockKey = `${data.stateId}:${b.id}`;
+                              const isLocked = !!lockedBuildings[lockKey];
+                              return (
+                                <button
+                                  type="button"
+                                  className={`btn btn-xs u-row u-gap-1 ${isLocked ? 'btn-active' : ''}`}
+                                  title={isLocked ? 'Locked from AI Minister automation' : 'Lock building from AI Minister'}
+                                  onClick={() => {
+                                    const next = !isLocked;
+                                    setLockedBuildings((prev) => ({ ...prev, [lockKey]: next }));
+                                    sendCommand({
+                                      op: 37 as CommandOpcode,
+                                      countryId: playerCountryId,
+                                      stateId: data.stateId,
+                                      buildingId: b.id,
+                                      locked: next,
+                                    } as unknown as Parameters<typeof sendCommand>[0]);
+                                  }}
+                                >
+                                  <UiIcon name={isLocked ? 'lock' : 'unlock'} size={12} />
+                                  <span>{isLocked ? 'Locked' : 'Lock'}</span>
+                                </button>
+                              );
+                            })()}
+                          </div>
 
-                      {hint && (
-                        <span className="badge badge-ochre state-bld-hint">
-                          <UiIcon name="warn" size={14} tone="warn" />
-                          <span>{hint}</span>
-                        </span>
-                      )}
+                          {(currentPm.inputs.length > 0 || currentPm.outputs.length > 0) && (
+                            <FlowStrip
+                              inputs={currentPm.inputs}
+                              outputs={currentPm.outputs}
+                              iconSize={24}
+                              onClickGood={openGoodDetail}
+                              className="state-bld-flow"
+                            />
+                          )}
 
-                      <div className="pm-pills">
-                        {b.pms.map((pm) => {
-                          const locked = pm.techReq > techLevel;
-                          return (
-                            <button
-                              key={pm.index}
-                              type="button"
-                              className={`pm-pill state-pm-btn ${activePm === pm.index ? 'active' : ''}`}
-                              disabled={!isOwned || level === 0 || locked}
-                              title={
-                                locked
-                                  ? `Requires Era ${pm.techReq}`
-                                  : `Era ${pm.era}: ${pm.name}`
-                              }
-                              onClick={() =>
-                                sendCommand({
-                                  op: CommandOpcode.SetPM,
-                                  countryId: playerCountryId,
-                                  stateId: data.stateId,
-                                  buildingId: b.id,
-                                  pmIndex: pm.index,
-                                })
-                              }
-                            >
-                              <span>E{pm.era} {pm.name.split(' ')[0]}</span>
-                              {locked && <UiIcon name="lock" size={12} />}
-                            </button>
-                          );
-                        })}
-                      </div>
+                          {hint && (
+                            <span className="badge badge-ochre state-bld-hint">
+                              <UiIcon name="warn" size={14} tone="warn" />
+                              <span>{hint}</span>
+                            </span>
+                          )}
+
+                          <div className="pm-pills">
+                            {b.pms.map((pm) => {
+                              const locked = pm.techReq > techLevel;
+                              return (
+                                <button
+                                  key={pm.index}
+                                  type="button"
+                                  className={`pm-pill state-pm-btn ${activePm === pm.index ? 'active' : ''}`}
+                                  disabled={!isOwned || level === 0 || locked}
+                                  title={
+                                    locked
+                                      ? `Requires Era ${pm.techReq}`
+                                      : `Era ${pm.era}: ${pm.name}`
+                                  }
+                                  onClick={() =>
+                                    sendCommand({
+                                      op: CommandOpcode.SetPM,
+                                      countryId: playerCountryId,
+                                      stateId: data.stateId,
+                                      buildingId: b.id,
+                                      pmIndex: pm.index,
+                                    })
+                                  }
+                                >
+                                  <span>E{pm.era} {pm.name.split(' ')[0]}</span>
+                                  {locked && <UiIcon name="lock" size={12} />}
+                                </button>
+                              );
+                            })}
+                          </div>
 
                       {(level > 0 || !isOwned) && (() => {
                         const own = slot?.ownership ?? defaultOwnershipForPillar(b.pillar);
@@ -1258,6 +1284,8 @@ export const StateInspector = memo(function StateInspector() {
                           </div>
                         );
                       })()}
+                        </div>
+                      )}
                     </div>
                   );
                 })}

@@ -763,6 +763,38 @@ pub extern "C" fn sim_set_theater_meta(theater_id: u32, priority: u32, general_i
     }
 }
 
+#[no_mangle]
+pub extern "C" fn sim_offer_peace_deal(
+    war_id: u32,
+    from_country_id: u32,
+    term_flags: u32,
+    states_ptr: *const u16,
+    states_len: u32,
+) -> i32 {
+    let mut ceded: [u16; warfare::PEACE_ABSOLUTE_MAX_STATES] = [0; warfare::PEACE_ABSOLUTE_MAX_STATES];
+    let n = states_len as usize;
+    if n > warfare::PEACE_ABSOLUTE_MAX_STATES {
+        return 0;
+    }
+    if n > 0 {
+        if states_ptr.is_null() {
+            return 0;
+        }
+        let slice = unsafe { std::slice::from_raw_parts(states_ptr, n) };
+        ceded[..n].copy_from_slice(slice);
+    }
+    let mut guard = SIM.lock().unwrap();
+    let Some(state) = guard.as_mut() else {
+        return 0;
+    };
+    if warfare::offer_peace_deal(state, war_id, from_country_id as u16, term_flags, &ceded[..n]) {
+        state.export_version = state.export_version.wrapping_add(1);
+        1
+    } else {
+        0
+    }
+}
+
 /// Registers (additively) a Historical Monument's gameplay buffs on `state_id`.
 /// Values are fractional modifiers (e.g. `0.12` = `+12%`).
 #[no_mangle]
@@ -1425,7 +1457,7 @@ pub extern "C" fn sim_get_state_inspector_json(state_id: u32) -> u32 {
     let gmask = s.country_good_mask[owner_u];
     let mut prem_list: Vec<(usize, f32)> = Vec::with_capacity(GOOD_COUNT);
     for g in 0..GOOD_COUNT {
-        if (gmask & (1u64 << g)) == 0 {
+        if (gmask & (1u128 << g)) == 0 {
             continue;
         }
         let p = f(s.mkt_price[SimState::mkt_idx(owner_u, g)]);
@@ -1464,14 +1496,15 @@ pub extern "C" fn sim_get_market_json(country_id: u32) -> u32 {
         let idx = SimState::mkt_idx(c, g);
         let sup = f(s.mkt_supply[idx]);
         let dem = f(s.mkt_demand[idx]);
-        let active = (gmask & (1u64 << g)) != 0;
+        let active = (gmask & (1u128 << g)) != 0;
+        let exp_t = if idx < s.mkt_export_tariff.len() { f(s.mkt_export_tariff[idx]) } else { 0.0 };
         let _ = write!(
             out,
-            "{{\"goodId\":{},\"category\":{},\"basket\":{},\"active\":{},\"supply\":{:.2},\"demand\":{:.2},\"price\":{:.2},\"basePrice\":{:.2},\"balance\":{:.2},\"stockpile\":{:.2},\"tariff\":{:.3},\"consumptionTax\":{:.3},\"imported\":{:.2},\"exported\":{:.2}}}",
+            "{{\"goodId\":{},\"category\":{},\"basket\":{},\"active\":{},\"supply\":{:.2},\"demand\":{:.2},\"price\":{:.2},\"basePrice\":{:.2},\"balance\":{:.2},\"stockpile\":{:.2},\"tariff\":{:.3},\"exportTariff\":{:.3},\"consumptionTax\":{:.3},\"imported\":{:.2},\"exported\":{:.2}}}",
             g, GOODS[g].category, GOODS[g].basket, if active { "true" } else { "false" },
             sup, dem, f(s.mkt_price[idx]), GOODS[g].base_price,
             sup - dem, f(s.mkt_stockpile[idx]), f(s.mkt_tariff[idx]),
-            f(s.mkt_consumption_tax[idx]), f(s.mkt_imported[idx]), f(s.mkt_exported[idx])
+            exp_t, f(s.mkt_consumption_tax[idx]), f(s.mkt_imported[idx]), f(s.mkt_exported[idx])
         );
     }
     out.push_str("],\"routes\":[");
@@ -1879,12 +1912,47 @@ pub extern "C" fn sim_get_war_room_json() -> u32 {
     for w in s.wars.iter().filter(|w| w.active) {
         if !first { out.push(','); }
         first = false;
+        let from_c = if w.attacker_id == s.player_country_id || w.defender_id == s.player_country_id {
+            s.player_country_id
+        } else {
+            w.attacker_id
+        };
+        let enemy_id = if from_c == w.attacker_id { w.defender_id } else { w.attacker_id };
+        let budget = warfare::peace_war_score_budget(s, w.id, from_c);
+        let (max_states, cas_b, dur_b, scale_b) = warfare::peace_max_cession_states(s, w.id, from_c);
+        let goal_flag = warfare::peace_term_flag_for_goal(w.goal_kind);
+        let enemy_cap = s.country_capital_state.get(enemy_id as usize).copied().unwrap_or(u16::MAX);
         let _ = write!(
             out,
-            "{{\"warId\":{},\"attackerId\":{},\"defenderId\":{},\"warSupportA\":{:.1},\"warSupportB\":{:.1},\"startYear\":{},\"goalKind\":{},\"goalStateId\":{}}}",
+            "{{\"warId\":{},\"attackerId\":{},\"defenderId\":{},\"warSupportA\":{:.1},\"warSupportB\":{:.1},\"startYear\":{},\"goalKind\":{},\"goalStateId\":{},\"warScoreBudget\":{},\"maxCessionStates\":{},\"casBonus\":{},\"durBonus\":{},\"scaleBonus\":{},\"primaryGoalFlag\":{},\"cessionCandidates\":[",
             w.id, w.attacker_id, w.defender_id, f(w.war_support_a), f(w.war_support_b),
-            w.start_year, w.goal_kind, w.goal_state_id
+            w.start_year, w.goal_kind, w.goal_state_id, budget, max_states, cas_b, dur_b, scale_b, goal_flag
         );
+        let mut first_cc = true;
+        let mut added_cc = 0usize;
+        let enemy_i = enemy_id as i32;
+        let req_i = from_c as i32;
+        for sid in 0..s.n_states {
+            if s.state_owner[sid] != enemy_i || sid as u16 == enemy_cap {
+                continue;
+            }
+            let occ = s.state_occupied_by.get(sid).copied().unwrap_or(-1) == req_i;
+            if !occ && added_cc >= 18 {
+                continue;
+            }
+            if !first_cc { out.push(','); }
+            first_cc = false;
+            added_cc += 1;
+            let cost = warfare::peace_state_cession_cost(s, sid, occ);
+            let _ = write!(
+                out,
+                "{{\"stateId\":{},\"cost\":{},\"occupied\":{}}}",
+                sid,
+                cost,
+                if occ { "true" } else { "false" }
+            );
+        }
+        out.push_str("]}");
     }
     out.push_str("],\"theaters\":[");
     let mut first_t = true;
@@ -1911,13 +1979,25 @@ pub extern "C" fn sim_get_war_room_json() -> u32 {
                 }
             }
         }
+        let (atk_blk, atk_blk_str) =
+            warfare::compute_blockade_strength(s, t.attacker_id as usize, t.defender_id as usize, t.attacker_posture);
+        let (def_blk, def_blk_str) =
+            warfare::compute_blockade_strength(s, t.defender_id as usize, t.attacker_id as usize, t.defender_posture);
+        let (is_amph, amph_mult) =
+            warfare::theater_amphibious_mult(s, t.focus_state_id as usize, t.attacker_id);
         let _ = write!(
             out,
-            "{{\"theaterId\":{},\"warId\":{},\"attackerId\":{},\"defenderId\":{},\"frontProgress\":{:.2},\"attackerSupply\":{:.3},\"defenderSupply\":{:.3},\"attackerStrength\":{:.1},\"defenderStrength\":{:.1},\"attackerTroops\":{},\"defenderTroops\":{},\"attackerPosture\":{},\"defenderPosture\":{},\"occupiedByAttacker\":{},\"occupiedByDefender\":{},\"priority\":{},\"generalIdx\":{},\"casualtiesA\":{:.0},\"casualtiesB\":{:.0},\"focusStateId\":{},\"active\":true}}",
+            "{{\"theaterId\":{},\"warId\":{},\"attackerId\":{},\"defenderId\":{},\"frontProgress\":{:.2},\"attackerSupply\":{:.3},\"defenderSupply\":{:.3},\"attackerStrength\":{:.1},\"defenderStrength\":{:.1},\"attackerTroops\":{},\"defenderTroops\":{},\"attackerPosture\":{},\"defenderPosture\":{},\"occupiedByAttacker\":{},\"occupiedByDefender\":{},\"isBlockadingA\":{},\"isBlockadingB\":{},\"blockadeStrengthA\":{:.2},\"blockadeStrengthB\":{:.2},\"isAmphibious\":{},\"amphibiousMult\":{:.2},\"priority\":{},\"generalIdx\":{},\"casualtiesA\":{:.0},\"casualtiesB\":{:.0},\"focusStateId\":{},\"active\":true}}",
             t.id, t.war_id, t.attacker_id, t.defender_id, f(t.front_progress),
             f(t.attacker_supply), f(t.defender_supply), f(t.attacker_strength),
             f(t.defender_strength), atk_troops, def_troops, t.attacker_posture,
-            t.defender_posture, occ_a, occ_d, t.priority, t.general_idx,
+            t.defender_posture, occ_a, occ_d,
+            if atk_blk { "true" } else { "false" },
+            if def_blk { "true" } else { "false" },
+            f(atk_blk_str), f(def_blk_str),
+            if is_amph { "true" } else { "false" },
+            f(amph_mult),
+            t.priority, t.general_idx,
             f(t.casualties_a), f(t.casualties_b), t.focus_state_id
         );
     }
@@ -2227,16 +2307,19 @@ pub extern "C" fn sim_get_diplomacy_json(country_id: u32, target_country_id: i32
             if war { "true" } else { "false" }
         );
     }
-    out.push_str("],\"plays\":[");
+    let gp_mask = warfare::great_power_mask(s);
+    let _ = write!(out, "],\"greatPowerMask\":{},\"plays\":[", gp_mask);
     let mut first = true;
     for p in s.diplomatic_plays.iter().filter(|p| p.active) {
         if !first { out.push(','); }
         first = false;
         let _ = write!(
             out,
-            "{{\"id\":{},\"initiator\":{},\"target\":{},\"goalKind\":{},\"goalStateId\":{},\"stage\":{},\"weeksLeft\":{},\"escalation\":{:.1},\"backersInitMask\":{},\"backersTargMask\":{},\"active\":true}}",
+            "{{\"id\":{},\"initiator\":{},\"target\":{},\"goalKind\":{},\"goalStateId\":{},\"stage\":{},\"weeksLeft\":{},\"escalation\":{:.1},\"backersInitMask\":{},\"backersTargMask\":{},\"backersInitCount\":{},\"backersTargCount\":{},\"congressOpen\":{},\"active\":true}}",
             p.id, p.initiator, p.target, p.goal_kind, p.goal_state_id, p.stage, p.weeks_left,
-            f(p.escalation), p.backers_init, p.backers_targ
+            f(p.escalation), p.backers_init, p.backers_targ,
+            p.backers_init.count_ones(), p.backers_targ.count_ones(),
+            if p.stage >= 1 { "true" } else { "false" }
         );
     }
     out.push_str("],\"actionThresholds\":{");
@@ -3050,7 +3133,7 @@ pub extern "C" fn sim_get_trade_lens_details_json(country_id: u32, good_filter: 
     };
 
     for g in g_start..g_end {
-        if (gmask & (1u64 << g)) == 0 {
+        if (gmask & (1u128 << g)) == 0 {
             continue;
         }
         let my_p = f(s.mkt_price[SimState::mkt_idx(c, g)]).max(0.1);
@@ -3058,7 +3141,7 @@ pub extern "C" fn sim_get_trade_lens_details_json(country_id: u32, good_filter: 
             if other == c {
                 continue;
             }
-            if (s.country_good_mask[other] & (1u64 << g)) == 0 {
+            if (s.country_good_mask[other] & (1u128 << g)) == 0 {
                 continue;
             }
             if trade::has_agreement(s, c as u16, other as u16, AgreementKind::Embargo) {

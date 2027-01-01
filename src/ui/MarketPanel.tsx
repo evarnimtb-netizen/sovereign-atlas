@@ -94,7 +94,7 @@ function MiniPartnerFlag({ spec, width = 22, height = 14 }: { spec: FlagSpec; wi
 }
 
 interface TariffStanceDef {
-  id: 'sub_high' | 'sub_low' | 'export' | 'neutral' | 'protect';
+  id: 'sub_high' | 'sub_low' | 'export' | 'rev' | 'mod' | 'neutral' | 'protect' | 'prohibit';
   lvl: number;
   icon: UiIconName;
   short: string;
@@ -109,9 +109,9 @@ const TARIFF_STANCES: readonly TariffStanceDef[] = [
     id: 'sub_high',
     lvl: -0.25,
     icon: 'treasury',
-    short: 'Subsidize -25%',
-    title: 'Heavy Subsidy (-25%)',
-    impact: 'State subsidy · Lowers price, boosts output & draws imports · Costs Treasury',
+    short: 'Sub -25%',
+    title: 'Heavy Subsidy / Bounty (-25%)',
+    impact: 'State subsidy/bounty · Lowers price & boosts flow · Costs Treasury',
     cls: 'tariff-subsidy-high',
     isSubsidy: true,
   },
@@ -119,9 +119,9 @@ const TARIFF_STANCES: readonly TariffStanceDef[] = [
     id: 'sub_low',
     lvl: -0.1,
     icon: 'wage',
-    short: 'Subsidize -10%',
-    title: 'Light Subsidy (-10%)',
-    impact: 'State subsidy · Mildly lowers price & eases shortages · Modest Treasury cost',
+    short: 'Sub -10%',
+    title: 'Light Subsidy / Bounty (-10%)',
+    impact: 'Mild state support · Eases shortages or promotes exports',
     cls: 'tariff-subsidy-low',
     isSubsidy: true,
   },
@@ -131,17 +131,27 @@ const TARIFF_STANCES: readonly TariffStanceDef[] = [
     icon: 'trade',
     short: 'Free 0%',
     title: 'Free Trade (0%)',
-    impact: 'Zero border duty · Lowest consumer prices · Max export & import flow',
+    impact: 'Zero border duty · Lowest consumer prices · Peak flow',
     cls: 'tariff-free',
     isSubsidy: false,
   },
   {
-    id: 'neutral',
-    lvl: 0.1,
+    id: 'rev',
+    lvl: 0.05,
+    icon: 'trade',
+    short: 'Rev 5%',
+    title: 'Revenue Duty (5% · Cobden-Chevalier)',
+    impact: 'Post-1846 light fiscal duty · Minimal trade distortion',
+    cls: 'tariff-free',
+    isSubsidy: false,
+  },
+  {
+    id: 'mod',
+    lvl: 0.15,
     icon: 'legitimacy',
-    short: 'Tariff 10%',
-    title: 'Balanced Tariff (10%)',
-    impact: 'Moderate customs revenue · Steady trade volume',
+    short: 'Mod 15%',
+    title: 'Moderate Tariff (15% · Zollverein)',
+    impact: 'Balanced customs revenue · Steady cross-border trade',
     cls: 'tariff-neutral',
     isSubsidy: false,
   },
@@ -149,33 +159,58 @@ const TARIFF_STANCES: readonly TariffStanceDef[] = [
     id: 'protect',
     lvl: 0.25,
     icon: 'control',
-    short: 'Tariff 25%',
-    title: 'Protective Tariff (25%)',
-    impact: 'High customs duty · Shields domestic workshops · Raises import prices',
+    short: 'Prot 25%',
+    title: 'Protective Tariff (25% · Méline / Bismarck)',
+    impact: 'Shields domestic workshops & farms · Raises prices',
+    cls: 'tariff-protect',
+    isSubsidy: false,
+  },
+  {
+    id: 'prohibit',
+    lvl: 0.5,
+    icon: 'lock',
+    short: 'Wall 50%',
+    title: 'Prohibitive Wall (50% · McKinley / Smoot-Hawley)',
+    impact: 'Heavy mercantilist barrier · High revenue per unit, cuts volume sharply',
     cls: 'tariff-protect',
     isSubsidy: false,
   },
 ];
 
 const BULK_STANCES: readonly TariffStanceDef[] = [
-  TARIFF_STANCES[0], // Subsidize -25%
+  TARIFF_STANCES[0], // Sub -25%
   TARIFF_STANCES[2], // Free 0%
-  TARIFF_STANCES[3], // Tariff 10%
-  TARIFF_STANCES[4], // Tariff 25%
+  TARIFF_STANCES[4], // Mod 15%
+  TARIFF_STANCES[5], // Prot 25%
+  TARIFF_STANCES[6], // Wall 50%
 ];
 
 function resolveTariffStance(tariffLvl: number): TariffStanceDef {
   if (tariffLvl <= -0.18) return TARIFF_STANCES[0];
   if (tariffLvl < -0.02) return TARIFF_STANCES[1];
   if (tariffLvl <= 0.02) return TARIFF_STANCES[2];
-  if (tariffLvl < 0.18) return TARIFF_STANCES[3];
-  return TARIFF_STANCES[4];
+  if (tariffLvl <= 0.09) return TARIFF_STANCES[3];
+  if (tariffLvl <= 0.20) return TARIFF_STANCES[4];
+  if (tariffLvl <= 0.36) return TARIFF_STANCES[5];
+  return TARIFF_STANCES[6];
 }
 
-function estimateSubsidyWeeklyCost(basePrice: number, balance: number, lvl: number): number {
+/** Exact 1:1 mirror of `budget.rs::good_subsidy_expense` (FISCAL_SCALE = 0.50). */
+function estimateSubsidyWeeklyCost(
+  basePrice: number,
+  supply: number,
+  imported: number,
+  exported: number,
+  lvl: number,
+  mode: 'import' | 'export',
+): number {
   if (lvl >= 0) return 0;
-  const estVol = Math.max(18, Math.abs(balance) * 1.4 + 24);
-  return Math.max(20, Math.round(estVol * basePrice * Math.abs(lvl) * 0.56));
+  const sub = Math.min(0.3, Math.abs(lvl));
+  if (mode === 'export') {
+    return Math.max(0, Math.round(exported * basePrice * sub * 0.5 * 0.45));
+  }
+  const baseVal = (Math.max(0, supply) * 0.35 + Math.max(0, imported) * 0.85) * basePrice;
+  return Math.max(0, Math.round(baseVal * sub * 0.5 * 0.28));
 }
 
 const GOOD_CATEGORIES: readonly { id: number; label: string; icon: UiIconName }[] = [
@@ -238,6 +273,7 @@ export const TradePanel = memo(function TradePanel() {
 
   // Single Tariff & Subsidy Settings Popover state
   const [tariffOpenGoodId, setTariffOpenGoodId] = useState<number | null>(null);
+  const [tariffMode, setTariffMode] = useState<'import' | 'export'>('import');
   const tariffPopoverRef = useRef<HTMLDivElement | null>(null);
 
   // Scalable Commercial Treaties Matrix state
@@ -416,7 +452,7 @@ export const TradePanel = memo(function TradePanel() {
             <div className="card-title">
               <span className="econ-card-heading">
                 <UiIcon name={isAutarky ? 'lock' : 'trade'} size={18} />
-                <span>{isAutarky ? 'Autarky Mode (Juche — Foreign Trade Closed)' : 'Command Economy — Foreign Exchange Bridge'}</span>
+                <span>{isAutarky ? 'Closed Autarky (Foreign Trade Halted)' : 'State-Directed Economy — Foreign Exchange Bridge'}</span>
               </span>
               <span className="num badge badge-sage">
                 {isAutarky ? 'Domestic Only' : `₠${fmtMoney(fxRes)} (${fxNet >= 0 ? '+' : ''}${fmtMoney(fxNet)}/w)`}
@@ -565,7 +601,7 @@ export const TradePanel = memo(function TradePanel() {
                 <th className="market-col-bal">Bal</th>
                 <th className="market-col-price">Price</th>
                 <th className="market-col-trend">Trend</th>
-                <th className="market-col-tariff">Tariff / Subsidy</th>
+                <th className="market-col-tariff">Imp / Exp Duty</th>
               </tr>
             </thead>
             <tbody>
@@ -676,19 +712,21 @@ export const TradePanel = memo(function TradePanel() {
                             }
                             aria-expanded={isPopoverOpen}
                             aria-haspopup="dialog"
-                            title={`Configure ${def?.name ?? 'commodity'} tariff or subsidy policy`}
+                            title={`Configure ${def?.name ?? 'commodity'} import & export duties or bounties`}
                           >
-                            <UiIcon name={currentStance.icon} size={17} />
-                            <span>{currentStance.short}</span>
-                            <UiIcon name="chevron-down" size={14} className="tariff-caret" />
+                            <UiIcon name={currentStance.icon} size={15} />
+                            <span className="num">
+                              {Math.round(row.tariff * 100)}% / {Math.round((row.exportTariff ?? 0) * 100)}%
+                            </span>
+                            <UiIcon name="chevron-down" size={12} className="tariff-caret" />
                           </button>
 
                           {isPopoverOpen && (
-                            <div className="tariff-popover" role="dialog" aria-label={`${def?.name ?? 'Good'} Tariff and Subsidy Policy`}>
+                            <div className="tariff-popover" role="dialog" aria-label={`${def?.name ?? 'Good'} Import and Export Duties`}>
                               <div className="tariff-popover-head">
                                 <span className="row-center market-popover-head-title">
-                                  <GoodIcon goodId={row.goodId} size={28} />
-                                  <strong>{def?.name ?? 'Commodity'} Policy</strong>
+                                  <GoodIcon goodId={row.goodId} size={26} />
+                                  <strong>{def?.name ?? 'Commodity'} Customs</strong>
                                 </span>
                                 <button
                                   type="button"
@@ -699,10 +737,34 @@ export const TradePanel = memo(function TradePanel() {
                                   <UiIcon name="close" size={13} />
                                 </button>
                               </div>
+                              <div className="subtabs tariff-mode-tabs">
+                                <button
+                                  type="button"
+                                  className={`subtab-btn ${tariffMode === 'import' ? 'active' : ''}`}
+                                  onClick={() => setTariffMode('import')}
+                                >
+                                  Import Duty ({Math.round(row.tariff * 100)}%)
+                                </button>
+                                <button
+                                  type="button"
+                                  className={`subtab-btn ${tariffMode === 'export' ? 'active' : ''}`}
+                                  onClick={() => setTariffMode('export')}
+                                >
+                                  Export / Bounty ({Math.round((row.exportTariff ?? 0) * 100)}%)
+                                </button>
+                              </div>
                               <div className="col-gap-sm">
                                 {TARIFF_STANCES.map((st) => {
-                                  const active = currentStance.id === st.id;
-                                  const subCost = estimateSubsidyWeeklyCost(row.basePrice, row.balance, st.lvl);
+                                  const activeVal = tariffMode === 'import' ? row.tariff : (row.exportTariff ?? 0);
+                                  const active = resolveTariffStance(activeVal).id === st.id;
+                                  const subCost = estimateSubsidyWeeklyCost(
+                                    row.basePrice,
+                                    row.supply,
+                                    row.imported,
+                                    row.exported,
+                                    st.lvl,
+                                    tariffMode,
+                                  );
                                   return (
                                     <button
                                       key={st.id}
@@ -710,7 +772,10 @@ export const TradePanel = memo(function TradePanel() {
                                       className={`tariff-option-card ${st.cls} ${active ? 'active' : ''}`}
                                       onClick={() => {
                                         sendCommand({
-                                          op: CommandOpcode.SetTariff,
+                                          op:
+                                            tariffMode === 'import'
+                                              ? CommandOpcode.SetTariff
+                                              : CommandOpcode.SetExportTariff,
                                           countryId: playerCountryId,
                                           goodId: row.goodId,
                                           level: st.lvl,
@@ -720,11 +785,11 @@ export const TradePanel = memo(function TradePanel() {
                                     >
                                       <div className="row-between market-option-head">
                                         <span className="row-center market-option-label">
-                                          <UiIcon name={st.icon} size={16} />
+                                          <UiIcon name={st.icon} size={15} />
                                           <span>{st.title}</span>
                                         </span>
                                         <span className="row-center u-gap-1">
-                                          {st.isSubsidy && (
+                                          {st.isSubsidy && subCost > 0 && (
                                             <span className="num warn-txt market-option-cost">
                                               ~−£{fmtMoney(subCost)}/w
                                             </span>

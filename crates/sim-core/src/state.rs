@@ -549,7 +549,7 @@ pub struct SimState {
     pub country_military_scale: Vec<f32>,
     pub country_infra_scale: Vec<f32>,
     /// Era-gated active good bitmask per country (`bit g` set when good `g` is unlocked).
-    pub country_good_mask: Vec<u64>,
+    pub country_good_mask: Vec<u128>,
     /// Weekly consumption-tax revenue accumulated by the economy tick (treasury units).
     pub country_consumption_income: Vec<f32>,
     /// Week of the last declared bankruptcy (`u32::MAX` = never).
@@ -620,10 +620,14 @@ pub struct SimState {
     pub mkt_prev_price: Vec<f32>,
     pub mkt_stockpile: Vec<f32>,
     pub mkt_tariff: Vec<f32>,
+    /// Per-good export duty / bounty (`-0.30..0.0` = Export Bounty, `0.0..0.75` = Export Duty), flat (n_countries * GOOD_COUNT).
+    pub mkt_export_tariff: Vec<f32>,
     pub mkt_imported: Vec<f32>,
     pub mkt_exported: Vec<f32>,
     /// Per-good ad-valorem consumption tax (0..0.40), flat (n_countries * GOOD_COUNT).
     pub mkt_consumption_tax: Vec<f32>,
+    /// Actual weekly net customs duties collected from active trade routes (zero double-count).
+    pub country_tariff_collected: Vec<f32>,
 
     // Dirty-cached logistics graph
     pub edges: Vec<GraphEdge>,
@@ -869,9 +873,11 @@ impl SimState {
             mkt_prev_price,
             mkt_stockpile: vec![50.0; mkt_len],
             mkt_tariff: vec![0.12; mkt_len],
+            mkt_export_tariff: vec![0.0; mkt_len],
             mkt_imported: vec![0.0; mkt_len],
             mkt_exported: vec![0.0; mkt_len],
             mkt_consumption_tax: vec![0.0; mkt_len],
+            country_tariff_collected: vec![0.0; n_countries],
 
             edges: Vec::new(),
             adj_offset: vec![0; n_states + 1],

@@ -28,7 +28,8 @@ type AlertIconKind =
   | 'legitimacy'
   | 'envoys'
   | 'construction'
-  | 'activists';
+  | 'activists'
+  | 'crisis';
 
 const SHORT_PRODUCER_NAMES: Readonly<Record<number, string>> = {
   0: 'Farm',
@@ -82,6 +83,10 @@ interface AlertFlagData {
   details: AlertDetailLine[];
   actionLabel: string;
   onAction: () => void;
+  secondaryActionLabel?: string;
+  onSecondaryAction?: () => void;
+  isGrand?: boolean;
+  isPulsing?: boolean;
 }
 
 const SEVERITY_PALETTE: Readonly<
@@ -191,6 +196,24 @@ function AlertGlyph({ kind }: { kind: AlertIconKind }) {
           <path d="M6.3 4.6h9.2l-2 3.2 2 3.2H6.3z" fill="#f7de90" />
         </g>
       );
+    case 'crisis': // Grand Sovereign Crisis sigil: cracked seal + lightning fracture
+      return (
+        <g>
+          <polygon
+            points="10,2.2 17.2,10 10,17.8 2.8,10"
+            fill="rgba(42,10,10,0.45)"
+            stroke="#f7de90"
+            strokeWidth="1.35"
+          />
+          <path
+            d="M10.8 4.4L7.2 10.6h2.8l-.8 5 3.6-6.2h-2.8z"
+            fill="#ffe27a"
+            stroke="#fcf6e8"
+            strokeWidth="0.55"
+            strokeLinejoin="round"
+          />
+        </g>
+      );
     case 'war': // Crossed sabers
     default:
       return (
@@ -230,12 +253,12 @@ function HangingPennant({
     >
       <button
         type="button"
-        className={`alert-pennant-btn ${isOpen ? 'is-open' : ''}`}
+        className={`alert-pennant-btn ${alert.isGrand ? 'is-grand-crisis' : ''} ${alert.isPulsing ? 'is-pulse' : ''} ${isOpen ? 'is-open' : ''}`}
         onClick={onToggle}
         aria-expanded={isOpen}
         aria-label={`${alert.title}: ${alert.summary}`}
       >
-        <svg viewBox="0 0 38 48" width={44} height={56} aria-hidden="true">
+        <svg viewBox="0 0 38 48" width={alert.isGrand ? 52 : 44} height={alert.isGrand ? 66 : 56} aria-hidden="true">
           <defs>
             <clipPath id={`ap-${uid}`}>
               <path d={clipPath} />
@@ -307,6 +330,8 @@ const AlertBarInner = memo(function AlertBarInner({
   const politics = useStoreSlice((s) => s.politicsView);
   const techView = useStoreSlice((s) => s.techTreeView);
   const journal = useStoreSlice((s) => s.journalView);
+  const diplomacyPlays = useStoreSlice((s) => s.diplomacyView?.plays ?? []);
+  const playerCountryId = useStoreSlice((s) => s.playerCountryId);
   const warCount = useStoreSlice((s) => s.warRoomView?.activeWars.length ?? 0);
   const activeLens = useStoreSlice((s) => s.activeLens);
 
@@ -582,34 +607,89 @@ const AlertBarInner = memo(function AlertBarInner({
     });
   }
 
-  // 7c. Brewing Multi-Stage Crisis Chains (Stage II Variants & Stage III Climaxes)
+  // 7c. One Grand, Dedicated Top-Left Crisis Pennant (Brewing Stage II/III Chains + Active Diplomatic Plays / Congresses)
   const brewingCrises = journal?.brewingCrises ?? [];
-  if (brewingCrises.length > 0) {
-    const worst = brewingCrises.reduce((a, b) =>
-      b.tension > a.tension || (b.tension === a.tension && b.weeksLeft < a.weeksLeft) ? b : a,
+  const activePlays = diplomacyPlays.filter((p) => p.active);
+  const totalCrises = brewingCrises.length + activePlays.length;
+  if (totalCrises > 0) {
+    const worstChain =
+      brewingCrises.length > 0
+        ? brewingCrises.reduce((a, b) =>
+            b.tension > a.tension || (b.tension === a.tension && b.weeksLeft < a.weeksLeft) ? b : a,
+          )
+        : null;
+    const hottestPlay =
+      activePlays.length > 0
+        ? activePlays.reduce((a, b) => (b.escalation > a.escalation ? b : a))
+        : null;
+    const isCritical = Boolean(
+      (worstChain && (worstChain.tension >= 70 || worstChain.weeksLeft <= 4 || worstChain.stage >= 3)) ||
+        (hottestPlay &&
+          (hottestPlay.stage >= 2 ||
+            hottestPlay.initiator === playerCountryId ||
+            hottestPlay.target === playerCountryId)),
     );
-    const isCritical = worst.tension >= 70 || worst.weeksLeft <= 4 || worst.stage >= 3;
-    alerts.push({
-      key: 'brewing_crisis',
-      title:
-        brewingCrises.length === 1
-          ? `Stage ${worst.stage === 3 ? 'III' : 'II'} Crisis: ${worst.variantLabel}`
-          : `${brewingCrises.length} Brewing Crisis Chains`,
-      summary: `${worst.title} (${worst.reasonLabel}) hits in ${worst.weeksLeft} wks · ${worst.tension}% tension.`,
-      impact: worst.pressureHint,
+    const details: AlertDetailLine[] = [];
+    for (const bc of brewingCrises) {
+      details.push({
+        label: `Chain ${bc.stage === 3 ? 'III' : 'II'} · ${bc.title}`,
+        value: `${bc.weeksLeft}w · ${bc.tension}%`,
+        tone: bc.tension >= 70 || bc.stage >= 3 ? 'neg' : 'warn',
+        onClick: () => {
+          setActiveAlertPopover(null);
+          setActiveDrawer('journal', true);
+        },
+      });
+    }
+    for (const pl of activePlays) {
+      details.push({
+        label: `${pl.stage >= 1 ? 'Crisis Congress' : 'Diplomatic Play'} #${pl.id}`,
+        value: `${pl.weeksLeft}w · ${Math.round(pl.escalation)}%`,
+        tone: pl.stage >= 2 ? 'neg' : 'warn',
+        onClick: () => {
+          setActiveAlertPopover(null);
+          setActiveDrawer('diplomacy', true);
+        },
+      });
+    }
+    const headline =
+      totalCrises === 1 && worstChain
+        ? `Stage ${worstChain.stage === 3 ? 'III' : 'II'} Crisis: ${worstChain.variantLabel}`
+        : totalCrises === 1 && hottestPlay
+          ? hottestPlay.stage >= 1
+            ? 'Crisis Congress in Session'
+            : 'Active Diplomatic Play'
+          : `${totalCrises} Active Crises & Congresses`;
+    const summaryText = worstChain
+      ? `${worstChain.title} (${worstChain.reasonLabel}) hits in ${worstChain.weeksLeft} wks · ${worstChain.tension}% tension${activePlays.length > 0 ? ` · +${activePlays.length} congress${activePlays.length > 1 ? 'es' : ''}` : ''}.`
+      : `${activePlays.length} international play${activePlays.length > 1 ? 's' : ''} escalating (peak ${Math.round(hottestPlay?.escalation ?? 0)}%, ${hottestPlay?.weeksLeft ?? 0} wks left).`;
+
+    alerts.unshift({
+      key: 'grand_crisis',
+      title: headline,
+      summary: summaryText,
+      impact: worstChain
+        ? worstChain.pressureHint
+        : 'Mediate, back a side, or demand concessions in Diplomacy → Plays.',
       severity: isCritical ? 'critical' : 'warning',
-      icon: 'activists',
-      count: brewingCrises.length > 1 ? brewingCrises.length : undefined,
-      details: brewingCrises.map((bc) => ({
-        label: `${bc.stage === 3 ? 'III' : 'II'} · ${bc.title}`,
-        value: `${bc.weeksLeft} wks · ${bc.tension}%`,
-        tone: bc.tension >= 70 || bc.stage >= 3 ? ('neg' as const) : ('warn' as const),
-      })),
-      actionLabel: 'Open Journal',
+      icon: 'crisis',
+      count: totalCrises > 1 ? totalCrises : undefined,
+      isGrand: true,
+      isPulsing: isCritical,
+      details,
+      actionLabel: worstChain ? 'Open Journal' : 'Open Congresses',
       onAction: () => {
         setActiveAlertPopover(null);
-        setActiveDrawer('journal', true);
+        setActiveDrawer(worstChain ? 'journal' : 'diplomacy', true);
       },
+      secondaryActionLabel: worstChain && activePlays.length > 0 ? 'Open Congresses' : undefined,
+      onSecondaryAction:
+        worstChain && activePlays.length > 0
+          ? () => {
+              setActiveAlertPopover(null);
+              setActiveDrawer('diplomacy', true);
+            }
+          : undefined,
     });
   }
 
@@ -925,13 +1005,24 @@ const AlertBarInner = memo(function AlertBarInner({
             </div>
 
             <div className="row-between alert-popover-actions">
-              <button
-                type="button"
-                className="btn btn-primary alert-popover-primary"
-                onClick={activeAlert.onAction}
-              >
-                {activeAlert.actionLabel}
-              </button>
+              <div className="alert-popover-actions-left">
+                <button
+                  type="button"
+                  className="btn btn-primary alert-popover-primary"
+                  onClick={activeAlert.onAction}
+                >
+                  {activeAlert.actionLabel}
+                </button>
+                {activeAlert.secondaryActionLabel && activeAlert.onSecondaryAction && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={activeAlert.onSecondaryAction}
+                  >
+                    {activeAlert.secondaryActionLabel}
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
                 className="btn"

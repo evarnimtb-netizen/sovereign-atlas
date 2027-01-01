@@ -1,7 +1,7 @@
 //! Universal data catalogs (1667–1936).
 //! Strictly mirrors `src/data/*.ts`. Zero country IDs, zero national spirits.
 
-pub const GOOD_COUNT: usize = 54;
+pub const GOOD_COUNT: usize = 68;
 pub const BASKET_COUNT: usize = 6;
 pub const GOOD_CATEGORY_COUNT: usize = 5;
 pub const BUILDING_COUNT: usize = 27;
@@ -47,36 +47,36 @@ pub const TECH_TREE: [TechNodeDef; TECH_COUNT] = [
     // Production (0..9)
     TechNodeDef { id: 0,  key: "guild_standardization",      branch: TechBranch::Production, era: 0, cost: 260.0,  prereqs: [-1, -1], unlock_summary: "Baseline craft standards; +5% workshop throughput." },
     TechNodeDef { id: 1,  key: "four_field_rotation",        branch: TechBranch::Production, era: 0, cost: 340.0,  prereqs: [0, -1],  unlock_summary: "Norfolk Rotation (Grain/Fiber PM1) & Iron-Saw Logging." },
-    TechNodeDef { id: 2,  key: "coke_blast_furnaces",        branch: TechBranch::Production, era: 1, cost: 520.0,  prereqs: [1, -1],  unlock_summary: "Coal-smelted Iron & Steam-Pumped Deep Shafts." },
-    TechNodeDef { id: 3,  key: "atmospheric_steam",          branch: TechBranch::Production, era: 2, cost: 740.0,  prereqs: [2, -1],  unlock_summary: "Steam-Hoist Mining, Steam Sawmills & early Steam Power." },
-    TechNodeDef { id: 4,  key: "mechanical_power_looms",     branch: TechBranch::Production, era: 2, cost: 780.0,  prereqs: [3, -1],  unlock_summary: "Steam Power Looms (Textiles PM1) & Lathe Joinery." },
-    TechNodeDef { id: 5,  key: "puddling_rolling_mills",     branch: TechBranch::Production, era: 3, cost: 1080.0, prereqs: [3, -1],  unlock_summary: "Precision Machine Tools, Breech-Loaders & Timber Oil Derricks." },
-    TechNodeDef { id: 6,  key: "bessemer_steelworks",        branch: TechBranch::Production, era: 4, cost: 1450.0, prereqs: [5, -1],  unlock_summary: "Coke/Bessemer Steel Foundries, Steam Threshers & Beet Sugar (synthetic Sugar)." },
-    TechNodeDef { id: 7,  key: "industrial_chemistry",       branch: TechBranch::Production, era: 4, cost: 1520.0, prereqs: [4, 5],   unlock_summary: "Chemical Paper, Oil Rigs & synthetic Aniline Dyes, Ersatz Coffee/Tea & Lighting Oil." },
-    TechNodeDef { id: 8,  key: "polyphase_electrification",  branch: TechBranch::Production, era: 5, cost: 1960.0, prereqs: [6, 7],   unlock_summary: "Power Plants, Electric Arc Steel & synthetic Buna Rubber & Rayon Silk." },
-    TechNodeDef { id: 9,  key: "automated_assembly",         branch: TechBranch::Production, era: 6, cost: 2480.0, prereqs: [8, -1],  unlock_summary: "Automated Mills, Modern Artillery & Laminated Resin Timber (synthetic Exotic Wood)." },
+    TechNodeDef { id: 2,  key: "coke_blast_furnaces",        branch: TechBranch::Production, era: 1, cost: 680.0,  prereqs: [1, -1],  unlock_summary: "Coal-smelted Iron & Steam-Pumped Deep Shafts." },
+    TechNodeDef { id: 3,  key: "atmospheric_steam",          branch: TechBranch::Production, era: 2, cost: 1250.0, prereqs: [2, -1],  unlock_summary: "Steam-Hoist Mining, Steam Sawmills & early Steam Power." },
+    TechNodeDef { id: 4,  key: "mechanical_power_looms",     branch: TechBranch::Production, era: 2, cost: 1320.0, prereqs: [3, -1],  unlock_summary: "Steam Power Looms (Textiles PM1) & Lathe Joinery." },
+    TechNodeDef { id: 5,  key: "puddling_rolling_mills",     branch: TechBranch::Production, era: 3, cost: 2050.0, prereqs: [3, -1],  unlock_summary: "Precision Machine Tools, Breech-Loaders & Timber Oil Derricks." },
+    TechNodeDef { id: 6,  key: "bessemer_steelworks",        branch: TechBranch::Production, era: 4, cost: 3200.0, prereqs: [5, -1],  unlock_summary: "Coke/Bessemer Steel Foundries, Steam Threshers & Beet Sugar (synthetic Sugar)." },
+    TechNodeDef { id: 7,  key: "industrial_chemistry",       branch: TechBranch::Production, era: 4, cost: 3350.0, prereqs: [4, 5],   unlock_summary: "Chemical Paper, Oil Rigs & synthetic Aniline Dyes, Ersatz Coffee/Tea & Lighting Oil." },
+    TechNodeDef { id: 8,  key: "polyphase_electrification",  branch: TechBranch::Production, era: 5, cost: 4600.0, prereqs: [6, 7],   unlock_summary: "Power Plants, Electric Arc Steel & synthetic Buna Rubber & Rayon Silk." },
+    TechNodeDef { id: 9,  key: "automated_assembly",         branch: TechBranch::Production, era: 6, cost: 6200.0, prereqs: [8, -1],  unlock_summary: "Automated Mills, Modern Artillery & Laminated Resin Timber (synthetic Exotic Wood)." },
     // Logistics & Commerce (10..19)
     TechNodeDef { id: 10, key: "double_entry_bookkeeping",   branch: TechBranch::Logistics,  era: 0, cost: 260.0,  prereqs: [-1, -1], unlock_summary: "Giro accounting standards; reduces commercial friction." },
     TechNodeDef { id: 11, key: "turnpike_trusts",            branch: TechBranch::Logistics,  era: 0, cost: 340.0,  prereqs: [10, -1], unlock_summary: "Macadam Turnpikes (Road Depot PM1) & Bonded Warehouses." },
-    TechNodeDef { id: 12, key: "lock_summit_canals",         branch: TechBranch::Logistics,  era: 1, cost: 520.0,  prereqs: [11, -1], unlock_summary: "Masonry Locks & Steam Tugs (Canal PM1)." },
-    TechNodeDef { id: 13, key: "chartered_bourses",          branch: TechBranch::Logistics,  era: 1, cost: 560.0,  prereqs: [10, -1], unlock_summary: "Covered Arcades & Lloyd-Style Marine Underwriting." },
-    TechNodeDef { id: 14, key: "joint_stock_banking",        branch: TechBranch::Logistics,  era: 2, cost: 760.0,  prereqs: [13, -1], unlock_summary: "Joint-Stock Clearing Houses (Bank PM1); deepens credit." },
-    TechNodeDef { id: 15, key: "steam_navigation_docks",     branch: TechBranch::Logistics,  era: 3, cost: 1050.0, prereqs: [12, 3],  unlock_summary: "Iron Docks & Paddle Steamers (Port PM1)." },
-    TechNodeDef { id: 16, key: "trunk_railways",             branch: TechBranch::Logistics,  era: 3, cost: 1120.0, prereqs: [12, 5],  unlock_summary: "Railway Depots & Steel Trunk Lines." },
-    TechNodeDef { id: 17, key: "telegraph_clearing",         branch: TechBranch::Logistics,  era: 4, cost: 1480.0, prereqs: [14, 16], unlock_summary: "Telegraph Finance Bourses & Mechanized Cold Silos." },
-    TechNodeDef { id: 18, key: "central_reserve_banking",    branch: TechBranch::Logistics,  era: 5, cost: 1920.0, prereqs: [17, -1], unlock_summary: "Cable Commodity Brokerages & Electrified Express Rail." },
-    TechNodeDef { id: 19, key: "oil_tankers_grid",           branch: TechBranch::Logistics,  era: 6, cost: 2450.0, prereqs: [18, 8],  unlock_summary: "Modern Freight Terminals & Paved Motor Highways." },
+    TechNodeDef { id: 12, key: "lock_summit_canals",         branch: TechBranch::Logistics,  era: 1, cost: 680.0,  prereqs: [11, -1], unlock_summary: "Masonry Locks & Steam Tugs (Canal PM1)." },
+    TechNodeDef { id: 13, key: "chartered_bourses",          branch: TechBranch::Logistics,  era: 1, cost: 740.0,  prereqs: [10, -1], unlock_summary: "Covered Arcades & Lloyd-Style Marine Underwriting." },
+    TechNodeDef { id: 14, key: "joint_stock_banking",        branch: TechBranch::Logistics,  era: 2, cost: 1280.0, prereqs: [13, -1], unlock_summary: "Joint-Stock Clearing Houses (Bank PM1); deepens credit." },
+    TechNodeDef { id: 15, key: "steam_navigation_docks",     branch: TechBranch::Logistics,  era: 3, cost: 2020.0, prereqs: [12, 3],  unlock_summary: "Iron Docks & Paddle Steamers (Port PM1)." },
+    TechNodeDef { id: 16, key: "trunk_railways",             branch: TechBranch::Logistics,  era: 3, cost: 2150.0, prereqs: [12, 5],  unlock_summary: "Railway Depots & Steel Trunk Lines." },
+    TechNodeDef { id: 17, key: "telegraph_clearing",         branch: TechBranch::Logistics,  era: 4, cost: 3250.0, prereqs: [14, 16], unlock_summary: "Telegraph Finance Bourses & Mechanized Cold Silos." },
+    TechNodeDef { id: 18, key: "central_reserve_banking",    branch: TechBranch::Logistics,  era: 5, cost: 4550.0, prereqs: [17, -1], unlock_summary: "Cable Commodity Brokerages & Electrified Express Rail." },
+    TechNodeDef { id: 19, key: "oil_tankers_grid",           branch: TechBranch::Logistics,  era: 6, cost: 6150.0, prereqs: [18, 8],  unlock_summary: "Modern Freight Terminals & Paved Motor Highways." },
     // Statecraft & Society (20..29)
     TechNodeDef { id: 20, key: "cadastral_surveys",          branch: TechBranch::Statecraft, era: 0, cost: 260.0,  prereqs: [-1, -1], unlock_summary: "Standard land assessment; reduces tax collection waste." },
     TechNodeDef { id: 21, key: "printing_political_press",   branch: TechBranch::Statecraft, era: 0, cost: 340.0,  prereqs: [20, -1], unlock_summary: "Boosts literacy growth & civic gazette reach." },
-    TechNodeDef { id: 22, key: "statistical_bureaus",        branch: TechBranch::Statecraft, era: 1, cost: 520.0,  prereqs: [20, -1], unlock_summary: "Filing Bureaus & Cadastre (Admin Center PM1)." },
-    TechNodeDef { id: 23, key: "public_primary_schooling",   branch: TechBranch::Statecraft, era: 2, cost: 740.0,  prereqs: [21, -1], unlock_summary: "Empirical Science Academies & Rotary Press/Wards." },
-    TechNodeDef { id: 24, key: "constitutional_charters",    branch: TechBranch::Statecraft, era: 2, cost: 780.0,  prereqs: [21, 22], unlock_summary: "Stabilizes Parliamentary & Constitutional coalitions." },
-    TechNodeDef { id: 25, key: "meritocratic_civil_service", branch: TechBranch::Statecraft, era: 3, cost: 1080.0, prereqs: [22, 24], unlock_summary: "Raises talent pool skill ceiling & state control reach." },
-    TechNodeDef { id: 26, key: "trade_union_recognition",    branch: TechBranch::Statecraft, era: 4, cost: 1460.0, prereqs: [24, -1], unlock_summary: "Channels industrial unrest into parliamentary bargaining." },
-    TechNodeDef { id: 27, key: "polytechnic_universities",   branch: TechBranch::Statecraft, era: 4, cost: 1520.0, prereqs: [23, 25], unlock_summary: "Research Polytechnics (University PM2) & Statistical Ministries." },
-    TechNodeDef { id: 28, key: "mass_franchise_parties",     branch: TechBranch::Statecraft, era: 5, cost: 1940.0, prereqs: [26, 27], unlock_summary: "Mass Press & Clinics; elevates Universal Suffrage legitimacy." },
-    TechNodeDef { id: 29, key: "social_insurance_state",     branch: TechBranch::Statecraft, era: 6, cost: 2480.0, prereqs: [28, -1], unlock_summary: "Peak Public Welfare efficiency & modern civic stability." },
+    TechNodeDef { id: 22, key: "statistical_bureaus",        branch: TechBranch::Statecraft, era: 1, cost: 680.0,  prereqs: [20, -1], unlock_summary: "Filing Bureaus & Cadastre (Admin Center PM1)." },
+    TechNodeDef { id: 23, key: "public_primary_schooling",   branch: TechBranch::Statecraft, era: 2, cost: 1250.0, prereqs: [21, -1], unlock_summary: "Empirical Science Academies & Rotary Press/Wards." },
+    TechNodeDef { id: 24, key: "constitutional_charters",    branch: TechBranch::Statecraft, era: 2, cost: 1320.0, prereqs: [21, 22], unlock_summary: "Stabilizes Parliamentary & Constitutional coalitions." },
+    TechNodeDef { id: 25, key: "meritocratic_civil_service", branch: TechBranch::Statecraft, era: 3, cost: 2050.0, prereqs: [22, 24], unlock_summary: "Raises talent pool skill ceiling & state control reach." },
+    TechNodeDef { id: 26, key: "trade_union_recognition",    branch: TechBranch::Statecraft, era: 4, cost: 3200.0, prereqs: [24, -1], unlock_summary: "Channels industrial unrest into parliamentary bargaining." },
+    TechNodeDef { id: 27, key: "polytechnic_universities",   branch: TechBranch::Statecraft, era: 4, cost: 3350.0, prereqs: [23, 25], unlock_summary: "Research Polytechnics (University PM2) & Statistical Ministries." },
+    TechNodeDef { id: 28, key: "mass_franchise_parties",     branch: TechBranch::Statecraft, era: 5, cost: 4580.0, prereqs: [26, 27], unlock_summary: "Mass Press & Clinics; elevates Universal Suffrage legitimacy." },
+    TechNodeDef { id: 29, key: "social_insurance_state",     branch: TechBranch::Statecraft, era: 6, cost: 6200.0, prereqs: [28, -1], unlock_summary: "Peak Public Welfare efficiency & modern civic stability." },
 ];
 
 // ---- GOODS ----
@@ -135,6 +135,20 @@ pub const GOOD_ELECTRIC_PARTS: usize = 50;
 pub const GOOD_PROPULSION: usize = 51;
 pub const GOOD_EXOTIC_WOOD: usize = 52;
 pub const GOOD_WHALE_OIL: usize = 53;
+pub const GOOD_WHEAT: usize = 54;
+pub const GOOD_FRUITS: usize = 55;
+pub const GOOD_GRAPES: usize = 56;
+pub const GOOD_SUGARCANE: usize = 57;
+pub const GOOD_POTATOES: usize = 58;
+pub const GOOD_OLIVES: usize = 59;
+pub const GOOD_DAIRY: usize = 60;
+pub const GOOD_HEMP_FLAX: usize = 61;
+pub const GOOD_BEER: usize = 62;
+pub const GOOD_NUTS_HERBS: usize = 63;
+pub const GOOD_CANNABIS: usize = 64;
+pub const GOOD_OPIUM: usize = 65;
+pub const GOOD_COCOA: usize = 66;
+pub const GOOD_COTTON: usize = 67;
 
 /// `0=Staples, 1=Agrarian & Colonial, 2=Industrial Materials, 3=Manufactured & Luxury, 4=Military & Maritime`.
 /// `basket`: `0=Basic Food, 1=Heating, 2=Apparel, 3=Household, 4=Table/Luxury, 5=Civic`, `255` = none.
@@ -223,6 +237,20 @@ pub const GOODS: [GoodDef; GOOD_COUNT] = [
     gd(51, "propulsion",    108.0, 1.5, [0.00, 0.00, 0.00], true,  3, 255, 5),
     gd(52, "exotic_wood",    68.0, 1.4, [0.00, 0.00, 0.00], true,  1, 3,   0),
     gd(53, "whale_oil",      54.0, 0.9, [0.00, 0.00, 0.00], true,  1, 1,   0),
+    gd(54, "wheat",          24.0, 1.0, [0.00, 0.00, 0.00], true,  0, 0,   0),
+    gd(55, "fruits",         26.0, 0.8, [0.00, 0.00, 0.00], true,  0, 0,   0),
+    gd(56, "grapes",         22.0, 0.9, [0.00, 0.00, 0.00], true,  1, 0,   0),
+    gd(57, "sugarcane",      20.0, 1.1, [0.00, 0.00, 0.00], true,  1, 255, 0),
+    gd(58, "potatoes",       16.0, 1.2, [0.00, 0.00, 0.00], true,  0, 0,   1),
+    gd(59, "olives",         30.0, 0.9, [0.00, 0.00, 0.00], true,  1, 0,   0),
+    gd(60, "dairy",          28.0, 0.8, [0.00, 0.00, 0.00], true,  0, 0,   0),
+    gd(61, "hemp_flax",      24.0, 0.9, [0.00, 0.00, 0.00], true,  1, 255, 0),
+    gd(62, "beer",           32.0, 1.0, [0.00, 0.00, 0.00], true,  1, 4,   0),
+    gd(63, "nuts_herbs",     36.0, 0.5, [0.00, 0.00, 0.00], true,  1, 4,   0),
+    gd(64, "cannabis",       48.0, 0.4, [0.00, 0.00, 0.00], true,  1, 4,   0),
+    gd(65, "opium",          86.0, 0.25,[0.00, 0.00, 0.00], true,  1, 4,   0),
+    gd(66, "cocoa",          58.0, 0.5, [0.00, 0.00, 0.00], true,  1, 4,   0),
+    gd(67, "cotton",         32.0, 0.8, [0.00, 0.00, 0.00], true,  1, 255, 1),
 ];
 
 /// `true` when `good_id` is unlocked for a country at `tech` level (era gating).
@@ -233,11 +261,11 @@ pub fn good_unlocked(good_id: usize, tech: u8) -> bool {
 
 /// Bitmask of goods unlocked at `tech` (bit `g` set when active).
 #[inline]
-pub fn good_mask_for_tech(tech: u8) -> u64 {
-    let mut m = 0u64;
+pub fn good_mask_for_tech(tech: u8) -> u128 {
+    let mut m = 0u128;
     for g in 0..GOOD_COUNT {
         if tech >= GOODS[g].unlock_tech {
-            m |= 1u64 << g;
+            m |= 1u128 << g;
         }
     }
     m
@@ -256,15 +284,15 @@ const fn bm(good_id: u8, weight: f32) -> BasketMember {
 /// 6 Pop Need Baskets with automatic local-abundance substitution among members.
 pub const BASKET_MEMBERS: [&[BasketMember]; BASKET_COUNT] = [
     // 0 Basic Food
-    &[bm(0, 1.00), bm(14, 0.65), bm(15, 0.55), bm(16, 0.10)],
+    &[bm(0, 1.00), bm(54, 0.85), bm(58, 0.70), bm(55, 0.45), bm(60, 0.50), bm(56, 0.25), bm(59, 0.30), bm(14, 0.65), bm(15, 0.55), bm(16, 0.10)],
     // 1 Heating
-    &[bm(1, 1.00), bm(2, 0.90), bm(5, 0.45), bm(9, 0.70), bm(38, 0.55), bm(53, 0.35)],
+    &[bm(1, 1.00), bm(2, 0.90), bm(5, 0.45), bm(9, 0.70), bm(38, 0.55), bm(53, 0.35), bm(59, 0.15)],
     // 2 Apparel
     &[bm(10, 1.00), bm(31, 0.30), bm(24, 0.25)],
     // 3 Household
     &[bm(11, 1.00), bm(29, 0.55), bm(30, 0.55), bm(6, 0.20), bm(52, 0.30)],
     // 4 Table / Luxury
-    &[bm(12, 0.90), bm(18, 0.85), bm(17, 0.55), bm(19, 0.50), bm(20, 0.50), bm(21, 0.45), bm(22, 0.35), bm(32, 0.15), bm(41, 0.65)],
+    &[bm(12, 0.90), bm(18, 0.85), bm(62, 0.60), bm(17, 0.55), bm(19, 0.50), bm(20, 0.50), bm(21, 0.45), bm(66, 0.40), bm(22, 0.35), bm(63, 0.30), bm(64, 0.22), bm(65, 0.20), bm(32, 0.15), bm(41, 0.65)],
     // 5 Civic
     &[bm(8, 1.00), bm(27, 0.35), bm(29, 0.15), bm(39, 0.60), bm(42, 0.70)],
 ];
@@ -282,11 +310,11 @@ pub const BASKET_STRATUM_SHARE: [[f32; 3]; BASKET_COUNT] = [
 /// Regional specialization families: extraction building output is split among member goods
 /// proportional to the state's per-good deposit endowment (primary good first).
 pub const EXTRACTION_FAMILY: [&[u8]; BUILDING_COUNT] = [
-    &[0, 15, 18, 19],      // 0 Grain Farm: grain, meat, wine, tobacco
-    &[1, 31, 33],          // 1 Timber: wood, furs, naval stores
-    &[2, 16],              // 2 Coal Mine: coal, rock salt
-    &[3, 28, 32, 27],      // 3 Iron Mine: iron, copper, silver, stone
-    &[4, 23, 24, 25],      // 4 Fiber Estate: fiber, wool, silk, dyes
+    &[0, 54, 58, 55, 56, 59, 60, 15, 18, 62, 63, 19], // 0 Grain Farm: grain, wheat, potatoes, fruits, grapes, olives, dairy, meat, wine, beer, nuts/herbs, tobacco
+    &[1, 31, 33],                                     // 1 Timber: wood, furs, naval stores
+    &[2, 16],                                         // 2 Coal Mine: coal, rock salt
+    &[3, 28, 32, 27],                                 // 3 Iron Mine: iron, copper, silver, stone
+    &[4, 61, 23, 24, 25, 64],                         // 4 Fiber Estate: fiber, flax/hemp, wool, silk, dyes, cannabis
     &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[], &[],
 ];
 
@@ -702,9 +730,9 @@ pub const BUILDINGS: [BuildingDef; BUILDING_COUNT] = [
         construction_cost: 170.0, base_upkeep: 6.0, requires_coastal: false, requires_river: false,
         resource_cap_idx: 255, effect_kind: EffectKind::TradeEfficiency,
         pms: [
-            PmDef { era: 1, tech_req: 0, inputs: &[gf(8, 4.0), gf(32, 2.0)], outputs: &[gf(22, 3.0), gf(17, 4.0), gf(19, 3.0), gf(52, 3.5), gf(53, 3.5), gf(25, 2.0)], workforce: &[wf(2, 140.0), wf(8, 140.0)], effect_value: 8.0 },
-            PmDef { era: 2, tech_req: 2, inputs: &[gf(8, 8.0), gf(12, 2.0), gf(32, 3.0)], outputs: &[gf(22, 5.0), gf(17, 6.0), gf(19, 5.0), gf(20, 4.0), gf(21, 4.0), gf(24, 2.0), gf(25, 3.0), gf(37, 4.0), gf(52, 5.0), gf(53, 4.5)], workforce: &[wf(1, 25.0), wf(2, 160.0), wf(8, 195.0)], effect_value: 16.0 },
-            PmDef { era: 3, tech_req: 5, inputs: &[gf(8, 12.0), gf(9, 4.0), gf(32, 3.0)], outputs: &[gf(22, 6.0), gf(17, 8.0), gf(19, 6.0), gf(20, 6.0), gf(21, 6.0), gf(24, 3.0), gf(25, 3.5), gf(26, 5.0), gf(37, 7.0), gf(47, 4.0), gf(52, 6.0), gf(53, 5.0)], workforce: &[wf(1, 40.0), wf(2, 180.0), wf(8, 220.0)], effect_value: 28.0 },
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(8, 4.0), gf(32, 2.0)], outputs: &[gf(22, 3.0), gf(17, 4.0), gf(57, 4.5), gf(19, 3.0), gf(66, 2.5), gf(64, 1.5), gf(65, 1.8), gf(52, 3.5), gf(53, 3.5), gf(25, 2.0)], workforce: &[wf(2, 140.0), wf(8, 140.0)], effect_value: 8.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(8, 8.0), gf(12, 2.0), gf(32, 3.0)], outputs: &[gf(22, 5.0), gf(17, 6.0), gf(57, 6.5), gf(19, 5.0), gf(20, 4.0), gf(21, 4.0), gf(66, 3.5), gf(67, 5.0), gf(64, 2.5), gf(65, 2.8), gf(24, 2.0), gf(25, 3.0), gf(37, 4.0), gf(52, 5.0), gf(53, 4.5)], workforce: &[wf(1, 25.0), wf(2, 160.0), wf(8, 195.0)], effect_value: 16.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(8, 12.0), gf(9, 4.0), gf(32, 3.0)], outputs: &[gf(22, 6.0), gf(17, 8.0), gf(57, 8.0), gf(19, 6.0), gf(20, 6.0), gf(21, 6.0), gf(66, 4.5), gf(67, 7.0), gf(64, 3.0), gf(65, 3.0), gf(24, 3.0), gf(25, 3.5), gf(26, 5.0), gf(37, 7.0), gf(47, 4.0), gf(52, 6.0), gf(53, 5.0)], workforce: &[wf(1, 40.0), wf(2, 180.0), wf(8, 220.0)], effect_value: 28.0 },
         ],
     },
     // 23: Chancery & Administration
@@ -803,7 +831,7 @@ pub const IDEOLOGIES: [IdeologyDef; IDEOLOGY_COUNT] = [
     IdeologyDef { id: 8,  preferred: [2, 3, 0, 1, 3, 2, 2, 3, 1, 2, 2, 2, 2, 0, 2, 1], opposed: [0, 1, 3, 3, 0, 1, 0, 0, 3, 3, 0, 0, 0, 3, 0, 2] }, // Agrarian
     IdeologyDef { id: 9,  preferred: [0, 0, 4, 1, 3, 3, 3, 2, 2, 3, 1, 2, 3, 2, 3, 3], opposed: [3, 2, 3, 3, 0, 1, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0] }, // Statist
     IdeologyDef { id: 10, preferred: [2, 3, 2, 2, 4, 3, 4, 3, 2, 2, 3, 3, 3, 1, 3, 3], opposed: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0] }, // Reformist
-    IdeologyDef { id: 11, preferred: [0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], opposed: [4, 4, 3, 3, 4, 3, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3] }, // Reactionary
+    IdeologyDef { id: 11, preferred: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], opposed: [4, 4, 3, 3, 4, 3, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3] }, // Reactionary (backs Traditionalism & Guilds)
 ];
 
 /// Default primary ideology ID for each of the 8 Interest Groups.
@@ -1155,11 +1183,29 @@ pub fn default_extended_laws(legacy: &[u8; LEGACY_LAW_CATEGORY_COUNT], tech: u8)
     let church = if gov >= 3 { 2 } else if tech >= 2 { 1 } else { 0 };
     let army = if tech >= 2 { 1 } else { 0 };
     let speech = if gov >= 3 { 2 } else if gov == 2 { 1 } else { 0 };
-    let serfdom = if labor >= 1 || gov >= 2 { 2 } else if econ >= 1 { 1 } else { 0 };
+    let serfdom = if gov == 0 && econ == 0 && labor == 0 {
+        0 // Bonded Serfdom (Russia, traditional Eastern realms)
+    } else if gov == 5 {
+        0 // Bonded Serfdom (Poland-Lithuania Magnate Estates)
+    } else if matches!(gov, 0 | 1) && labor <= 1 {
+        1 // Indentured Tenancies / Seigneurial Dues (1667 France, Spain, Austria, Denmark)
+    } else if gov >= 2 || labor >= 2 {
+        2 // Free Peasantry (England, Dutch, Venice, Switzerland, Free Cities)
+    } else {
+        1
+    };
     let edu = if tech >= 3 { 2 } else if tech >= 1 { 1 } else { 0 };
     let colonial = if econ >= 1 { 1 } else { 0 };
     let relief = if labor >= 2 { 2 } else if labor >= 1 { 1 } else { 0 };
-    let banking = if econ >= 2 || gov == 3 { 2 } else if econ >= 1 { 1 } else { 0 };
+    let banking = if gov == 6 {
+        4 // Public Giro Bank & Monti di Pieta (historic Venetian/Italian merchant republics)
+    } else if econ >= 2 && econ != 5 && econ != 7 || gov == 3 {
+        2
+    } else if econ >= 1 {
+        1
+    } else {
+        0
+    };
     [land, church, army, speech, serfdom, edu, colonial, relief, banking]
 }
 
@@ -1313,7 +1359,26 @@ pub fn esoteric_ig_law_stance(ig_id: usize, category: usize, law_val: u8) -> Opt
     }
 }
 
-pub const TECH_ERA_COSTS: [f32; TECH_ERA_COUNT] = [0.0, 900.0, 2100.0, 3700.0, 5800.0, 8600.0, 12200.0];
+/// Minimum country tech era (`0..=6`) required to *enact* anachronistic late-era laws.
+/// Existing starting laws are never revoked; this gates new enactments only.
+#[inline]
+pub fn law_required_tech_era(category: usize, option: u8) -> u8 {
+    match (category, option) {
+        (0, 7) | (0, 8) => 4, // Technocratic Directorate & Syndicalist Council Commune (20th c.)
+        (1, 4) => 5,          // Universal Suffrage (women + men, c. 1906+)
+        (1, 3) => 2,          // Universal Male Suffrage (Revolutionary / Industrial era)
+        (2, 4) => 4,          // State-Directed / Planned Economy (modern central planning)
+        (4, 4) => 3,          // Progressive Income Tax (late 19th c.)
+        (6, 3) => 3,          // Social Insurance (Bismarckian era)
+        (6, 4) => 4,          // Comprehensive Welfare State
+        (14, 3) => 4,         // Universal Public Health System
+        (15, 3) => 4,         // Central Reserve Credit
+        (15, 5) => 2,         // Land-Backed Assignats (1789 Revolutionary fiat)
+        _ => 0,
+    }
+}
+
+pub const TECH_ERA_COSTS: [f32; TECH_ERA_COUNT] = [0.0, 900.0, 2600.0, 5400.0, 9200.0, 14200.0, 19800.0];
 
 #[cfg(test)]
 mod tests {

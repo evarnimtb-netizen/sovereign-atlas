@@ -355,6 +355,15 @@ self.onmessage = async (ev: MessageEvent<WorkerInboundMessage>) => {
         post({ type: 'war_room_view', data: bridge.getWarRoom() });
         break;
       }
+      case 'offer_peace_deal': {
+        if (!bridge) return;
+        const ok = bridge.offerPeaceDeal(msg.warId, msg.fromCountryId, msg.termFlags, msg.cededStates);
+        if (ok) {
+          pushTick(true);
+          pushActiveViewsAfterCommand();
+        }
+        break;
+      }
       case 'requestTechTree': {
         if (!bridge) return;
         post({ type: 'techTreeView', data: bridge.getTechTree(msg.countryId) });

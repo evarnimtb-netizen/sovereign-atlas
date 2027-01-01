@@ -7,21 +7,14 @@ import {
   triggerJournalDecision,
   useStoreSlice,
 } from '../store/gameStore.ts';
+import { WAR_GOAL_LABELS } from '../data/warGoals.ts';
 import { UiIcon, type UiIconName } from './icons/index.tsx';
 import { AtlasButton, EmptyActionState } from './primitives/index.ts';
-
-const GOAL_LABELS: readonly string[] = [
-  'Open Market',
-  'Tariff Cap',
-  'War Reparations',
-  'Forced Customs Union',
-  'State Cession',
-];
 
 function formatChronicleSummary(raw: string): string {
   return raw.replace(/goal\s*#(\d+)/gi, (_match, numStr: string) => {
     const idx = Number(numStr);
-    return GOAL_LABELS[idx] ?? `Goal ${idx}`;
+    return WAR_GOAL_LABELS[idx] ?? `Goal ${idx}`;
   });
 }
 

@@ -2,6 +2,7 @@ import { BUILDINGS } from './buildings.ts';
 import { GOODS } from './goods.ts';
 import { LAW_CATEGORIES } from './politics.ts';
 import { TECH_TREE } from './techTree.ts';
+import { getWarGoalLabel } from './warGoals.ts';
 import type { AiLogEntryView } from '../types/simV9.ts';
 
 export const AI_DOCTRINE_LABELS: readonly string[] = [
@@ -54,13 +55,6 @@ const DIPLO_LABELS: readonly string[] = [
   'Signed Alliance',
   'Signed Defensive Pact',
   'Guaranteed Independence',
-];
-const GOAL_LABELS: readonly string[] = [
-  'Concession',
-  'State Cession',
-  'Reparations',
-  'Open Market',
-  'Customs Union',
 ];
 const ROLE_LABELS: readonly string[] = ['Ruler', 'Chancellor', 'Treasurer', 'Marshal', 'Admiral'];
 
@@ -124,7 +118,7 @@ export function formatAiLogSummary(
       if (entry.argB === 99) return `Backed down from Diplomatic Play #${entry.argA}`;
       return `${DIPLO_LABELS[entry.argB] ?? 'Diplomatic action'} with ${cName(entry.argA)}`;
     case 17:
-      return `Launched Diplomatic Play on ${cName(entry.argA)} (${GOAL_LABELS[entry.argB] ?? 'Demand'})`;
+      return `Launched Diplomatic Play on ${cName(entry.argA)} (${getWarGoalLabel(entry.argB)})`;
     case 18:
       return `Appointed new ${ROLE_LABELS[entry.argA] ?? 'Minister'} (Leader #${entry.argB})`;
     case 19: {

@@ -130,24 +130,37 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
         </div>
       )}
 
-      {/* Compact Paradox-Style Bottom-Right Dock: Build/Trade | 5 Icon Map Modes + More | Europe/Globe */}
+      {/* Compact Paradox-Style Bottom-Right Dock: Ornate Build/Trade Plaques | 5 Icon Map Modes + More | Europe/Globe */}
       <div className="map-dock-bar map-dock-bar-compact">
-        {QUICK_LENSES.map((l) => (
-          <button
-            key={l.id}
-            type="button"
-            className={`lens-btn lens-btn-compact ${activeLens === l.id ? 'active' : ''}`}
-            onClick={() =>
-              activeLens === l.id
-                ? clearLens()
-                : setLens(l.id, l.id === 'build' ? lensBuildingId : undefined)
-            }
-            title={l.id === 'build' ? 'Build Lens — place buildings on globe' : 'Trade Lens — view trade flows'}
-          >
-            <LensIcon lens={l.id} size={20} />
-            <span>{l.label}</span>
-          </button>
-        ))}
+        <div className="dock-lenses-group" role="group" aria-label="Map Lenses">
+          {QUICK_LENSES.map((l) => {
+            const isActive = activeLens === l.id;
+            return (
+              <button
+                key={l.id}
+                type="button"
+                aria-pressed={isActive}
+                className={`lens-btn lens-btn-compact lens-btn-ornate lens-btn-${l.id} ${isActive ? 'active' : ''}`}
+                onClick={() =>
+                  isActive
+                    ? clearLens()
+                    : setLens(l.id, l.id === 'build' ? lensBuildingId : undefined)
+                }
+                title={l.id === 'build' ? 'Build Lens — place buildings on globe' : 'Trade Lens — view trade flows'}
+              >
+                <span className="lens-ornate-sheen" aria-hidden="true" />
+                <span className="lens-ornate-pip" aria-hidden="true" />
+                <span className="lens-medallion" aria-hidden="true">
+                  <LensIcon lens={l.id} size={22} className="lens-medallion-icon" />
+                </span>
+                <span className="lens-ornate-label-stack">
+                  <span className="lens-ornate-label">{l.label}</span>
+                  <span className="lens-ornate-flourish" aria-hidden="true" />
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
         <div className="dock-sep" />
 

@@ -2667,6 +2667,14 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                             tone: stances.riskLabel === 'Smooth' ? 'pos' : stances.riskLabel === 'Contested' ? 'warn' : 'neg',
                           });
                         }
+                        const isEraLocked = (opt.minTechEra ?? 0) > techLevel && !isCur;
+                        if (isEraLocked) {
+                          lawRows.push({
+                            label: 'Requires Tech Era',
+                            value: `Era ${opt.minTechEra} (Current: Era ${techLevel})`,
+                            tone: 'warn',
+                          });
+                        }
                         if (endorsed && selectedIgDef) {
                           lawRows.push({ label: selectedIgDef.name, value: 'Endorses', tone: 'pos' });
                         } else if (opposed && selectedIgDef) {
@@ -2677,15 +2685,16 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                             key={opt.index}
                             content={{
                               title: `${cat.name}: ${opt.name}`,
-                              value: isCur ? 'Enacted' : isEnacting ? 'In Debate' : 'Reform',
+                              value: isCur ? 'Enacted' : isEnacting ? 'In Debate' : isEraLocked ? `Era ${opt.minTechEra} Locked` : 'Reform',
                               description: opt.summary,
                               rows: lawRows,
                             }}
                           >
+                            <span className={isCur || isEnacting || isEraLocked || catCooldown > 0 || Boolean(politics.pendingVote) ? 'nt-disabled-wrap' : ''}>
                             <button
                               type="button"
-                              className={`pm-pill law-opt-chip ${isCur ? 'active' : ''} ${stanceCls} ${isEnacting ? 'pol-law-opt-enacting' : ''}`}
-                              disabled={isCur || isEnacting || catCooldown > 0 || Boolean(politics.pendingVote)}
+                              className={`pm-pill law-opt-chip ${isCur ? 'active' : ''} ${stanceCls} ${isEnacting ? 'pol-law-opt-enacting' : ''} ${isEraLocked ? 'is-era-locked' : ''}`}
+                              disabled={isCur || isEnacting || isEraLocked || catCooldown > 0 || Boolean(politics.pendingVote)}
                               onClick={() =>
                                 sendCommand({
                                   op: CommandOpcode.StartLawEnactment,
@@ -2697,10 +2706,15 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                             >
                               {isCur ? (
                                 <UiIcon name="check" size={16} />
+                              ) : isEraLocked ? (
+                                <UiIcon name="lock" size={15} />
                               ) : (
                                 <LawCategoryIcon icon={cat.icon} categoryId={cat.id} size={18} />
                               )}
                               <span>{opt.name}</span>
+                              {isEraLocked && (
+                                <span className="badge badge-ochre pd-badge-xs">Era {opt.minTechEra}</span>
+                              )}
                               {isCur && <span className="law-active-dot" aria-hidden="true" />}
                               {!isCur && !isEnacting && stances.riskLabel !== 'Smooth' && (
                                 <span
@@ -2743,6 +2757,7 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
                                 </span>
                               )}
                             </button>
+                            </span>
                           </NestedTooltip>
                         );
                       })}

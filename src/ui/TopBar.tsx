@@ -244,6 +244,7 @@ export const TopBar = memo(function TopBar({
   const fxNet = country?.fxWeeklyNet ?? 0;
   const matCovPct = Math.round((country?.planMaterialCoverage ?? 1) * 100);
 
+  const [showMoreStats, setShowMoreStats] = useState(false);
   const legToneCls =
     legPct >= 65 ? 'topbar-leg-tone-high' : legPct >= 45 ? 'topbar-leg-tone-mid' : 'topbar-leg-tone-low';
   const legBreakdown = country?.legitimacyBreakdown ?? [];
@@ -300,7 +301,7 @@ export const TopBar = memo(function TopBar({
               {isCmdEcon ? (
                 <NestedTooltip
                   content={{
-                    title: isAutarky ? 'Autarky Plan (Juche Mode)' : 'Foreign Exchange Clearing Reserve',
+                    title: isAutarky ? 'Autarky Plan' : 'Foreign Exchange Clearing Reserve',
                     value: isAutarky ? `Mats ${matCovPct}%` : `₠${fmtMoney(fxRes)}`,
                     category: 'economy',
                     description: isAutarky
@@ -340,7 +341,7 @@ export const TopBar = memo(function TopBar({
                       {isAutarky ? 'Autarky' : `${fxNet >= 0 ? '+' : ''}${fmtMoney(fxNet)} ₠/wk`}
                     </span>
                     <span className="topbar-debt-tag is-plan">
-                      {isAutarky ? 'Juche' : 'Plan'}
+                      {isAutarky ? 'Autarky' : 'Plan'}
                     </span>
                   </button>
                 </NestedTooltip>
@@ -528,10 +529,21 @@ export const TopBar = memo(function TopBar({
                   </span>
                 </button>
               </NestedTooltip>
+              <button
+                type="button"
+                className={`topbar-more-toggle ${showMoreStats ? 'is-open' : ''}`}
+                onClick={() => setShowMoreStats((v) => !v)}
+                aria-expanded={showMoreStats}
+                title={showMoreStats ? 'Hide secondary metrics' : 'Show Population, SoL, Literacy, Envoys & Prestige'}
+                aria-label={showMoreStats ? 'Hide secondary metrics' : 'Show secondary metrics'}
+              >
+                <UiIcon name="chevron-down" size={12} />
+              </button>
             </div>
 
-            {/* Lower Tier: Compact Secondary Realm Indicators */}
-            <div className="topbar-tier-secondary">
+            {/* Lower Tier: Compact Secondary Realm Indicators (tucked away by default for calm map) */}
+            {showMoreStats && (
+            <div className="topbar-tier-secondary is-dropdown">
               <NestedTooltip
                 content={{
                   title: 'National Population',
@@ -668,6 +680,7 @@ export const TopBar = memo(function TopBar({
                 </span>
               </NestedTooltip>
             </div>
+            )}
           </div>
         )}
       </div>

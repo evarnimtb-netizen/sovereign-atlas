@@ -923,7 +923,12 @@
 .market-col-bal { width: 11%; }
 .market-col-price { width: 13%; }
 .market-col-trend { width: 13%; }
-.market-col-tariff { width: 31%; text-align: right; }
+.market-col-tariff,
+.market-table thead th.market-col-tariff {
+  width: 31%;
+  text-align: right;
+  padding-right: 6px;
+}
 
 .market-table th {
   font-size: 12px;
@@ -933,11 +938,13 @@
   position: sticky;
   top: 0;
   background: var(--parchment-bright);
-  z-index: 2;
+  z-index: 4;
+  box-shadow: 0 -14px 0 0 var(--parchment-bright), inset 0 -1.5px 0 var(--brass);
 }
 
 .atlas-shell[data-atmo='night'] .market-table thead th {
   background: #1b2538;
+  box-shadow: 0 -14px 0 0 #1b2538, inset 0 -1.5px 0 rgba(214, 184, 118, 0.55);
 }
 
 .market-filter-bar {

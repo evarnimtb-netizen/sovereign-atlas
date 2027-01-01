@@ -40,7 +40,7 @@ const MODAL_POLICY_STANCES: readonly {
   {
     id: 'sub_high',
     lvl: -0.25,
-    label: 'Subsidize -25%',
+    label: 'Sub -25%',
     icon: 'treasury',
     cls: 'tariff-subsidy-high',
     tip: 'Heavy State Subsidy (-25%): lowers price, boosts output & draws imports (costs Treasury)',
@@ -48,7 +48,7 @@ const MODAL_POLICY_STANCES: readonly {
   {
     id: 'sub_low',
     lvl: -0.1,
-    label: 'Subsidize -10%',
+    label: 'Sub -10%',
     icon: 'wage',
     cls: 'tariff-subsidy-low',
     tip: 'Light State Subsidy (-10%): eases domestic shortage at modest Treasury cost',
@@ -62,20 +62,36 @@ const MODAL_POLICY_STANCES: readonly {
     tip: 'Free Trade (0%): zero border duty for maximum import & export flow',
   },
   {
+    id: 'rev',
+    lvl: 0.05,
+    label: 'Rev 5%',
+    icon: 'trade',
+    cls: 'tariff-free',
+    tip: 'Revenue Duty (5% · Cobden-Chevalier): light fiscal duty with minimal distortion',
+  },
+  {
     id: 'neutral',
-    lvl: 0.1,
-    label: 'Tariff 10%',
+    lvl: 0.15,
+    label: 'Mod 15%',
     icon: 'legitimacy',
     cls: 'tariff-neutral',
-    tip: 'Balanced Tariff (10%): moderate customs revenue with steady trade',
+    tip: 'Moderate Tariff (15% · Zollverein): balanced customs revenue with steady trade',
   },
   {
     id: 'protect',
     lvl: 0.25,
-    label: 'Tariff 25%',
+    label: 'Prot 25%',
     icon: 'control',
     cls: 'tariff-protect',
-    tip: 'Protective Tariff (25%): shields domestic workshops and raises customs revenue',
+    tip: 'Protective Tariff (25% · Méline / Bismarck): shields domestic workshops',
+  },
+  {
+    id: 'prohibit',
+    lvl: 0.5,
+    label: 'Wall 50%',
+    icon: 'lock',
+    cls: 'tariff-protect',
+    tip: 'Prohibitive Wall (50% · McKinley / Smoot-Hawley): steep mercantilist barrier',
   },
 ];
 
@@ -83,8 +99,10 @@ function activeStanceIdFor(tariff: number): string {
   if (tariff <= -0.18) return 'sub_high';
   if (tariff < -0.02) return 'sub_low';
   if (tariff <= 0.02) return 'free';
-  if (tariff < 0.18) return 'neutral';
-  return 'protect';
+  if (tariff <= 0.09) return 'rev';
+  if (tariff <= 0.2) return 'neutral';
+  if (tariff <= 0.36) return 'protect';
+  return 'prohibit';
 }
 
 export const GoodsModal = memo(function GoodsModal() {

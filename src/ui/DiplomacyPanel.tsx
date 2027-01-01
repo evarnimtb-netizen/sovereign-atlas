@@ -3,9 +3,11 @@ import { getRegimeFlagSpec, type FlagSpec } from '../data/flags.ts';
 import { LAW_GROUPS_16 } from '../data/laws.ts';
 import { ENVOY_TASKS, getEnvoyTask } from '../data/politics.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
+import { WAR_GOALS, WarGoalId } from '../data/warGoals.ts';
 import { CommandOpcode, DiplomaticKind } from '../types/commands.ts';
 import {
   backDownPlay,
+  congressIntervene,
   doDiplomaticAction,
   fmtCompact,
   locateStateOnGlobe,
@@ -16,7 +18,6 @@ import {
   setEnvoyTask,
   setGlobeMapMode,
   startDiplomaticPlay,
-  supportPlaySide,
   useStoreSlice,
 } from '../store/gameStore.ts';
 import { EnvoyTaskIcon, LawCategoryIcon, UiIcon } from './icons/index.tsx';
@@ -97,15 +98,7 @@ function MiniDiploFlag({ spec, width = 22, height = 15 }: { spec: FlagSpec; widt
   );
 }
 
-const PLAY_GOALS = [
-  { id: 0, label: 'Open Market' },
-  { id: 1, label: 'Tariff Cap' },
-  { id: 2, label: 'War Reparations' },
-  { id: 3, label: 'Forced Customs Union' },
-  { id: 4, label: 'State Cession' },
-];
-
-const PLAY_STAGES = ['Opening Moves', 'Escalation', 'Countdown'];
+const PLAY_STAGES = ['Opening Moves', 'Congress', 'Countdown'];
 
 type DiploMainTab = 'actions' | 'plays' | 'realms';
 type ActionGroupKey = 'alliance' | 'influence' | 'economy' | 'warfare';
@@ -1025,13 +1018,13 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                     onChange={(e) => setGoalKind(Number(e.target.value))}
                     aria-label="War or play goal"
                   >
-                    {PLAY_GOALS.map((g) => (
+                    {WAR_GOALS.map((g) => (
                       <option key={g.id} value={g.id}>
                         {g.label}
                       </option>
                     ))}
                   </select>
-                  {goalKind === 4 && (
+                  {goalKind === WarGoalId.StateCession && (
                     <select
                       className="atlas-select u-flex-1"
                       value={goalStateId}
@@ -1054,7 +1047,7 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                         <span>Declare War on {targetSeed.shortName}?</span>
                       </span>
                       <span className="badge badge-terracotta pd-badge-xs">
-                        {PLAY_GOALS[goalKind]?.label ?? 'War'}
+                        {WAR_GOALS[goalKind]?.label ?? 'War'}
                       </span>
                     </div>
                     <div className="pd-muted-xs">
@@ -1071,7 +1064,7 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                             attackerId: playerCountryId,
                             defenderId: targetId,
                             goalKind,
-                            goalStateId: goalKind === 4 ? goalStateId || (targetStates[0]?.id ?? 0) : 0,
+                            goalStateId: goalKind === WarGoalId.StateCession ? goalStateId || (targetStates[0]?.id ?? 0) : 0,
                           });
                           setConfirmingWar(false);
                           setActiveDrawer('war');
@@ -1098,7 +1091,7 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                         startDiplomaticPlay(
                           targetId,
                           goalKind,
-                          goalKind === 4 ? goalStateId || (targetStates[0]?.id ?? 0) : -1,
+                          goalKind === WarGoalId.StateCession ? goalStateId || (targetStates[0]?.id ?? 0) : -1,
                         );
                         setMainTab('plays');
                       }}
@@ -1141,9 +1134,14 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
               const initName = countries[pl.initiator]?.shortName ?? `C${pl.initiator}`;
               const targName = countries[pl.target]?.shortName ?? `C${pl.target}`;
               const isParticipant = pl.initiator === playerCountryId || pl.target === playerCountryId;
-              const goal = PLAY_GOALS[pl.goalKind]?.label ?? 'Demand';
+              const goal = WAR_GOALS[pl.goalKind]?.label ?? 'Demand';
+              const initBackers = pl.backersInitCount ?? 1;
+              const targBackers = pl.backersTargCount ?? 1;
+              const totalBackers = Math.max(1, initBackers + targBackers);
+              const playerIsGp =
+                playerCountryId < 32 && (((diplomacy?.greatPowerMask ?? 0) & (1 << playerCountryId)) !== 0);
               return (
-                <div key={pl.id} className="building-card">
+                <div key={pl.id} className="building-card congress-card">
                   <div className="pd-between">
                     <strong className="pd-row-tight">
                       <button
@@ -1162,8 +1160,11 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                         {targName}
                       </button>
                     </strong>
-                    <span className="badge badge-terracotta num">
-                      {goal} · {pl.weeksLeft}w
+                    <span className="pd-row-tight">
+                      {pl.congressOpen && <span className="badge badge-brass pd-badge-xs">Congress</span>}
+                      <span className="badge badge-terracotta num">
+                        {goal} · {pl.weeksLeft}w
+                      </span>
                     </span>
                   </div>
                   <div className="play-stage-track">
@@ -1192,7 +1193,17 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                       style={{ width: `${Math.min(100, pl.escalation)}%` }}
                     />
                   </div>
-                  <div className="pd-between-tight pd-mt-1">
+                  <div className="congress-balance-row">
+                    <span className="muted pd-muted-xs num">{initName} ({initBackers})</span>
+                    <div className="congress-balance-bar">
+                      <div
+                        className="congress-balance-init"
+                        style={{ width: `${Math.round((initBackers / totalBackers) * 100)}%` }}
+                      />
+                    </div>
+                    <span className="muted pd-muted-xs num">{targName} ({targBackers})</span>
+                  </div>
+                  <div className="congress-action-grid">
                     {isParticipant ? (
                       <button
                         type="button"
@@ -1205,17 +1216,38 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
                       <>
                         <button
                           type="button"
+                          className="btn btn-xs u-flex-1"
+                          title="Spend £250 diplomacy to cut escalation −18% and add +4 wks"
+                          onClick={() => congressIntervene(pl.id, 0)}
+                        >
+                          Mediate
+                        </button>
+                        <button
+                          type="button"
                           className="btn btn-xs btn-sage u-flex-1"
-                          onClick={() => supportPlaySide(pl.id, 1)}
+                          onClick={() => congressIntervene(pl.id, 1)}
                         >
                           Back {initName}
                         </button>
                         <button
                           type="button"
                           className="btn btn-xs btn-primary u-flex-1"
-                          onClick={() => supportPlaySide(pl.id, 2)}
+                          onClick={() => congressIntervene(pl.id, 2)}
                         >
                           Back {targName}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-xs u-flex-1"
+                          disabled={!playerIsGp}
+                          title={
+                            playerIsGp
+                              ? 'Great Power decree: cut escalation −10% and strip −8 initiator prestige'
+                              : 'Requires Top-6 Great Power status'
+                          }
+                          onClick={() => congressIntervene(pl.id, 3)}
+                        >
+                          {playerIsGp ? 'Demand Concession' : 'Concession (GP)'}
                         </button>
                       </>
                     )}

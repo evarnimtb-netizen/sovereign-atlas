@@ -45,6 +45,7 @@ export type WorkerInboundMessage =
   | { type: 'request_politics'; countryId: number }
   | { type: 'request_leaders'; countryId: number }
   | { type: 'request_war_room' }
+  | { type: 'offer_peace_deal'; warId: number; fromCountryId: number; termFlags: number; cededStates: number[] }
   | { type: 'requestTechTree'; countryId: number }
   | { type: 'requestJournal'; countryId: number }
   | { type: 'requestDiplomacy'; actorCountryId: number; targetCountryId: number }

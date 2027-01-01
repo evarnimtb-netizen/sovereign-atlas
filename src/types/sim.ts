@@ -300,6 +300,7 @@ export interface MarketGoodRow {
   balance: number;
   stockpile: number;
   tariff: number;
+  exportTariff?: number;
   imported: number;
   exported: number;
 }
@@ -432,6 +433,12 @@ export interface TheaterView {
   defenderPosture?: number;
   occupiedByAttacker?: number;
   occupiedByDefender?: number;
+  isBlockadingA?: boolean;
+  isBlockadingB?: boolean;
+  blockadeStrengthA?: number;
+  blockadeStrengthB?: number;
+  isAmphibious?: boolean;
+  amphibiousMult?: number;
   priority?: number;
   generalIdx?: number;
   casualtiesA: number;
@@ -454,6 +461,12 @@ export interface SkirmishLogEntry {
   frontDelta: number;
 }
 
+export interface CessionCandidate {
+  stateId: number;
+  cost: number;
+  occupied: boolean;
+}
+
 export interface WarRoomView {
   activeWars: Array<{
     warId: number;
@@ -464,6 +477,13 @@ export interface WarRoomView {
     startYear: number;
     goalKind: number;
     goalStateId: number;
+    warScoreBudget?: number;
+    maxCessionStates?: number;
+    casBonus?: number;
+    durBonus?: number;
+    scaleBonus?: number;
+    primaryGoalFlag?: number;
+    cessionCandidates?: CessionCandidate[];
   }>;
   theaters: TheaterView[];
   totalTroops?: number;
@@ -631,6 +651,9 @@ export interface DiplomaticPlayView {
   escalation: number;
   backersInitMask: number;
   backersTargMask: number;
+  backersInitCount?: number;
+  backersTargCount?: number;
+  congressOpen?: boolean;
   active: boolean;
 }
 
@@ -638,6 +661,7 @@ export interface DiplomacyView {
   actorCountryId: number;
   targetCountryId: number;
   relations: CountryRelationRow[];
+  greatPowerMask?: number;
   plays: DiplomaticPlayView[];
   envoyCount?: number;
   envoys?: EnvoySlotView[];

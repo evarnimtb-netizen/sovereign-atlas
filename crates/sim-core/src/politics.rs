@@ -2566,6 +2566,11 @@ pub fn start_law_enactment(
     if (target_law as usize) >= LAW_OPTION_COUNTS[cat] {
         return false;
     }
+    // Era-lock check: prevent enacting anachronistic late-era laws before reaching required tech era.
+    let req_era = crate::catalog::law_required_tech_era(cat, target_law);
+    if req_era > 0 && state.country_tech_level[country_id] < req_era {
+        return false;
+    }
     let cur_law = state.country_laws[SimState::law_idx(country_id, cat)];
     if cur_law == target_law {
         return false;

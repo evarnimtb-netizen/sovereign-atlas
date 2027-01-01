@@ -102,6 +102,13 @@ interface WasmExports {
   sim_get_politics_json(countryId: number): number;
   sim_get_leaders_json(countryId: number): number;
   sim_get_war_room_json(): number;
+  sim_offer_peace_deal(
+    warId: number,
+    fromCountryId: number,
+    termFlags: number,
+    statesPtr: number,
+    statesLen: number,
+  ): number;
   sim_get_tech_tree_json(countryId: number): number;
   sim_get_journal_json(countryId: number): number;
   sim_get_diplomacy_json(countryId: number, targetCountryId: number): number;
@@ -849,6 +856,21 @@ export class SimWasmBridge {
         arg2 = cmd.category & 0xff;
         val = cmd.level;
         break;
+      case CommandOpcode.SetExportTariff:
+        arg1 = cmd.countryId;
+        arg2 = cmd.goodId;
+        val = cmd.level;
+        break;
+      case CommandOpcode.SetBulkExportTariff:
+        arg1 = cmd.countryId;
+        arg2 = cmd.category & 0xff;
+        val = cmd.level;
+        break;
+      case CommandOpcode.CancelConstruction:
+        arg1 = (cmd.stateId & 0xffff) | ((cmd.buildingId & 0xffff) << 16);
+        arg2 = cmd.countryId;
+        val = cmd.fromPrivate === undefined ? -1 : cmd.fromPrivate ? 1 : 0;
+        break;
       case CommandOpcode.DeclareBankruptcy:
         arg1 = cmd.countryId;
         break;
@@ -962,6 +984,10 @@ export class SimWasmBridge {
       case CommandOpcode.ColonyDispute:
         arg1 = (cmd.countryId & 0xffff) | ((cmd.targetCountryId & 0xffff) << 16);
         arg2 = cmd.frontierId;
+        break;
+      case CommandOpcode.CongressIntervene:
+        arg1 = (cmd.countryId & 0xffff) | ((cmd.action & 0xff) << 16);
+        arg2 = cmd.playId;
         break;
     }
     this.exports.sim_apply_command(cmd.op, arg1, arg2, val);
@@ -1086,6 +1112,23 @@ export class SimWasmBridge {
 
   getWarRoom(): WarRoomView {
     return JSON.parse(this.readJson(this.exports.sim_get_war_room_json())) as WarRoomView;
+  }
+
+  offerPeaceDeal(warId: number, fromCountryId: number, termFlags: number, cededStates: number[]): boolean {
+    const clean = cededStates.slice(0, 5);
+    if (clean.length === 0) {
+      return this.exports.sim_offer_peace_deal(warId, fromCountryId, termFlags, 0, 0) === 1;
+    }
+    const byteLen = clean.length * 2;
+    const ptr = this.exports.sim_alloc(byteLen);
+    if (!ptr) return false;
+    try {
+      const view = new Uint16Array(this.exports.memory.buffer, ptr, clean.length);
+      for (let i = 0; i < clean.length; i++) view[i] = clean[i] & 0xffff;
+      return this.exports.sim_offer_peace_deal(warId, fromCountryId, termFlags, ptr, clean.length) === 1;
+    } finally {
+      this.exports.sim_free(ptr, byteLen);
+    }
   }
 
   getTechTree(countryId: number): TechTreeView {
