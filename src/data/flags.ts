@@ -670,8 +670,12 @@ export function getDynamicRealmTitle(
       };
     case 3:
       return {
-        fullTitle: isMerchantHub ? `Most Serene Republic of ${base}` : `Merchant Republic of ${base}`,
-        governmentLabel: isMerchantHub ? 'Serene Republic' : 'Merchant Oligarchy',
+        fullTitle: isMerchantHub && /^venice$/i.test(base)
+          ? `Most Serene Republic of ${base}`
+          : /republic|confederation|free city/i.test(countryName)
+            ? countryName
+            : `Merchant Republic of ${base}`,
+        governmentLabel: isMerchantHub && /^venice$/i.test(base) ? 'Serene Republic' : 'Merchant Oligarchy',
       };
     case 4:
       if (isStateDirected) {
@@ -691,8 +695,12 @@ export function getDynamicRealmTitle(
       };
     case 6:
       return {
-        fullTitle: `Most Serene Republic of ${base}`,
-        governmentLabel: 'Serene Doge & Council of Ten',
+        fullTitle: /^venice$/i.test(base)
+          ? `Most Serene Republic of ${base}`
+          : /republic|confederation|free city/i.test(countryName)
+            ? countryName
+            : `Merchant Republic of ${base}`,
+        governmentLabel: /^venice$/i.test(base) ? 'Serene Doge & Council of Ten' : 'Merchant Republic',
       };
     case 7:
       return {

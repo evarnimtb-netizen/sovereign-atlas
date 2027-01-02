@@ -448,6 +448,7 @@
   .realm-title-btn {
     max-width: 108px;
     padding: 2px 5px;
+    flex-shrink: 1;
   }
 
   .realm-title-sub {
@@ -455,24 +456,45 @@
   }
 
   .atlas-shell .topbar-stat-deck {
-    flex: 1 1 280px;
-    min-width: 210px;
-    padding: 2px 6px;
-    align-items: flex-start;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 100%;
+    padding: 2px 5px;
+    align-items: stretch;
   }
 
-  .topbar-tier-primary,
+  .topbar-tier-primary {
+    gap: 5px;
+    justify-content: flex-start;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .topbar-tier-primary::-webkit-scrollbar {
+    display: none;
+  }
+
   .topbar-tier-secondary {
-    gap: 4px;
+    gap: 6px;
     justify-content: flex-start;
     max-width: 100%;
     font-size: 11px;
+    white-space: nowrap;
   }
 
   .topbar-stat-deck .topbar-tier-primary > *,
   .topbar-stat-deck .topbar-tier-secondary > * {
-    flex-shrink: 1;
-    min-width: 0;
+    flex-shrink: 0;
+    min-width: max-content;
+  }
+
+  .topbar-hint {
+    display: none;
   }
 
   .topbar-right-cluster {

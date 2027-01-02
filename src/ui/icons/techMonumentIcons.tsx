@@ -379,6 +379,20 @@ function renderMonumentPaths(monumentId: string | undefined, archetype: Monument
           <path d="M10 20v-4.5a2 2 0 0 1 4 0V20M3 20h18" />
         </>
       );
+    case 5: // East Asian Pagoda
+      return (
+        <>
+          <path d="M5 19h14M7.5 19v-3h9v3M8.5 16v-2.5h7V16M9.5 13.5v-2.5h5v2.5M10.5 11V8.5h3V11" fill="currentColor" fillOpacity={0.22} />
+          <path d="M6 16l6-1.5 6 1.5M7 13.5L12 12l5 1.5M8.5 11L12 9.5l3.5 1.5M12 4.5v4" />
+        </>
+      );
+    case 6: // Stepped Temple Mountain
+      return (
+        <>
+          <path d="M3 19h18v-2.5H3V19zm2.5-2.5h13V14h-13v2.5zm3-2.5h7v-2.5h-7V14z" fill="currentColor" fillOpacity={0.24} />
+          <path d="M10.5 11.5L12 6l1.5 5.5M7 11.5L8 8.5l1 3M15 11.5l1-3 1 3M12 4.5V6" />
+        </>
+      );
     case 4: // Classical / Collegiate Landmark (Oxford, Bologna)
     default:
       return (

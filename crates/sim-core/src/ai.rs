@@ -1143,8 +1143,11 @@ fn run_economy_domain(
     let is_player = c as u16 == state.player_country_id;
     let tech = state.country_tech_level[c];
     let laws = get_laws_arr(state, c);
-    let max_queue = ((state.country_construction_pts[c] / 12.0).ceil() as u16)
-        .clamp(1, if tier == 0 { 5 } else if tier == 1 { 3 } else { 2 });
+    let res_cap_e = gold_reserve_cap(state, c).max(10_000.0);
+    let flush_cash = state.country_treasury[c] > res_cap_e * 0.50;
+    let base_max_q = ((state.country_construction_pts[c] / 12.0).ceil() as u16)
+        .clamp(1, if tier == 0 { 8 } else if tier == 1 { 5 } else { 2 });
+    let max_queue = if flush_cash { base_max_q + 2 } else { base_max_q };
 
     let w_mar = doctrine_w(mem, AI_ARCH_MARITIME as usize);
     let w_ind = doctrine_w(mem, AI_ARCH_INDUSTRIAL as usize);
@@ -1316,19 +1319,22 @@ fn run_economy_domain(
                         }
                         BLD_UNIVERSITY => {
                             let lit_gap = (0.72 - avg_lit).max(0.0);
-                            let cap_b = if s == state.country_capital_state[c] as usize { 0.32 } else { 0.0 };
-                            let underbuilt = if sc.bld_totals[BLD_UNIVERSITY] < n_states_f * 0.35 { 0.48 } else { 0.12 };
-                            (underbuilt + lit_gap * 0.85 + cap_b + w_ref * 0.55 + w_ind * 0.35)
-                                / (1.0 + cur_lvl * 0.42)
+                            let cap_b = if s == state.country_capital_state[c] as usize { 0.36 } else { 0.0 };
+                            let underbuilt = if sc.bld_totals[BLD_UNIVERSITY] < n_states_f * 0.55 { 0.65 } else { 0.16 };
+                            let flush_b = if flush_cash { 0.45 } else { 0.0 };
+                            (underbuilt + lit_gap * 0.90 + cap_b + flush_b + w_ref * 0.55 + w_ind * 0.38)
+                                / (1.0 + cur_lvl * 0.40)
                         }
                         BLD_BARRACKS => {
                             let threat = if at_war { 1.15 } else { w_mil * 0.62 };
                             let def_b = if mem.rival_focus >= 0 { 0.24 } else { 0.0 };
-                            (0.10 + threat + def_b) / (1.0 + cur_lvl * 0.40)
+                            let flush_b = if flush_cash { 0.28 } else { 0.0 };
+                            (0.10 + threat + def_b + flush_b) / (1.0 + cur_lvl * 0.40)
                         }
                         BLD_PRESS_HOSPITAL => {
-                            let health_need = (unrest * 1.55) + dev * 1.1 + (0.45 - lit).max(0.0) * 0.45;
-                            (0.12 + health_need + w_ref * 0.32) / (1.0 + cur_lvl * 0.42)
+                            let health_need = (unrest * 1.65) + dev * 1.1 + (0.45 - lit).max(0.0) * 0.45;
+                            let flush_b = if flush_cash { 0.30 } else { 0.0 };
+                            (0.12 + health_need + flush_b + w_ref * 0.32) / (1.0 + cur_lvl * 0.42)
                         }
                         _ => 0.0,
                     }
@@ -1624,13 +1630,26 @@ fn run_budget_domain(
         owned.iter().map(|&s| state.state_unrest[s as usize]).sum::<f32>() / owned.len() as f32
     };
 
+    // 0. Sovereign bankruptcy relief: AI declares bankruptcy before debt can spiral out of control.
+    if !no_debt && state.country_debt[c] >= credit * 1.15 {
+        let last_bw = state.country_bankrupt_week[c];
+        let cd_done = last_bw == 0
+            || state.total_weeks.saturating_sub(last_bw) >= crate::state::BANKRUPTCY_COOLDOWN_WEEKS;
+        if cd_done && crate::budget::declare_bankruptcy(state, c) {
+            if is_player {
+                state.push_ai_log(c, 2, AI_ACT_TAX, 0, 2);
+            }
+            return;
+        }
+    }
+
     // 1. Tax rate with hysteresis & unrest safety cap.
     let old_tax = state.country_tax_rate[c];
     let tax_ceil = if avg_unrest > 0.35 { 0.34 } else { 0.44 };
     let acute_crunch = debt_ratio > 0.62
         || mem.deficit_streak >= 3
         || (net < -400.0 && treas < if no_debt { 10_000.0 } else { 4_500.0 });
-    let healthy_surplus = treas > res_cap * 0.68 && net > 700.0 && debt_ratio < 0.14;
+    let healthy_surplus = treas > res_cap * 0.42 && net > 200.0 && debt_ratio < 0.14;
 
     if acute_crunch && old_tax < tax_ceil {
         state.country_tax_rate[c] = (old_tax + 0.02).min(tax_ceil);
@@ -1678,7 +1697,10 @@ fn run_budget_domain(
 
     // 4. Coherent Institution scaling (all 5 institutions; avoids blind State Guard cuts & Secret Police R&D drag!).
     let gdp_pc = state.country_gdp[c] / (state.country_pop[c].max(10_000.0) * 0.001);
-    let can_afford_up = net > 350.0 && debt_ratio < 0.32 && state.country_bureaucracy[c] > 8.0 && treas > 14_000.0;
+    let can_afford_up = (net > 200.0 || treas > res_cap * 0.50)
+        && debt_ratio < 0.32
+        && state.country_bureaucracy[c] > 4.0
+        && treas > 10_000.0;
     let w_ref = doctrine_w(mem, AI_ARCH_REFORMIST as usize);
     let w_ind = doctrine_w(mem, AI_ARCH_INDUSTRIAL as usize);
     let w_mil = doctrine_w(mem, AI_ARCH_MILITARIST as usize);
@@ -1857,13 +1879,14 @@ fn run_diplomacy_domain(
     let w_col = doctrine_w(mem, AI_ARCH_COLONIAL as usize);
     let w_cri = doctrine_w(mem, AI_ARCH_CRISIS as usize);
 
-    // 1. Orchestrate automated envoy slots cleanly by doctrine (only if unset or major shift).
+    // 1. Orchestrate automated envoy slots cleanly by doctrine (preserve geopolitical rivalry instead of universal +75).
     let n_envoys = active_envoy_count(state, c);
     if n_envoys > 0 && c < state.envoy_tasks.len() {
-        let want: [u8; MAX_ENVOYS] = if w_mil > 0.56 {
-            [1, 5, 2, 3] // Neighbors, UndermineRivals, Allies, GreatPowers
+        let has_rival = mem.rival_focus >= 0;
+        let want: [u8; MAX_ENVOYS] = if w_mil > 0.48 || (tier <= 1 && has_rival) {
+            [5, 1, 2, 3] // UndermineRivals, Neighbors, Allies, GreatPowers
         } else if w_mar > 0.52 || w_col > 0.52 || w_fin > 0.52 {
-            [6, 3, 1, 4] // TradePartners, GreatPowers, Neighbors, CalmOutraged
+            [6, 5, 3, 4] // TradePartners, UndermineRivals, GreatPowers, CalmOutraged
         } else if w_cri > 0.55 {
             [4, 2, 1, 6] // CalmOutraged, Allies, Neighbors, TradePartners
         } else {
@@ -1921,14 +1944,21 @@ fn run_diplomacy_domain(
             let rv_pow = state.country_military_power[rv];
             // Declare rival if comparable & competitive; end rival if overwhelmingly weak.
             if !is_rival(state, c, rv)
-                && rv_pow >= my_pow * 0.55
-                && rv_pow <= my_pow * 1.80
-                && get_relation(state, c, rv) <= 12.0
+                && rv_pow >= my_pow * 0.50
+                && rv_pow <= my_pow * 1.90
+                && get_relation(state, c, rv) <= 32.0
                 && state.rival_mask[c].count_ones() < 2
             {
                 act = Some((rv, 2));
             } else if is_rival(state, c, rv) && my_pow < rv_pow * 0.42 && w_cri > 0.45 {
                 act = Some((rv, 3));
+            } else if !sc.has_ag_fast(c, rv, AgreementKind::Alliance)
+                && !sc.has_ag_fast(c, rv, AgreementKind::DefensivePact)
+                && get_relation(state, c, rv) > 25.0
+                && state.rng.next_f32() < 0.04
+            {
+                // Natural border friction prevents permanent Eurasia-wide diplomatic freeze.
+                act = Some((rv, 1));
             }
         }
         // Seek Defensive Pact or Alliance with a strong friendly neighbor/hub (high threshold so Europe stays dynamic).
@@ -1972,15 +2002,17 @@ fn run_diplomacy_domain(
 
     // 4. Opportunistic Diplomatic Play (NEVER suicidal, respects `AUTO_GUARD_NO_WAR`!).
     let active_wars_total = state.wars.iter().filter(|w| w.active).count();
-    let play_chance = if tier == 0 { 0.055 } else { 0.018 };
+    let max_active_wars = (state.n_countries / 22).clamp(3, 5);
+    let play_chance = if tier == 0 { 0.018 } else { 0.008 };
+    let req_prep = if tier == 0 || w_mil > 0.45 { 125 } else { 140 };
     if !no_war
         && tier <= 1
-        && active_wars_total < 3
+        && active_wars_total < max_active_wars
         && sc.at_war[c] == 0
-        && mem.war_prep_score >= 140
-        && (w_mil > 0.35
+        && mem.war_prep_score >= req_prep
+        && (w_mil > 0.32
             || mem.primary_archetype == AI_ARCH_MILITARIST
-            || (tier == 0 && w_col > 0.40)
+            || (tier == 0 && (w_col > 0.38 || mem.rival_focus >= 0))
             || (mem.primary_archetype == AI_ARCH_INDUSTRIAL && state.country_tech_level[c] >= 3))
         && state.diplomatic_plays.iter().filter(|p| p.active && p.initiator == c as u16).count() == 0
         && state.rng.next_f32() < play_chance
@@ -1994,12 +2026,15 @@ fn run_diplomacy_domain(
             }
             if sc.has_ag_fast(c, nu, AgreementKind::Alliance)
                 || sc.has_ag_fast(c, nu, AgreementKind::DefensivePact)
-                || get_relation(state, c, nu) > 22.0
             {
                 continue;
             }
+            let rel_cap = if is_rival(state, c, nu) { 26.0 } else { 14.0 };
+            if get_relation(state, c, nu) > rel_cap {
+                continue;
+            }
             let en_pow = state.country_military_power[nu].max(1.0);
-            let req_ratio = if is_rival(state, c, nu) { 1.12 } else { 1.28 };
+            let req_ratio = if is_rival(state, c, nu) { 1.15 } else { 1.32 };
             if my_pow >= en_pow * req_ratio {
                 let goal = if mem.primary_archetype == AI_ARCH_MARITIME {
                     GOAL_OPEN_MARKET

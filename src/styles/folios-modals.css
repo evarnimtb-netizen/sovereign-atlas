@@ -761,8 +761,33 @@
 }
 
 @media (max-width: 900px) {
+  .lobby-columns {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .lobby-polity-col,
+  .lobby-dossier-col {
+    flex: 0 0 auto;
+    max-height: none;
+    height: auto;
+    overflow: visible;
+  }
+
+  .lobby-polity-col .lobby-country-list {
+    max-height: 220px;
+    overflow-y: auto;
+  }
+
   .lobby-country-row .lobby-regime-badge {
     display: none;
+  }
+
+  .lobby-bookmark-label {
+    font-size: 12px;
   }
 }
 

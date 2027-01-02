@@ -238,8 +238,9 @@ pub fn tax_breakdown(state: &SimState, country_id: usize) -> (f32, f32, f32, f32
         .copied()
         .unwrap_or(0.0)
         .max(0.0);
-    let interest_cost =
-        state.country_debt[country_id].max(0.0) * (state.country_interest_rate[country_id] / 52.0);
+    let clim = state.country_credit_limit[country_id].max(10_000.0);
+    let capped_d = state.country_debt[country_id].max(0.0).min(clim * 1.5);
+    let interest_cost = capped_d * (state.country_interest_rate[country_id] / 52.0);
     (base_tax, tax_waste, tax_eff, effective_tax, tariff_income, interest_cost)
 }
 
@@ -351,7 +352,7 @@ pub struct FiscalDetail {
     pub can_declare_bankruptcy: bool,
 }
 
-/// Victoria 3 Gold Reserves Soft Cap: `20%` of Annual Fiscal GDP (`gdp_fiscal * 52 * 0.20`).
+/// Victoria 3 Gold Reserves Soft Cap: `10%` of Annual Fiscal GDP (`gdp_fiscal * 52 * 0.10`).
 /// Above this cap, surplus treasury inflows suffer `-75%` diminishing returns.
 #[inline]
 pub fn gold_reserve_cap(state: &SimState, country_id: usize) -> f32 {
@@ -359,7 +360,7 @@ pub fn gold_reserve_cap(state: &SimState, country_id: usize) -> f32 {
         return 5_000.0;
     }
     let gdp_fiscal = state.country_gdp[country_id].max(100.0) * FISCAL_SCALE;
-    let cap = gdp_fiscal * 52.0 * 0.20;
+    let cap = gdp_fiscal * 52.0 * 0.10;
     if cap.is_finite() {
         cap.max(5_000.0)
     } else {
@@ -547,6 +548,29 @@ pub fn fiscal_detail(state: &SimState, country_id: usize) -> FiscalDetail {
     }
 }
 
+fn declare_bankruptcy_unchecked(state: &mut SimState, country_id: usize) {
+    let cleared = state.country_debt[country_id];
+    state.country_debt[country_id] = 0.0;
+    state.country_bankrupt_week[country_id] = state.total_weeks.max(1);
+    state.country_prestige[country_id] = (state.country_prestige[country_id] * 0.65).max(1.0);
+    state.country_credit_limit[country_id] *= 0.45;
+
+    let cid = country_id as i32;
+    for s in 0..state.n_states {
+        if state.state_owner[s] == cid {
+            state.state_unrest[s] = (state.state_unrest[s] + 0.18).clamp(0.0, 1.0);
+        }
+    }
+    push_notification(state, 2, 301, country_id as i16, -1);
+    push_chronicle(
+        state,
+        8,
+        country_id as i16,
+        -1,
+        cleared.min(i32::MAX as f32).round() as i32,
+    );
+}
+
 /// Declares sovereign bankruptcy (`CommandOpcode::DeclareBankruptcy = 34`).
 /// Clears national debt, enforces a 10-year (`BANKRUPTCY_COOLDOWN_WEEKS`) credit penalty,
 /// lowers prestige (-35%), and raises unrest (+0.18) across owned states.
@@ -561,20 +585,7 @@ pub fn declare_bankruptcy(state: &mut SimState, country_id: usize) -> bool {
     if last_bw > 0 && state.total_weeks.saturating_sub(last_bw) < BANKRUPTCY_COOLDOWN_WEEKS {
         return false;
     }
-    let cleared = state.country_debt[country_id];
-    state.country_debt[country_id] = 0.0;
-    state.country_bankrupt_week[country_id] = state.total_weeks.max(1);
-    state.country_prestige[country_id] = (state.country_prestige[country_id] * 0.65).max(1.0);
-    state.country_credit_limit[country_id] *= 0.45;
-
-    let cid = country_id as i32;
-    for s in 0..state.n_states {
-        if state.state_owner[s] == cid {
-            state.state_unrest[s] = (state.state_unrest[s] + 0.18).clamp(0.0, 1.0);
-        }
-    }
-    push_notification(state, 2, 301, country_id as i16, -1);
-    push_chronicle(state, 8, country_id as i16, -1, cleared.round() as i32);
+    declare_bankruptcy_unchecked(state, country_id);
     true
 }
 
@@ -808,7 +819,14 @@ pub fn tick_budget_week(state: &mut SimState) {
                 .clamp(0.015, 0.24);
             state.country_interest_rate[c] = interest_rate;
 
-            let interest_payment = state.country_debt[c].max(0.0) * (interest_rate / 52.0);
+            // Cap interest-bearing principal at 1.5x credit_limit so debt can never compound exponentially.
+            let debt_principal = state.country_debt[c].max(0.0);
+            let capped_principal = if debt_principal.is_finite() {
+                debt_principal.min(credit_limit * 1.5)
+            } else {
+                credit_limit * 1.5
+            };
+            let interest_payment = capped_principal * (interest_rate / 52.0);
             let expense =
                 (admin_expense + military_expense + inst_cost + welfare_expense + interest_payment)
                     .max(0.0);
@@ -842,7 +860,7 @@ pub fn tick_budget_week(state: &mut SimState) {
                 // Victoria 3 Gold Reserve Soft Cap (20% of Annual Fiscal GDP): surplus above cap enters at 25% efficiency,
                 // hard-ceiled at 2× soft cap (40% of Annual Fiscal GDP) so realms cannot hoard absurd billions.
                 let reserve_cap = gold_reserve_cap(state, c);
-                let hard_cap = reserve_cap * 2.0;
+                let hard_cap = reserve_cap * 1.50;
                 let cur_t = state.country_treasury[c];
                 let next_t = if cur_t >= reserve_cap {
                     cur_t + surplus * 0.25
@@ -852,14 +870,33 @@ pub fn tick_budget_week(state: &mut SimState) {
                 } else {
                     cur_t + surplus
                 };
-                state.country_treasury[c] = next_t.min(hard_cap.max(cur_t));
+                if next_t > hard_cap {
+                    // Recycle 20%/wk of excess above hard_cap (including tariff/dividend inflows) into investment pool.
+                    let excess = next_t - hard_cap;
+                    let drained = excess * 0.20;
+                    state.country_treasury[c] = hard_cap + (excess - drained);
+                    state.country_investment_pool[c] += drained * 0.50;
+                } else {
+                    state.country_treasury[c] = next_t;
+                }
             } else {
                 state.country_treasury[c] += net_treasury_delta;
                 if state.country_treasury[c] < 0.0 {
                     let borrow = -state.country_treasury[c];
                     state.country_treasury[c] = 0.0;
-                    state.country_debt[c] += borrow;
-                    if state.country_debt[c] > credit_limit && state.total_weeks % 12 == 0 {
+                    let raw_debt = state.country_debt[c] + borrow;
+                    state.country_debt[c] = if raw_debt.is_finite() {
+                        raw_debt.min(credit_limit * 2.5)
+                    } else {
+                        credit_limit * 2.5
+                    };
+                    let last_bw = state.country_bankrupt_week[c];
+                    let cd_done = last_bw == 0
+                        || state.total_weeks.saturating_sub(last_bw) >= BANKRUPTCY_COOLDOWN_WEEKS;
+                    let force_default = state.country_debt[c] >= credit_limit * 2.0;
+                    if state.country_debt[c] >= credit_limit * 1.5 && (cd_done || force_default) {
+                        declare_bankruptcy_unchecked(state, c);
+                    } else if state.country_debt[c] > credit_limit && state.total_weeks % 12 == 0 {
                         push_notification(state, 2, 300, c as i16, -1);
                     }
                 }
@@ -899,7 +936,9 @@ pub fn tick_budget_week(state: &mut SimState) {
             }
 
             let lit = state.country_literacy[c].clamp(0.02, 0.99);
-            let univ_intensity = (univ_score / (1.0 + pop_sum / 400_000.0)).ln_1p() * 1.6;
+            // Sub-linear population scaling so large empires (Russia, Ottoman, Qing, France)
+            // do not stall permanently at tech 0-1 relative to 5-state republics.
+            let univ_intensity = (univ_score / (1.0 + (pop_sum / 500_000.0).sqrt())).ln_1p() * 1.6;
             let mon_res = if state.has_any_monument {
                 1.0 + state.country_monument_research_pct[c]
             } else {
@@ -907,8 +946,8 @@ pub fn tick_budget_week(state: &mut SimState) {
             };
             let law_res_mult = law_research_speed_mult(&laws, inst[2]);
             let innov =
-                (0.35 + 0.90 * univ_intensity + 0.20 * edu_lvl + 0.02 * health_press)
-                    * (0.35 + 1.35 * lit)
+                (0.45 + 0.90 * univ_intensity + 0.25 * edu_lvl + 0.02 * health_press)
+                    * (0.40 + 1.35 * lit)
                     * mon_res
                     * law_res_mult;
             state.country_innovation[c] = if innov.is_finite() {
@@ -1149,15 +1188,17 @@ pub fn tick_research_month(state: &mut SimState) {
             let press_law = state.country_laws[SimState::law_idx(c, 10)].min(3) as usize;
             let press_spread = [1.08f32, 1.15, 1.22, 1.30][press_law];
             let press_base = [0.94f32, 0.99, 1.03, 1.06][press_law];
+            let nb_max_era = highest_era_in_mask(sc.neighbor_tech_mask[c]);
+            let era_lag = nb_max_era.saturating_sub(state.country_tech_level[c]) as f32;
             let spread_mult = if active >= 0
                 && (sc.neighbor_tech_mask[c] & (1u32 << (active as usize))) != 0
             {
-                press_spread
+                press_spread + era_lag * 0.06
             } else {
-                press_base
+                press_base + era_lag * 0.04
             };
 
-            let gain = state.country_innovation[c].max(0.1) * 1.05 * spread_mult;
+            let gain = state.country_innovation[c].max(0.1) * 0.95 * spread_mult;
             state.country_tech_progress[c] += gain;
 
             if active >= 0 {
@@ -1280,8 +1321,8 @@ mod tests {
         let gained_low = st.country_treasury[0] - t_before_low;
         assert!((gained_low - net).abs() < 1e-2, "below cap should keep 100% surplus: {gained_low} vs {net}");
 
-        // Above cap: only 25% of net surplus enters treasury
-        st.country_treasury[0] = cap + 5_000.0;
+        // Above soft cap (below 1.4x hard cap): only 25% of net surplus enters treasury
+        st.country_treasury[0] = cap * 1.15;
         let t_before_high = st.country_treasury[0];
         tick_budget_week(&mut st);
         let net2 = st.country_income[0] - st.country_expense[0];

@@ -993,26 +993,39 @@ export function buildWaterLabels(lakes: readonly LakeLabelMeta[] = []): BakedWat
     const lk = lakes[i];
     const display = LAKE_DISPLAY_NAMES[lk.id] ?? lk.id;
     const isDutchEstuary = DUTCH_ESTUARY_IDS.has(lk.id);
-    const isDutchMajor = lk.id === 'Zuiderzee' || lk.id === 'WaddenSea';
-    const zoomWindow: [number, number, number, number] = isDutchEstuary
-      ? [4.6, 5.8, 20.0, 26.0]
-      : isDutchMajor
-        ? [2.8, 3.8, 18.0, 24.0]
-        : lk.major
-          ? [2.1, 3.1, 18.0, 24.0]
-          : [3.6, 4.8, 18.0, 24.0];
-    const fontMin = lk.major ? 9.4 : 8.8;
-    const fontMax = isDutchMajor ? 12.8 : lk.major ? 12.4 : 10.8;
+    const isWaddenSea = lk.id === 'WaddenSea';
+    const isDutchMajor = lk.id === 'Zuiderzee' || isWaddenSea;
+    const zoomWindow: [number, number, number, number] = isWaddenSea
+      ? [5.8, 7.2, 18.0, 24.0]
+      : isDutchEstuary
+        ? [4.6, 5.8, 20.0, 26.0]
+        : isDutchMajor
+          ? [2.8, 3.8, 18.0, 24.0]
+          : lk.major
+            ? [2.1, 3.1, 18.0, 24.0]
+            : [3.6, 4.8, 18.0, 24.0];
+    const fontMin = isWaddenSea ? 8.8 : lk.major ? 9.4 : 8.8;
+    const fontMax = isWaddenSea ? 11.4 : isDutchMajor ? 12.8 : lk.major ? 12.4 : 10.8;
+    // Shift Wadden Sea northwest into the open western channel so it never sits under Friesland & Groningen
+    const p0: [number, number] = isWaddenSea ? [4.86, 53.20] : lk.p0;
+    const p1: [number, number] = isWaddenSea ? [5.28, 53.40] : lk.p1;
+    const p2: [number, number] = isWaddenSea ? [5.76, 53.50] : lk.p2;
+    const midVec = isWaddenSea
+      ? lonLatToUnitVec(
+          0.25 * p0[0] + 0.5 * p1[0] + 0.25 * p2[0],
+          0.25 * p0[1] + 0.5 * p1[1] + 0.25 * p2[1],
+        )
+      : lk.midVec;
     out.push({
       id: `lake_${lk.id}`,
       text: display,
       tier: lk.major ? 2 : 3,
       kind: 'lake',
       uppercase: false,
-      p0: lk.p0,
-      p1: lk.p1,
-      p2: lk.p2,
-      centerVec: lk.midVec,
+      p0,
+      p1,
+      p2,
+      centerVec: midVec,
       fontMin,
       fontMax,
       tracking: lk.major ? 0.08 : 0.06,

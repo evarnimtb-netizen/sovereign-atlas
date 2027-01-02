@@ -30,5 +30,31 @@ export default defineConfig({
   },
   build: {
     target: 'es2022',
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) {
+              return 'vendor-react';
+            }
+            if (
+              id.includes('/d3-geo/') ||
+              id.includes('/d3-array/') ||
+              id.includes('/d3-delaunay/') ||
+              id.includes('/topojson-client/') ||
+              id.includes('/world-atlas/') ||
+              id.includes('/earcut/')
+            ) {
+              return 'vendor-geo';
+            }
+            return 'vendor';
+          }
+          if (id.includes('/src/data/')) return 'data-catalogs';
+          if (id.includes('/src/map/webglGlobe.ts')) return 'map-globe';
+          if (id.includes('/src/sim/')) return 'sim-bridge';
+          return undefined;
+        },
+      },
+    },
   },
 });

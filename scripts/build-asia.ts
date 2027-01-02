@@ -18,6 +18,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
 import * as topojsonClient from 'topojson-client';
+import { presimplify, simplify } from 'topojson-simplify';
 import { Delaunay } from 'd3-delaunay';
 import earcut from 'earcut';
 import polygonClipping from 'polygon-clipping';
@@ -189,14 +190,15 @@ function polyBbox(ring: Ring): [number, number, number, number] {
   return [x0, y0, x1, y1];
 }
 
-// ── Curated Asian Major Inland Lakes (excluded from land & carved into ETZ1) ──
+// ── Curated Asian Major Inland Lakes (excluded from land & carved into ETZ1 + EGM3) ──
+// Note: Caspian Sea is already cut exactly by countries-10m.json coastlines — omitting a synthetic
+// ellipse preserves real Absheron (Baku), Mangyshlak, Kara-Bogaz-Gol & Volga Delta shorelines!
 const ASIA_LAKES: ReadonlyArray<{ name: string; cx: number; cy: number; rx: number; ry: number; rot?: number }> = [
-  { name: 'Caspian Sea', cx: 50.6, cy: 41.9, rx: 2.35, ry: 5.0, rot: -10 },
   { name: 'Aral Sea', cx: 59.6, cy: 45.0, rx: 1.85, ry: 1.9, rot: 12 },
   { name: 'Lake Baikal', cx: 108.0, cy: 53.3, rx: 0.72, ry: 3.1, rot: -38 },
   { name: 'Lake Balkhash', cx: 75.5, cy: 46.2, rx: 2.6, ry: 0.55, rot: -16 },
   { name: 'Issyk-Kul', cx: 77.3, cy: 42.45, rx: 0.85, ry: 0.30, rot: -8 },
-  { name: 'Lake Van', cx: 42.9, cy: 38.6, rx: 0.62, ry: 0.32, rot: -15 },
+  { name: 'Lake Van', cx: 42.82, cy: 38.62, rx: 0.42, ry: 0.24, rot: -15 },
   { name: 'Lake Urmia', cx: 45.35, cy: 37.65, rx: 0.35, ry: 0.60, rot: 10 },
   { name: 'Qinghai Lake', cx: 100.2, cy: 36.9, rx: 0.62, ry: 0.36, rot: 10 },
   { name: 'Tonle Sap', cx: 104.1, cy: 12.9, rx: 0.45, ry: 0.30, rot: 35 },
@@ -220,7 +222,7 @@ const ASIA_RIVERS: readonly AsiaRiverPath[] = [
   { id: 'Ganges', coords: [[78.2, 30.1], [78.1, 28.4], [80.3, 26.5], [83.0, 25.3], [85.1, 25.6], [87.8, 25.0], [88.4, 22.6], [89.1, 22.0]] },
   { id: 'Brahmaputra', coords: [[82.5, 30.2], [88.8, 29.3], [94.8, 29.5], [94.9, 27.4], [91.7, 26.2], [89.8, 25.2], [89.7, 23.8], [90.7, 22.6]] },
   { id: 'Irrawaddy', coords: [[97.4, 25.4], [96.1, 21.9], [94.9, 20.4], [95.2, 18.8], [95.8, 17.3], [95.3, 15.9]] },
-  { id: 'Mekong', coords: [[95.0, 32.0], [99.8, 26.8], [100.8, 21.5], [102.6, 17.9], [105.7, 15.1], [104.9, 11.6], [106.5, 10.0]] },
+  { id: 'Mekong', coords: [[95.0, 32.0], [99.8, 26.8], [100.8, 21.5], [102.6, 17.9], [105.7, 15.1], [105.05, 11.58], [106.5, 10.0]] },
   { id: 'Yangtze', coords: [[97.0, 33.5], [100.0, 27.0], [104.6, 28.8], [106.6, 29.6], [111.3, 30.7], [114.3, 30.6], [118.8, 32.1], [121.5, 31.2]] },
   { id: 'Yellow', coords: [[97.5, 35.0], [101.8, 36.1], [103.8, 36.0], [106.8, 39.2], [110.2, 40.5], [110.3, 34.6], [113.7, 34.9], [117.0, 36.7], [119.0, 37.7]] },
   { id: 'Pearl', coords: [[106.5, 24.5], [109.4, 24.3], [111.3, 23.5], [113.3, 23.1], [113.7, 22.2]] },
@@ -655,80 +657,189 @@ function encodeSubPlanar(rgba: Uint8Array, width: number, height: number): Buffe
   return zlib.deflateSync(planar, { level: 9 });
 }
 
+function buildAsiaLakePolygons(): MultiPolygon {
+  const out: MultiPolygon = [];
+  // Matches gauss2(...) > 0.38 <=> sqrt(-ln(0.38)) ~= 0.9836
+  const scale = Math.sqrt(-Math.log(0.38));
+  const segs = 28;
+  for (const lk of ASIA_LAKES) {
+    const a = (lk.rot ?? 0) * DEG2RAD;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    const ring: Ring = [];
+    for (let i = 0; i < segs; i++) {
+      const t = (i / segs) * Math.PI * 2;
+      const u = Math.cos(t) * lk.rx * scale;
+      const v = Math.sin(t) * lk.ry * scale;
+      ring.push([lk.cx + u * ca - v * sa, lk.cy + u * sa + v * ca]);
+    }
+    ring.push([ring[0][0], ring[0][1]]);
+    out.push([ring]);
+  }
+  return out;
+}
+
+/** Unwraps antimeridian-crossing rings (e.g. Russia mainland Chukotka excursion) into continuous >180° coords. */
+function unwrapAntimeridianRing(ring: Ring): Ring {
+  let hasJump = false;
+  for (let i = 1; i < ring.length; i++) {
+    if (Math.abs(ring[i][0] - ring[i - 1][0]) > 180) {
+      hasJump = true;
+      break;
+    }
+  }
+  if (!hasJump) return ring;
+  // Find first point clearly in the eastern hemisphere (> 20E) to anchor Eurasia properly
+  const out: Ring = [];
+  let offset = 0;
+  let prevX = ring[0][0];
+  out.push([prevX, ring[0][1]]);
+  for (let i = 1; i < ring.length; i++) {
+    const rawX = ring[i][0];
+    const diff = rawX - prevX;
+    if (diff > 180) offset -= 360;
+    else if (diff < -180) offset += 360;
+    prevX = rawX;
+    out.push([rawX + offset, ring[i][1]]);
+  }
+  // Ensure the mainland body sits in positive longitudes (e.g. Russia [+30..+190])
+  let minX = Infinity;
+  let maxX = -Infinity;
+  for (const [x] of out) {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+  }
+  if (maxX < 0) {
+    for (let i = 0; i < out.length; i++) out[i] = [out[i][0] + 360, out[i][1]];
+  } else if (minX < -180 && maxX > 0) {
+    for (let i = 0; i < out.length; i++) out[i] = [out[i][0] + 360, out[i][1]];
+  }
+  return out;
+}
+
 function loadAsiaPolygons(): { landMp: MultiPolygon; rawBboxes: Array<{ poly: Poly; bbox: [number, number, number, number] }> } {
-  const topo = require('world-atlas/countries-50m.json');
+  // Use topology-preserving simplified countries-10m.json so Honshu, Shikoku, Seto Inland Sea,
+  // Cambodia, SE Asia, and coastal islands match Europe's crispness with zero border cracks.
+  const raw10 = require('world-atlas/countries-10m.json');
+  const pre = presimplify(structuredClone(raw10));
+  const topo = simplify(pre, 0.00025) as any;
   const fc = topojsonClient.feature(topo, topo.objects.countries) as any;
   const keepNames = new Set([
     'Afghanistan', 'Armenia', 'Azerbaijan', 'Bahrain', 'Bangladesh', 'Bhutan', 'Brunei',
-    'Cambodia', 'China', 'Georgia', 'India', 'Indonesia', 'Iran', 'Iraq', 'Israel', 'Palestine',
-    'Japan', 'Jordan', 'Kazakhstan', 'Kuwait', 'Kyrgyzstan', 'Laos', 'Lebanon', 'Malaysia',
-    'Mongolia', 'Myanmar', 'Nepal', 'North Korea', 'Oman', 'Pakistan', 'Philippines', 'Qatar',
-    'Russia', 'Saudi Arabia', 'Singapore', 'South Korea', 'Sri Lanka', 'Syria', 'Taiwan',
-    'Tajikistan', 'Thailand', 'Timor-Leste', 'Turkey', 'Turkmenistan', 'United Arab Emirates',
-    'Uzbekistan', 'Vietnam', 'Yemen',
+    'Cambodia', 'China', 'Georgia', 'Hong Kong', 'India', 'Indonesia', 'Iran', 'Iraq', 'Israel',
+    'Palestine', 'Japan', 'Jordan', 'Kazakhstan', 'Kuwait', 'Kyrgyzstan', 'Laos', 'Lebanon',
+    'Macao', 'Malaysia', 'Mongolia', 'Myanmar', 'Nepal', 'North Korea', 'Oman', 'Pakistan',
+    'Philippines', 'Qatar', 'Russia', 'Saudi Arabia', 'Siachen Glacier', 'Baikonur', 'Singapore',
+    'South Korea', 'Sri Lanka', 'Syria', 'Taiwan', 'Tajikistan', 'Thailand', 'Timor-Leste',
+    'Turkey', 'Turkmenistan', 'United Arab Emirates', 'Uzbekistan', 'Vietnam', 'Yemen',
+    'Egypt', // clipped strictly to Sinai east of Suez (lon >= 32.55) below
   ]);
-  const landMp: MultiPolygon = [];
+  // Clip cleanly to Asia bounding box (split off European Russia north of 46.5N / west of 43.4E,
+  // keep North Caucasus Circassia east of 38.6E, zero overlap with europe-globe-mesh.bin!)
+  const clipNorth: Ring = [
+    [ASIA_LON_MIN, -11.0],
+    [ASIA_LON_MAX, -11.0],
+    [ASIA_LON_MAX, 62.0],
+    [43.4, 62.0],
+    [43.4, 46.5],
+    [38.6, 46.5],
+    [38.6, 42.5],
+    [26.8, 42.5],
+    [26.8, 40.5],
+    [29.1, 40.5],
+    [29.1, 40.0],
+    [ASIA_LON_MIN, 40.0],
+    [ASIA_LON_MIN, -11.0],
+  ];
+  const sinaiClip: Ring = [
+    [32.55, 27.4],
+    [36.0, 27.4],
+    [36.0, 31.8],
+    [32.55, 31.8],
+    [32.55, 27.4],
+  ];
+  const lakeMp = buildAsiaLakePolygons();
+  const lakeBboxes = lakeMp.map((lp) => ({ poly: lp, bbox: polyBbox(lp[0]) }));
+
+  const rawBboxes: Array<{ poly: Poly; bbox: [number, number, number, number] }> = [];
+  const clippedMp: MultiPolygon = [];
   for (const feat of fc.features) {
-    if (!keepNames.has(feat.properties?.name)) continue;
+    const featName = feat.properties?.name as string | undefined;
+    if (!featName || !keepNames.has(featName)) continue;
+    const isEgypt = featName === 'Egypt';
     const g = feat.geometry;
     const polys: Poly[] = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
-    for (const poly of polys) {
+    for (const rawPoly of polys) {
+      const rawOuter = rawPoly[0];
+      if (!rawOuter || rawOuter.length < 4) continue;
+      // Unwrap antimeridian-crossing rings (Russia mainland!) instead of dropping them!
+      const poly: Poly = rawPoly.map((r) => unwrapAntimeridianRing(r));
       const outer = poly[0];
-      if (!outer || outer.length < 4) continue;
-      // Quick antimeridian & bbox reject outside [25..152E, -12..64N]
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-      let antimeridian = false;
       for (let i = 0; i < outer.length; i++) {
         const [x, y] = outer[i];
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
         if (y > maxY) maxY = y;
-        if (i > 0 && Math.abs(x - outer[i - 1][0]) > 180) antimeridian = true;
       }
-      if (antimeridian) continue;
       if (maxX < ASIA_LON_MIN || minX > ASIA_LON_MAX || maxY < ASIA_LAT_MIN || minY > ASIA_LAT_MAX) continue;
-      // Drop tiny sub-pixel rocks (< 0.04 deg^2)
-      if (Math.abs(ringAreaSqDeg(outer)) < 0.03) continue;
-      landMp.push(poly);
-    }
-  }
-  // Clip cleanly to Asia bounding box (and split off European Russia north of 42.5N west of 43.4E, plus Europe Thrace/Cyprus!)
-  const clipNorth = [[ASIA_LON_MIN, -11.0], [ASIA_LON_MAX, -11.0], [ASIA_LON_MAX, 62.0], [43.4, 62.0], [43.4, 42.5], [26.8, 42.5], [26.8, 40.5], [29.1, 40.5], [29.1, 40.0], [ASIA_LON_MIN, 40.0], [ASIA_LON_MIN, -11.0]];
-  const rawBboxes: Array<{ poly: Poly; bbox: [number, number, number, number] }> = [];
-  const clippedMp: MultiPolygon = [];
-  for (const poly of landMp) {
-    try {
-      const res = polygonClipping.intersection([poly] as any, [[clipNorth]] as any) as MultiPolygon;
+      // Keep crisp small islands/peninsulas (>= 0.004 deg^2) so coastlines align with asia-terrain.bin
+      if (Math.abs(ringAreaSqDeg(outer)) < 0.004) continue;
+
+      const clipRing = isEgypt ? sinaiClip : clipNorth;
+      let res: MultiPolygon = [];
+      try {
+        res = polygonClipping.intersection([poly] as any, [[clipRing]] as any) as MultiPolygon;
+      } catch {
+        // Fallback: intersect outer ring only
+        try {
+          res = polygonClipping.intersection([[poly[0]]] as any, [[clipRing]] as any) as MultiPolygon;
+        } catch {
+          if (minX >= ASIA_LON_MIN && maxX <= ASIA_LON_MAX) res = [poly];
+        }
+      }
       for (const cp of res) {
         if (!cp[0] || cp[0].length < 4) continue;
-        if (Math.abs(ringAreaSqDeg(cp[0])) < 0.025) continue;
-        // Skip European Cyprus inside Levant seam
+        if (Math.abs(ringAreaSqDeg(cp[0])) < 0.003) continue;
         const bb = polyBbox(cp[0]);
+        // Skip European Cyprus inside Levant seam
         if (bb[0] >= 31.8 && bb[2] <= 34.8 && bb[1] >= 34.3 && bb[3] <= 35.9) continue;
-        clippedMp.push(cp);
-        rawBboxes.push({ poly: cp, bbox: bb });
-      }
-    } catch {
-      const bb = polyBbox(poly[0]);
-      if (bb[0] >= ASIA_LON_MIN && bb[2] <= ASIA_LON_MAX) {
-        clippedMp.push(poly);
-        rawBboxes.push({ poly, bbox: bb });
+
+        // Carve inland lakes (Caspian, Aral, Baikal, Tonle Sap, Lake Van, Biwa, etc.)
+        // directly from the vector polygons so asia-globe-mesh.bin & asia-terrain.bin match 1:1!
+        const hitLakes = lakeBboxes
+          .filter((lb) => !(lb.bbox[2] < bb[0] || lb.bbox[0] > bb[2] || lb.bbox[3] < bb[1] || lb.bbox[1] > bb[3]))
+          .map((lb) => lb.poly);
+        let carved: MultiPolygon = [cp];
+        if (hitLakes.length > 0) {
+          try {
+            carved = polygonClipping.difference([cp] as any, hitLakes as any) as MultiPolygon;
+          } catch {
+            carved = [cp];
+          }
+        }
+        for (const finalP of carved) {
+          if (!finalP[0] || finalP[0].length < 4) continue;
+          if (Math.abs(ringAreaSqDeg(finalP[0])) < 0.003) continue;
+          const fbb = polyBbox(finalP[0]);
+          clippedMp.push(finalP);
+          rawBboxes.push({ poly: finalP, bbox: fbb });
+        }
       }
     }
   }
   return { landMp: clippedMp, rawBboxes };
 }
 
-function rasterizeTerrainPack(rawBboxes: Array<{ poly: Poly; bbox: [number, number, number, number] }>): void {
+function rasterizeTerrainPack(rawBboxes: Array<{ poly: Poly; bbox: [number, number, number, number] }>): Uint8Array {
   const pxCount = TER_W * TER_H;
   const landMask = new Uint8Array(pxCount);
   const dLon = (ASIA_LON_MAX - ASIA_LON_MIN) / TER_W;
   const dLat = (ASIA_LAT_MAX - ASIA_LAT_MIN) / TER_H;
 
-  // Scanline rasterize every land polygon into landMask
+  // Even-odd scanline rasterize ALL rings (outer + carved lake holes!) into landMask
   for (const { poly, bbox } of rawBboxes) {
-    const outer = poly[0];
     const y0 = Math.max(0, Math.floor((ASIA_LAT_MAX - bbox[3]) / dLat));
     const y1 = Math.min(TER_H - 1, Math.ceil((ASIA_LAT_MAX - bbox[1]) / dLat));
     const xMinP = bbox[0];
@@ -737,11 +848,15 @@ function rasterizeTerrainPack(rawBboxes: Array<{ poly: Poly; bbox: [number, numb
     for (let y = y0; y <= y1; y++) {
       const lat = ASIA_LAT_MAX - (y + 0.5) * dLat;
       xs.length = 0;
-      for (let i = 0, j = outer.length - 1; i < outer.length; j = i++) {
-        const yi = outer[i][1], yj = outer[j][1];
-        if ((yi > lat) !== (yj > lat)) {
-          const xi = outer[i][0], xj = outer[j][0];
-          xs.push(xi + ((lat - yi) * (xj - xi)) / (yj - yi));
+      for (let rIdx = 0; rIdx < poly.length; rIdx++) {
+        const ring = poly[rIdx];
+        if (ring.length < 4) continue;
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          const yi = ring[i][1], yj = ring[j][1];
+          if ((yi > lat) !== (yj > lat)) {
+            const xi = ring[i][0], xj = ring[j][0];
+            xs.push(xi + ((lat - yi) * (xj - xi)) / (yj - yi));
+          }
         }
       }
       if (xs.length < 2) continue;
@@ -753,13 +868,16 @@ function rasterizeTerrainPack(rawBboxes: Array<{ poly: Poly; bbox: [number, numb
         const ix1 = Math.min(TER_W - 1, Math.ceil((bx - ASIA_LON_MIN) / dLon));
         const row = y * TER_W;
         for (let x = ix0; x <= ix1; x++) {
-          landMask[row + x] = 1;
+          const lon = ASIA_LON_MIN + (x + 0.5) * dLon;
+          if (lon >= ax && lon <= bx) {
+            landMask[row + x] ^= 1;
+          }
         }
       }
     }
   }
 
-  // Carve major inland lakes (Caspian, Aral, Baikal, Balkhash, Van, Urmia, Tonle Sap, etc.)
+  // Ensure inland lake masks stay cleanly carved even across sub-pixel seams
   for (let y = 0; y < TER_H; y++) {
     const lat = ASIA_LAT_MAX - (y + 0.5) * dLat;
     const row = y * TER_W;
@@ -880,6 +998,7 @@ function rasterizeTerrainPack(rawBboxes: Array<{ poly: Poly; bbox: [number, numb
   const out = Buffer.concat([header, comp]);
   fs.writeFileSync(path.join(OUT_DIR, 'asia-terrain.bin'), out);
   console.log(`[ok] asia-terrain.bin: ETZ1 ${TER_W}x${TER_H} ${(out.byteLength / 1e6).toFixed(2)} MB`);
+  return landMask;
 }
 
 function classifyTerrain(lon: number, lat: number, elevByte: number): TerrainKind {
@@ -907,9 +1026,51 @@ function buildStateResources(terrain: TerrainKind, coastal: boolean, river: bool
   };
 }
 
-function buildAsiaMeshAndGraph(rawBboxes: Array<{ poly: Poly; bbox: [number, number, number, number] }>): void {
+function isLandMaskDry(landMask: Uint8Array, lon: number, lat: number): boolean {
+  const px = Math.min(TER_W - 1, Math.max(0, Math.floor(((lon - ASIA_LON_MIN) / (ASIA_LON_MAX - ASIA_LON_MIN)) * TER_W)));
+  const py = Math.min(TER_H - 1, Math.max(0, Math.floor(((ASIA_LAT_MAX - lat) / (ASIA_LAT_MAX - ASIA_LAT_MIN)) * TER_H)));
+  return landMask[py * TER_W + px] === 1;
+}
+
+function nudgeSeedToDryLand(landMask: Uint8Array, lon: number, lat: number): [number, number] {
+  if (isLandMaskDry(landMask, lon, lat)) return [lon, lat];
+  const cosLat = Math.max(0.28, Math.cos(lat * DEG2RAD));
+  for (let r = 1; r <= 32; r++) {
+    const step = r * 0.03;
+    const dirs = Math.max(12, Math.min(36, r * 4));
+    for (let d = 0; d < dirs; d++) {
+      const ang = (d / dirs) * Math.PI * 2;
+      const cx = lon + (Math.cos(ang) * step) / cosLat;
+      const cy = lat + Math.sin(ang) * step;
+      if (cx <= ASIA_LON_MIN || cx >= ASIA_LON_MAX || cy <= ASIA_LAT_MIN || cy >= ASIA_LAT_MAX) continue;
+      if (isLandMaskDry(landMask, cx, cy)) {
+        return [Number(cx.toFixed(3)), Number(cy.toFixed(3))];
+      }
+    }
+  }
+  return [lon, lat];
+}
+
+function buildAsiaMeshAndGraph(
+  rawBboxes: Array<{ poly: Poly; bbox: [number, number, number, number] }>,
+  landMask: Uint8Array,
+): void {
   const n = ASIA_SEEDS.length;
-  const pts: Array<[number, number]> = ASIA_SEEDS.map((s) => [s.lon, s.lat]);
+  // Guarantee every state hub sits strictly on dry land in asia-terrain.bin (zero wet Asia hubs!)
+  const resolvedSeeds: AsiaStateSeed[] = [];
+  let nudgedCount = 0;
+  for (let i = 0; i < n; i++) {
+    const s = ASIA_SEEDS[i];
+    const [dlon, dlat] = nudgeSeedToDryLand(landMask, s.lon, s.lat);
+    if (dlon !== s.lon || dlat !== s.lat) {
+      console.log(`[nudge] ${s.name}: (${s.lon}, ${s.lat}) -> (${dlon}, ${dlat})`);
+      nudgedCount++;
+    }
+    resolvedSeeds.push({ ...s, lon: dlon, lat: dlat });
+  }
+  console.log(`[info] Dry-land seed check: nudged ${nudgedCount} wet coastal/lake seeds inland`);
+
+  const pts: Array<[number, number]> = resolvedSeeds.map((s) => [s.lon, s.lat]);
   const delaunay = Delaunay.from(pts);
   const voronoi = delaunay.voronoi([ASIA_LON_MIN - 2, ASIA_LAT_MIN - 2, ASIA_LON_MAX + 2, ASIA_LAT_MAX + 2]);
 
@@ -928,9 +1089,9 @@ function buildAsiaMeshAndGraph(rawBboxes: Array<{ poly: Poly; bbox: [number, num
   const stateAreas = new Float64Array(n);
   const stateCoastal = new Uint8Array(n);
 
-  // Intersect each Voronoi cell with overlapping 50m land polygons & triangulate into EGM3
+  // Intersect each Voronoi cell with overlapping simplified 10m land polygons & triangulate into EGM3
   for (let s = 0; s < n; s++) {
-    const seed = ASIA_SEEDS[s];
+    const seed = resolvedSeeds[s];
     const cellRing = voronoi.cellPolygon(s) as Ring | null;
     if (!cellRing || cellRing.length < 4) continue;
     const cbb = polyBbox(cellRing);
@@ -948,11 +1109,21 @@ function buildAsiaMeshAndGraph(rawBboxes: Array<{ poly: Poly; bbox: [number, num
       try {
         clippedMp = polygonClipping.intersection([[cellRing]] as any, localPolys as any) as MultiPolygon;
       } catch {
-        clippedMp = [];
+        // Resilient per-polygon clip so one degenerate sliver never drops a whole state's coast!
+        const rescued: MultiPolygon = [];
+        for (const lp of localPolys) {
+          try {
+            const sub = polygonClipping.intersection([[cellRing]] as any, [lp] as any) as MultiPolygon;
+            for (const sp of sub) rescued.push(sp);
+          } catch {
+            // Skip individual malformed ring
+          }
+        }
+        clippedMp = rescued;
       }
     }
 
-    // Fallback: small circular land patch if coastal pin fell narrowly in sea channel
+    // Fallback: small circular land patch only if coastal pin fell narrowly in sea channel
     if (clippedMp.length === 0) {
       const r = 0.7;
       const patch: Ring = [];
@@ -967,7 +1138,7 @@ function buildAsiaMeshAndGraph(rawBboxes: Array<{ poly: Poly; bbox: [number, num
       const outer = poly[0];
       if (!outer || outer.length < 4) continue;
       const a = Math.abs(ringAreaSqDeg(outer));
-      if (a < 0.008) continue;
+      if (a < 0.002) continue;
       areaSum += a * 12300 * Math.max(0.25, Math.cos(seed.lat * DEG2RAD));
 
       // Flatten outer + holes for earcut
@@ -1005,33 +1176,43 @@ function buildAsiaMeshAndGraph(rawBboxes: Array<{ poly: Poly; bbox: [number, num
         triIndices.push(baseV + tris[i], baseV + tris[i + 1], baseV + tris[i + 2]);
       }
 
-      // Emit state/coast border segments
-      const len = outer.length;
-      for (let i = 0; i < len - 1; i++) {
-        const p0 = outer[i];
-        const p1 = outer[i + 1];
-        if (p0[0] === p1[0] && p0[1] === p1[1]) continue;
-        const [x0, y0, z0] = lonLatToUnit3D(p0[0], p0[1]);
-        const [x1, y1, z1] = lonLatToUnit3D(p1[0], p1[1]);
-        // Classify border segment: near Voronoi edge => inter-state border; else coast border
-        const mx = (p0[0] + p1[0]) * 0.5;
-        const my = (p0[1] + p1[1]) * 0.5;
-        let onCell = false;
-        for (let c = 0; c < cellRing.length - 1; c++) {
-          if (distToSegment(mx, my, cellRing[c][0], cellRing[c][1], cellRing[c + 1][0], cellRing[c + 1][1]) < 0.03) {
-            onCell = true;
-            break;
+      // Emit state/coast border segments (including inland lake/sea holes!)
+      for (let rIdx = 0; rIdx < poly.length; rIdx++) {
+        const ring = poly[rIdx];
+        const len = ring.length;
+        if (len < 4) continue;
+        for (let i = 0; i < len - 1; i++) {
+          const p0 = ring[i];
+          const p1 = ring[i + 1];
+          if (p0[0] === p1[0] && p0[1] === p1[1]) continue;
+          const [x0, y0, z0] = lonLatToUnit3D(p0[0], p0[1]);
+          const [x1, y1, z1] = lonLatToUnit3D(p1[0], p1[1]);
+          // Classify border segment: near Voronoi edge => inter-state border; else coast/lake border
+          const mx = (p0[0] + p1[0]) * 0.5;
+          const my = (p0[1] + p1[1]) * 0.5;
+          let onCell = false;
+          if (rIdx === 0) {
+            for (let c = 0; c < cellRing.length - 1; c++) {
+              if (distToSegment(mx, my, cellRing[c][0], cellRing[c][1], cellRing[c + 1][0], cellRing[c + 1][1]) < 0.025) {
+                onCell = true;
+                break;
+              }
+            }
           }
-        }
-        if (onCell) {
-          const nb = delaunay.find(mx + (mx - seed.lon) * 0.04, my + (my - seed.lat) * 0.04, s);
-          const other = nb >= 0 && nb !== s ? nb : s;
-          stateBorders.push(x0, y0, z0, x1, y1, z1);
-          stateBorderPairs.push(Math.min(s, other), Math.max(s, other));
-          locBorders.push(x0, y0, z0, x1, y1, z1);
-        } else {
-          coastBorders.push(x0, y0, z0, x1, y1, z1);
-          stateCoastal[s] = 1;
+          if (onCell) {
+            const nb = delaunay.find(mx + (mx - seed.lon) * 0.04, my + (my - seed.lat) * 0.04, s);
+            if (nb >= 0 && nb !== s) {
+              stateBorders.push(x0, y0, z0, x1, y1, z1);
+              stateBorderPairs.push(Math.min(s, nb), Math.max(s, nb));
+              locBorders.push(x0, y0, z0, x1, y1, z1);
+            } else {
+              coastBorders.push(x0, y0, z0, x1, y1, z1);
+              stateCoastal[s] = 1;
+            }
+          } else {
+            coastBorders.push(x0, y0, z0, x1, y1, z1);
+            stateCoastal[s] = 1;
+          }
         }
       }
     }
@@ -1380,9 +1561,9 @@ function buildAsiaMeshAndGraph(rawBboxes: Array<{ poly: Poly; bbox: [number, num
 function main() {
   const t0 = performance.now();
   const { rawBboxes } = loadAsiaPolygons();
-  console.log(`[info] Loaded ${rawBboxes.length} clipped 50m Asia land polygons`);
-  rasterizeTerrainPack(rawBboxes);
-  buildAsiaMeshAndGraph(rawBboxes);
+  console.log(`[info] Loaded ${rawBboxes.length} clipped simplified 10m Asia land polygons`);
+  const landMask = rasterizeTerrainPack(rawBboxes);
+  buildAsiaMeshAndGraph(rawBboxes, landMask);
   console.log(`[done] Asia pipeline finished in ${((performance.now() - t0) / 1000).toFixed(2)}s`);
 }
 

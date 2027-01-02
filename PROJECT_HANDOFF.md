@@ -1,7 +1,7 @@
 # Meridian 1667 — Complete Project Handoff
 
 > Formerly **Sovereign Atlas (1667–1936)**. Rebranded to **Meridian 1667** on 2026-12-29 (`6c51015`).
-> Snapshot taken at **2026-12-31 23:33 CET** on **`feat/next-wave`** (branched from `origin/main` **`3b785d1`** — adds `V9B1` Comeback Momentum, `warfare.rs` pop-index fix, and Battle Skirmish Log / `Recent Skirmishes` UI on top of `71d29dc` → `5e4491a` → `3b785d1`).
+> Snapshot taken at **2027-01-02** on **`feat/next-wave`** (base `beed2cd` + Asia/Balance/Perf/Bundle wave committed locally, NOT pushed or merged into `main` at **`3d911c5`**).
 
 ---
 
@@ -13,7 +13,7 @@
   - Note: subpath stays `/sovereign-atlas/` until the GitHub repo itself is renamed (if renamed, update `VITE_BASE` in `.github/workflows/deploy.yml`).
 - **Local Dev Server:** `npm run dev -- --port 5173 --strictPort` → `http://localhost:5173/`
 - **Desktop Launcher:** Tauri v2 scaffolded in `src-tauri/` + 3-OS GitHub Actions release workflow (`.github/workflows/release-desktop.yml`, triggers on `v*` tags or manual `workflow_dispatch`). Tagged **`v0.1.0`** to publish desktop preview installers.
-- **Eras / Start Dates:** `1667 · Mercantile Dawn` and `1836 · Age of Steam` (playthrough spans 1667–1936, 28 playable European polities).
+- **Eras / Start Dates:** `1667 · Mercantile Dawn` and `1836 · Age of Steam` (playthrough spans 1667–1936, **93 playable Eurasian polities**: 28 Europe + 65 Asia; **571 states**: 286 EU + 285 Asia; **46 monuments**).
 - **Stack:** **Rust/WASM** simulation kernel (`crates/sim-core`) + **Web Worker** bridge + **raw WebGL2** 3D relief globe + **React 19 / TypeScript / Vite 6** UI + **Tauri v2** desktop shell.
 
 ---
@@ -71,7 +71,7 @@ Map Game/
 │   ├── ui/                      # 32 React UI TSX files (lazy panels/modals behind Suspense)
 │   ├── styles/                  # atlas.css, game-chrome.css, hud-chrome.css, econ-panels.css,
 │   │                            # politics-diplo.css, folios-modals.css
-│   └── tests/                   # 17 Vitest suites (104 tests total, incl. eventArt, flags, gameplayLoop, graphicsQuality & uiHygiene)
+│   └── tests/                   # 21 Vitest suites (127 tests total, incl. roadQuality, semanticTone, uiPolishAudit, warGoals, gameplayLoop, graphicsQuality & uiHygiene)
 ├── scripts/
 │   ├── bake-parcel-sdf.ts       # Pure node:zlib offline baker -> europe-{world-sdf,parcel-map}.png
 │   ├── build-cdlod-tiles.py     # Copernicus GLO-90 COG + river-carved .rg16 CDLOD tile builder
@@ -83,11 +83,11 @@ Map Game/
 │   ├── gazetteer.ts             # Real historical names & city placements
 │   └── colab/                   # Colab offload notebooks (01..09_*.ipynb) + build_opt_notebooks.py
 ├── public/
-│   ├── assets/models/           # 9 hero Blender .glb kits + 18 LOD1/LOD2 files (1.0M total)
+│   ├── assets/models/           # 11 hero Blender .glb kits (+pagoda, temple_tower) + 22 LOD1/LOD2 files (1.2M total)
 │   ├── assets/ui/               # Packed WebP atlases (atlas-cards.webp 368K), 46 bespoke event paintings, flags, emblem (2.7M total)
-│   ├── maps/                    # Prebuilt EGM3, WCM3, lossless ETZ1 2048px (5.3M), WTZ1 (692K), SDF/parcel PNGs, JSONs (12M total)
+│   ├── maps/                    # Prebuilt EGM3, WCM3, ETZ1 2048px (5.3M), WTZ1 (692K), 10m Asia pack (asia-{globe-mesh,graph,locations,roads,terrain,world-sdf,parcel-map}), EU SDF/parcel PNGs (16M total)
 │   ├── textures/                # 10× 1024px WebP albedo/trim/road + 8× NRAO WebP + env/europe.hdr (4.9M total)
-│   ├── wasm/sim_core.wasm       # Precompiled fat-LTO + wasm-opt -O4 WASM (979K)
+│   ├── wasm/sim_core.wasm       # Precompiled Colab fat-LTO + wasm-opt -O4 WASM (1.0M / 1,045,074 B)
 │   ├── favicon.png              # 64x64 transparent Meridian 1667 icon
 │   └── icon-192.png             # 192x192 web/touch icon
 ├── src-tauri/                   # Tauri v2 standalone desktop crate (not a root Cargo workspace)
@@ -260,13 +260,25 @@ Map Game/
 | **Europe 270y** (`1667→1936, 14,040w`) | `4,898.3 ms` (`0.3489 ms/wk`) | **`4,324.7 ms` (`0.3080 ms/wk`)** | **`-11.7%`** (`ratio=0.63x`) |
 | **Europe-scale total** (`520w, 291s, 28c`) | `0.3355 ms/wk` | **`0.3224 ms/wk`** | **`-3.9%`** |
 
-### On-Disk Footprint (Measured `2026-12-31`, current build)
-- `public/maps`: **`12M`** (`europe-terrain.bin` **`5.3M` `ETZ1`**, `world-terrain.bin` **`692K` `WTZ1`**, `europe-globe-mesh.bin` `3.6M`, `europe-world-sdf.png` `1.1M`, `europe-parcel-map.png` `152K`)
+### Phase 8 — Calm HUD, 68 Goods, Split Tariffs, Asia Expansion & Road/Rail Separation (`2027-01-01` – `2027-01-02`)
+- `460622e` — **Wave 1 (`feat/next-wave`):** Comeback Momentum buff (`V9B1` trailer), `warfare.rs` pop-index fix, ephemeral Battle Skirmish Log / `Recent Skirmishes` UI.
+- `a7b5163` — **Calm HUD, 68 Goods & Split Tariffs (`53 files, +5255 / -886`):** Calm HUD overhaul (laconic construction queue, instant downsize), `OP_CANCEL_CONSTRUCTION = 62`, `GOOD_COUNT = 68` (expanded agricultural goods), split import/export tariffs (`V9T1` trailer), ornate plaques.
+- `3d911c5` — *(current `origin/main`)* **Semantic Color System & Trade Labels (`10 files, +607 / -89`):** `src/ui/semanticTone.ts`, rotated trade-route labels along lines, TopBar treasury delta badge, dropdown auto-close.
+- `beed2cd` — *(current `HEAD` on `origin/feat/next-wave`, `80 files, +6787 / -1130`)* **Eurasia 93-Polity Expansion (`V9G1`), Independent Road/Rail Networks, Road Rework & UI/Fiscal Polish:**
+  - **Asia Expansion Completed & Integrated:** `BitSet256` uncapping (`0..256` countries, `0..2048` states, `V9U1` trailer), **65 new Asian polities** (**93 total**, **285 Asian states** / **571 total**, **46 monuments**), `max_routes` 28→128, `PALETTE_WIDTH` 512→2048, `src/data/asiaPolities.ts`, `src/map/eurasiaMerge.ts` (`asiaStateOffset` on `mergeCorridors`), `scripts/build-asia.ts`, and `public/maps/asia-{globe-mesh.bin (798K), graph.json (156K), locations.json (59K), roads.json (43K, v2, 337 corridors), terrain.bin (1.0M)}`.
+  - **Climate-Driven Regional Endowments (`V9G1` trailer, zero country-ID hardcoding):** `state_climate: Vec<u8>` (`0=temperate`, `1=arid/med`, `2=subtropical/monsoon`, `3=tropical/equatorial`, `4=boreal`) read from `SINI` v2 byte `+7` and serialized in `V9G1` after `V9U1`; `seed_regional_good_endowments` keeps Europe (`0`) unchanged while unlocking native Asian **tea, spices, sugarcane, rubber, exotic wood, opium, cotton, coffee**, boreal furs, and Mediterranean olives/fruits.
+  - **Dual-Pack Elevation Probe Fix:** `renderer.ts` `cityRenderer.setElevationProbe` now checks both `europeTerrain` and `asiaTerrain` (previously Europe-only).
+  - **Independent Road vs Railway Separation:** Added `TransportLayerKind` (`'road' | 'rail'`), `isRailTier`/`isRoadTier`, `RAIL_PARALLEL_OFFSET_MULT = 1.95` in `src/map/roadConfig.ts`; separated `'D:'` road and `'R:'` rail dedup namespaces & added 1-pass smoothed parallel lateral offset in `src/map/roadMeshBuilder.ts` (rail never replaces roads, excluded from road T-junction plazas & wagons/mileposts/poplars); clarified `RoadDepot` (wheeled) vs `RailDepot` (locomotives/rail freight) in `src/data/buildings.ts`; confirmed additive `eff_road` + `eff_rail` stacking in `crates/sim-core/src/logistics.rs` (`railway_complements_roads_without_replacing_them`).
+  - **Complete Road Rework:** `roadConfig.ts`, `roadMeshBuilder.ts`, `roadProps3d.ts`, `roadQuality.test.ts`, rebaked `europe-{roads.json, world-sdf.png, parcel-map.png}`; `asia-roads.json` rebuilt via Kruskal MST + 15 historic trunks + up to 42 regional loops (337 corridors, road tiers `1`/`2` only, zero `tier === 3`).
+  - **UI/UX, Historical Law & Fiscal/FX Polish:** `budget.rs` shared constants, `trade.rs` bilateral barter FX fix, `fmtSignedMoney`, `NestedTooltip` / Gold Reserve Cap fixes, 15+ UI files cleaned up, `balanced_tariffs` Cobden–Chevalier → Zollverein, sub-10px readable font bumps, `src/tests/uiPolishAudit.test.ts` (6 tests), and 2 new tests in `src/tests/roadQuality.test.ts`.
+
+### On-Disk Footprint (Measured `2027-01-02`, `beed2cd`)
+- `public/maps`: **`14M`** (budget raised to `18 MB` for Asia — `europe-terrain.bin` **`5.3M` `ETZ1`**, `europe-globe-mesh.bin` `3.6M`, `asia-terrain.bin` `1.0M`, `asia-globe-mesh.bin` `798K`, `world-terrain.bin` **`692K` `WTZ1`**, `europe-world-sdf.png` `1.1M`, `asia-graph.json` `156K`, `europe-graph.json` `157K`, `europe-parcel-map.png` `152K`, `europe-roads.json` `84K`, `asia-locations.json` `59K`, `asia-roads.json` `43K`)
 - `public/textures`: **`4.9M`** (10× WebP + 8× NRAO WebP + `1.4M` `europe.hdr`)
 - `public/assets/ui`: **`2.7M`** (packed atlases incl. standardized `atlas-cards.webp` `368K`, emblem, frames, 46 bespoke event paintings)
 - `public/assets/models`: **`1.0M`** (9 hero `.glb` + 18 `LOD1/LOD2` `.glb`)
-- `public/wasm`: **`979K`** (`sim_core.wasm`, fat-LTO + `wasm-opt -O4`, incl. `V9B1`)
-- `dist/`: **`24M`** (`index-dUeKk0rm.js` = `753.85 kB` / `207.47 kB` gz, `map-Dcc1hGoY.js` = `666.71 kB` / `210.95 kB` gz, `index-D7oaLo9d.css` = `304.28 kB` / `55.68 kB` gz, `worker-*.js` = `144.15 kB`)
+- `public/wasm`: **`1.0M`** (`1,042,239` B `sim_core.wasm`, fat-LTO + `wasm-opt -O4`, incl. `V9T1`, `V9U1`, `V9G1`)
+- `dist/`: **`27M`** (`index-7fzFNcFf.js` `1,302.22 kB` / `370.04 kB` gz, `map-GXIjX35M.js` `223.60 kB` / `77.70 kB` gz, `index-DlG4b_wp.css` `339.52 kB` / `61.86 kB` gz, `worker-CT1YNXAm.js` `191.10 kB`)
 
 - Note: `gl.finish()` is a no-op under ANGLE/Metal; for per-pass GPU timings use `EXT_disjoint_timer_query_webgl2` or A/B skip tests measuring real `rAF` deltas.
 - `SAMPLE_ALPHA_TO_COVERAGE` requires `antialias: true` in WebGL2 (keep it on when `qMeta.msaa === true`).
@@ -285,7 +297,7 @@ Map Game/
    - Bits `0..5` (`0..63`) = `govLaw + 1` (`1..9` cartographic territory patterns in `LOCATIONS_FS`)
    - Decoded via `flat out int vStateMeta` (zero interpolation bleed, zero extra texture bindings).
 4. **Fiscal Constants (`crates/sim-core/src/economy.rs`):** `FISCAL_SCALE = 0.50`, `CASH_PER_CONST_PT = 20.0`.
-5. **Backwards-Compatible Save Trailer Stack:** `EXT1` → `V9D1` (decrees, free ports, 5 institutions, cultural leader pools, theater meta) → `V9W1` (mobilization, `mob_progress`, `state_occupied_by`) → `V9S1` (3-slot `pending_chains` crisis queue) → `V9V2` (State Will / 3-reading law votes) → `V9I1` (`AiMemory`) → `V9K1` (Colonization) → `V9X1` (Command Economy FX reserves) → `V9B1` (Comeback Momentum `country_comeback_weeks`; note `V9M1` is already used at `engine.rs:31`). Next free command opcode: **`59+`**.
+5. **Backwards-Compatible Save Trailer Stack:** `EXT1` → `V5T1` → `V8T1` → `V9E1` → `V9P1` → `V9M1` → `V9C1` → `V9A1` → `V9D1` → `V9W1` → `V9S1` → `V9V1` → `V9V2` → `V9I1` → `V9K1` → `V9X1` → `V9B1` (Comeback Momentum) → `V9T1` (split import/export tariffs) → `V9U1` (`BitSet256` uncapped countries/states) → **`V9G1`** (`state_climate` zones `0..=4`, `SINI` v2 byte `+7`). Next free command opcode: **`63+`** (`OP_CANCEL_CONSTRUCTION = 62`).
 6. **Subpath Asset Rule:** Every runtime URL in `src/` must use `${import.meta.env.BASE_URL}...` (and `%BASE_URL%` in `index.html`). Tested by `src/tests/deploySubpath.test.ts`.
 7. **Rust Stress Test Flag:** Run Cargo tests with `-- --test-threads=1` so `worldwide_220_country_stress_benchmark` (`<= 0.15 ms/wk`) does not flake under CPU contention.
 8. **No `SharedArrayBuffer` / `Atomics` / service workers:** Tauri v2's `tauri://localhost` protocol works out of the box with zero COOP/COEP hacks.
@@ -300,7 +312,7 @@ Map Game/
 # Dev server
 npm run dev -- --port 5173 --strictPort
 
-# Typecheck + Vitest (17 files, 104 tests) + GitHub Pages build
+# Typecheck + Vitest (21 files, 127 tests) + GitHub Pages build
 npx tsc --noEmit && npm test && VITE_BASE=/sovereign-atlas/ npx vite build
 
 # Rust/WASM sim tests & subsystem profiler (disable sccache inside sandbox)
@@ -332,23 +344,27 @@ git tag v0.1.0 && git push origin v0.1.0
 
 ## 7. Git & Active Branch State
 
-- **Remote `main`:** Pushed to `origin/main` at **`3b785d1`** (includes `71d29dc` milestone bundle, `5e4491a` real-world agricultural district caps, and `3b785d1` 3-critic UI/UX pass). Pushing to `origin/main` triggers `.github/workflows/deploy.yml` (`/sovereign-atlas/`).
-- **Active working branch:** **`feat/next-wave`** (branched from `main` @ `3b785d1`).
-- **Verification snapshot (`feat/next-wave` Wave 1):** `tsc --noEmit` `0` errors; Vitest `17/17` (`105/105`); `vite build` `1.29s` (`index-dUeKk0rm.js` `753.85 kB` / `207.47 kB` gz, `map-Dcc1hGoY.js` `666.71 kB` / `210.95 kB` gz, `index-D7oaLo9d.css` `304.28 kB` / `55.68 kB` gz); Rust `68/68` unit (`1` ignored profiler) + `11/11` `emergence_and_perf` (`europe_270_year_benchmark_1667_to_1936` `6.50s`) + `1/1` `varn_wave2`; `sim_core.wasm` `979K`.
-- **Colab runtimes:** None active (`list_runtimes` empty).
+- **Remote `main`:** Pushed to `origin/main` at **`3d911c5`** (includes `a7b5163` calm HUD/68 goods/split tariffs and `3d911c5` semantic color system/trade labels). Pushing to `origin/main` triggers `.github/workflows/deploy.yml` (`/sovereign-atlas/`).
+- **Active working branch:** **`feat/next-wave`** (base `beed2cd`, new wave committed locally — NOT yet pushed or merged into `main`).
+- **What landed in this wave (QA v8 verified, `0` console/JS/WebGL/HTTP/warning/`NaN` errors, `glbLoadedCount=11`):**
+  - **Asia 10m coastlines, monuments & SDF/parcel maps:** `scripts/build-asia.ts` upgraded to simplified `countries-10m.json` (`stateCount=285`), fixed Russia antimeridian drop bug, removed synthetic Caspian ellipse, carved lakes out of vector & terrain, added `Hong Kong`/`Macao`/`Siachen`/`Baikonur`/Sinai/North Caucasus, wet Asia hubs `37 → 0`, wet city seeds `27 → 0`; `scripts/bake-asia-parcel-sdf.ts` baked `asia-{world-sdf,parcel-map}.png`; Colab Blender 4.2.5 built `pagoda.glb` + `temple_tower.glb` (+ LOD1/2, `meshKind=29/30`); Phnom Penh west-bank alignment (`realCityCoords.ts`, `cityRenderer.ts`), `Wadden Sea` overlap fixed (`waterLabels.ts`).
+  - **WebGL2 fixes & Eurasia 3D forests (`webglGlobe.ts`, `renderer.ts`, `gameStore.ts`, `vite.config.ts`):** fixed `ROAD_FS` `highp`, `TEXTURE_2D_ARRAY` binds, `asiaTerrainTex` overwrite bug in `setPrebakedParcelSdf()`, `mergeEurasiaGraphs` load in `gameStore.ts`, `realmTitle.ts`/`flags.ts` titles, `< 900px` TopBar/Lobby scroll, `pickTerrainPack()` wiring `asiaTerrainData` into `buildRoadsideInstances`/`buildCityInstances`/`isDryTerrainLand` (zero Sea of Japan wet cottages), `18,538` grounded regional Asia forests (desert/Tibet/Karakum/Kyzylkum/Aral excluded, tropical frost gated), rounded `THICK_BORDER_VS/FS` corner endcaps, `forestMixedVbo` hybrid (`24×14` chunks + 1 draw/chunk + CPU `instanceCount` slicing), and `manualChunks` clearing the `1.3 MB` warning (`index` `326 kB`, max chunk `map-globe` `492 kB`).
+  - **Sim balance wave + Colab fat-LTO WASM (`crates/sim-core/src/{ai,budget,catalog,economy}.rs`, `sim_core.wasm` `1,045,074` B):** 2-seed × 270y Colab re-sweep verified: debt `1.00e28 → 2.40e7` (`22–32` bankruptcies), post-1700 wars `0 → 177–185` (`184–190` plays), EU GDP/cap `18.4 → 42.5` (top 8 GDP all EU), tech EU `4.5/6` / Asia `3.0/5`, key goods unlocked (`hemp_flax 1.26`, `steel 1.09`, `refined_fuel 0.98`, `silk 0.99`, `grain 1.18`, `fish 1.22`, `potatoes 1.29`), treasury `p50` `£29.6M → £1.1M–£1.3M` (`-96%`), `U70sw` `-95%` on seed `1667`.
+- **Verification snapshot:** `tsc --noEmit` `0` errors; Vitest **`21/21` (`127/127`)** *(note: `roads.test.ts` passed in `384ms` solo)*; `VITE_BASE=/sovereign-atlas/ npx vite build` **`1.35s` / `0` warnings**; `public/maps/` **`16M`** (`<= 18 MB`), `public/assets/models/` **`1.2M`**, `public/wasm/` **`1.0M`**, `dist/` **`33M`**; Colab release lib `74/74` + `emergence_and_perf` `10/10` (excl. shared-VM timing) + `varn_wave2` `1/1`. *(Local `varn` release check under background Brave/WindowServer load measured `0.295 ms/wk` vs `0.15` limit; `varn.rs` untouched.)*
+- **Live QA v8 FPS (`1440×900 @ DPR=2`, Brave Nightly Metal):** Low-Tier PC fresh **`60.0`** overview / **`54.5`** `mid_10x`; Balanced **`60.0`** overview; High **`48.2`** overview / **`26.0`** `mid_10x` (`dc=133`, down from `277`) / **`52.9 / 52.8`** close-ups; `v8_mughal_mid` **`60 FPS`**.
+- **Colab runtimes:** None active (`list_runtimes` = `{}`).
 - **Background servers:** None running.
 
 ---
 
 ## 8. Open Items & Roadmap Backlog
 
-### Active Wave (`feat/next-wave`)
-1. ~~**Rust Comeback Momentum buff (`V9B1` trailer)**~~ — **DONE** (26 wks Stage II / 40 wks Stage III, `+8%` legitimacy, `+12%` construction, `+6%` industrial output, `V9B1` round-trip test, `JournalPanel` card).
-2. ~~**`warfare.rs` pop-index safety audit**~~ — **DONE** (fixed `military_factors` & `tick_warfare_week` to read Aristocrats `15%` + Academics `10%` as officers and `pop_idx(s, 6)` as soldiers; unit test added).
-3. ~~**Battle skirmish log (`WarRoomPanel` `Recent Skirmishes`)**~~ — **DONE** (ephemeral 12-entry `skirmish_log`, zero save break, clickable fly-to-state cards).
-4. **Live browser visual check (`5e4491a`, `3b785d1`, Wave 1):** Inspect Zaporizhzhia (`grainCap = 60`) + Resource Map Mode, Market 54-good tabs/shortages, Day/Dusk Politics negotiation boxes, Night Minister Doctrine rows, Lobby `GRAND ADMIRAL`, `Comeback Momentum`, `Recent Skirmishes`, and `< 900px` narrow-viewport stacking.
-5. **Command Economy / Autarky (`laws[2] = 4`, `laws[3] = 0`) live browser pass:** Verify FX `₠` reserves, bilateral barter, Juche mode, and disabled route buttons end-to-end.
-6. **Live Stage II/III crisis UI end-to-end check:** Trigger Stage I catalyst → Stage II variant → `JournalPanel` card + `AlertBar` pennant + `Outliner` row + `Chain II` event modal screenshot.
+### Open Follow-Ups (Post-QA v8)
+1. **Merge `feat/next-wave` → `main` (`3d911c5`)** when Eva approves (triggers GitHub Pages deploy).
+2. **`High / mid_10x` FPS trim (`26.0 → 40+`):** tune mid-zoom forest cap slightly lower (currently `32k` trees, `dc=133` after adding Asia forests).
+3. **Minor Asia visuals:** `Lake Biwa` olive-beige fill → blue water, minor Suruga/Ise/Seto bay terrain slivers, faded `Delhi ↔ Gwalior` internal border junction.
+4. **Balance tail:** `AS_pc` (`67–70`) vs `EU_pc` (`42–43`) compact-polity averaging, top empire `treas_max` (`£199M–£244M`), mild skew on `tools` (`0.39`), `engines` (`1.66`), `automobiles` (`1.69`).
+5. **Earlier visual/feature items still open:** deeper road vs rail freight simulation, Command Economy / Autarky live pass, Stage II/III crisis UI end-to-end trigger, Multi-Province Peace Deal Builder.
 
 ### Mid/Late-Game Warfare, Diplomacy & Balance Backlog
 - **Warfare overhaul:**
@@ -390,9 +406,9 @@ Copy-paste this into a fresh chat to resume with minimal context overhead:
 
 ```text
 Read PROJECT_HANDOFF.md and DATA_LOG.md, then run `git status` and `git log -n 6 --oneline`.
-We are working solo (Savings Mode) on Meridian 1667 on branch `feat/next-wave` (pushed to `origin/feat/next-wave`; `origin/main` is at `3b785d1`).
-Key state: `ETZ1`/`WTZ1` terrain (`public/maps` `12M`), `GOOD_COUNT = 54` multi-tier + colonial scarcity/synthetics, 104 curved water labels, Law/IG coherence rework, save trailer stack `EXT1→V9D1→V9W1→V9S1→V9V2→V9I1→V9K1→V9X1→V9B1` (next free opcode `59+`), Doctrine AI v2, Universal Colonization (`F10`), 4-group Build Menu & Command Economy/FX Trade Bridge (`laws[2] == 4`), standardized `atlas-cards.webp` (`368K`, `0` outliers), Addictive Gameplay Loop v1, real-world agricultural district caps (`5e4491a`), 3-critic UI/UX pass (`3b785d1`), plus Wave 1 on `feat/next-wave` (Comeback Momentum `V9B1`, `warfare.rs` pop-index fix, ephemeral Battle Skirmish Log / `Recent Skirmishes` UI).
-Verified on `feat/next-wave`: `tsc --noEmit` `0` errors, `17/17` Vitest suites (`105/105` tests), `vite build` `1.29s` (`index-dUeKk0rm.js` `753.85 kB` / `207.47 kB` gz, `map-Dcc1hGoY.js` `666.71 kB` / `210.95 kB` gz, `index-D7oaLo9d.css` `304.28 kB` / `55.68 kB` gz), `sim_core.wasm` `979K` (`68/68` Rust unit + `11/11` `emergence_and_perf` `6.50s` + `1/1` `varn_wave2`).
+We are working solo (Savings Mode) on Meridian 1667 on branch `feat/next-wave` at `beed2cd` (pushed to `origin/feat/next-wave`; `origin/main` is at `3d911c5`, not yet merged).
+Key state: Eurasia 93 polities (28 EU + 65 Asia), 571 states (286 EU + 285 Asia), 46 monuments, `BitSet256` (`V9U1`), `state_climate` endowments (`SINI` v2 byte `+7` + `V9G1`), `GOOD_COUNT = 68`, independent road (`0,1,2,4`) vs rail (`3`) separation with `RAIL_PARALLEL_OFFSET_MULT = 1.95`, `asia-roads.json` v2 (`43K`, 337 corridors, tiers 1/2 only), dual-pack city elevation probe, semantic color system, calm HUD, split tariffs (`V9T1`), save trailer stack `EXT1→...→V9B1→V9T1→V9U1→V9G1`, next free opcode `63+` (`OP_CANCEL_CONSTRUCTION = 62`).
+Verified at `beed2cd`: `npm run build:wasm` (`1.0M` / `1,042,239` B), `76/76` Rust unit (`varn` stress solo `0.03s` / `0.132 ms/wk`) + `11/11` `emergence_and_perf` + `1/1` `varn_wave2`, `tsc --noEmit` `0` errors, `21/21` Vitest (`127/127`), `vite build` `1.35s`, `public/maps/` `14M` (budget `18 MB`), `dist/` `27M`.
 Google Colab MCP (`google-colab`, Pro+) is live — always delete runtimes when finished.
-Start with: ask which item from `PROJECT_HANDOFF.md` Section 8 to tackle next (e.g. live browser visual check of `5e4491a`/`3b785d1`/Wave 1, Command Economy / Autarky live browser pass, live Stage II/III crisis UI check, or Multi-Province Peace Deal Builder).
+Start with: ask which Turbo Mode wave from PROJECT_HANDOFF.md Section 8 to launch first (and note any uncommitted updates to PROJECT_HANDOFF.md / DATA_LOG.md).
 ```

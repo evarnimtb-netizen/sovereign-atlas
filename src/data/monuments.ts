@@ -13,8 +13,10 @@
  * 2 = Gothic Cathedral (Notre-Dame, Cologne, St. Vitus, Duomo di Milano)
  * 3 = Citadel / Kremlin / Fortress Abbey (Moscow Kremlin, Tower of London, Alhambra, Wawel, Kronborg, Mont-Saint-Michel, Edinburgh)
  * 4 = Classical Temple / Triumphal Gate / Historic University Quad (Acropolis, Brandenburg Gate, Oxford, Bologna, Belém Tower)
+ * 5 = East Asian Pagoda (Porcelain Tower of Nanjing, Kiyomizu-dera)
+ * 6 = Stepped Temple Mountain / Tower (Angkor Wat, Borobudur, Prambanan)
  */
-export type MonumentArchetype = 0 | 1 | 2 | 3 | 4;
+export type MonumentArchetype = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 export interface MonumentBuffs {
   /** Country-wide Prestige percentage bonus (e.g. 14 => +14%). */
@@ -574,7 +576,7 @@ export const HISTORICAL_MONUMENTS: readonly HistoricalMonument[] = [
     name: 'Porcelain Tower of Nanjing',
     cityHint: 'Nanjing',
     stateAliases: ['nanjing'],
-    lon: 118.78, lat: 32.01, minYear: 1431, eraBuilt: '1412–1431', archetype: 4,
+    lon: 118.78, lat: 32.01, minYear: 1431, eraBuilt: '1412–1431', archetype: 5,
     wallRgb: [0.94, 0.94, 0.90], roofRgb: [0.22, 0.56, 0.48], scale: 1.14, yawRad: 0.0,
     lore: 'Famed octagonal pagoda clad in gleaming white and emerald porcelain bricks along the Yangtze.',
     buffs: { prestigePct: 14, tradePct: 10, researchPct: 8 },
@@ -614,7 +616,7 @@ export const HISTORICAL_MONUMENTS: readonly HistoricalMonument[] = [
     name: 'Kiyomizu-dera & Kyoto Shrine',
     cityHint: 'Kyoto',
     stateAliases: ['kyoto'],
-    lon: 135.78, lat: 35.00, minYear: 1633, eraBuilt: '1633', archetype: 4,
+    lon: 135.78, lat: 35.00, minYear: 1633, eraBuilt: '1633', archetype: 5,
     wallRgb: [0.76, 0.24, 0.18], roofRgb: [0.36, 0.30, 0.26], scale: 1.08, yawRad: 0.2,
     lore: 'Cedar-pillared hillside sanctuary overlooking Kyoto’s artisan guilds and imperial court.',
     buffs: { prestigePct: 12, researchPct: 8, literacyGain: 0.10 },
@@ -634,7 +636,7 @@ export const HISTORICAL_MONUMENTS: readonly HistoricalMonument[] = [
     name: 'Angkor Wat',
     cityHint: 'Angkor',
     stateAliases: ['angkor', 'phnom penh'],
-    lon: 103.87, lat: 13.41, minYear: 1150, eraBuilt: 'c. 1113–1150', archetype: 4,
+    lon: 103.87, lat: 13.41, minYear: 1150, eraBuilt: 'c. 1113–1150', archetype: 6,
     wallRgb: [0.68, 0.62, 0.52], roofRgb: [0.54, 0.48, 0.40], scale: 1.20, yawRad: 0.0,
     lore: 'Vast sandstone temple-mountain ringed by hydraulic moats at the heart of the Khmer realm.',
     buffs: { prestigePct: 16, authorityPct: 10, stateGdpPct: 6 },
@@ -664,7 +666,7 @@ export const HISTORICAL_MONUMENTS: readonly HistoricalMonument[] = [
     name: 'Borobudur',
     cityHint: 'Yogyakarta',
     stateAliases: ['yogyakarta', 'semarang'],
-    lon: 110.20, lat: -7.61, minYear: 825, eraBuilt: 'c. 800–825', archetype: 4,
+    lon: 110.20, lat: -7.61, minYear: 825, eraBuilt: 'c. 800–825', archetype: 6,
     wallRgb: [0.58, 0.56, 0.52], roofRgb: [0.46, 0.44, 0.42], scale: 1.12, yawRad: 0.0,
     lore: 'Nine-tiered volcanic andesite mandala rising above central Java’s rice terraces.',
     buffs: { prestigePct: 14, literacyGain: 0.08, stateGdpPct: 6 },
@@ -674,7 +676,7 @@ export const HISTORICAL_MONUMENTS: readonly HistoricalMonument[] = [
     name: 'Prambanan Sanctuaries',
     cityHint: 'Yogyakarta',
     stateAliases: ['yogyakarta', 'surabaya'],
-    lon: 110.49, lat: -7.75, minYear: 850, eraBuilt: 'c. 850', archetype: 2,
+    lon: 110.49, lat: -7.75, minYear: 850, eraBuilt: 'c. 850', archetype: 6,
     wallRgb: [0.62, 0.58, 0.52], roofRgb: [0.48, 0.44, 0.40], scale: 1.04, yawRad: 0.0,
     lore: 'Soaring carved spires marking Java’s ancient royal heartland and fertile plains.',
     buffs: { prestigePct: 10, authorityPct: 8, stateGdpPct: 6 },

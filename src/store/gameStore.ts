@@ -1,6 +1,7 @@
 import { useSyncExternalStore, useRef } from 'react';
 import { CommandOpcode, type DiplomaticKind, type SimCommand } from '../types/commands.ts';
-import type { EuropeGraphData, LocationNode } from '../types/map.ts';
+import { mergeEurasiaGraphs, type AsiaGraphData } from '../map/eurasiaMerge.ts';
+import type { EuropeGraphData, EuropeLocationsData, LocationNode } from '../types/map.ts';
 import type {
   BookmarkId,
   BuildLensDetailsView,
@@ -1097,10 +1098,19 @@ export async function bootGameEngine(bookmark: BookmarkId = state.bookmark) {
   if (bootStarted) return;
   bootStarted = true;
   try {
-    setState({ loadingStatus: 'Loading European province graph…' });
-    const res = await fetch(resolvePublicUrl('maps/europe-graph.json'));
-    if (!res.ok) throw new Error(`Failed to fetch europe-graph.json (${res.status})`);
-    const graph = (await res.json()) as EuropeGraphData;
+    setState({ loadingStatus: 'Loading Eurasian province graph…' });
+    const [euRes, asRes, euLocsRes] = await Promise.all([
+      fetch(resolvePublicUrl('maps/europe-graph.json')),
+      fetch(resolvePublicUrl('maps/asia-graph.json')).catch(() => null),
+      fetch(resolvePublicUrl('maps/europe-locations.json')).catch(() => null),
+    ]);
+    if (!euRes.ok) throw new Error(`Failed to fetch europe-graph.json (${euRes.status})`);
+    const euGraph = (await euRes.json()) as EuropeGraphData;
+    const asGraph = asRes && asRes.ok ? ((await asRes.json().catch(() => null)) as AsiaGraphData | null) : null;
+    const euLocs = euLocsRes && euLocsRes.ok ? ((await euLocsRes.json()) as EuropeLocationsData) : null;
+    const graph = asGraph
+      ? mergeEurasiaGraphs(euGraph, asGraph, euLocs?.locations.length ?? 0).graph
+      : euGraph;
     setState({ graph, bookmark, loadingStatus: 'Initializing Rust/WASM simulation kernel…' });
 
     worker = new Worker(new URL('../sim/worker.ts', import.meta.url), { type: 'module' });

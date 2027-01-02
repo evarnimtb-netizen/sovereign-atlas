@@ -88,6 +88,8 @@ const MONUMENT_ARCHETYPE_LABELS: Readonly<Record<MonumentArchetype, string>> = {
   2: 'Gothic Cathedral',
   3: 'Fortress Citadel & Keep',
   4: 'Classical & Collegiate Landmark',
+  5: 'East Asian Pagoda',
+  6: 'Stepped Temple Mountain',
 };
 
 interface ActiveMonumentDossier {

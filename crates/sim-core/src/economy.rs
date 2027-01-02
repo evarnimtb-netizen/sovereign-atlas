@@ -600,7 +600,7 @@ pub fn seed_regional_good_endowments(state: &mut SimState) {
         // Building 1 (Timber Camp) regional family — Rubber & Exotic Wood unlock in Tropical/Monsoon!
         state.state_good_endow[base + GOOD_WOOD] = 1.15;
         state.state_good_endow[base + GOOD_NAVAL_STORES] =
-            if coastal || terrain == 3 { 0.34 } else { 0.12 };
+            if coastal || terrain == 3 { 0.30 } else { 0.12 };
         state.state_good_endow[base + GOOD_FURS] = match climate {
             4 => 0.88,
             3 => 0.02,
@@ -624,12 +624,12 @@ pub fn seed_regional_good_endowments(state: &mut SimState) {
         state.state_good_endow[base + GOOD_SALT] =
             if coastal || terrain == 1 { 0.36 } else { 0.16 };
         state.state_good_endow[base + GOOD_STONE] =
-            if matches!(terrain, 1 | 2) { 0.42 } else { 0.18 };
+            if matches!(terrain, 1 | 2) { 1.05 } else { 0.65 };
 
         // Building 3 (Iron Mine) regional family
         state.state_good_endow[base + GOOD_IRON] = 1.15;
         state.state_good_endow[base + GOOD_COPPER] =
-            if matches!(terrain, 1 | 2) { 0.38 } else { 0.18 };
+            if matches!(terrain, 1 | 2) { 0.62 } else { 0.32 };
         state.state_good_endow[base + GOOD_SILVER] = if terrain == 2 {
             0.26
         } else if terrain == 1 {
@@ -643,7 +643,7 @@ pub fn seed_regional_good_endowments(state: &mut SimState) {
         state.state_good_endow[base + GOOD_WOOL] =
             if matches!(terrain, 0 | 1 | 5) { 0.44 } else { 0.18 };
         state.state_good_endow[base + crate::catalog::GOOD_HEMP_FLAX] =
-            if matches!(terrain, 0 | 1 | 4) { 0.46 } else { 0.18 };
+            if matches!(terrain, 0 | 1 | 4) { 0.28 } else { 0.12 };
         state.state_good_endow[base + crate::catalog::GOOD_CANNABIS] =
             if coastal && matches!(terrain, 0 | 1 | 5) { 0.10 } else if river { 0.04 } else { 0.0 };
         // Trace Mediterranean mulberry Silk & natural Dyes only on top harbors/river valleys;
@@ -1050,9 +1050,25 @@ pub fn tick_economy_week(state: &mut SimState) {
                 };
 
                 let eos_mult = 1.0 + ((eff_level - 1.0).max(0.0) * 0.02).min(eos_cap);
-                let era_lit_mult = 1.0 + 0.12 * lit * pm_idx as f32;
+                // Industrial Revolution / Great Divergence productivity multiplier: convexly rewards
+                // Industrial/Electric era breakthroughs so high-tech nations surge in GDP/capita.
+                let tech_prod_mult = if b < 15 {
+                    match tech {
+                        0 => 1.00,
+                        1 => 1.14,
+                        2 => 1.32,
+                        3 => 1.64,
+                        4 => 2.08,
+                        5 => 2.62,
+                        _ => 3.30,
+                    }
+                } else {
+                    1.0 + tech as f32 * 0.08
+                };
+                let era_lit_mult = 1.0 + 0.18 * lit * pm_idx as f32;
                 let law_bld_mult = law_building_output_mult(&owner_laws, b);
-                let throughput_p6 = eff_level * occ * eos_mult * base_mult * era_lit_mult * law_bld_mult;
+                let throughput_p6 =
+                    eff_level * occ * eos_mult * base_mult * era_lit_mult * tech_prod_mult * law_bld_mult;
                 let throughput = throughput_p6 * input_throttle;
 
                 for inp in pm.inputs {
@@ -1150,14 +1166,15 @@ pub fn tick_economy_week(state: &mut SimState) {
                     sc.state_supply[s_g_off + GOOD_SUGAR] += amt;
                     state.mkt_supply[o_g_off + GOOD_SUGAR] += amt;
                 }
-                // Tech 7: Industrial Chemistry -> Aniline Dyes, Ersatz Coffee/Tea Aromatics & Mineral Lighting Oil
+                // Tech 7: Industrial Chemistry -> Aniline Dyes, Ersatz Coffee/Tea, Mineral Lighting Oil & Synthetic Fuel
                 if (tech_bits & (1u32 << 7)) != 0 && (chem_lvls >= 0.5 || tex_lvls >= 0.5) {
                     let scale = (chem_lvls + tex_lvls * 0.5).min(14.0);
                     let d_amt = scale * 1.3;
                     let bev_amt = scale * 0.9;
                     let sea_amt = scale * 1.0;
+                    let syn_fuel = scale * 1.6;
                     state.mkt_demand[o_g_off + crate::catalog::GOOD_CHEMICALS] += scale * 0.9;
-                    state.mkt_demand[o_g_off + crate::catalog::GOOD_COAL] += scale * 0.5;
+                    state.mkt_demand[o_g_off + crate::catalog::GOOD_COAL] += scale * 0.8;
                     state.mkt_demand[o_g_off + GOOD_GRAIN] += bev_amt * 0.35;
                     sc.state_supply[s_g_off + GOOD_DYES] += d_amt;
                     state.mkt_supply[o_g_off + GOOD_DYES] += d_amt;
@@ -1167,12 +1184,14 @@ pub fn tick_economy_week(state: &mut SimState) {
                     state.mkt_supply[o_g_off + GOOD_TEA] += bev_amt;
                     sc.state_supply[s_g_off + crate::catalog::GOOD_WHALE_OIL] += sea_amt;
                     state.mkt_supply[o_g_off + crate::catalog::GOOD_WHALE_OIL] += sea_amt;
+                    sc.state_supply[s_g_off + crate::catalog::GOOD_REFINED_FUEL] += syn_fuel;
+                    state.mkt_supply[o_g_off + crate::catalog::GOOD_REFINED_FUEL] += syn_fuel;
                 }
                 // Tech 8: Electrification -> Synthetic Buna Rubber & Viscose Rayon Silk
                 if (tech_bits & (1u32 << 8)) != 0 && (chem_lvls >= 0.5 || tex_lvls >= 0.5) {
                     let scale = (chem_lvls + tex_lvls * 0.6).min(16.0);
-                    let rub_amt = scale * 1.25;
-                    let silk_amt = scale * 1.0;
+                    let rub_amt = scale * 0.55;
+                    let silk_amt = scale * 1.40;
                     state.mkt_demand[o_g_off + crate::catalog::GOOD_CHEMICALS] += scale * 1.0;
                     state.mkt_demand[o_g_off + GOOD_WOOD] += silk_amt * 0.4;
                     state.mkt_demand[o_g_off + crate::catalog::GOOD_ELECTRICITY] += scale * 0.35;
@@ -2088,8 +2107,9 @@ pub fn tick_construction_week(state: &mut SimState) {
     }
 
     // Recompute national construction point capacity in a SINGLE O(ns + nc) pass.
+    // Lower flat base + per-state base prevents 1-state minors from outbuilding 50-state empires per capita.
     for c in 0..nc {
-        state.country_construction_pts[c] = 6.0 + state.country_tech_level[c] as f32 * 2.5;
+        state.country_construction_pts[c] = 2.5 + state.country_tech_level[c] as f32 * 2.5;
     }
     for s in 0..ns {
         let owner = state.state_owner[s];
@@ -2098,11 +2118,11 @@ pub fn tick_construction_week(state: &mut SimState) {
         }
         let c = owner as usize;
         let b_base = s * BUILDING_COUNT;
-        state.country_construction_pts[c] +=
-            state.bld_level[b_base + BLD_ROAD_DEPOT] * 1.2
-                + state.bld_level[b_base + BLD_URBAN_MARKET] * 0.8
-                + state.bld_level[b_base + BLD_TOOL_WORKS] * 1.0
-                + state.bld_level[b_base + BLD_STEEL_FOUNDRY] * 1.4;
+        state.country_construction_pts[c] += 0.45
+            + state.bld_level[b_base + BLD_ROAD_DEPOT] * 1.2
+            + state.bld_level[b_base + BLD_URBAN_MARKET] * 0.8
+            + state.bld_level[b_base + BLD_TOOL_WORKS] * 1.0
+            + state.bld_level[b_base + BLD_STEEL_FOUNDRY] * 1.4;
     }
     for c in 0..nc {
         let scale = 0.6 + 0.4 * state.country_infra_scale[c].clamp(0.4, 1.8);
@@ -2358,11 +2378,10 @@ pub fn tick_pops_month(state: &mut SimState) {
                 - 0.025 * inst[2] as f32
                 + decree_unrest_mod;
 
-            // Historical demographic transition: modest rise through early industrialization,
-            // peaking around SoL 12-14, declining toward replacement at high SoL, and damped by
-            // grain scarcity or wartime devastation (~4.5x-5.5x European growth over 1667-1936).
+            // Historical demographic transition: ~4.0x-5.5x European growth over 1667-1936,
+            // peaking around SoL 11-13, tapering cleanly in affluent industrialized realms.
             let health_growth_bonus =
-                health_lvl * 0.00010 + relief_law * 0.00009 + inst[1] as f32 * 0.00007;
+                health_lvl * 0.00005 + relief_law * 0.00004 + inst[1] as f32 * 0.00004;
             let grain_ratio = (state.mkt_price[SimState::mkt_idx(owner, GOOD_GRAIN)]
                 / GOODS[GOOD_GRAIN].base_price)
                 .clamp(0.5, 2.5);
@@ -2382,14 +2401,14 @@ pub fn tick_pops_month(state: &mut SimState) {
                 let pi = p_base + p;
                 let sol = state.pop_sol[pi];
                 let growth = if sol >= 5.0 {
-                    let base_g = if sol <= 12.5 {
-                        0.00046 + (sol - 5.0) * 0.000095
+                    let base_g = if sol <= 12.0 {
+                        0.00032 + (sol - 5.0) * 0.000058
                     } else {
-                        (0.00117 - (sol - 12.5) * 0.000072).max(0.00032)
+                        (0.000726 - (sol - 12.0) * 0.000052).max(0.00018)
                     };
-                    (base_g + health_growth_bonus) * grain_mult - famine_drag - dev * 0.0032
+                    (base_g + health_growth_bonus) * grain_mult - famine_drag - dev * 0.0030
                 } else {
-                    -0.0009 * (5.0 - sol).min(4.0) * 0.25 - famine_drag - dev * 0.004
+                    -0.0008 * (5.0 - sol).min(4.0) * 0.25 - famine_drag - dev * 0.0038
                 };
                 state.pop_count[pi] = (state.pop_count[pi] * (1.0 + growth)).max(0.0);
 
@@ -2551,7 +2570,7 @@ mod tests {
             state_id: 0,
             building_id: BLD_ROAD_DEPOT as u8,
             target_levels: 1,
-            progress: 135.0,
+            progress: 138.0,
             total_cost: 140.0,
             from_private: false,
         });

@@ -452,7 +452,7 @@ export class CityRenderer {
             }
             coastAngle = anchor.coastAngle;
             hasPort = true;
-          } else {
+          } else if (harborQuality >= 0.7) {
             // Estuary / lagoon port (Venice, Hamburg, Lubeck, Bremen, London): still a coastal mercantile port!
             hasPort = true;
           }
@@ -719,15 +719,19 @@ export class CityRenderer {
           }
         }
       }
-      // 2. Fallback radial dry-land search strictly inside `s.stateId`
+      // 2. Fallback radial dry-land search strictly inside `s.stateId` (then relaxed up to 14 rings)
       if (!found) {
-        for (let ring = 1; ring <= 8 && !found; ring++) {
+        for (let ring = 1; ring <= 14 && !found; ring++) {
           const dist = ring * 0.04;
+          const strictState = ring <= 8;
           for (let d = 0; d < 12; d++) {
             const ang = (d * Math.PI * 2) / 12;
             const cx = s.lon + (Math.cos(ang) * dist) / cosLat;
             const cy = s.lat + Math.sin(ang) * dist;
-            if (isSolidDry(cx, cy, s.stateId)) {
+            const ok = strictState
+              ? isSolidDry(cx, cy, s.stateId)
+              : !isWet(cx, cy) && (!this.picker || this.picker.pickLonLat(cx, cy) !== null);
+            if (ok) {
               s.lon = cx;
               s.lat = cy;
               s.cosLat = Math.max(0.28, Math.cos(cy * DEG2RAD));
@@ -812,12 +816,14 @@ export class CityRenderer {
     return this.meshVersion;
   }
 
-  /** Exports all settlements for WebGL2's single-draw-call 3D extruded miniature city pass. */
+  /** Exports all dry-land settlements for WebGL2's single-draw-call 3D extruded miniature city pass. */
   getCityMeshSeeds(): CityMeshSeed[] {
-    const out: CityMeshSeed[] = new Array(this.settlements.length);
+    const hasOceanProbe = this.isOceanFn !== null;
+    const out: CityMeshSeed[] = [];
     for (let i = 0; i < this.settlements.length; i++) {
       const s = this.settlements[i];
-      out[i] = {
+      if (hasOceanProbe && s.isInOcean) continue;
+      out.push({
         stateId: s.stateId,
         lon: s.lon,
         lat: s.lat,
@@ -828,7 +834,7 @@ export class CityRenderer {
         seed: (s.id * 2654435761) >>> 0,
         isCapital: !s.isSecondary && this.capitalStateIds.has(s.stateId),
         areaKm2: s.areaKm2,
-      };
+      });
     }
     return out;
   }

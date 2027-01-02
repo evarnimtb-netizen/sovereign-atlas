@@ -284,27 +284,27 @@ const fn bm(good_id: u8, weight: f32) -> BasketMember {
 /// 6 Pop Need Baskets with automatic local-abundance substitution among members.
 pub const BASKET_MEMBERS: [&[BasketMember]; BASKET_COUNT] = [
     // 0 Basic Food
-    &[bm(0, 1.00), bm(54, 0.85), bm(58, 0.70), bm(55, 0.45), bm(60, 0.50), bm(56, 0.25), bm(59, 0.30), bm(14, 0.65), bm(15, 0.55), bm(16, 0.10)],
+    &[bm(0, 1.00), bm(54, 0.85), bm(58, 0.70), bm(55, 0.45), bm(60, 0.50), bm(56, 0.25), bm(59, 0.22), bm(14, 0.55), bm(15, 0.50), bm(16, 0.10)],
     // 1 Heating
-    &[bm(1, 1.00), bm(2, 0.90), bm(5, 0.45), bm(9, 0.70), bm(38, 0.55), bm(53, 0.35), bm(59, 0.15)],
+    &[bm(1, 1.00), bm(2, 0.90), bm(5, 0.22), bm(9, 0.70), bm(38, 0.28), bm(53, 0.28), bm(59, 0.12)],
     // 2 Apparel
-    &[bm(10, 1.00), bm(31, 0.30), bm(24, 0.25)],
+    &[bm(10, 1.00), bm(31, 0.30), bm(24, 0.10)],
     // 3 Household
-    &[bm(11, 1.00), bm(29, 0.55), bm(30, 0.55), bm(6, 0.20), bm(52, 0.30)],
+    &[bm(11, 1.00), bm(29, 0.55), bm(30, 0.55), bm(6, 0.32), bm(52, 0.20)],
     // 4 Table / Luxury
-    &[bm(12, 0.90), bm(18, 0.85), bm(62, 0.60), bm(17, 0.55), bm(19, 0.50), bm(20, 0.50), bm(21, 0.45), bm(66, 0.40), bm(22, 0.35), bm(63, 0.30), bm(64, 0.22), bm(65, 0.20), bm(32, 0.15), bm(41, 0.65)],
+    &[bm(12, 0.90), bm(18, 0.72), bm(62, 0.52), bm(17, 0.42), bm(19, 0.45), bm(20, 0.38), bm(21, 0.35), bm(66, 0.28), bm(22, 0.26), bm(63, 0.30), bm(64, 0.22), bm(65, 0.20), bm(32, 0.15), bm(41, 0.18)],
     // 5 Civic
-    &[bm(8, 1.00), bm(27, 0.35), bm(29, 0.15), bm(39, 0.60), bm(42, 0.70)],
+    &[bm(8, 1.00), bm(27, 0.10), bm(29, 0.18), bm(39, 0.34), bm(42, 0.38)],
 ];
 
 /// Share of each stratum's spending going to each basket (`[basket][stratum]`, columns sum to 1).
 pub const BASKET_STRATUM_SHARE: [[f32; 3]; BASKET_COUNT] = [
-    [0.52, 0.30, 0.12],
+    [0.44, 0.25, 0.10],
     [0.14, 0.10, 0.06],
-    [0.18, 0.20, 0.18],
-    [0.08, 0.18, 0.20],
-    [0.02, 0.14, 0.34],
-    [0.06, 0.08, 0.10],
+    [0.19, 0.20, 0.17],
+    [0.12, 0.20, 0.21],
+    [0.03, 0.15, 0.34],
+    [0.08, 0.10, 0.12],
 ];
 
 /// Regional specialization families: extraction building output is split among member goods
@@ -435,33 +435,33 @@ pub struct BuildingDef {
 
 /// Physical weekly construction materials required per queued level of building `bid`.
 pub const BUILDING_CONSTRUCTION_MATERIALS: [&[GoodFlow]; BUILDING_COUNT] = [
-    &[gf(GOOD_WOOD as u8, 2.0), gf(GOOD_STONE as u8, 0.5)], // 0 Grain Farm (T1)
-    &[gf(GOOD_WOOD as u8, 1.5), gf(GOOD_STONE as u8, 0.8), gf(GOOD_TOOLS as u8, 0.4)], // 1 Timber (T1)
-    &[gf(GOOD_WOOD as u8, 2.5), gf(GOOD_STONE as u8, 1.5), gf(GOOD_TOOLS as u8, 0.8)], // 2 Coal Mine (T2)
-    &[gf(GOOD_WOOD as u8, 2.6), gf(GOOD_STONE as u8, 1.8), gf(GOOD_TOOLS as u8, 1.0)], // 3 Iron Mine (T2)
-    &[gf(GOOD_WOOD as u8, 2.2), gf(GOOD_STONE as u8, 0.6)], // 4 Fiber Estate (T1)
-    &[gf(GOOD_WOOD as u8, 2.0), gf(GOOD_IRON as u8, 1.8), gf(GOOD_TOOLS as u8, 1.6), gf(GOOD_STEEL as u8, 1.2)], // 5 Oil (T3)
-    &[gf(GOOD_WOOD as u8, 2.8), gf(GOOD_STONE as u8, 1.0), gf(GOOD_TOOLS as u8, 0.6)], // 6 Sawmill (T1)
-    &[gf(GOOD_WOOD as u8, 2.6), gf(GOOD_STONE as u8, 1.8), gf(GOOD_TOOLS as u8, 1.2), gf(GOOD_IRON as u8, 0.8)], // 7 Textile (T2)
-    &[gf(GOOD_WOOD as u8, 3.0), gf(GOOD_STONE as u8, 1.2), gf(GOOD_TOOLS as u8, 1.0)], // 8 Furniture (T2)
-    &[gf(GOOD_WOOD as u8, 2.2), gf(GOOD_STONE as u8, 2.0), gf(GOOD_IRON as u8, 2.2), gf(GOOD_TOOLS as u8, 1.4)], // 9 Tool Works (T3)
-    &[gf(GOOD_WOOD as u8, 2.2), gf(GOOD_STONE as u8, 3.2), gf(GOOD_IRON as u8, 2.8), gf(GOOD_TOOLS as u8, 2.0), gf(GOOD_STEEL as u8, 1.6)], // 10 Steel Foundry (T4)
-    &[gf(GOOD_WOOD as u8, 2.6), gf(GOOD_STONE as u8, 1.4), gf(GOOD_TOOLS as u8, 1.0)], // 11 Paper Mill (T2)
-    &[gf(GOOD_WOOD as u8, 2.0), gf(GOOD_STONE as u8, 2.2), gf(GOOD_IRON as u8, 1.8), gf(GOOD_TOOLS as u8, 1.8), gf(GOOD_GLASS as u8, 0.8)], // 12 Precision (T3)
-    &[gf(GOOD_WOOD as u8, 2.4), gf(GOOD_STONE as u8, 3.0), gf(GOOD_IRON as u8, 3.0), gf(GOOD_TOOLS as u8, 2.4), gf(GOOD_STEEL as u8, 2.8)], // 13 Arsenal & Motor (T5)
-    &[gf(GOOD_STONE as u8, 2.6), gf(GOOD_IRON as u8, 2.0), gf(GOOD_TOOLS as u8, 2.2), gf(GOOD_STEEL as u8, 3.0)], // 14 Power Plant (T5)
-    &[gf(GOOD_WOOD as u8, 1.6), gf(GOOD_STONE as u8, 2.2)], // 15 Road (T1)
-    &[gf(GOOD_WOOD as u8, 3.6), gf(GOOD_STONE as u8, 2.4), gf(GOOD_TOOLS as u8, 0.8), gf(GOOD_IRON as u8, 0.6)], // 16 Port (T3)
-    &[gf(GOOD_WOOD as u8, 2.4), gf(GOOD_STONE as u8, 3.8), gf(GOOD_TOOLS as u8, 1.0)], // 17 Canal (T3)
-    &[gf(GOOD_WOOD as u8, 2.6), gf(GOOD_STONE as u8, 2.2), gf(GOOD_TOOLS as u8, 1.6), gf(GOOD_STEEL as u8, 2.8)], // 18 Rail (T4)
-    &[gf(GOOD_WOOD as u8, 2.2), gf(GOOD_STONE as u8, 1.6)], // 19 Market (T1)
-    &[gf(GOOD_WOOD as u8, 2.8), gf(GOOD_STONE as u8, 1.4)], // 20 Warehouse (T1)
-    &[gf(GOOD_WOOD as u8, 2.0), gf(GOOD_STONE as u8, 3.4), gf(GOOD_IRON as u8, 1.0), gf(GOOD_STEEL as u8, 0.8)], // 21 Bank (T4)
-    &[gf(GOOD_WOOD as u8, 2.6), gf(GOOD_STONE as u8, 2.0), gf(GOOD_TOOLS as u8, 0.8)], // 22 Trade Co (T3)
-    &[gf(GOOD_WOOD as u8, 2.0), gf(GOOD_STONE as u8, 2.2), gf(GOOD_PAPER as u8, 0.6)], // 23 Admin (T2)
-    &[gf(GOOD_WOOD as u8, 2.2), gf(GOOD_STONE as u8, 3.0), gf(GOOD_PAPER as u8, 0.8), gf(GOOD_GLASS as u8, 0.6)], // 24 University (T3)
-    &[gf(GOOD_WOOD as u8, 2.4), gf(GOOD_STONE as u8, 2.0), gf(GOOD_IRON as u8, 0.8)], // 25 Barracks (T2)
-    &[gf(GOOD_WOOD as u8, 2.0), gf(GOOD_STONE as u8, 2.0), gf(GOOD_GLASS as u8, 0.6)], // 26 Press/Hospital (T2)
+    &[gf(GOOD_WOOD as u8, 2.0), gf(GOOD_STONE as u8, 0.3)], // 0 Grain Farm (T1)
+    &[gf(GOOD_WOOD as u8, 1.5), gf(GOOD_STONE as u8, 0.5), gf(GOOD_TOOLS as u8, 0.6)], // 1 Timber (T1)
+    &[gf(GOOD_WOOD as u8, 2.5), gf(GOOD_STONE as u8, 0.9), gf(GOOD_TOOLS as u8, 1.0)], // 2 Coal Mine (T2)
+    &[gf(GOOD_WOOD as u8, 2.6), gf(GOOD_STONE as u8, 1.1), gf(GOOD_TOOLS as u8, 1.2)], // 3 Iron Mine (T2)
+    &[gf(GOOD_WOOD as u8, 2.2), gf(GOOD_STONE as u8, 0.4)], // 4 Fiber Estate (T1)
+    &[gf(GOOD_WOOD as u8, 2.0), gf(GOOD_IRON as u8, 1.8), gf(GOOD_TOOLS as u8, 1.8), gf(GOOD_STEEL as u8, 1.6)], // 5 Oil (T3)
+    &[gf(GOOD_WOOD as u8, 2.8), gf(GOOD_STONE as u8, 0.6), gf(GOOD_TOOLS as u8, 0.8)], // 6 Sawmill (T1)
+    &[gf(GOOD_WOOD as u8, 2.6), gf(GOOD_STONE as u8, 1.1), gf(GOOD_TOOLS as u8, 1.5), gf(GOOD_IRON as u8, 0.8)], // 7 Textile (T2)
+    &[gf(GOOD_WOOD as u8, 3.0), gf(GOOD_STONE as u8, 0.8), gf(GOOD_TOOLS as u8, 1.3)], // 8 Furniture (T2)
+    &[gf(GOOD_WOOD as u8, 2.2), gf(GOOD_STONE as u8, 1.2), gf(GOOD_IRON as u8, 2.2), gf(GOOD_TOOLS as u8, 1.8)], // 9 Tool Works (T3)
+    &[gf(GOOD_WOOD as u8, 2.2), gf(GOOD_STONE as u8, 1.9), gf(GOOD_IRON as u8, 2.8), gf(GOOD_TOOLS as u8, 2.4), gf(GOOD_STEEL as u8, 2.2)], // 10 Steel Foundry (T4)
+    &[gf(GOOD_WOOD as u8, 2.6), gf(GOOD_STONE as u8, 0.9), gf(GOOD_TOOLS as u8, 1.2)], // 11 Paper Mill (T2)
+    &[gf(GOOD_WOOD as u8, 2.0), gf(GOOD_STONE as u8, 1.3), gf(GOOD_IRON as u8, 1.8), gf(GOOD_TOOLS as u8, 2.2), gf(GOOD_GLASS as u8, 0.8)], // 12 Precision (T3)
+    &[gf(GOOD_WOOD as u8, 2.4), gf(GOOD_STONE as u8, 1.8), gf(GOOD_IRON as u8, 3.0), gf(GOOD_TOOLS as u8, 2.8), gf(GOOD_STEEL as u8, 3.6)], // 13 Arsenal & Motor (T5)
+    &[gf(GOOD_STONE as u8, 1.6), gf(GOOD_IRON as u8, 2.0), gf(GOOD_TOOLS as u8, 2.6), gf(GOOD_STEEL as u8, 3.8)], // 14 Power Plant (T5)
+    &[gf(GOOD_WOOD as u8, 1.6), gf(GOOD_STONE as u8, 1.3)], // 15 Road (T1)
+    &[gf(GOOD_WOOD as u8, 3.6), gf(GOOD_STONE as u8, 1.4), gf(GOOD_TOOLS as u8, 1.0), gf(GOOD_IRON as u8, 0.6)], // 16 Port (T3)
+    &[gf(GOOD_WOOD as u8, 2.4), gf(GOOD_STONE as u8, 2.2), gf(GOOD_TOOLS as u8, 1.2)], // 17 Canal (T3)
+    &[gf(GOOD_WOOD as u8, 2.6), gf(GOOD_STONE as u8, 1.3), gf(GOOD_TOOLS as u8, 2.0), gf(GOOD_STEEL as u8, 3.8)], // 18 Rail (T4)
+    &[gf(GOOD_WOOD as u8, 2.2), gf(GOOD_STONE as u8, 1.0)], // 19 Market (T1)
+    &[gf(GOOD_WOOD as u8, 2.8), gf(GOOD_STONE as u8, 0.9)], // 20 Warehouse (T1)
+    &[gf(GOOD_WOOD as u8, 2.0), gf(GOOD_STONE as u8, 2.0), gf(GOOD_IRON as u8, 1.0), gf(GOOD_STEEL as u8, 1.2)], // 21 Bank (T4)
+    &[gf(GOOD_WOOD as u8, 2.6), gf(GOOD_STONE as u8, 1.2), gf(GOOD_TOOLS as u8, 1.0)], // 22 Trade Co (T3)
+    &[gf(GOOD_WOOD as u8, 2.0), gf(GOOD_STONE as u8, 1.3), gf(GOOD_PAPER as u8, 0.6)], // 23 Admin (T2)
+    &[gf(GOOD_WOOD as u8, 2.2), gf(GOOD_STONE as u8, 1.8), gf(GOOD_PAPER as u8, 0.8), gf(GOOD_GLASS as u8, 0.6)], // 24 University (T3)
+    &[gf(GOOD_WOOD as u8, 2.4), gf(GOOD_STONE as u8, 1.2), gf(GOOD_IRON as u8, 0.8)], // 25 Barracks (T2)
+    &[gf(GOOD_WOOD as u8, 2.0), gf(GOOD_STONE as u8, 1.2), gf(GOOD_GLASS as u8, 0.6)], // 26 Press/Hospital (T2)
 ];
 
 #[inline]
@@ -488,9 +488,9 @@ pub const BUILDINGS: [BuildingDef; BUILDING_COUNT] = [
         construction_cost: 55.0, base_upkeep: 2.0, requires_coastal: false, requires_river: false,
         resource_cap_idx: 0, effect_kind: EffectKind::None,
         pms: [
-            PmDef { era: 1, tech_req: 0, inputs: &[], outputs: &[gf(0, 18.0)], workforce: &[wf(0, 20.0), wf(10, 680.0), wf(11, 300.0)], effect_value: 0.0 },
-            PmDef { era: 2, tech_req: 1, inputs: &[gf(6, 3.0)], outputs: &[gf(0, 30.0)], workforce: &[wf(0, 15.0), wf(10, 620.0), wf(11, 265.0)], effect_value: 0.0 },
-            PmDef { era: 3, tech_req: 4, inputs: &[gf(6, 7.0), gf(2, 4.0), gf(37, 3.0)], outputs: &[gf(0, 54.0)], workforce: &[wf(1, 10.0), wf(9, 80.0), wf(10, 460.0), wf(11, 150.0)], effect_value: 0.0 },
+            PmDef { era: 1, tech_req: 0, inputs: &[], outputs: &[gf(0, 24.0)], workforce: &[wf(0, 20.0), wf(10, 680.0), wf(11, 300.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 1, inputs: &[gf(6, 4.5)], outputs: &[gf(0, 40.0)], workforce: &[wf(0, 15.0), wf(10, 620.0), wf(11, 265.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 4, inputs: &[gf(6, 9.0), gf(2, 4.0), gf(37, 3.0)], outputs: &[gf(0, 72.0)], workforce: &[wf(1, 10.0), wf(9, 80.0), wf(10, 460.0), wf(11, 150.0)], effect_value: 0.0 },
         ],
     },
     // 1: Logging Camp
@@ -500,8 +500,8 @@ pub const BUILDINGS: [BuildingDef; BUILDING_COUNT] = [
         resource_cap_idx: 1, effect_kind: EffectKind::None,
         pms: [
             PmDef { era: 1, tech_req: 0, inputs: &[], outputs: &[gf(1, 18.0)], workforce: &[wf(0, 10.0), wf(11, 790.0)], effect_value: 0.0 },
-            PmDef { era: 2, tech_req: 1, inputs: &[gf(6, 3.0)], outputs: &[gf(1, 30.0)], workforce: &[wf(1, 10.0), wf(9, 40.0), wf(11, 650.0)], effect_value: 0.0 },
-            PmDef { era: 3, tech_req: 4, inputs: &[gf(6, 6.0), gf(2, 4.0)], outputs: &[gf(1, 46.0)], workforce: &[wf(1, 15.0), wf(9, 110.0), wf(11, 475.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 1, inputs: &[gf(6, 4.5)], outputs: &[gf(1, 30.0)], workforce: &[wf(1, 10.0), wf(9, 40.0), wf(11, 650.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 4, inputs: &[gf(6, 8.0), gf(2, 4.0)], outputs: &[gf(1, 46.0)], workforce: &[wf(1, 15.0), wf(9, 110.0), wf(11, 475.0)], effect_value: 0.0 },
         ],
     },
     // 2: Coal Mine
@@ -510,9 +510,9 @@ pub const BUILDINGS: [BuildingDef; BUILDING_COUNT] = [
         construction_cost: 105.0, base_upkeep: 4.0, requires_coastal: false, requires_river: false,
         resource_cap_idx: 2, effect_kind: EffectKind::None,
         pms: [
-            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 4.0)], outputs: &[gf(2, 14.0)], workforce: &[wf(0, 15.0), wf(11, 785.0)], effect_value: 0.0 },
-            PmDef { era: 2, tech_req: 2, inputs: &[gf(6, 5.0), gf(1, 5.0), gf(27, 2.0)], outputs: &[gf(2, 30.0), gf(44, 8.0)], workforce: &[wf(1, 20.0), wf(9, 120.0), wf(11, 660.0)], effect_value: 0.0 },
-            PmDef { era: 3, tech_req: 5, inputs: &[gf(6, 8.0), gf(9, 5.0), gf(27, 3.0)], outputs: &[gf(2, 52.0), gf(44, 14.0)], workforce: &[wf(1, 25.0), wf(4, 25.0), wf(9, 220.0), wf(11, 480.0)], effect_value: 0.0 },
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 4.0), gf(34, 1.0)], outputs: &[gf(2, 22.0)], workforce: &[wf(0, 15.0), wf(11, 785.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(6, 7.5), gf(1, 5.0), gf(27, 2.0), gf(34, 2.0)], outputs: &[gf(2, 46.0), gf(44, 6.0)], workforce: &[wf(1, 20.0), wf(9, 120.0), wf(11, 660.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(6, 11.5), gf(9, 5.0), gf(27, 3.0), gf(34, 3.0)], outputs: &[gf(2, 76.0), gf(44, 10.0)], workforce: &[wf(1, 25.0), wf(4, 25.0), wf(9, 220.0), wf(11, 480.0)], effect_value: 0.0 },
         ],
     },
     // 3: Iron Mine
@@ -521,9 +521,9 @@ pub const BUILDINGS: [BuildingDef; BUILDING_COUNT] = [
         construction_cost: 115.0, base_upkeep: 4.0, requires_coastal: false, requires_river: false,
         resource_cap_idx: 3, effect_kind: EffectKind::None,
         pms: [
-            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 4.0)], outputs: &[gf(3, 13.0)], workforce: &[wf(0, 15.0), wf(11, 785.0)], effect_value: 0.0 },
-            PmDef { era: 2, tech_req: 2, inputs: &[gf(6, 5.0), gf(2, 4.0)], outputs: &[gf(3, 28.0)], workforce: &[wf(1, 20.0), wf(9, 120.0), wf(11, 660.0)], effect_value: 0.0 },
-            PmDef { era: 3, tech_req: 5, inputs: &[gf(6, 8.0), gf(9, 6.0)], outputs: &[gf(3, 48.0)], workforce: &[wf(1, 25.0), wf(4, 25.0), wf(9, 220.0), wf(11, 460.0)], effect_value: 0.0 },
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 4.0), gf(34, 1.0)], outputs: &[gf(3, 16.0)], workforce: &[wf(0, 15.0), wf(11, 785.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(6, 7.5), gf(2, 4.0), gf(34, 2.0)], outputs: &[gf(3, 36.0)], workforce: &[wf(1, 20.0), wf(9, 120.0), wf(11, 660.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(6, 11.5), gf(9, 6.0), gf(34, 3.0)], outputs: &[gf(3, 62.0)], workforce: &[wf(1, 25.0), wf(4, 25.0), wf(9, 220.0), wf(11, 460.0)], effect_value: 0.0 },
         ],
     },
     // 4: Fiber Estate
@@ -532,9 +532,9 @@ pub const BUILDINGS: [BuildingDef; BUILDING_COUNT] = [
         construction_cost: 65.0, base_upkeep: 2.0, requires_coastal: false, requires_river: false,
         resource_cap_idx: 4, effect_kind: EffectKind::None,
         pms: [
-            PmDef { era: 1, tech_req: 0, inputs: &[], outputs: &[gf(4, 16.0)], workforce: &[wf(0, 20.0), wf(10, 640.0), wf(11, 240.0)], effect_value: 0.0 },
-            PmDef { era: 2, tech_req: 1, inputs: &[gf(6, 3.0)], outputs: &[gf(4, 28.0)], workforce: &[wf(0, 15.0), wf(10, 580.0), wf(11, 205.0)], effect_value: 0.0 },
-            PmDef { era: 3, tech_req: 4, inputs: &[gf(6, 6.0), gf(2, 3.0), gf(37, 2.5)], outputs: &[gf(4, 50.0)], workforce: &[wf(1, 15.0), wf(9, 90.0), wf(10, 420.0), wf(11, 175.0)], effect_value: 0.0 },
+            PmDef { era: 1, tech_req: 0, inputs: &[], outputs: &[gf(4, 18.0)], workforce: &[wf(0, 20.0), wf(10, 640.0), wf(11, 240.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 1, inputs: &[gf(6, 4.0)], outputs: &[gf(4, 30.0)], workforce: &[wf(0, 15.0), wf(10, 580.0), wf(11, 205.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 4, inputs: &[gf(6, 7.5), gf(2, 3.0), gf(37, 2.5)], outputs: &[gf(4, 54.0)], workforce: &[wf(1, 15.0), wf(9, 90.0), wf(10, 420.0), wf(11, 175.0)], effect_value: 0.0 },
         ],
     },
     // 5: Oil Well
@@ -543,9 +543,9 @@ pub const BUILDINGS: [BuildingDef; BUILDING_COUNT] = [
         construction_cost: 175.0, base_upkeep: 8.0, requires_coastal: false, requires_river: false,
         resource_cap_idx: 5, effect_kind: EffectKind::None,
         pms: [
-            PmDef { era: 2, tech_req: 3, inputs: &[gf(6, 4.0), gf(1, 4.0)], outputs: &[gf(5, 16.0)], workforce: &[wf(1, 20.0), wf(9, 80.0), wf(11, 400.0)], effect_value: 0.0 },
-            PmDef { era: 3, tech_req: 4, inputs: &[gf(6, 6.0), gf(7, 4.0)], outputs: &[gf(5, 30.0), gf(38, 12.0), gf(49, 4.0)], workforce: &[wf(1, 25.0), wf(4, 25.0), wf(9, 160.0), wf(11, 340.0)], effect_value: 0.0 },
-            PmDef { era: 3, tech_req: 5, inputs: &[gf(6, 8.0), gf(9, 8.0), gf(36, 4.0)], outputs: &[gf(5, 48.0), gf(38, 22.0), gf(49, 12.0), gf(47, 6.0)], workforce: &[wf(1, 30.0), wf(4, 40.0), wf(9, 210.0), wf(11, 260.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 3, inputs: &[gf(6, 4.0), gf(1, 4.0)], outputs: &[gf(5, 24.0)], workforce: &[wf(1, 20.0), wf(9, 80.0), wf(11, 400.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 4, inputs: &[gf(6, 6.0), gf(7, 4.0)], outputs: &[gf(5, 64.0), gf(38, 22.0), gf(49, 6.0)], workforce: &[wf(1, 25.0), wf(4, 25.0), wf(9, 160.0), wf(11, 340.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(6, 8.0), gf(9, 8.0), gf(36, 4.0)], outputs: &[gf(5, 108.0), gf(38, 36.0), gf(49, 12.0), gf(47, 8.0)], workforce: &[wf(1, 30.0), wf(4, 40.0), wf(9, 210.0), wf(11, 260.0)], effect_value: 0.0 },
         ],
     },
     // 6: Sawmill
@@ -554,9 +554,9 @@ pub const BUILDINGS: [BuildingDef; BUILDING_COUNT] = [
         construction_cost: 95.0, base_upkeep: 3.0, requires_coastal: false, requires_river: false,
         resource_cap_idx: 255, effect_kind: EffectKind::None,
         pms: [
-            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 10.0)], outputs: &[gf(1, 16.0), gf(6, 4.0)], workforce: &[wf(7, 160.0), wf(11, 440.0)], effect_value: 0.0 },
-            PmDef { era: 2, tech_req: 2, inputs: &[gf(1, 14.0), gf(2, 4.0)], outputs: &[gf(1, 24.0), gf(6, 8.0)], workforce: &[wf(1, 15.0), wf(9, 140.0), wf(11, 420.0)], effect_value: 0.0 },
-            PmDef { era: 3, tech_req: 5, inputs: &[gf(1, 18.0), gf(9, 5.0)], outputs: &[gf(1, 34.0), gf(6, 12.0)], workforce: &[wf(1, 20.0), wf(4, 20.0), wf(9, 200.0), wf(11, 300.0)], effect_value: 0.0 },
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 10.0), gf(33, 0.5)], outputs: &[gf(1, 16.0), gf(6, 1.5)], workforce: &[wf(7, 160.0), wf(11, 440.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(1, 14.0), gf(2, 4.0), gf(33, 0.8)], outputs: &[gf(1, 24.0), gf(6, 3.0)], workforce: &[wf(1, 15.0), wf(9, 140.0), wf(11, 420.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(1, 18.0), gf(9, 5.0), gf(33, 1.0)], outputs: &[gf(1, 34.0), gf(6, 4.5)], workforce: &[wf(1, 20.0), wf(4, 20.0), wf(9, 200.0), wf(11, 300.0)], effect_value: 0.0 },
         ],
     },
     // 7: Textile Mill
@@ -565,9 +565,9 @@ pub const BUILDINGS: [BuildingDef; BUILDING_COUNT] = [
         construction_cost: 155.0, base_upkeep: 5.0, requires_coastal: false, requires_river: false,
         resource_cap_idx: 255, effect_kind: EffectKind::None,
         pms: [
-            PmDef { era: 1, tech_req: 0, inputs: &[gf(4, 8.0), gf(23, 4.0), gf(25, 1.0)], outputs: &[gf(10, 16.0)], workforce: &[wf(2, 20.0), wf(7, 340.0), wf(11, 340.0)], effect_value: 0.0 },
-            PmDef { era: 2, tech_req: 1, inputs: &[gf(4, 14.0), gf(23, 7.0), gf(25, 2.0), gf(2, 5.0), gf(6, 3.0)], outputs: &[gf(10, 34.0)], workforce: &[wf(1, 20.0), wf(8, 40.0), wf(9, 160.0), wf(11, 480.0)], effect_value: 0.0 },
-            PmDef { era: 3, tech_req: 4, inputs: &[gf(4, 20.0), gf(23, 8.0), gf(25, 4.0), gf(36, 3.0), gf(9, 6.0), gf(6, 5.0), gf(35, 3.0)], outputs: &[gf(10, 56.0)], workforce: &[wf(1, 25.0), wf(4, 20.0), wf(8, 50.0), wf(9, 260.0), wf(11, 345.0)], effect_value: 0.0 },
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(4, 7.0), gf(61, 2.8), gf(23, 4.0), gf(25, 1.0)], outputs: &[gf(10, 16.0)], workforce: &[wf(2, 20.0), wf(7, 340.0), wf(11, 340.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 1, inputs: &[gf(4, 12.0), gf(61, 4.2), gf(23, 7.0), gf(25, 2.0), gf(2, 5.0), gf(6, 4.0)], outputs: &[gf(10, 34.0)], workforce: &[wf(1, 20.0), wf(8, 40.0), wf(9, 160.0), wf(11, 480.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 4, inputs: &[gf(4, 18.0), gf(61, 5.5), gf(23, 8.0), gf(25, 4.0), gf(36, 3.0), gf(9, 6.0), gf(6, 6.5), gf(35, 2.0)], outputs: &[gf(10, 56.0)], workforce: &[wf(1, 25.0), wf(4, 20.0), wf(8, 50.0), wf(9, 260.0), wf(11, 345.0)], effect_value: 0.0 },
         ],
     },
     // 8: Furniture Workshop
@@ -576,9 +576,9 @@ pub const BUILDINGS: [BuildingDef; BUILDING_COUNT] = [
         construction_cost: 135.0, base_upkeep: 4.0, requires_coastal: false, requires_river: false,
         resource_cap_idx: 255, effect_kind: EffectKind::None,
         pms: [
-            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 12.0), gf(4, 3.0), gf(27, 2.0), gf(52, 1.5)], outputs: &[gf(11, 14.0), gf(30, 4.0), gf(29, 2.0)], workforce: &[wf(7, 400.0), wf(11, 250.0)], effect_value: 0.0 },
-            PmDef { era: 2, tech_req: 2, inputs: &[gf(1, 18.0), gf(6, 4.0), gf(2, 3.0), gf(27, 3.0), gf(52, 2.5)], outputs: &[gf(11, 26.0), gf(30, 6.0), gf(29, 6.0)], workforce: &[wf(1, 20.0), wf(7, 140.0), wf(9, 180.0), wf(11, 310.0)], effect_value: 0.0 },
-            PmDef { era: 3, tech_req: 5, inputs: &[gf(1, 24.0), gf(7, 5.0), gf(26, 4.0), gf(36, 3.0), gf(9, 5.0), gf(27, 4.0), gf(52, 2.5)], outputs: &[gf(11, 42.0), gf(30, 8.0), gf(29, 12.0), gf(47, 10.0)], workforce: &[wf(1, 25.0), wf(8, 50.0), wf(9, 260.0), wf(11, 280.0)], effect_value: 0.0 },
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 12.0), gf(4, 3.0), gf(27, 2.0), gf(33, 0.6), gf(52, 1.5)], outputs: &[gf(11, 14.0), gf(30, 4.0), gf(29, 2.0)], workforce: &[wf(7, 400.0), wf(11, 250.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(1, 18.0), gf(6, 5.5), gf(2, 3.0), gf(27, 3.0), gf(33, 0.8), gf(52, 2.5)], outputs: &[gf(11, 26.0), gf(30, 6.0), gf(29, 6.0)], workforce: &[wf(1, 20.0), wf(7, 140.0), wf(9, 180.0), wf(11, 310.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(1, 24.0), gf(7, 6.0), gf(26, 4.0), gf(36, 3.0), gf(9, 5.0), gf(27, 4.0), gf(52, 2.5)], outputs: &[gf(11, 42.0), gf(30, 8.0), gf(29, 12.0), gf(47, 10.0)], workforce: &[wf(1, 25.0), wf(8, 50.0), wf(9, 260.0), wf(11, 280.0)], effect_value: 0.0 },
         ],
     },
     // 9: Tool Workshop
@@ -587,9 +587,9 @@ pub const BUILDINGS: [BuildingDef; BUILDING_COUNT] = [
         construction_cost: 195.0, base_upkeep: 6.0, requires_coastal: false, requires_river: false,
         resource_cap_idx: 255, effect_kind: EffectKind::None,
         pms: [
-            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 8.0), gf(3, 8.0), gf(28, 1.5)], outputs: &[gf(6, 14.0)], workforce: &[wf(7, 350.0), wf(11, 300.0)], effect_value: 0.0 },
-            PmDef { era: 2, tech_req: 2, inputs: &[gf(45, 8.0), gf(3, 8.0), gf(2, 6.0), gf(7, 6.0), gf(28, 2.5)], outputs: &[gf(6, 32.0), gf(46, 12.0), gf(35, 8.0)], workforce: &[wf(1, 25.0), wf(4, 40.0), wf(9, 260.0), wf(11, 325.0)], effect_value: 0.0 },
-            PmDef { era: 3, tech_req: 5, inputs: &[gf(45, 10.0), gf(7, 18.0), gf(48, 5.0), gf(28, 4.0), gf(26, 3.0), gf(9, 8.0), gf(40, 3.0)], outputs: &[gf(6, 52.0), gf(46, 22.0), gf(35, 16.0), gf(51, 10.0)], workforce: &[wf(1, 30.0), wf(4, 90.0), wf(9, 310.0), wf(11, 240.0)], effect_value: 0.0 },
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 8.0), gf(3, 8.0), gf(7, 2.5), gf(28, 1.5)], outputs: &[gf(6, 8.0)], workforce: &[wf(7, 350.0), wf(11, 300.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(45, 8.0), gf(3, 8.0), gf(2, 6.0), gf(7, 7.5), gf(28, 2.5)], outputs: &[gf(6, 18.0), gf(46, 12.0), gf(35, 42.0)], workforce: &[wf(1, 25.0), wf(4, 40.0), wf(9, 260.0), wf(11, 325.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(45, 10.0), gf(7, 20.0), gf(48, 5.0), gf(28, 4.0), gf(26, 3.0), gf(9, 8.0), gf(40, 3.0)], outputs: &[gf(6, 30.0), gf(46, 22.0), gf(35, 72.0), gf(51, 10.0)], workforce: &[wf(1, 30.0), wf(4, 90.0), wf(9, 310.0), wf(11, 240.0)], effect_value: 0.0 },
         ],
     },
     // 10: Steel Foundry
@@ -598,9 +598,9 @@ pub const BUILDINGS: [BuildingDef; BUILDING_COUNT] = [
         construction_cost: 255.0, base_upkeep: 7.0, requires_coastal: false, requires_river: false,
         resource_cap_idx: 255, effect_kind: EffectKind::None,
         pms: [
-            PmDef { era: 1, tech_req: 0, inputs: &[gf(3, 10.0), gf(1, 8.0), gf(27, 2.0)], outputs: &[gf(7, 13.0)], workforce: &[wf(7, 220.0), wf(11, 480.0)], effect_value: 0.0 },
-            PmDef { era: 2, tech_req: 2, inputs: &[gf(3, 14.0), gf(44, 8.0), gf(2, 6.0), gf(6, 3.0), gf(27, 3.0)], outputs: &[gf(45, 14.0), gf(7, 28.0), gf(36, 5.0)], workforce: &[wf(1, 25.0), wf(4, 35.0), wf(9, 200.0), wf(11, 490.0)], effect_value: 0.0 },
-            PmDef { era: 3, tech_req: 5, inputs: &[gf(3, 18.0), gf(44, 10.0), gf(2, 6.0), gf(6, 5.0), gf(27, 4.0), gf(36, 4.0), gf(9, 10.0)], outputs: &[gf(45, 16.0), gf(7, 48.0), gf(48, 12.0), gf(37, 6.0), gf(40, 8.0)], workforce: &[wf(1, 30.0), wf(4, 70.0), wf(9, 280.0), wf(11, 360.0)], effect_value: 0.0 },
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(3, 10.0), gf(1, 8.0), gf(27, 2.0)], outputs: &[gf(7, 8.0)], workforce: &[wf(7, 220.0), wf(11, 480.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(3, 14.0), gf(44, 8.0), gf(2, 6.0), gf(6, 4.0), gf(27, 3.0)], outputs: &[gf(45, 14.0), gf(7, 20.0), gf(36, 7.0)], workforce: &[wf(1, 25.0), wf(4, 35.0), wf(9, 200.0), wf(11, 490.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(3, 18.0), gf(44, 10.0), gf(2, 6.0), gf(6, 6.5), gf(27, 4.0), gf(36, 4.0), gf(9, 10.0)], outputs: &[gf(45, 16.0), gf(7, 38.0), gf(48, 12.0), gf(35, 24.0), gf(37, 6.0), gf(40, 8.0)], workforce: &[wf(1, 30.0), wf(4, 70.0), wf(9, 280.0), wf(11, 360.0)], effect_value: 0.0 },
         ],
     },
     // 11: Paper Mill
@@ -609,9 +609,9 @@ pub const BUILDINGS: [BuildingDef; BUILDING_COUNT] = [
         construction_cost: 125.0, base_upkeep: 4.0, requires_coastal: false, requires_river: false,
         resource_cap_idx: 255, effect_kind: EffectKind::None,
         pms: [
-            PmDef { era: 1, tech_req: 0, inputs: &[gf(4, 6.0), gf(1, 6.0)], outputs: &[gf(8, 14.0)], workforce: &[wf(7, 260.0), wf(8, 60.0), wf(11, 330.0)], effect_value: 0.0 },
-            PmDef { era: 2, tech_req: 2, inputs: &[gf(1, 14.0), gf(2, 4.0), gf(6, 2.0)], outputs: &[gf(8, 28.0), gf(36, 4.0)], workforce: &[wf(1, 20.0), wf(8, 80.0), wf(9, 160.0), wf(11, 340.0)], effect_value: 0.0 },
-            PmDef { era: 3, tech_req: 4, inputs: &[gf(1, 20.0), gf(9, 5.0), gf(5, 3.0)], outputs: &[gf(8, 44.0), gf(36, 7.0), gf(49, 6.0)], workforce: &[wf(1, 25.0), wf(4, 30.0), wf(8, 90.0), wf(9, 220.0), wf(11, 250.0)], effect_value: 0.0 },
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(4, 4.0), gf(61, 1.5), gf(1, 6.0)], outputs: &[gf(8, 14.0)], workforce: &[wf(7, 260.0), wf(8, 60.0), wf(11, 330.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(1, 14.0), gf(61, 1.2), gf(2, 4.0), gf(6, 3.0)], outputs: &[gf(8, 28.0), gf(36, 6.0)], workforce: &[wf(1, 20.0), wf(8, 80.0), wf(9, 160.0), wf(11, 340.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 4, inputs: &[gf(1, 20.0), gf(9, 5.0), gf(5, 3.0)], outputs: &[gf(8, 44.0), gf(36, 10.0), gf(49, 6.0)], workforce: &[wf(1, 25.0), wf(4, 30.0), wf(8, 90.0), wf(9, 220.0), wf(11, 250.0)], effect_value: 0.0 },
         ],
     },
     // 12: Precision & Luxury Guild
@@ -620,9 +620,9 @@ pub const BUILDINGS: [BuildingDef; BUILDING_COUNT] = [
         construction_cost: 225.0, base_upkeep: 6.0, requires_coastal: false, requires_river: false,
         resource_cap_idx: 255, effect_kind: EffectKind::None,
         pms: [
-            PmDef { era: 1, tech_req: 0, inputs: &[gf(4, 6.0), gf(1, 6.0), gf(3, 4.0), gf(32, 1.5), gf(53, 1.5)], outputs: &[gf(12, 12.0)], workforce: &[wf(2, 30.0), wf(7, 440.0), wf(11, 180.0)], effect_value: 0.0 },
-            PmDef { era: 2, tech_req: 2, inputs: &[gf(7, 6.0), gf(6, 4.0), gf(4, 8.0), gf(28, 2.0), gf(29, 2.0), gf(32, 2.0), gf(53, 2.0)], outputs: &[gf(12, 24.0), gf(39, 6.0), gf(46, 5.0)], workforce: &[wf(1, 30.0), wf(4, 60.0), wf(7, 220.0), wf(9, 160.0), wf(11, 180.0)], effect_value: 0.0 },
-            PmDef { era: 3, tech_req: 5, inputs: &[gf(7, 10.0), gf(6, 6.0), gf(29, 4.0), gf(28, 6.0), gf(49, 4.0), gf(48, 3.0), gf(9, 6.0), gf(40, 4.0)], outputs: &[gf(12, 38.0), gf(39, 10.0), gf(50, 14.0), gf(42, 10.0)], workforce: &[wf(1, 35.0), wf(4, 100.0), wf(9, 280.0), wf(11, 200.0)], effect_value: 0.0 },
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(4, 6.0), gf(1, 6.0), gf(3, 4.0), gf(7, 1.5), gf(32, 1.5), gf(53, 1.5)], outputs: &[gf(12, 12.0)], workforce: &[wf(2, 30.0), wf(7, 440.0), wf(11, 180.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(7, 7.5), gf(6, 5.0), gf(4, 8.0), gf(28, 2.0), gf(29, 2.0), gf(32, 2.0), gf(53, 2.0)], outputs: &[gf(12, 24.0), gf(39, 14.0), gf(46, 5.0)], workforce: &[wf(1, 30.0), wf(4, 60.0), wf(7, 220.0), wf(9, 160.0), wf(11, 180.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(7, 12.0), gf(6, 7.0), gf(29, 4.0), gf(28, 6.0), gf(49, 4.0), gf(48, 3.0), gf(9, 6.0), gf(40, 4.0)], outputs: &[gf(12, 38.0), gf(39, 22.0), gf(50, 14.0), gf(42, 20.0)], workforce: &[wf(1, 35.0), wf(4, 100.0), wf(9, 280.0), wf(11, 200.0)], effect_value: 0.0 },
         ],
     },
     // 13: Arms Foundry (Ordnance, Automobiles & Aircraft)
@@ -631,9 +631,9 @@ pub const BUILDINGS: [BuildingDef; BUILDING_COUNT] = [
         construction_cost: 295.0, base_upkeep: 7.0, requires_coastal: false, requires_river: false,
         resource_cap_idx: 255, effect_kind: EffectKind::None,
         pms: [
-            PmDef { era: 1, tech_req: 0, inputs: &[gf(3, 8.0), gf(1, 8.0), gf(16, 2.0), gf(28, 2.0)], outputs: &[gf(13, 12.0), gf(34, 8.0)], workforce: &[wf(6, 40.0), wf(7, 300.0), wf(11, 360.0)], effect_value: 0.0 },
-            PmDef { era: 2, tech_req: 2, inputs: &[gf(45, 6.0), gf(7, 10.0), gf(2, 6.0), gf(6, 4.0), gf(46, 4.0), gf(16, 3.0), gf(28, 3.0)], outputs: &[gf(13, 30.0), gf(34, 14.0)], workforce: &[wf(1, 20.0), wf(4, 40.0), wf(9, 240.0), wf(11, 360.0)], effect_value: 0.0 },
-            PmDef { era: 3, tech_req: 5, inputs: &[gf(35, 6.0), gf(51, 3.5), gf(3, 8.0), gf(6, 6.0), gf(26, 4.0), gf(47, 4.0), gf(7, 16.0), gf(46, 6.0), gf(48, 4.0), gf(29, 3.0), gf(49, 3.0), gf(50, 3.0), gf(40, 4.0), gf(5, 5.0), gf(36, 4.0), gf(9, 6.0), gf(16, 3.0)], outputs: &[gf(13, 48.0), gf(34, 16.0), gf(41, 20.0), gf(43, 12.0)], workforce: &[wf(1, 30.0), wf(4, 70.0), wf(9, 300.0), wf(11, 300.0)], effect_value: 0.0 },
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(3, 8.0), gf(7, 2.5), gf(1, 8.0), gf(16, 2.0), gf(28, 2.0)], outputs: &[gf(13, 4.0), gf(34, 3.5)], workforce: &[wf(6, 40.0), wf(7, 300.0), wf(11, 360.0)], effect_value: 0.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(45, 6.0), gf(7, 12.0), gf(2, 6.0), gf(6, 5.0), gf(46, 4.0), gf(16, 3.0), gf(28, 3.0)], outputs: &[gf(13, 11.0), gf(34, 6.5)], workforce: &[wf(1, 20.0), wf(4, 40.0), wf(9, 240.0), wf(11, 360.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(35, 6.0), gf(51, 3.5), gf(3, 8.0), gf(6, 7.0), gf(26, 4.0), gf(47, 4.0), gf(7, 18.0), gf(46, 6.0), gf(48, 4.0), gf(29, 3.0), gf(49, 3.0), gf(50, 3.0), gf(40, 4.0), gf(5, 5.0), gf(36, 4.0), gf(9, 6.0), gf(16, 3.0)], outputs: &[gf(13, 20.0), gf(34, 9.0), gf(41, 85.0), gf(43, 12.0)], workforce: &[wf(1, 30.0), wf(4, 70.0), wf(9, 300.0), wf(11, 300.0)], effect_value: 0.0 },
         ],
     },
     // 14: Power Plant
@@ -642,9 +642,9 @@ pub const BUILDINGS: [BuildingDef; BUILDING_COUNT] = [
         construction_cost: 270.0, base_upkeep: 10.0, requires_coastal: false, requires_river: false,
         resource_cap_idx: 255, effect_kind: EffectKind::None,
         pms: [
-            PmDef { era: 3, tech_req: 4, inputs: &[gf(2, 12.0), gf(6, 3.0), gf(28, 1.5)], outputs: &[gf(9, 24.0)], workforce: &[wf(1, 20.0), wf(4, 40.0), wf(9, 180.0), wf(11, 200.0)], effect_value: 0.0 },
-            PmDef { era: 3, tech_req: 5, inputs: &[gf(2, 16.0), gf(6, 5.0), gf(46, 3.0), gf(28, 2.0)], outputs: &[gf(9, 44.0)], workforce: &[wf(1, 25.0), wf(4, 60.0), wf(9, 240.0), wf(11, 180.0)], effect_value: 0.0 },
-            PmDef { era: 3, tech_req: 6, inputs: &[gf(5, 14.0), gf(38, 5.0), gf(6, 6.0), gf(46, 4.0), gf(50, 4.0), gf(51, 2.5), gf(26, 2.0)], outputs: &[gf(9, 78.0)], workforce: &[wf(1, 30.0), wf(4, 90.0), wf(9, 260.0), wf(11, 140.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 4, inputs: &[gf(2, 10.0), gf(6, 3.0), gf(28, 1.5)], outputs: &[gf(9, 16.0)], workforce: &[wf(1, 20.0), wf(4, 40.0), wf(9, 180.0), wf(11, 200.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(2, 14.0), gf(6, 5.0), gf(46, 3.0), gf(28, 2.0)], outputs: &[gf(9, 28.0)], workforce: &[wf(1, 25.0), wf(4, 60.0), wf(9, 240.0), wf(11, 180.0)], effect_value: 0.0 },
+            PmDef { era: 3, tech_req: 6, inputs: &[gf(5, 14.0), gf(38, 5.0), gf(6, 6.0), gf(46, 4.0), gf(50, 4.0), gf(51, 2.5), gf(26, 2.0)], outputs: &[gf(9, 48.0)], workforce: &[wf(1, 30.0), wf(4, 90.0), wf(9, 260.0), wf(11, 140.0)], effect_value: 0.0 },
         ],
     },
     // 15: Road Depot
@@ -653,8 +653,8 @@ pub const BUILDINGS: [BuildingDef; BUILDING_COUNT] = [
         construction_cost: 65.0, base_upkeep: 5.0, requires_coastal: false, requires_river: false,
         resource_cap_idx: 255, effect_kind: EffectKind::Infrastructure,
         pms: [
-            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 3.0), gf(0, 2.0), gf(27, 2.0)], outputs: &[], workforce: &[wf(8, 60.0), wf(11, 340.0)], effect_value: 6.0 },
-            PmDef { era: 2, tech_req: 1, inputs: &[gf(6, 3.0), gf(1, 4.0), gf(27, 3.0)], outputs: &[], workforce: &[wf(8, 80.0), wf(9, 60.0), wf(11, 300.0)], effect_value: 12.0 },
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 3.0), gf(0, 2.0), gf(27, 2.0), gf(33, 0.4)], outputs: &[], workforce: &[wf(8, 60.0), wf(11, 340.0)], effect_value: 6.0 },
+            PmDef { era: 2, tech_req: 1, inputs: &[gf(6, 3.0), gf(1, 4.0), gf(27, 3.0), gf(33, 0.6)], outputs: &[], workforce: &[wf(8, 80.0), wf(9, 60.0), wf(11, 300.0)], effect_value: 12.0 },
             PmDef { era: 3, tech_req: 5, inputs: &[gf(5, 6.0), gf(38, 4.0), gf(6, 4.0), gf(46, 3.0), gf(47, 3.0), gf(41, 2.0)], outputs: &[], workforce: &[wf(8, 90.0), wf(9, 160.0), wf(11, 200.0)], effect_value: 28.0 },
         ],
     },
@@ -664,9 +664,9 @@ pub const BUILDINGS: [BuildingDef; BUILDING_COUNT] = [
         construction_cost: 145.0, base_upkeep: 8.0, requires_coastal: true, requires_river: false,
         resource_cap_idx: 255, effect_kind: EffectKind::PortCapacity,
         pms: [
-            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 8.0), gf(4, 4.0), gf(33, 3.0)], outputs: &[gf(14, 10.0), gf(16, 3.0)], workforce: &[wf(2, 40.0), wf(7, 120.0), wf(11, 390.0)], effect_value: 12.0 },
-            PmDef { era: 2, tech_req: 2, inputs: &[gf(2, 8.0), gf(7, 4.0), gf(33, 4.0)], outputs: &[gf(14, 16.0), gf(16, 5.0)], workforce: &[wf(2, 50.0), wf(9, 180.0), wf(11, 370.0)], effect_value: 24.0 },
-            PmDef { era: 3, tech_req: 5, inputs: &[gf(5, 8.0), gf(38, 5.0), gf(7, 8.0), gf(46, 4.0), gf(51, 2.5), gf(9, 4.0)], outputs: &[gf(14, 22.0), gf(16, 6.0)], workforce: &[wf(1, 25.0), wf(8, 80.0), wf(9, 240.0), wf(11, 280.0)], effect_value: 46.0 },
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(1, 8.0), gf(4, 3.0), gf(61, 2.5), gf(33, 3.5)], outputs: &[gf(14, 22.0), gf(16, 3.0)], workforce: &[wf(2, 40.0), wf(7, 120.0), wf(11, 390.0)], effect_value: 12.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(2, 8.0), gf(7, 4.0), gf(61, 2.0), gf(33, 4.5)], outputs: &[gf(14, 34.0), gf(16, 5.0)], workforce: &[wf(2, 50.0), wf(9, 180.0), wf(11, 370.0)], effect_value: 24.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(5, 8.0), gf(38, 5.0), gf(7, 8.0), gf(46, 4.0), gf(51, 2.5), gf(9, 4.0)], outputs: &[gf(14, 48.0), gf(16, 6.0)], workforce: &[wf(1, 25.0), wf(8, 80.0), wf(9, 240.0), wf(11, 280.0)], effect_value: 46.0 },
         ],
     },
     // 17: Canal & River Locks
@@ -730,9 +730,9 @@ pub const BUILDINGS: [BuildingDef; BUILDING_COUNT] = [
         construction_cost: 170.0, base_upkeep: 6.0, requires_coastal: false, requires_river: false,
         resource_cap_idx: 255, effect_kind: EffectKind::TradeEfficiency,
         pms: [
-            PmDef { era: 1, tech_req: 0, inputs: &[gf(8, 4.0), gf(32, 2.0)], outputs: &[gf(22, 3.0), gf(17, 4.0), gf(57, 4.5), gf(19, 3.0), gf(66, 2.5), gf(64, 1.5), gf(65, 1.8), gf(52, 3.5), gf(53, 3.5), gf(25, 2.0)], workforce: &[wf(2, 140.0), wf(8, 140.0)], effect_value: 8.0 },
-            PmDef { era: 2, tech_req: 2, inputs: &[gf(8, 8.0), gf(12, 2.0), gf(32, 3.0)], outputs: &[gf(22, 5.0), gf(17, 6.0), gf(57, 6.5), gf(19, 5.0), gf(20, 4.0), gf(21, 4.0), gf(66, 3.5), gf(67, 5.0), gf(64, 2.5), gf(65, 2.8), gf(24, 2.0), gf(25, 3.0), gf(37, 4.0), gf(52, 5.0), gf(53, 4.5)], workforce: &[wf(1, 25.0), wf(2, 160.0), wf(8, 195.0)], effect_value: 16.0 },
-            PmDef { era: 3, tech_req: 5, inputs: &[gf(8, 12.0), gf(9, 4.0), gf(32, 3.0)], outputs: &[gf(22, 6.0), gf(17, 8.0), gf(57, 8.0), gf(19, 6.0), gf(20, 6.0), gf(21, 6.0), gf(66, 4.5), gf(67, 7.0), gf(64, 3.0), gf(65, 3.0), gf(24, 3.0), gf(25, 3.5), gf(26, 5.0), gf(37, 7.0), gf(47, 4.0), gf(52, 6.0), gf(53, 5.0)], workforce: &[wf(1, 40.0), wf(2, 180.0), wf(8, 220.0)], effect_value: 28.0 },
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(8, 4.0), gf(32, 2.0)], outputs: &[gf(22, 3.0), gf(17, 4.0), gf(57, 1.5), gf(19, 3.0), gf(66, 2.5), gf(64, 1.5), gf(65, 1.8), gf(24, 1.5), gf(52, 3.5), gf(53, 3.5), gf(25, 2.0)], workforce: &[wf(2, 140.0), wf(8, 140.0)], effect_value: 8.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(8, 8.0), gf(12, 2.0), gf(32, 3.0)], outputs: &[gf(22, 5.0), gf(17, 6.0), gf(57, 2.5), gf(19, 5.0), gf(20, 4.0), gf(21, 4.0), gf(66, 3.5), gf(67, 2.0), gf(64, 2.5), gf(65, 2.8), gf(24, 4.0), gf(25, 3.0), gf(37, 4.0), gf(52, 5.0), gf(53, 4.5)], workforce: &[wf(1, 25.0), wf(2, 160.0), wf(8, 195.0)], effect_value: 16.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(8, 12.0), gf(9, 4.0), gf(32, 3.0)], outputs: &[gf(22, 6.0), gf(17, 8.0), gf(57, 3.5), gf(19, 6.0), gf(20, 6.0), gf(21, 6.0), gf(66, 4.5), gf(67, 3.0), gf(64, 3.0), gf(65, 3.0), gf(24, 6.0), gf(25, 3.5), gf(26, 2.5), gf(37, 7.0), gf(47, 4.0), gf(52, 6.0), gf(53, 5.0)], workforce: &[wf(1, 40.0), wf(2, 180.0), wf(8, 220.0)], effect_value: 28.0 },
         ],
     },
     // 23: Chancery & Administration
@@ -763,9 +763,9 @@ pub const BUILDINGS: [BuildingDef; BUILDING_COUNT] = [
         construction_cost: 115.0, base_upkeep: 12.0, requires_coastal: false, requires_river: false,
         resource_cap_idx: 255, effect_kind: EffectKind::MilitarySupply,
         pms: [
-            PmDef { era: 1, tech_req: 0, inputs: &[gf(0, 6.0), gf(13, 4.0), gf(10, 3.0), gf(34, 2.0)], outputs: &[], workforce: &[wf(6, 800.0)], effect_value: 10.0 },
-            PmDef { era: 2, tech_req: 2, inputs: &[gf(0, 8.0), gf(13, 10.0), gf(10, 4.0), gf(34, 4.0)], outputs: &[], workforce: &[wf(6, 800.0)], effect_value: 20.0 },
-            PmDef { era: 3, tech_req: 5, inputs: &[gf(0, 10.0), gf(13, 18.0), gf(5, 4.0), gf(38, 3.0), gf(34, 6.0), gf(51, 2.0), gf(43, 2.5)], outputs: &[], workforce: &[wf(6, 800.0)], effect_value: 40.0 },
+            PmDef { era: 1, tech_req: 0, inputs: &[gf(0, 6.0), gf(13, 6.0), gf(10, 3.0), gf(34, 3.0)], outputs: &[], workforce: &[wf(6, 800.0)], effect_value: 10.0 },
+            PmDef { era: 2, tech_req: 2, inputs: &[gf(0, 8.0), gf(13, 14.0), gf(10, 4.0), gf(34, 5.5)], outputs: &[], workforce: &[wf(6, 800.0)], effect_value: 20.0 },
+            PmDef { era: 3, tech_req: 5, inputs: &[gf(0, 10.0), gf(13, 24.0), gf(5, 4.0), gf(38, 3.0), gf(34, 8.0), gf(51, 2.0), gf(43, 2.5)], outputs: &[], workforce: &[wf(6, 800.0)], effect_value: 40.0 },
         ],
     },
     // 26: Printing Press & Infirmary
@@ -1378,7 +1378,7 @@ pub fn law_required_tech_era(category: usize, option: u8) -> u8 {
     }
 }
 
-pub const TECH_ERA_COSTS: [f32; TECH_ERA_COUNT] = [0.0, 900.0, 2600.0, 5400.0, 9200.0, 14200.0, 19800.0];
+pub const TECH_ERA_COSTS: [f32; TECH_ERA_COUNT] = [0.0, 900.0, 3400.0, 8200.0, 16200.0, 27500.0, 42000.0];
 
 #[cfg(test)]
 mod tests {

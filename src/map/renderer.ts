@@ -556,6 +556,8 @@ export class GlobeRenderer {
       roadsRes,
       sdfPngRes,
       parcelPngRes,
+      asSdfPngRes,
+      asParcelPngRes,
       asEgmRes,
       asTerRes,
       asGraphRes,
@@ -571,6 +573,8 @@ export class GlobeRenderer {
       fetch(`${this.mapBaseUrl}/europe-roads.json`).catch(() => null),
       fetch(`${this.mapBaseUrl}/europe-world-sdf.png`).catch(() => null),
       fetch(`${this.mapBaseUrl}/europe-parcel-map.png`).catch(() => null),
+      fetch(`${this.mapBaseUrl}/asia-world-sdf.png`).catch(() => null),
+      fetch(`${this.mapBaseUrl}/asia-parcel-map.png`).catch(() => null),
       fetch(`${this.mapBaseUrl}/asia-globe-mesh.bin`).catch(() => null),
       fetch(`${this.mapBaseUrl}/asia-terrain.bin`).catch(() => null),
       fetch(`${this.mapBaseUrl}/asia-graph.json`).catch(() => null),
@@ -616,6 +620,8 @@ export class GlobeRenderer {
       euRoadsData,
       preSdf,
       preParcel,
+      preAsiaSdf,
+      preAsiaParcel,
       asEgmBuf,
       asTerBuf,
       asGraph,
@@ -635,6 +641,8 @@ export class GlobeRenderer {
         : Promise.resolve(null),
       decodePngRgba(sdfPngRes),
       decodePngRgba(parcelPngRes),
+      decodePngRgba(asSdfPngRes),
+      decodePngRgba(asParcelPngRes),
       asEgmRes && asEgmRes.ok ? asEgmRes.arrayBuffer().catch(() => null) : Promise.resolve(null),
       asTerRes && asTerRes.ok ? asTerRes.arrayBuffer().catch(() => null) : Promise.resolve(null),
       asGraphRes && asGraphRes.ok
@@ -873,6 +881,19 @@ export class GlobeRenderer {
             height: preSdf.height,
             sdfRgba: preSdf.rgba,
             parcelRgba: preParcel.rgba,
+          });
+        }
+        if (
+          preAsiaSdf &&
+          preAsiaParcel &&
+          preAsiaSdf.width === preAsiaParcel.width &&
+          preAsiaSdf.height === preAsiaParcel.height
+        ) {
+          this.glGlobe.setPrebakedAsiaParcelSdf({
+            width: preAsiaSdf.width,
+            height: preAsiaParcel.height,
+            sdfRgba: preAsiaSdf.rgba,
+            parcelRgba: preAsiaParcel.rgba,
           });
         }
         this.glGlobe.updateOwnershipBorders(
