@@ -1,16 +1,23 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ASIA_POLITY_BY_KEY } from '../data/asiaPolities.ts';
+import { WORLD_POLITY_BY_KEY } from '../data/worldPolities.ts';
 import { getCountryChronicle, type CountryChronicle } from '../data/countryChronicles.ts';
 import { getRegimeFlagSpec, type FlagSpec } from '../data/flags.ts';
-import { LAW_CATEGORIES } from '../data/politics.ts';
+import { LAW_GROUPS_16 } from '../data/laws.ts';
 import { BOOKMARKS, getBookmarkCountries } from '../data/scenario1836.ts';
+import { CAMP_ARCHETYPES, QUICK_START_CAMPS, type QuickStartCampConcept } from '../data/campCatalog.ts';
+import type { BookmarkId } from '../types/sim.ts';
 import {
   flyToState,
   fmtCompact,
   fmtMoney,
   fmtPct,
+  foundCamp,
   loadGame,
+  pushToast,
   requestMapLoad,
   selectRandomNation,
+  setActiveDrawer,
   setBookmark,
   setGraphicsQuality,
   setSelectedState,
@@ -25,7 +32,17 @@ import { NestedTooltip } from './NestedTooltip.tsx';
 import { realmTitleFor } from './realmTitle.ts';
 import { resolveAtlasSkin, resolveFlagForm } from './skinResolver.ts';
 
-type RosterFilter = 'all' | 'great' | 'city' | 'republic';
+type RosterFilter =
+  | 'all'
+  | 'europe'
+  | 'asia'
+  | 'africa'
+  | 'namerica'
+  | 'samerica'
+  | 'oceania'
+  | 'great'
+  | 'city'
+  | 'republic';
 
 const GREAT_POWER_KEYS = new Set([
   'france',
@@ -38,6 +55,24 @@ const GREAT_POWER_KEYS = new Set([
   'poland',
   'sweden',
   'dutch',
+  'qing',
+  'mughal',
+  'safavid',
+  'tokugawa',
+  'maratha',
+  'bengal',
+  'joseon',
+  'ayutthaya',
+  'morocco',
+  'egypt',
+  'ethiopia',
+  'ashanti',
+  'kongo',
+  'new_spain',
+  'new_france',
+  'peru',
+  'rio_de_janeiro',
+  'rio_de_la_plata',
 ]);
 
 const CITY_STATE_KEYS = new Set([
@@ -244,9 +279,17 @@ function ChronicleProse({ chronicle }: { chronicle: CountryChronicle }) {
   return <p className="lobby-chronicle-prose">{nodes}</p>;
 }
 
-function regimeShortLabel(key: string, govLaw: number): string {
-  if (CITY_STATE_KEYS.has(key)) return 'City-State';
-  if (govLaw === 3 || govLaw === 4) return 'Republic';
+function isCityStateInBookmark(key: string, govLaw: number, bookmark: BookmarkId): boolean {
+  if (!CITY_STATE_KEYS.has(key)) return false;
+  return bookmark === '1667' || govLaw === 3 || govLaw === 6;
+}
+
+function regimeShortLabel(key: string, govLaw: number, bookmark: BookmarkId): string {
+  if (isCityStateInBookmark(key, govLaw, bookmark)) return 'City-State';
+  if (govLaw === 3 || govLaw === 4 || govLaw === 6) return 'Republic';
+  if (govLaw === 5) return 'Commonwealth';
+  if (govLaw === 7) return 'Directorate';
+  if (govLaw === 8) return 'Commune';
   if (govLaw === 2) return 'Constitutional';
   return 'Monarchy';
 }
@@ -262,6 +305,8 @@ export const LobbyScreen = memo(function LobbyScreen() {
 
   const [peekingGlobe, setPeekingGlobe] = useState(false);
   const [hwBannerDismissed, setHwBannerDismissed] = useState(false);
+  const [setupMode, setSetupMode] = useState<'realms' | 'camps'>('realms');
+  const [selectedCampId, setSelectedCampId] = useState<string>(QUICK_START_CAMPS[0]?.id ?? '');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<RosterFilter>('all');
   const [listScrollTop, setListScrollTop] = useState(0);
@@ -305,8 +350,16 @@ export const LobbyScreen = memo(function LobbyScreen() {
   const filteredCountries = useMemo(() => {
     const q = search.trim().toLowerCase();
     return countries.filter((c) => {
+      const isAsia = ASIA_POLITY_BY_KEY.has(c.key);
+      const worldMeta = WORLD_POLITY_BY_KEY.get(c.key);
+      if (filter === 'europe' && (isAsia || worldMeta)) return false;
+      if (filter === 'asia' && !isAsia) return false;
+      if (filter === 'africa' && worldMeta?.continent !== 'africa') return false;
+      if (filter === 'namerica' && worldMeta?.continent !== 'namerica') return false;
+      if (filter === 'samerica' && worldMeta?.continent !== 'samerica') return false;
+      if (filter === 'oceania' && worldMeta?.continent !== 'oceania') return false;
       if (filter === 'great' && !GREAT_POWER_KEYS.has(c.key)) return false;
-      if (filter === 'city' && !CITY_STATE_KEYS.has(c.key)) return false;
+      if (filter === 'city' && !isCityStateInBookmark(c.key, c.laws[0], bookmark)) return false;
       if (filter === 'republic' && c.laws[0] !== 3 && c.laws[0] !== 4 && c.laws[0] !== 6) return false;
       if (!q) return true;
       return (
@@ -352,6 +405,33 @@ export const LobbyScreen = memo(function LobbyScreen() {
     startCampaign();
   };
 
+  const resolveNearestStateId = (lon: number, lat: number): number => {
+    const states = graph?.states ?? [];
+    if (states.length === 0) return 0;
+    let bestId = 0;
+    let bestDist = Infinity;
+    for (const s of states) {
+      const dx = s.lon - lon;
+      const dy = s.lat - lat;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestDist) {
+        bestDist = d2;
+        bestId = s.id;
+      }
+    }
+    return bestId;
+  };
+
+  const handleLaunchCamp = (camp: QuickStartCampConcept) => {
+    const hostStateId = resolveNearestStateId(camp.lon, camp.lat);
+    setSelectedState(hostStateId);
+    foundCamp(camp.archetype, hostStateId, 0, true, camp.suggestedName);
+    startCampaign();
+    setActiveDrawer('camp', true);
+    flyToState(hostStateId, 3.6);
+    pushToast(`Founded ${camp.suggestedName} in ${camp.regionLabel}`);
+  };
+
   // Collapsed Live Globe Peek Mode: unobstructed 3D globe clicking with sleek bottom return bar
   if (peekingGlobe) {
     return (
@@ -370,7 +450,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
           />
           <div className="lobby-peek-meta">
             <div className="lobby-peek-kicker u-trunc">
-              Showing Live 3D Globe · Click any European Realm
+              Showing Live 3D Globe · Click any Realm
             </div>
             <div className="lobby-peek-title u-trunc">
               {selectedRealmTitle.fullTitle}{' '}
@@ -417,18 +497,40 @@ export const LobbyScreen = memo(function LobbyScreen() {
       <div className="modal-card lobby-modal-shell">
         {/* Full-Width Top Campaign Masthead */}
         <header className="modal-header lobby-masthead">
-          <div className="lobby-brand-col" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <div className="lobby-brand-col lobby-brand-row">
             <img
               src={`${import.meta.env.BASE_URL}assets/ui/meridian-emblem.webp`}
               alt=""
               width={48}
               height={48}
-              style={{ width: 48, height: 48, flexShrink: 0, filter: 'drop-shadow(0 4px 10px rgba(0,0,0,0.5))' }}
+              className="lobby-brand-emblem"
             />
             <div>
               <div className="lobby-brand-title">Meridian 1667</div>
               <div className="num lobby-brand-years">1667 — 1936</div>
             </div>
+          </div>
+
+          {/* Mode Switch: Settled Realms vs Landless Camps */}
+          <div className="lobby-mode-strip" role="tablist" aria-label="Campaign Mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={setupMode === 'realms'}
+              className={`lobby-mode-btn ${setupMode === 'realms' ? 'is-active' : ''}`}
+              onClick={() => setSetupMode('realms')}
+            >
+              Settled Realms
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={setupMode === 'camps'}
+              className={`lobby-mode-btn ${setupMode === 'camps' ? 'is-active' : ''}`}
+              onClick={() => setSetupMode('camps')}
+            >
+              Landless Camps
+            </button>
           </div>
 
           {/* Side-by-Side Era Bookmark Cards */}
@@ -454,16 +556,63 @@ export const LobbyScreen = memo(function LobbyScreen() {
           </div>
         </header>
 
-        {/* 3-Column Widescreen Desktop Setup Body */}
+        {/* Body: Settled Realms (3-Column Setup) OR Landless Camps Quick-Start */}
+        {setupMode === 'camps' ? (
+          <div className="lobby-camps-body">
+            <p className="lobby-camps-intro">
+              Begin without fixed borders: command a roaming steppe horde, Silk Road caravan, free mercenary company, exiled royal court, or polar expedition. Upgrade 6 camp modules, take contracts, raid or trade, and settle down when ready.
+            </p>
+            <div className="lobby-camps-grid">
+              {QUICK_START_CAMPS.map((camp) => {
+                const arch = CAMP_ARCHETYPES[camp.archetype] ?? CAMP_ARCHETYPES[0];
+                const isSel = selectedCampId === camp.id;
+                return (
+                  <article
+                    key={camp.id}
+                    className={`lobby-camp-card ${isSel ? 'is-selected' : ''}`}
+                    onClick={() => setSelectedCampId(camp.id)}
+                  >
+                    <div className="lobby-camp-card-head">
+                      <span
+                        className="camp-archetype-tag"
+                        style={{ borderColor: camp.colorHex }}
+                      >
+                        {arch.shortName}
+                      </span>
+                      <span className="wl-pill is-info">{camp.regionLabel}</span>
+                    </div>
+                    <div className="lobby-camp-title">{camp.suggestedName}</div>
+                    <div className="lobby-camp-desc">{camp.tagline}</div>
+                    <div className="gov-pill-row">
+                      <span className="wl-pill is-effect">{arch.startBonus}</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
+                      <button
+                        type="button"
+                        className="wl-btn wl-btn-md wl-btn-accent"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleLaunchCamp(camp);
+                        }}
+                      >
+                        Begin Journey →
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
         <div className="lobby-columns">
-          {/* Left Column: All 28 Playable European Polities Directory */}
-          <section aria-label="Playable European Polities" className="card lobby-polity-col">
+          {/* Left Column: All 398 Playable Global Polities Directory */}
+          <section aria-label="Playable Global Polities" className="card lobby-polity-col">
             <div className="lobby-col-head">
               <span className="lobby-col-title">
                 <span className="folio-icon-badge is-sm">
-                  <UiIcon name="europe" size={18} />
+                  <UiIcon name="globe" size={18} />
                 </span>
-                <span>European Polities</span>
+                <span>Global Polities</span>
               </span>
               <span className="badge num">{filteredCountries.length} / {countries.length}</span>
             </div>
@@ -477,7 +626,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search realm or capital…"
-                aria-label="Search European polities"
+                aria-label="Search global polities"
                 className="lobby-search-input"
               />
             </div>
@@ -486,8 +635,14 @@ export const LobbyScreen = memo(function LobbyScreen() {
               {(
                 [
                   ['all', `All (${countries.length})`],
-                  ['great', 'Great Powers'],
-                  ['city', 'City-States'],
+                  ['europe', 'Europe'],
+                  ['asia', 'Asia'],
+                  ['africa', 'Africa'],
+                  ['namerica', 'N. America'],
+                  ['samerica', 'S. America'],
+                  ['oceania', 'Oceania'],
+                  ['great', 'Powers'],
+                  ['city', 'Cities'],
                   ['republic', 'Republics'],
                 ] as const
               ).map(([id, label]) => (
@@ -511,7 +666,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
                 {visibleSlice.map((c, offset) => {
                   const idx = startIdx + offset;
                   const isSel = c.id === playerCountryId;
-                  const reg = regimeShortLabel(c.key, c.laws[0]);
+                  const reg = regimeShortLabel(c.key, c.laws[0], bookmark);
                   return (
                     <button
                       key={c.id}
@@ -692,7 +847,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
                   { catId: 3, label: 'Trade', icon: 'trade' as UiIconName },
                 ] as const
               ).map(({ catId, label, icon }) => {
-                const cat = LAW_CATEGORIES.find((c) => c.id === catId);
+                const cat = LAW_GROUPS_16[catId];
                 const optIdx = selected.laws[catId] ?? 0;
                 const opt = cat?.options[optIdx] ?? cat?.options[0];
                 return (
@@ -843,6 +998,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
             </div>
           </section>
         </div>
+        )}
 
         {/* Hardware Auto-Detection Recommendation Banner */}
         {hardwareProfile.isWeak && !hwBannerDismissed && (
@@ -913,7 +1069,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
               type="button"
               className="icon-btn lobby-footer-action"
               onClick={selectRandomNation}
-              title="Pick a random European polity"
+              title="Pick a random polity"
             >
               <UiIcon name="reset" size={18} />
               <span>Random Nation</span>

@@ -14,6 +14,279 @@ pub const ACTIVIST_COUNT: usize = 6; // 6 dynamic organic Political Activist mov
 pub const INSTITUTION_COUNT: usize = 5; // 0=Education, 1=Health, 2=Policing, 3=Social Welfare, 4=Colonial/Admin
 pub const HISTORY_CAP: usize = 120;
 pub const CHRONICLE_CAP: usize = 64;
+pub const WORLD_NEWS_CAP: usize = 48;
+
+pub const NEWS_WAR_DECLARED: u8 = 0;
+pub const NEWS_PEACE_SIGNED: u8 = 1;
+pub const NEWS_REALM_ANNEXED: u8 = 2;
+pub const NEWS_DAUGHTER_FOUNDED: u8 = 3;
+pub const NEWS_DAUGHTER_INDEPENDENT: u8 = 4;
+pub const NEWS_REGIME_TRANSITION: u8 = 5;
+pub const NEWS_CAMP_FOUNDED: u8 = 6;
+pub const NEWS_CAMP_SETTLED: u8 = 7;
+pub const NEWS_CAMP_EXILED: u8 = 8;
+pub const NEWS_EXPEDITION_MILESTONE: u8 = 9;
+pub const NEWS_COALITION_FORMED: u8 = 10;
+pub const NEWS_GREAT_WONDER: u8 = 11;
+pub const NEWS_TRADE_WAR: u8 = 12;
+pub const NEWS_CRISIS_EVENT: u8 = 13;
+pub const NEWS_FESTIVAL: u8 = 14;
+pub const NEWS_PLAGUE: u8 = 15;
+
+/// Compact per-country bespoke government mechanics state (persisted via `V9M2`, zero-alloc weekly tick).
+#[derive(Clone, Copy, Debug)]
+pub struct GovMechState {
+    pub meter: f32,
+    pub pressure: f32,
+    pub active_decree: i8,
+    pub decree_weeks_left: u16,
+    pub cycle_weeks_left: u16,
+    pub selected_slot: u8,
+    pub transition_progress: f32,
+    pub transition_target_gov: i8,
+    pub crisis_active: bool,
+    pub nickname_code: u8,
+    pub favored_ig_mask: u8,
+    pub action_cooldown: u8,
+    pub last_note_code: u8,
+}
+
+impl Default for GovMechState {
+    fn default() -> Self {
+        Self {
+            meter: 55.0,
+            pressure: 18.0,
+            active_decree: -1,
+            decree_weeks_left: 0,
+            cycle_weeks_left: 52,
+            selected_slot: 0,
+            transition_progress: 0.0,
+            transition_target_gov: -1,
+            crisis_active: false,
+            nickname_code: 0,
+            favored_ig_mask: 0,
+            action_cooldown: 0,
+            last_note_code: 0,
+        }
+    }
+}
+
+/// Active landless camp / horde / caravan / exiled court / mercenary / expedition polity (persisted via `V9L1`).
+#[derive(Clone, Debug)]
+pub struct CampState {
+    pub country_id: u16,
+    pub archetype: u8,
+    pub host_state_id: u16,
+    pub origin_country_id: i16,
+    pub origin_state_id: i16,
+    pub exiled_from_country_id: i16,
+    pub modules: [u8; 6],
+    pub provisions: f32,
+    pub renown: f32,
+    pub morale: f32,
+    pub contract_employer: i16,
+    pub contract_target_state: i16,
+    pub contract_reward: f32,
+    pub contract_weeks_left: u16,
+    pub expedition_progress: f32,
+    pub total_moves: u32,
+    pub total_raids: u32,
+    pub total_contracts_won: u32,
+    pub color_rgb: [u8; 3],
+    pub name: String,
+}
+
+/// Ring-buffered global chronicle / World News item (cap `WORLD_NEWS_CAP = 48`, persisted via `V9C2`).
+#[derive(Clone, Debug)]
+pub struct WorldNewsEntry {
+    pub id: u32,
+    pub week: u32,
+    pub year: u16,
+    pub kind: u8,
+    pub country_a: i16,
+    pub country_b: i16,
+    pub state_id: i16,
+    pub magnitude: f32,
+    pub headline: String,
+    pub subtext: String,
+}
+
+/// Fixed 512-bit country bitmask (zero heap allocation, supports up to 512 polities).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BitSet512(pub [u64; 8]);
+
+impl BitSet512 {
+    pub const ZERO: Self = Self([0; 8]);
+
+    #[inline]
+    pub const fn from_u32(low: u32) -> Self {
+        Self([low as u64, 0, 0, 0, 0, 0, 0, 0])
+    }
+
+    #[inline]
+    pub const fn from_bitset256_words(low: [u64; 4]) -> Self {
+        Self([low[0], low[1], low[2], low[3], 0, 0, 0, 0])
+    }
+
+    #[inline]
+    pub const fn low_u32(self) -> u32 {
+        self.0[0] as u32
+    }
+
+    #[inline]
+    pub const fn is_empty(self) -> bool {
+        (self.0[0]
+            | self.0[1]
+            | self.0[2]
+            | self.0[3]
+            | self.0[4]
+            | self.0[5]
+            | self.0[6]
+            | self.0[7])
+            == 0
+    }
+
+    #[inline]
+    pub fn set(&mut self, bit: usize) {
+        if bit < 512 {
+            self.0[bit >> 6] |= 1u64 << (bit & 63);
+        }
+    }
+
+    #[inline]
+    pub fn clear(&mut self, bit: usize) {
+        if bit < 512 {
+            self.0[bit >> 6] &= !(1u64 << (bit & 63));
+        }
+    }
+
+    #[inline]
+    pub fn contains(self, bit: usize) -> bool {
+        bit < 512 && (self.0[bit >> 6] & (1u64 << (bit & 63))) != 0
+    }
+
+    #[inline]
+    pub fn count_ones(self) -> u32 {
+        self.0[0].count_ones()
+            + self.0[1].count_ones()
+            + self.0[2].count_ones()
+            + self.0[3].count_ones()
+            + self.0[4].count_ones()
+            + self.0[5].count_ones()
+            + self.0[6].count_ones()
+            + self.0[7].count_ones()
+    }
+
+    #[inline]
+    pub fn write_ids_json(self, out: &mut String) {
+        use std::fmt::Write;
+        out.push('[');
+        let mut first = true;
+        for word in 0..8 {
+            let mut w = self.0[word];
+            while w != 0 {
+                let tz = w.trailing_zeros() as usize;
+                let id = (word << 6) + tz;
+                if !first {
+                    out.push(',');
+                }
+                first = false;
+                let _ = write!(out, "{}", id);
+                w &= w - 1;
+            }
+        }
+        out.push(']');
+    }
+}
+
+impl std::ops::BitOr for BitSet512 {
+    type Output = Self;
+    #[inline]
+    fn bitor(self, rhs: Self) -> Self {
+        Self([
+            self.0[0] | rhs.0[0],
+            self.0[1] | rhs.0[1],
+            self.0[2] | rhs.0[2],
+            self.0[3] | rhs.0[3],
+            self.0[4] | rhs.0[4],
+            self.0[5] | rhs.0[5],
+            self.0[6] | rhs.0[6],
+            self.0[7] | rhs.0[7],
+        ])
+    }
+}
+
+impl std::ops::BitOrAssign for BitSet512 {
+    #[inline]
+    fn bitor_assign(&mut self, rhs: Self) {
+        for i in 0..8 {
+            self.0[i] |= rhs.0[i];
+        }
+    }
+}
+
+impl std::ops::BitAnd for BitSet512 {
+    type Output = Self;
+    #[inline]
+    fn bitand(self, rhs: Self) -> Self {
+        Self([
+            self.0[0] & rhs.0[0],
+            self.0[1] & rhs.0[1],
+            self.0[2] & rhs.0[2],
+            self.0[3] & rhs.0[3],
+            self.0[4] & rhs.0[4],
+            self.0[5] & rhs.0[5],
+            self.0[6] & rhs.0[6],
+            self.0[7] & rhs.0[7],
+        ])
+    }
+}
+
+impl std::ops::BitAndAssign for BitSet512 {
+    #[inline]
+    fn bitand_assign(&mut self, rhs: Self) {
+        for i in 0..8 {
+            self.0[i] &= rhs.0[i];
+        }
+    }
+}
+
+impl std::ops::BitXor for BitSet512 {
+    type Output = Self;
+    #[inline]
+    fn bitxor(self, rhs: Self) -> Self {
+        Self([
+            self.0[0] ^ rhs.0[0],
+            self.0[1] ^ rhs.0[1],
+            self.0[2] ^ rhs.0[2],
+            self.0[3] ^ rhs.0[3],
+            self.0[4] ^ rhs.0[4],
+            self.0[5] ^ rhs.0[5],
+            self.0[6] ^ rhs.0[6],
+            self.0[7] ^ rhs.0[7],
+        ])
+    }
+}
+
+impl std::ops::BitXorAssign for BitSet512 {
+    #[inline]
+    fn bitxor_assign(&mut self, rhs: Self) {
+        for i in 0..8 {
+            self.0[i] ^= rhs.0[i];
+        }
+    }
+}
+
+impl std::ops::Not for BitSet512 {
+    type Output = Self;
+    #[inline]
+    fn not(self) -> Self {
+        Self([
+            !self.0[0], !self.0[1], !self.0[2], !self.0[3],
+            !self.0[4], !self.0[5], !self.0[6], !self.0[7],
+        ])
+    }
+}
 
 // ---- Deterministic PRNG ----
 
@@ -35,6 +308,19 @@ impl Xoshiro128PlusPlus {
         let a = next64();
         let b = next64();
         let mut s = [a as u32, (a >> 32) as u32, b as u32, (b >> 32) as u32];
+        if s == [0; 4] {
+            s[0] = 1;
+        }
+        Self { s }
+    }
+
+    #[inline]
+    pub const fn raw_state(&self) -> [u32; 4] {
+        self.s
+    }
+
+    #[inline]
+    pub fn from_raw_state(mut s: [u32; 4]) -> Self {
         if s == [0; 4] {
             s[0] = 1;
         }
@@ -336,8 +622,8 @@ pub struct DiplomaticPlay {
     pub stage: u8,
     pub weeks_left: u8,
     pub escalation: f32,
-    pub backers_init: u32,
-    pub backers_targ: u32,
+    pub backers_init: BitSet512,
+    pub backers_targ: BitSet512,
     pub active: bool,
 }
 
@@ -451,6 +737,7 @@ pub struct SimState {
     pub state_owner: Vec<i32>,
     pub state_initial_owner: Vec<i32>,
     pub state_terrain: Vec<u8>, // 0=plains,1=hills,2=mountains,3=marsh,4=forest,5=steppe
+    pub state_climate: Vec<u8>, // 0=temperate,1=arid/med,2=subtropical/monsoon,3=tropical/equatorial,4=boreal
     pub state_coastal: Vec<u8>,
     pub state_harbor: Vec<f32>,
     pub state_river: Vec<u8>, // 0=none, 1..=9 river id
@@ -537,7 +824,7 @@ pub struct SimState {
     pub country_tech_unlocked: Vec<u32>,
     pub country_tech_pts: Vec<f32>,
     pub relations: Vec<f32>,
-    pub rival_mask: Vec<u32>,
+    pub rival_mask: Vec<BitSet512>,
     pub country_prestige: Vec<f32>,
     pub country_inflation: Vec<f32>,
     pub country_investment_pool: Vec<f32>,
@@ -644,6 +931,8 @@ pub struct SimState {
     /// In-memory ring of last 8 catalog event kinds (never serialized; avoids repeats).
     pub recent_event_kinds: [u8; 8],
     pub recent_event_cursor: u8,
+    /// Week when the last event fired for the player country (serialized in `V9R1` for deterministic pity cadence).
+    pub last_player_event_week: u32,
     /// Multi-slot Stage II / Stage III crisis chain queue (persisted via optional `V9S1` trailer).
     pub pending_chains: [PendingCrisisChain; MAX_PENDING_CHAINS],
     pub wars: Vec<War>,
@@ -652,10 +941,18 @@ pub struct SimState {
     pub skirmish_log: Vec<SkirmishLogEntry>,
     pub construction_queue: Vec<ConstructionItem>,
     pub colonies: Vec<crate::colonization::ColonyCharter>,
+    pub daughters: Vec<crate::daughters::DaughterRecord>,
+    pub staged_daughter_states: Vec<u16>,
     pub notifications: Vec<Notification>,
     pub diplomatic_plays: Vec<DiplomaticPlay>,
     pub journal_entries: Vec<JournalEntry>,
     pub chronicle: Vec<ChronicleEntry>,
+    /// Per-country bespoke government mechanics (`len == n_countries`, persisted via `V9M2`).
+    pub gov_mech: Vec<GovMechState>,
+    /// Active landless camp polities (persisted via `V9L1`).
+    pub camps: Vec<CampState>,
+    /// Global World News ring buffer (cap `WORLD_NEWS_CAP = 48`, persisted via `V9C2`).
+    pub world_news: Vec<WorldNewsEntry>,
 
     // Yearly historical time-series (ring / capped at HISTORY_CAP = 120)
     pub history_len: usize,
@@ -724,6 +1021,7 @@ impl SimState {
             state_owner: vec![0; n_states],
             state_initial_owner: vec![0; n_states],
             state_terrain: vec![0; n_states],
+            state_climate: vec![0; n_states],
             state_coastal: vec![0; n_states],
             state_harbor: vec![0.0; n_states],
             state_river: vec![0; n_states],
@@ -798,7 +1096,7 @@ impl SimState {
             country_tech_unlocked: vec![0; n_countries],
             country_tech_pts: vec![0.0; n_countries],
             relations: vec![0.0; n_countries * n_countries],
-            rival_mask: vec![0; n_countries],
+            rival_mask: vec![BitSet512::ZERO; n_countries],
             country_prestige: vec![10.0; n_countries],
             country_inflation: vec![0.01; n_countries],
             country_investment_pool: vec![4_000.0; n_countries],
@@ -891,16 +1189,22 @@ impl SimState {
             pending_events: Vec::new(),
             recent_event_kinds: [0; 8],
             recent_event_cursor: 0,
+            last_player_event_week: 0,
             pending_chains: [PendingCrisisChain::default(); MAX_PENDING_CHAINS],
             wars: Vec::new(),
             theaters: Vec::new(),
             skirmish_log: Vec::with_capacity(SKIRMISH_LOG_CAP),
             construction_queue: Vec::new(),
             colonies: Vec::new(),
+            daughters: Vec::new(),
+            staged_daughter_states: Vec::new(),
             notifications: Vec::new(),
             diplomatic_plays: Vec::new(),
             journal_entries: Vec::new(),
             chronicle: Vec::with_capacity(CHRONICLE_CAP),
+            gov_mech: vec![GovMechState::default(); n_countries],
+            camps: Vec::new(),
+            world_news: Vec::with_capacity(WORLD_NEWS_CAP),
 
             history_len: 0,
             history_year: vec![0; HISTORY_CAP],
@@ -1137,6 +1441,37 @@ impl SimState {
             code,
             arg_a,
             arg_b,
+        });
+    }
+
+    /// Appends a World News headline to the bounded ring buffer (`WORLD_NEWS_CAP = 48`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_world_news(
+        &mut self,
+        kind: u8,
+        country_a: i16,
+        country_b: i16,
+        state_id: i16,
+        magnitude: f32,
+        headline: String,
+        subtext: String,
+    ) {
+        let id = self.alloc_id();
+        let (year, _, _) = self.calendar_ymd();
+        if self.world_news.len() >= WORLD_NEWS_CAP {
+            self.world_news.remove(0);
+        }
+        self.world_news.push(WorldNewsEntry {
+            id,
+            week: self.total_weeks,
+            year,
+            kind: kind.min(15),
+            country_a,
+            country_b,
+            state_id,
+            magnitude: if magnitude.is_finite() { magnitude } else { 0.0 },
+            headline,
+            subtext,
         });
     }
 

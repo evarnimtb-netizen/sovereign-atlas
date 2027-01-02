@@ -385,6 +385,74 @@ export function buildArchedBridge3dMesh(): UnitMeshData {
 }
 
 /**
+ * 1b. True 3D Multi-Pier Stone & Iron Railway Viaduct (148 tris, grounded to z = -0.22).
+ * Spans river valleys for Tier 3 iron railways with tall masonry piers, flat ballast deck,
+ * twin steel girder side trusses, and crisp steel rail threads (part=3).
+ */
+export function buildRailViaduct3dMesh(): UnitMeshData {
+  const b = new SculptBuilder();
+  const zBot = -0.22;
+  const zDeck = 0.42;
+  const zRailTop = 0.46;
+  const zTrussTop = 0.56;
+  const outerHalf = 0.96;
+  const yOut = 0.24;
+  const yIn = 0.17;
+
+  // Flat railway ballast deck (part=1, roofMode=3 disables tiles)
+  b.box(-outerHalf, -yIn, outerHalf, yIn, zDeck - 0.05, zDeck, 1, true);
+  // Twin steel girder side railings (part=3 iron/steel)
+  b.box(-outerHalf, -yOut, outerHalf, -yIn, zDeck - 0.04, zTrussTop, 3, true);
+  b.box(-outerHalf, yIn, outerHalf, yOut, zDeck - 0.04, zTrussTop, 3, true);
+  // Twin steel rails along center deck
+  b.box(-outerHalf, -0.09, outerHalf, -0.055, zDeck, zRailTop, 3, true);
+  b.box(-outerHalf, 0.055, outerHalf, 0.09, zDeck, zRailTop, 3, true);
+
+  // 4 Tall tapered dressed-stone viaduct piers (part=2) + flanking riverbank abutments
+  for (const px of [-0.88, -0.30, 0.30, 0.88]) {
+    const pw = Math.abs(px) > 0.5 ? 0.11 : 0.085;
+    b.box(px - pw, -yOut - 0.02, px + pw, yOut + 0.02, zBot, zDeck - 0.05, 2, false);
+  }
+
+  // Diagonal truss cross-braces on outer girders (both sides, 3 bays = 6 beams total)
+  const bays: ReadonlyArray<[number, number]> = [
+    [-0.84, -0.34],
+    [-0.26, 0.26],
+    [0.34, 0.84],
+  ];
+  for (const [x0, x1] of bays) {
+    b.beam(x0, -yOut - 0.01, zDeck - 0.02, x1, -yOut - 0.01, zTrussTop - 0.01, 0.016, 3);
+    b.beam(x0, yOut + 0.01, zDeck - 0.02, x1, yOut + 0.01, zTrussTop - 0.01, 0.016, 3);
+  }
+
+  return b.build();
+}
+
+/**
+ * 1c. True 3D Low Dressed-Stone Ford / Shallow Stream Causeway (98 tris, grounded to z = -0.14).
+ * Replaces full monumental vaulted bridges on minor Tier 1 streams & alpine creeks!
+ */
+export function buildFordCauseway3dMesh(): UnitMeshData {
+  const b = new SculptBuilder();
+  const zBot = -0.14;
+  const zTop = 0.08;
+  const outerHalf = 0.84;
+  const yOut = 0.27;
+  const yIn = 0.21;
+
+  // Wide low dressed-stone embankment bed dipping cleanly into water
+  b.box(-outerHalf, -yOut, outerHalf, yOut, zBot, zTop, 2, false);
+  // Warm cobble splashway deck (part=1)
+  b.box(-outerHalf, -yIn, outerHalf, yIn, zTop - 0.01, zTop + 0.02, 1, true);
+  // Subtle paired low bollard curb stones flanking upstream/downstream edges
+  for (const px of [-0.56, -0.18, 0.18, 0.56]) {
+    b.box(px - 0.055, -yOut, px + 0.055, -yIn, zTop, zTop + 0.09, 2, true);
+    b.box(px - 0.055, yIn, px + 0.055, yOut, zTop, zTop + 0.09, 2, true);
+  }
+  return b.build();
+}
+
+/**
  * 2. True 3D Wooden Riverside / Coastal Fishing Wharf (134 tris).
  *
  * Local coordinate convention:
@@ -986,6 +1054,65 @@ export function packBridgeInstances(bridges: readonly RiverCrossingBridge[]): Fl
     out[o++] = warmMed ? 0.86 : 0.81;
     out[o++] = warmMed ? 0.78 : 0.74;
     out[o++] = warmMed ? 0.63 : 0.61;
+  }
+  return out;
+}
+
+/**
+ * Packs Tier 3 iron/stone railway viaducts into the 14-float CITY_VS instance layout.
+ */
+export function packRailViaductInstances(bridges: readonly RiverCrossingBridge[]): Float32Array {
+  const out = new Float32Array(bridges.length * BRIDGE_DOCK_INST_FLOATS);
+  let o = 0;
+  for (let i = 0; i < bridges.length; i++) {
+    const br = bridges[i];
+    const sc = br.spanWidth;
+    out[o++] = br.lon;
+    out[o++] = br.lat;
+    out[o++] = sc * 1.24;
+    out[o++] = sc * 0.78;
+    out[o++] = Math.min(sc * 0.30, 0.00056);
+    out[o++] = br.yaw;
+    out[o++] = 3.0;
+    out[o++] = 0.0;
+    // Weathered masonry pier sandstone-slate (part=2)
+    out[o++] = 0.56;
+    out[o++] = 0.53;
+    out[o++] = 0.49;
+    // Crushed granite ballast deck (part=1)
+    out[o++] = 0.48;
+    out[o++] = 0.45;
+    out[o++] = 0.41;
+  }
+  return out;
+}
+
+/**
+ * Packs Tier 1 minor-stream stone ford causeways into the 14-float CITY_VS instance layout.
+ */
+export function packFordCausewayInstances(bridges: readonly RiverCrossingBridge[]): Float32Array {
+  const out = new Float32Array(bridges.length * BRIDGE_DOCK_INST_FLOATS);
+  let o = 0;
+  for (let i = 0; i < bridges.length; i++) {
+    const br = bridges[i];
+    const warmMed = br.lat < 45.0;
+    const sc = Math.max(0.00062, br.spanWidth * 0.85);
+    out[o++] = br.lon;
+    out[o++] = br.lat;
+    out[o++] = sc * 1.05;
+    out[o++] = sc * 0.88;
+    out[o++] = Math.min(sc * 0.16, 0.00028);
+    out[o++] = br.yaw;
+    out[o++] = 3.0;
+    out[o++] = 0.0;
+    // Wet mossy limestone bollard & footing (part=2)
+    out[o++] = warmMed ? 0.78 : 0.70;
+    out[o++] = warmMed ? 0.74 : 0.67;
+    out[o++] = warmMed ? 0.64 : 0.59;
+    // Wet cobble splashway (part=1)
+    out[o++] = warmMed ? 0.66 : 0.60;
+    out[o++] = warmMed ? 0.61 : 0.56;
+    out[o++] = warmMed ? 0.51 : 0.48;
   }
   return out;
 }

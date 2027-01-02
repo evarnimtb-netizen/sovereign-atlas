@@ -56,7 +56,7 @@ const TECH_VISUAL_CHIPS: Readonly<Record<number, readonly TechChipSpec[]>> = {
   11: [{ kind: 'building', id: BuildingId.RoadDepot }, { kind: 'building', id: BuildingId.Warehouse }],
   12: [{ kind: 'building', id: BuildingId.CanalLock }, { kind: 'ui', name: 'access', tag: '+' }],
   13: [{ kind: 'building', id: BuildingId.UrbanMarket }, { kind: 'building', id: BuildingId.TradeCompany }],
-  14: [{ kind: 'building', id: BuildingId.BankExchange }, { kind: 'ui', name: 'debt', tag: '-' }],
+  14: [{ kind: 'building', id: BuildingId.BankExchange }, { kind: 'ui', name: 'debt', tag: '−' }],
   15: [{ kind: 'building', id: BuildingId.PortDock }, { kind: 'ui', name: 'trade', tag: '+' }],
   16: [{ kind: 'building', id: BuildingId.RailDepot, tag: '+36' }, { kind: 'ui', name: 'access' }],
   17: [{ kind: 'building', id: BuildingId.BankExchange }, { kind: 'building', id: BuildingId.Warehouse }],
@@ -69,10 +69,10 @@ const TECH_VISUAL_CHIPS: Readonly<Record<number, readonly TechChipSpec[]>> = {
   23: [{ kind: 'building', id: BuildingId.University }, { kind: 'building', id: BuildingId.PressHospital }],
   24: [{ kind: 'ui', name: 'legitimacy', tag: '+' }, { kind: 'ui', name: 'envoys', tag: '+1' }],
   25: [{ kind: 'ui', name: 'control', tag: '+' }, { kind: 'ui', name: 'cabinet', tag: '+' }],
-  26: [{ kind: 'ui', name: 'radicals', tag: '-' }, { kind: 'ui', name: 'loyalists', tag: '+' }],
+  26: [{ kind: 'ui', name: 'radicals', tag: '−' }, { kind: 'ui', name: 'loyalists', tag: '+' }],
   27: [{ kind: 'building', id: BuildingId.University }, { kind: 'building', id: BuildingId.AdminCenter }],
   28: [{ kind: 'building', id: BuildingId.PressHospital }, { kind: 'ui', name: 'legitimacy', tag: '+' }],
-  29: [{ kind: 'ui', name: 'sol', tag: '+' }, { kind: 'ui', name: 'radicals', tag: '-' }],
+  29: [{ kind: 'ui', name: 'sol', tag: '+' }, { kind: 'ui', name: 'radicals', tag: '−' }],
 };
 
 function renderTechChip(chip: TechChipSpec, key: string, iconSize = 20, detail = false) {
@@ -328,7 +328,7 @@ export const TechTreePanel = memo(function TechTreePanel() {
               </strong>
             </div>
             <div className="row-center u-gap-1 u-shrink-0">
-              <span className="badge num">{totalUnlocked}/30</span>
+              <span className="badge num">{totalUnlocked} / 30 Techs</span>
               <span className="badge badge-brass num">
                 +{innovationRate.toFixed(2)}/mo
               </span>

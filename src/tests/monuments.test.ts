@@ -15,7 +15,9 @@ import {
   buildClassicalGateMonumentMesh,
   buildGothicCathedralMonumentMesh,
   buildGrandDomeMonumentMesh,
+  buildPagodaMonumentMesh,
   buildRoyalPalaceMonumentMesh,
+  buildTempleTowerMonumentMesh,
   packMonumentInstances,
 } from '../map/monumentMeshes.ts';
 
@@ -59,12 +61,11 @@ function inspectMonumentMesh(mesh: UnitMeshData) {
 }
 
 describe('Historical Monuments Catalog (src/data/monuments.ts)', () => {
-  it('defines 24-28 unique iconic European monuments with valid coordinates, lore, and non-zero buffs', () => {
-    expect(HISTORICAL_MONUMENTS.length).toBeGreaterThanOrEqual(24);
-    expect(HISTORICAL_MONUMENTS.length).toBeLessThanOrEqual(28);
+  it('defines unique iconic global monuments with valid coordinates, lore, and non-zero buffs', () => {
+    expect(HISTORICAL_MONUMENTS.length).toBe(69);
 
     const seenIds = new Set<string>();
-    const archetypeCounts = [0, 0, 0, 0, 0];
+    const archetypeCounts = [0, 0, 0, 0, 0, 0, 0];
 
     for (const m of HISTORICAL_MONUMENTS) {
       expect(seenIds.has(m.id)).toBe(false);
@@ -72,10 +73,10 @@ describe('Historical Monuments Catalog (src/data/monuments.ts)', () => {
 
       expect(m.name.length).toBeGreaterThan(3);
       expect(m.lore.length).toBeGreaterThan(20);
-      expect(m.lon).toBeGreaterThanOrEqual(-12);
-      expect(m.lon).toBeLessThanOrEqual(45);
-      expect(m.lat).toBeGreaterThanOrEqual(35);
-      expect(m.lat).toBeLessThanOrEqual(64);
+      expect(m.lon).toBeGreaterThanOrEqual(-180);
+      expect(m.lon).toBeLessThanOrEqual(180);
+      expect(m.lat).toBeGreaterThanOrEqual(-90);
+      expect(m.lat).toBeLessThanOrEqual(90);
       expect(m.scale).toBeGreaterThan(0.7);
       expect(m.scale).toBeLessThan(1.4);
 
@@ -94,9 +95,9 @@ describe('Historical Monuments Catalog (src/data/monuments.ts)', () => {
       expect(formatMonumentBuffBadges(m.buffs).length).toBeGreaterThanOrEqual(2);
     }
 
-    // All 5 sculpted landmark archetypes are actively represented
-    for (const count of archetypeCounts) {
-      expect(count).toBeGreaterThanOrEqual(3);
+    // All 7 sculpted landmark archetypes are actively represented (5 EU + 2 Asia)
+    for (let i = 0; i < archetypeCounts.length; i++) {
+      expect(archetypeCounts[i]).toBeGreaterThanOrEqual(i >= 5 ? 2 : 3);
     }
   });
 
@@ -149,6 +150,8 @@ describe('3D Historical Monument Meshes & Instance Packing (src/map/monumentMesh
       buildGothicCathedralMonumentMesh(),
       buildCitadelKremlinMonumentMesh(),
       buildClassicalGateMonumentMesh(),
+      buildPagodaMonumentMesh(),
+      buildTempleTowerMonumentMesh(),
     ];
 
     for (const mesh of meshes) {
@@ -164,7 +167,7 @@ describe('3D Historical Monument Meshes & Instance Packing (src/map/monumentMesh
     }
   });
 
-  it('deterministically packs active monuments into 5 GPU-ready 14-float CITY_VS instance batches', () => {
+  it('deterministically packs active monuments into 7 GPU-ready 14-float CITY_VS instance batches', () => {
     const runA = packMonumentInstances(HISTORICAL_MONUMENTS, 1836);
     const runB = packMonumentInstances(HISTORICAL_MONUMENTS, 1836);
     expect(runA).toEqual(runB);
@@ -175,6 +178,8 @@ describe('3D Historical Monument Meshes & Instance Packing (src/map/monumentMesh
     expect(runA.gothicCathedral.length).toBe(runA.gothicCathedralCount * MONUMENT_INST_FLOATS);
     expect(runA.citadelKremlin.length).toBe(runA.citadelKremlinCount * MONUMENT_INST_FLOATS);
     expect(runA.classicalGate.length).toBe(runA.classicalGateCount * MONUMENT_INST_FLOATS);
+    expect(runA.pagoda.length).toBe(runA.pagodaCount * MONUMENT_INST_FLOATS);
+    expect(runA.templeTower.length).toBe(runA.templeTowerCount * MONUMENT_INST_FLOATS);
 
     // Every packed float must be finite
     for (const arr of [
@@ -183,6 +188,8 @@ describe('3D Historical Monument Meshes & Instance Packing (src/map/monumentMesh
       runA.gothicCathedral,
       runA.citadelKremlin,
       runA.classicalGate,
+      runA.pagoda,
+      runA.templeTower,
     ]) {
       for (let i = 0; i < arr.length; i++) {
         expect(Number.isFinite(arr[i])).toBe(true);

@@ -3,6 +3,12 @@ import type { GraphEdge, StateNode } from '../types/map.ts';
 import type { GlobeCamera } from './globeCamera.ts';
 import type { RiverRenderer } from './riverRenderer.ts';
 import type { GroundRoadPolyline } from './webglGlobe.ts';
+import {
+  computeReliefAmp,
+  isAsphaltUnlocked,
+  resolveRoadEraStage,
+  type RoadEraStage,
+} from './roadConfig.ts';
 
 export interface RailLineLike {
   type: 'LineString';
@@ -57,8 +63,8 @@ interface BakedTrack {
 interface BakedRoad extends BakedTrack {
   fromId: number;
   toId: number;
-  /** 0 = rural twin-rut grassy track, 1 = ochre post-road, 2 = paved imperial highway */
-  tier: 0 | 1 | 2;
+  /** 0 = rural twin-rut track, 1 = ochre post-road, 2 = paved imperial highway, 4 = late-era asphalt trunk */
+  tier: 0 | 1 | 2 | 4;
 }
 
 const DEG2RAD = Math.PI / 180;
@@ -76,11 +82,6 @@ function clamp(v: number, lo: number, hi: number): number {
 
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
-}
-
-function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = clamp01((x - edge0) / (edge1 - edge0));
-  return t * t * (3 - 2 * t);
 }
 
 function lonLatToVec3(lonDeg: number, latDeg: number): [number, number, number] {
@@ -245,6 +246,10 @@ export class TransportRenderer {
     if (changed) {
       this.recomputeRoadTiers();
     }
+  }
+
+  getRoadEraStage(): RoadEraStage {
+    return resolveRoadEraStage(this.techLevel, this.year);
   }
 
   hasAnimatedTrains(): boolean {
@@ -486,8 +491,7 @@ export class TransportRenderer {
       return false;
     };
 
-    // Smoothly warp up to the outer 45% of each corridor onto exact live city coordinates
-    // (eliminates disconnected "unknown paths" after real-world city snapping like Dublin, Stockholm, Lisbon, Copenhagen!)
+    // Tight anchor micro-corrections (<= 0.9° over outer 30%) so re-baked corridors never drift off mountain passes or river crossings!
     const rawPts: Array<[number, number]> = new Array(nSrc);
     for (let i = 0; i < nSrc; i++) {
       rawPts[i] = [src[i][0], src[i][1]];
@@ -496,13 +500,13 @@ export class TransportRenderer {
     const dLonA = ancA ? ancA.lon - rawPts[0][0] : 0;
     const dLatA = ancA ? ancA.lat - rawPts[0][1] : 0;
     const shiftA = Math.hypot(dLonA, dLatA);
-    const applyA = ancA !== null && shiftA > 1e-4 && shiftA <= 3.6;
+    const applyA = ancA !== null && shiftA > 1e-4 && shiftA <= 0.9;
 
     const last = nSrc - 1;
     const dLonB = ancB ? ancB.lon - rawPts[last][0] : 0;
     const dLatB = ancB ? ancB.lat - rawPts[last][1] : 0;
     const shiftB = Math.hypot(dLonB, dLatB);
-    const applyB = ancB !== null && shiftB > 1e-4 && shiftB <= 3.6;
+    const applyB = ancB !== null && shiftB > 1e-4 && shiftB <= 0.9;
 
     if (applyA || applyB) {
       const denom = Math.max(1, nSrc - 1);
@@ -510,14 +514,14 @@ export class TransportRenderer {
         const t = i / denom; // 0 at start, 1 at end
         let offLon = 0;
         let offLat = 0;
-        if (applyA && t < 0.48) {
-          const u = t / 0.48;
-          const w = (1 - u) * (1 - u) * (1 + 2 * u); // smooth C1 Hermite: 1 at endpoint -> 0 at 48%
+        if (applyA && t < 0.30) {
+          const u = t / 0.30;
+          const w = (1 - u) * (1 - u) * (1 + 2 * u);
           offLon += dLonA * w;
           offLat += dLatA * w;
         }
-        if (applyB && t > 0.52) {
-          const u = (1 - t) / 0.48;
+        if (applyB && t > 0.70) {
+          const u = (1 - t) / 0.30;
           const w = (1 - u) * (1 - u) * (1 + 2 * u);
           offLon += dLonB * w;
           offLat += dLatB * w;
@@ -623,7 +627,7 @@ export class TransportRenderer {
       if (ch > maxChord) maxChord = ch;
     }
 
-    return {
+      return {
       fromId: cor.from,
       toId: cor.to,
       tier: 0,
@@ -691,15 +695,16 @@ export class TransportRenderer {
       }
     }
 
-    // Apply ±0.05 hysteresis bands around 0.38 and 0.72 so weekly percentile micro-jitter during Speed 5 NEVER flaps road tiers!
+    // Apply ±0.05 hysteresis bands around 0.38 / 0.72, plus Tier 4 tarred asphalt trunk unlock (year >= 1900 || techLevel >= 5)!
     const hasLive = Boolean(dev && nDev > 4);
+    const asphaltOpen = isAsphaltUnlocked(this.techLevel, this.year);
     let anyTierChanged = false;
     for (let i = 0; i < this.roads.length; i++) {
       const r = this.roads[i];
       const dA = r.fromId < norm.length ? norm[r.fromId] : 0.25;
       const dB = r.toId < norm.length ? norm[r.toId] : 0.25;
       const avg = 0.5 * (dA + dB);
-      let nextTier: 0 | 1 | 2 = r.tier;
+      let nextTier: 0 | 1 | 2 | 4 = r.tier;
       if (!hasLive) {
         nextTier = avg >= 0.72 ? 2 : avg >= 0.38 ? 1 : 0;
       } else if (r.tier === 0) {
@@ -708,9 +713,18 @@ export class TransportRenderer {
       } else if (r.tier === 1) {
         if (avg >= 0.77) nextTier = 2;
         else if (avg < 0.33) nextTier = 0;
-      } else {
+      } else if (r.tier === 2) {
         if (avg < 0.33) nextTier = 0;
         else if (avg < 0.67) nextTier = 1;
+      } else if (r.tier === 4) {
+        if (avg < 0.33) nextTier = 0;
+        else if (avg < 0.67) nextTier = 1;
+        else if (!asphaltOpen || avg < 0.78) nextTier = 2;
+      }
+      if (asphaltOpen && nextTier === 2 && avg >= 0.84) {
+        nextTier = 4;
+      } else if (!asphaltOpen && nextTier === 4) {
+        nextTier = 2;
       }
       if (r.tier !== nextTier) {
         r.tier = nextTier;
@@ -821,7 +835,7 @@ export class TransportRenderer {
       }
     }
 
-    return {
+      return {
       fromId,
       toId,
       tier: 0,
@@ -1262,7 +1276,7 @@ export class TransportRenderer {
   /** Appends all visible roads matching `tier` into the active Canvas path; returns drawn count. */
   private appendRoadTierPath(
     ctx: CanvasRenderingContext2D,
-    tier: 0 | 1 | 2,
+    tier: 0 | 1 | 2 | 4,
     projection: GeoProjection,
     camX: number,
     camY: number,
@@ -1362,9 +1376,8 @@ export class TransportRenderer {
 
     // Prepare inline 3D-dot-product projection basis (flat ortho + tilted diorama + free compass yaw!)
     this.prepareFastOrtho(projection, camX, camY, camZ, camera);
-    // Exact squeezed mountain reliefAmp matching WebGLGlobe LOCATIONS_VS
-    const tiltT = smoothstep(0.04, 0.48, this.tiltRad);
-    this.reliefAmp = 0.0036 + tiltT * 0.0040;
+    // Exact squeezed mountain reliefAmp matching WebGLGlobe LOCATIONS_VS & roadConfig
+    this.reliefAmp = computeReliefAmp(this.tiltRad);
 
     // Lazy one-time elevation factor bake when called with elevationBoostFn (zero per-frame lookups!)
     if (!this.elevFactorsBaked) {

@@ -926,7 +926,7 @@ function smoothAcuteKinks(
   riverIdx: RiverSegmentIndex,
 ): Array<[number, number]> {
   let cur = pts;
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 4; pass++) {
     if (cur.length < 3) break;
     const out: Array<[number, number]> = [cur[0]];
     let changed = false;
@@ -945,8 +945,8 @@ function smoothAcuteKinks(
 
       if (l1 > 1e-4 && l2 > 1e-4) {
         const cosAng = (v1x * v2x + v1y * v2y) / (l1 * l2);
-        // cosAng < 0.30 means turn sharper than ~72 degrees
-        if (cosAng < 0.30) {
+        // cosAng < 0.64 means turn sharper than ~50 degrees (sweeping organic curves, zero hairpins!)
+        if (cosAng < 0.64) {
           const origHits =
             riverIdx.querySegment(a[0], a[1], b[0], b[1]).length +
             riverIdx.querySegment(b[0], b[1], c[0], c[1]).length;
@@ -2129,11 +2129,12 @@ function main() {
       return false;
     };
 
-    const bestPolyline = !hasBlockedSeg(filleted)
-      ? filleted
-      : !hasBlockedSeg(simplified)
-        ? simplified
-        : routed.pts;
+    const bestPolyline =
+      !hasBlockedSeg(filleted) && findDoubleDipPoly(filleted) < 0
+        ? filleted
+        : !hasBlockedSeg(simplified) && findDoubleDipPoly(simplified) < 0
+          ? simplified
+          : routed.pts;
 
     const rounded: Array<[number, number]> = bestPolyline.map(([lon, lat]) => {
       const rLon = Number(lon.toFixed(3));
@@ -2224,21 +2225,25 @@ function main() {
 
   let repairedEdges = 0;
   const repairCandidates = [...candidates].sort((a, b) => a.weight - b.weight);
-  for (const c of repairCandidates) {
-    const key = (c.lo << 12) | c.hi;
-    if (routedPairSet.has(key)) continue;
-    const gA = gridComp[c.anchorA.gy * GW + c.anchorA.gx];
-    const gB = gridComp[c.anchorB.gy * GW + c.anchorB.gx];
-    if (gA !== gB) continue;
-    if (findRoad(c.lo) === findRoad(c.hi)) continue;
-    const routed = routeClean(c.anchorA, c.anchorB, c.lo, c.hi, 2.2);
-    if (!routed) continue;
-    const directKm = Math.max(1, haversineKm(c.anchorA.lon, c.anchorA.lat, c.anchorB.lon, c.anchorB.lat));
-    const pathKm = polylineLengthKm(routed.pts);
-    if (directKm > 60 && pathKm / directKm > 3.2) continue;
-    commitCorridor(c, routed);
-    roadDsu[findRoad(c.lo)] = findRoad(c.hi);
-    repairedEdges++;
+  for (let allowDip = 0; allowDip <= 1; allowDip++) {
+    for (const c of repairCandidates) {
+      const key = (c.lo << 12) | c.hi;
+      if (routedPairSet.has(key)) continue;
+      const gA = gridComp[c.anchorA.gy * GW + c.anchorA.gx];
+      const gB = gridComp[c.anchorB.gy * GW + c.anchorB.gx];
+      if (gA !== gB) continue;
+      if (findRoad(c.lo) === findRoad(c.hi)) continue;
+      const routed = routeClean(c.anchorA, c.anchorB, c.lo, c.hi, allowDip ? 3.2 : 2.2);
+      if (!routed) continue;
+      if (!allowDip && findDoubleDipPoly(routed.pts) >= 0) continue;
+      if (allowDip && findDoubleDipPoly(routed.pts) >= 0) continue;
+      const directKm = Math.max(1, haversineKm(c.anchorA.lon, c.anchorA.lat, c.anchorB.lon, c.anchorB.lat));
+      const pathKm = polylineLengthKm(routed.pts);
+      if (directKm > 60 && pathKm / directKm > 3.2) continue;
+      commitCorridor(c, routed);
+      roadDsu[findRoad(c.lo)] = findRoad(c.hi);
+      repairedEdges++;
+    }
   }
 
   const statesByTerrainComp = new Map<number, number[]>();
@@ -2302,7 +2307,7 @@ function main() {
         const ancA = stateAnchor.get(lo)!;
         const ancB = stateAnchor.get(hi)!;
         const routed = routeClean(ancA, ancB, lo, hi, 4.0);
-        if (routed) {
+        if (routed && findDoubleDipPoly(routed.pts) < 0) {
           commitCorridor(
             {
               lo,

@@ -4,7 +4,7 @@ const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
 const TWO_PI = Math.PI * 2;
 
-export const MAX_PITCH_DEG = 78;
+export const MAX_PITCH_DEG = 89.2;
 export const DEFAULT_EUROPE_LON = 12;
 export const DEFAULT_EUROPE_LAT = 49;
 export const DEFAULT_GLOBE_LON = 14;
@@ -486,7 +486,7 @@ export class GlobeCamera {
   dragBy(dx: number, dy: number, dtSeconds: number): void {
     if (!this.isDragging || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
     const invScale = 1 / Math.max(1, this.scale);
-    const cosLat = Math.max(0.32, Math.cos(this.lat * DEG2RAD));
+    const cosLat = Math.max(0.08, Math.cos(this.lat * DEG2RAD));
     const tiltComp = Math.max(0.45, Math.cos(this.tiltRad));
 
     // Screen-plane displacements along rotated (camR, camU)
@@ -1080,6 +1080,10 @@ export class GlobeCamera {
 
       const prevLon = this.lon;
       const prevLat = this.lat;
+      // Guard against longitude singularity whip when cursor straddles ±90° pole
+      if (Math.max(Math.abs(prevLat), Math.abs(anchorLat)) > 82 && Math.abs(dLon) > 35) {
+        break;
+      }
       const nextLon = wrapLon(prevLon + dLon);
       const nextLat = clamp(prevLat + dLat, -MAX_PITCH_DEG, MAX_PITCH_DEG);
 
@@ -1104,7 +1108,7 @@ export class GlobeCamera {
   /** True while pan inertia is above a zoom-invariant screen-pixel velocity floor. */
   private hasPanMomentum(): boolean {
     if (this.velLon === 0 && this.velLat === 0) return false;
-    const cosLat = Math.max(0.32, Math.cos(this.lat * DEG2RAD));
+    const cosLat = Math.max(0.08, Math.cos(this.lat * DEG2RAD));
     const degSpeed = Math.hypot(this.velLon * cosLat, this.velLat);
     const minDegSpeed = Math.min(
       PAN_STOP_MAX_DEG_PER_SEC,

@@ -40,18 +40,18 @@ const MODAL_POLICY_STANCES: readonly {
   {
     id: 'sub_high',
     lvl: -0.25,
-    label: 'Sub -25%',
+    label: 'Sub −25%',
     icon: 'treasury',
     cls: 'tariff-subsidy-high',
-    tip: 'Heavy State Subsidy (-25%): lowers price, boosts output & draws imports (costs Treasury)',
+    tip: 'Heavy State Subsidy (−25%): lowers price, boosts output & draws imports (costs Treasury)',
   },
   {
     id: 'sub_low',
     lvl: -0.1,
-    label: 'Sub -10%',
+    label: 'Sub −10%',
     icon: 'wage',
     cls: 'tariff-subsidy-low',
-    tip: 'Light State Subsidy (-10%): eases domestic shortage at modest Treasury cost',
+    tip: 'Light State Subsidy (−10%): eases domestic shortage at modest Treasury cost',
   },
   {
     id: 'free',
@@ -216,13 +216,12 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
           </div>
 
           {(def.origin === 'colonial' || def.syntheticAlt) && (
-            <div className="card" style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div className="card goods-colonial-card">
               <div className="row-between">
                 <span className="badge badge-ochre pd-badge-xs">Colonial / Overseas Resource</span>
                 <button
                   type="button"
-                  className="btn-inline"
-                  style={{ fontSize: 10.5, padding: '2px 7px' }}
+                  className="btn btn-xs goods-colonial-btn"
                   onClick={() => {
                     closeGoodDetail();
                     setActiveDrawer('colonies', true);
@@ -387,7 +386,7 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
                         <UiIcon name="locate" size={15} tone="muted" />
                         <span>{graph?.states[c.stateId]?.name ?? `State ${c.stateId}`}</span>
                       </span>
-                      <span className="num neg">-{fmtCompact(c.input)}</span>
+                      <span className="num neg">−{fmtCompact(c.input)}</span>
                     </button>
                   ))}
                 </div>

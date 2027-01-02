@@ -1,4 +1,6 @@
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { ASIA_POLITY_BY_KEY } from '../data/asiaPolities.ts';
+import { WORLD_POLITY_BY_KEY } from '../data/worldPolities.ts';
 import { getRegimeFlagSpec, type FlagSpec } from '../data/flags.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
 import { PEACE_CLAUSES, WAR_GOALS, WarGoalId } from '../data/warGoals.ts';
@@ -32,6 +34,14 @@ import { NestedTooltip, type TooltipRow } from './NestedTooltip.tsx';
 const MAJOR_RIVERS = new Set(['Rhine', 'Danube', 'Volga', 'Vistula', 'Rhone', 'Po', 'Elbe']);
 const REGIONAL_RIVERS = new Set(['Seine', 'Thames']);
 
+const ROLE_LABELS: Readonly<Record<string, string>> = {
+  ruler: 'Ruler',
+  chancellor: 'Chancellor',
+  treasurer: 'Treasurer',
+  marshal: 'Marshal',
+  admiral: 'Admiral',
+};
+
 interface PeaceBreakdownEntry {
   acceptance: number;
   willAccept: boolean;
@@ -56,12 +66,12 @@ function riverCrossingBadge(riverId: string | null | undefined): {
   cls: string;
 } {
   if (riverId && MAJOR_RIVERS.has(riverId)) {
-    return { label: `Major River (${riverId}) · -28% Atk`, cls: 'badge-terracotta' };
+    return { label: `Major River (${riverId}) · −28% Atk`, cls: 'badge-terracotta' };
   }
   if (riverId && REGIONAL_RIVERS.has(riverId)) {
-    return { label: `Regional River (${riverId}) · -12% Atk`, cls: 'badge-ochre' };
+    return { label: `Regional River (${riverId}) · −12% Atk`, cls: 'badge-ochre' };
   }
-  return { label: 'Minor Stream · -2% Atk', cls: 'badge-cobalt' };
+  return { label: 'Minor Stream · −2% Atk', cls: 'badge-cobalt' };
 }
 
 function MiniWarFlag({ spec, width = 20, height = 13 }: { spec: FlagSpec; width?: number; height?: number }) {
@@ -138,7 +148,6 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
   const countriesCompact = useStoreSlice((s) => s.snapshot?.countriesCompact ?? []);
   const country = useStoreSlice((s) => s.snapshot?.country ?? null);
   const cabinet = useStoreSlice((s) => s.cabinet);
-  const pool = useStoreSlice((s) => s.leaderPool);
   const playerCountryId = useStoreSlice((s) => s.playerCountryId);
   const bookmark = useStoreSlice((s) => s.bookmark);
   const graph = useStoreSlice((s) => s.graph);
@@ -150,12 +159,34 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
   const warExt = (warRoom ?? null) as (typeof warRoom & WarRoomExtFields) | null;
 
   const [targetCountryId, setTargetCountryId] = useState<number>(playerCountryId === 7 ? 3 : 7);
+  const [targetPickerOpen, setTargetPickerOpen] = useState<boolean>(false);
+  const [targetSearch, setTargetSearch] = useState<string>('');
+  const [targetRegion, setTargetRegion] = useState<'all' | 'neighbors' | 'europe' | 'asia' | 'africa' | 'americas' | 'oceania'>('all');
+  const targetPickerRef = useRef<HTMLDivElement | null>(null);
   const [goalKind, setGoalKind] = useState<number>(WarGoalId.Reparations);
   const [goalStateId, setGoalStateId] = useState<number>(0);
   const [confirmingWar, setConfirmingWar] = useState<boolean>(false);
   const [peaceOpenWarId, setPeaceOpenWarId] = useState<number | null>(null);
   const [peaceTermMask, setPeaceTermMask] = useState<number>(0);
   const [peaceStates, setPeaceStates] = useState<number[]>([]);
+
+  useEffect(() => {
+    if (targetCountryId === playerCountryId) {
+      const fallback = countries.find((c) => c.id !== playerCountryId)?.id ?? 0;
+      setTargetCountryId(fallback);
+    }
+  }, [playerCountryId, targetCountryId, countries]);
+
+  useEffect(() => {
+    if (!targetPickerOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (targetPickerRef.current && !targetPickerRef.current.contains(e.target as Node)) {
+        setTargetPickerOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [targetPickerOpen]);
 
   // Debounced military sliders (commit WASM + SFX on pointer-up / blur / key-up)
   const [draftManpower, setDraftManpower] = useState<number>(prefs.milManpower);
@@ -191,8 +222,44 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
     setMilitaryFactorsLocal(mp, q, sup);
   };
 
-  const generals = [...cabinet, ...pool];
+  const neighborIds = useMemo(() => {
+    const set = new Set<number>();
+    if (!graph || !owners) return set;
+    for (const e of graph.edges) {
+      const ca = owners[e.from];
+      const cb = owners[e.to];
+      if (ca === playerCountryId && cb !== playerCountryId && cb >= 0) set.add(cb);
+      if (cb === playerCountryId && ca !== playerCountryId && ca >= 0) set.add(ca);
+    }
+    return set;
+  }, [graph, owners, playerCountryId]);
+
+  const generals = cabinet;
   const targetSeed = countries[targetCountryId] ?? countries[0];
+  const filteredTargetCountries = useMemo(() => {
+    const q = targetSearch.trim().toLowerCase();
+    const relMap = new Map((diplomacy?.relations ?? []).map((r) => [r.countryId, r]));
+    return countries.filter((c) => {
+      if (c.id === playerCountryId) return false;
+      const isAsia = ASIA_POLITY_BY_KEY.has(c.key);
+      const wm = WORLD_POLITY_BY_KEY.get(c.key);
+      if (targetRegion === 'europe' && (isAsia || wm)) return false;
+      if (targetRegion === 'asia' && !isAsia) return false;
+      if (targetRegion === 'africa' && wm?.continent !== 'africa') return false;
+      if (targetRegion === 'americas' && wm?.continent !== 'namerica' && wm?.continent !== 'samerica') return false;
+      if (targetRegion === 'oceania' && wm?.continent !== 'oceania') return false;
+      if (targetRegion === 'neighbors') {
+        const rel = relMap.get(c.id);
+        if (!neighborIds.has(c.id) && !rel?.rival && !rel?.atWar) return false;
+      }
+      if (!q) return true;
+      return (
+        c.shortName.toLowerCase().includes(q) ||
+        c.name.toLowerCase().includes(q) ||
+        c.capitalHubName.toLowerCase().includes(q)
+      );
+    });
+  }, [countries, playerCountryId, neighborIds, targetSearch, targetRegion, diplomacy?.relations]);
   const targetRel = diplomacy?.relations.find((r) => r.countryId === targetCountryId);
   const targetCompact = countriesCompact.find((c) => c.countryId === targetCountryId);
 
@@ -256,7 +323,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
       {!warRoom || warRoom.activeWars.length === 0 ? (
         <EmptyActionState
           icon={<UiIcon name="envoys" size={24} tone="brass" />}
-          title="Europe Is at Peace"
+          title="The Continent Is at Peace"
           hint="Prepare a diplomatic play or rally allies before opening theaters."
           actionLabel="Open Diplomacy →"
           onAction={() => setActiveDrawer('diplomacy', true)}
@@ -350,6 +417,18 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
                   if ((w.durBonus ?? 0) > 0) scaleReasons.push(`+${w.durBonus} duration`);
                   if ((w.scaleBonus ?? 0) > 0) scaleReasons.push(`+${w.scaleBonus} scale`);
 
+                  const enemyName = w.attackerId === playerCountryId ? def : atk;
+                  const topNegativeReason = pb?.reasons?.find((r) => r.delta < 0)?.label;
+                  const notifyPeaceRefusal = (actionLabel: string) => {
+                    if (!pb || pb.willAccept || pb.acceptance >= 0) return false;
+                    const detail = topNegativeReason ? ` · ${topNegativeReason}` : '';
+                    pushToast(
+                      `${enemyName} refuses ${actionLabel} (Acceptance ${Math.round(pb.acceptance)}${detail} — capture the war goal or raise war score)`,
+                      'warn',
+                    );
+                    return true;
+                  };
+
                   return (
                     <>
                       <div className="pd-between-tight pd-mt-1">
@@ -365,14 +444,15 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
                           <button
                             type="button"
                             className={`btn btn-xs u-flex-1 ${peaceWillAccept ? 'btn-sage' : ''}`}
-                            onClick={() =>
+                            onClick={() => {
                               sendCommand({
                                 op: CommandOpcode.OfferPeace,
                                 warId: w.warId,
                                 fromCountryId: playerCountryId,
                                 whitePeace: true,
-                              })
-                            }
+                              });
+                              notifyPeaceRefusal('White Peace');
+                            }}
                           >
                             <UiIcon
                               name={peaceWillRefuse ? 'cross' : 'truce'}
@@ -415,14 +495,15 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
                           <button
                             type="button"
                             className={`btn btn-xs u-flex-1 ${peaceWillAccept ? 'btn-sage' : ''}`}
-                            onClick={() =>
+                            onClick={() => {
                               sendCommand({
                                 op: CommandOpcode.OfferPeace,
                                 warId: w.warId,
                                 fromCountryId: playerCountryId,
                                 whitePeace: false,
-                              })
-                            }
+                              });
+                              notifyPeaceRefusal(goal);
+                            }}
                           >
                             <UiIcon
                               name={peaceWillAccept ? 'check' : 'cross'}
@@ -513,13 +594,16 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
                               disabled={!canAcceptCustom}
                               onClick={() => {
                                 offerPeaceDeal(w.warId, peaceTermMask, peaceStates);
-                                pushToast(
-                                  peaceStates.length > 0 || peaceTermMask > 0
-                                    ? `Sent treaty (${selectedCost} ws, ${peaceStates.length} province${peaceStates.length === 1 ? '' : 's'})`
-                                    : 'Offered white peace',
-                                  'info',
-                                );
-                                setPeaceOpenWarId(null);
+                                const refused = notifyPeaceRefusal('peace treaty');
+                                if (!refused) {
+                                  pushToast(
+                                    peaceStates.length > 0 || peaceTermMask > 0
+                                      ? `Sent treaty (${selectedCost} ws, ${peaceStates.length} province${peaceStates.length === 1 ? '' : 's'})`
+                                      : 'Offered white peace',
+                                    'info',
+                                  );
+                                  setPeaceOpenWarId(null);
+                                }
                               }}
                             >
                               {canAcceptCustom ? `Send Treaty (${selectedCost} ws)` : 'Exceeds War Score'}
@@ -778,7 +862,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
                             id: 0 as const,
                             label: 'Hold',
                             icon: 'defensive-pact' as UiIconName,
-                            desc: 'Entrench along rivers & fortifications (+24% defense, -32% casualties, slows enemy advance).',
+                            desc: 'Entrench along rivers & fortifications (+24% defense, −32% casualties, slows enemy advance).',
                           },
                           {
                             id: 1 as const,
@@ -790,7 +874,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
                             id: 2 as const,
                             label: 'Raid',
                             icon: 'radicals' as UiIconName,
-                            desc: 'Harass enemy logistics (-24% enemy supply, +devastation, -22% own casualties).',
+                            desc: 'Harass enemy logistics (−24% enemy supply, +devastation, −22% own casualties).',
                           },
                         ]
                       ).map((st) => (
@@ -840,10 +924,10 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
                     setTheaterMeta(th.theaterId, effectivePriority, idx);
                   }}
                 >
-                  <option value="">Assign General…</option>
+                  <option value="">Assign Cabinet Commander…</option>
                   {generals.map((g, idx) => (
                     <option key={g.leaderId} value={idx}>
-                      {g.name} (MIL {g.military})
+                      {g.name} · {ROLE_LABELS[g.role] ?? g.role} · {g.military} Mil
                     </option>
                   ))}
                 </select>
@@ -1025,7 +1109,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
             </span>
             <div className="war-kpi-meta">
               <div className="war-stat-label">Upkeep</div>
-              <div className="war-stat-val num">{fmtMoney(estUpkeep)}/w</div>
+              <div className="war-stat-val num">£{fmtMoney(estUpkeep)}/wk</div>
             </div>
           </div>
           <div className="stat-box war-kpi-box">
@@ -1091,6 +1175,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
         </div>
         <div className="war-doctrine-list">
           <NestedTooltip
+            className="nt-block"
             content={{
               title: 'Manpower Size',
               value: `${Math.round(draftManpower * 100)}%`,
@@ -1125,6 +1210,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
           </NestedTooltip>
 
           <NestedTooltip
+            className="nt-block"
             content={{
               title: 'Troop Quality',
               value: `${Math.round(draftQuality * 100)}%`,
@@ -1159,6 +1245,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
           </NestedTooltip>
 
           <NestedTooltip
+            className="nt-block"
             content={{
               title: 'Supply & Logistics',
               value: `${Math.round(draftSupply * 100)}%`,
@@ -1206,26 +1293,85 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
         </div>
         <div className="col-gap-sm">
           <div className="pd-between-tight">
-            <div className="war-select-wrap">
-              {targetSeed && (
-                <MiniWarFlag
-                  spec={getRegimeFlagSpec(targetSeed.key, targetSeed.laws[0], bookmark, targetSeed.laws[2])}
-                  width={28}
-                  height={18}
-                />
-              )}
-              <select
-                className="atlas-select u-flex-1"
-                value={targetCountryId}
+            <div ref={targetPickerRef} className="war-select-wrap war-picker-anchor">
+              <button
+                type="button"
+                className="atlas-select atlas-picker-trigger u-flex-1"
                 aria-label="Target nation"
-                onChange={(e) => setTargetCountryId(Number(e.target.value))}
+                aria-expanded={targetPickerOpen}
+                onClick={() => setTargetPickerOpen((v) => !v)}
               >
-                {countries.filter((c) => c.id !== playerCountryId).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.shortName}
-                  </option>
-                ))}
-              </select>
+                {targetSeed && (
+                  <MiniWarFlag
+                    spec={getRegimeFlagSpec(targetSeed.key, targetSeed.laws[0], bookmark, targetSeed.laws[2])}
+                    width={22}
+                    height={14}
+                  />
+                )}
+                <span className="u-trunc">{targetSeed?.shortName ?? 'Select Nation'}</span>
+                <UiIcon name="chevron-down" size={12} />
+              </button>
+              {targetPickerOpen && (
+                <div className="card atlas-picker-popover" role="listbox" aria-label="Target nations">
+                  <input
+                    type="text"
+                    className="atlas-input atlas-picker-search"
+                    placeholder="Search nation or capital…"
+                    value={targetSearch}
+                    onChange={(e) => setTargetSearch(e.target.value)}
+                    autoFocus
+                  />
+                  <div className="atlas-picker-tabs">
+                    {(
+                      [
+                        ['all', 'All'],
+                        ['neighbors', 'Neighbors/Rivals'],
+                        ['europe', 'Europe'],
+                        ['asia', 'Asia'],
+                        ['africa', 'Africa'],
+                        ['americas', 'Americas'],
+                        ['oceania', 'Oceania'],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`btn btn-xs ${targetRegion === id ? 'btn-active' : ''}`}
+                        onClick={() => setTargetRegion(id)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="atlas-picker-list">
+                    {filteredTargetCountries.length === 0 ? (
+                      <div className="muted u-fs-xs atlas-picker-empty">No matching nations</div>
+                    ) : (
+                      filteredTargetCountries.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          role="option"
+                          aria-selected={c.id === targetCountryId}
+                          className={`atlas-picker-item ${c.id === targetCountryId ? 'is-selected' : ''}`}
+                          onClick={() => {
+                            setTargetCountryId(c.id);
+                            setTargetPickerOpen(false);
+                          }}
+                        >
+                          <MiniWarFlag
+                            spec={getRegimeFlagSpec(c.key, c.laws[0], bookmark, c.laws[2])}
+                            width={18}
+                            height={12}
+                          />
+                          <span className="u-trunc">{c.shortName}</span>
+                          <span className="muted u-fs-xs u-trunc">{c.capitalHubName}</span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
             <div className="war-select-wrap war-select-wrap-wide">
               <UiIcon name="decree" size={22} tone="brass" />
@@ -1281,7 +1427,7 @@ export const WarRoomPanel = memo(function WarRoomPanel() {
                 </div>
                 <div className="war-confirm-stat">
                   <span className="muted">Est. Wartime Upkeep</span>
-                  <strong className="num">{fmtMoney(estWarUpkeep)}/wk</strong>
+                  <strong className="num">£{fmtMoney(estWarUpkeep)}/wk</strong>
                 </div>
               </div>
               {ourAlliesWithTarget && (

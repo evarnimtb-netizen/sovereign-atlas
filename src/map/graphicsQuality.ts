@@ -1,7 +1,7 @@
 /**
  * Graphics quality presets for Meridian 1667.
  *
- * - `high`: Full Retina diorama (1.25× DPR cap with auto 1.0× fallback, MSAA 2×/4×, SSAO, bloom, shadows, 3D hero trees).
+ * - `high`: Full Retina diorama (1.0× DPR cap for zero mid-play FBO realloc stutters, MSAA 2×/4×, SSAO, bloom, shadows, 3D hero trees).
  * - `balanced`: Thermal/battery-friendly laptop preset (1.0× DPR cap, MSAA 2×, no SSAO, reduced forest overlap, 140 ms shadow cooldown).
  * - `low`: Low-Tier PC / integrated GPU preset (0.85× DPR cap, zero MSAA, no post-FX FBO, no shadow map, 512px terrain arrays,
  *          38% forest density, crisp foliage cards without heavy 3D branching tree meshes, no smoke/countryside extras).
@@ -27,6 +27,8 @@ export interface GraphicsQualityMeta {
   tree3dMinZoom: number;
   smoke: boolean;
   countryside: boolean;
+  clouds: boolean;
+  ambientLevel: 'off' | 'light' | 'full';
   terrainMatSize: 1024 | 512;
   idleThrottleMs: number;
 }
@@ -36,16 +38,18 @@ export const GRAPHICS_QUALITY_META: Record<GraphicsQuality, GraphicsQualityMeta>
     label: 'High',
     short: 'High',
     hint: 'Full 3D diorama: shadows, SSAO, bloom, MSAA, 1024px terrain & 3D trees',
-    dprCap: 1.25,
+    dprCap: 1.0,
     msaa: true,
     ssao: true,
     bloom: true,
     shadows: true,
-    shadowCooldownMs: 90,
+    shadowCooldownMs: 115,
     forestDensityCap: 1.0,
     tree3dMinZoom: 14.0,
     smoke: true,
     countryside: true,
+    clouds: true,
+    ambientLevel: 'full',
     terrainMatSize: 1024,
     idleThrottleMs: 65,
   },
@@ -63,6 +67,8 @@ export const GRAPHICS_QUALITY_META: Record<GraphicsQuality, GraphicsQualityMeta>
     tree3dMinZoom: 18.0,
     smoke: true,
     countryside: true,
+    clouds: true,
+    ambientLevel: 'light',
     terrainMatSize: 1024,
     idleThrottleMs: 85,
   },
@@ -80,6 +86,8 @@ export const GRAPHICS_QUALITY_META: Record<GraphicsQuality, GraphicsQualityMeta>
     tree3dMinZoom: Infinity,
     smoke: false,
     countryside: false,
+    clouds: false,
+    ambientLevel: 'off',
     terrainMatSize: 512,
     idleThrottleMs: 140,
   },

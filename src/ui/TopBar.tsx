@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { realmTitleFor } from './realmTitle.ts';
+import { CAMP_ARCHETYPES } from '../data/campCatalog.ts';
 import { TECH_ERAS } from '../data/politics.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
 import {
@@ -8,6 +9,8 @@ import {
   fmtPct,
   isFullScreenDrawer,
   setActiveDrawer,
+  toggleAudioEnabled,
+  toggleWorldNewsDrawer,
   useStoreSlice,
 } from '../store/gameStore.ts';
 import { CountryFlag } from './CountryFlag.tsx';
@@ -136,7 +139,7 @@ export const TopBar = memo(function TopBar({
         /* ignore */
       }
     };
-    const t = window.setTimeout(dismiss, 14000);
+    const t = window.setTimeout(dismiss, 12000);
     const onAux = (e: MouseEvent) => {
       if (e.button === 1 || e.button === 2) dismiss();
     };
@@ -152,6 +155,13 @@ export const TopBar = memo(function TopBar({
   const activeDrawer = useStoreSlice((s) => s.activeDrawer);
   const activeLens = useStoreSlice((s) => s.activeLens);
   const hasFullScreenFolio = useStoreSlice((s) => isFullScreenDrawer(s.activeDrawer));
+  const audioEnabled = useStoreSlice((s) => s.audioEnabled);
+  const worldNewsOpen = useStoreSlice((s) => s.worldNewsOpen);
+  const worldNewsUnread = useStoreSlice((s) => s.worldNewsUnread);
+  const activeCamp = useStoreSlice(
+    (s) => s.camps.find((c) => c.countryId === s.playerCountryId) ?? null,
+  );
+  const isPlayingCamp = activeCamp !== null;
   const autoCount = [0, 1, 2, 3, 4, 5, 6].filter((i) => (autoMask & (1 << i)) !== 0).length;
   const historyMapRef = useRef<Map<string, TopBarHistory>>(new Map());
 
@@ -166,13 +176,26 @@ export const TopBar = memo(function TopBar({
   const govLaw = country?.laws[0] ?? seed.laws[0];
   const econLaw = country?.laws[2] ?? seed.laws[2];
   const isRepublic = govLaw >= 3;
-  const realmTitle = realmTitleFor(
-    seed.name,
-    govLaw,
-    false,
-    govLaw === 3,
-    econLaw === 4,
-  );
+  const realmTitle = activeCamp
+    ? {
+        fullTitle: activeCamp.name,
+        governmentLabel: `${CAMP_ARCHETYPES[activeCamp.archetype]?.name ?? 'Landless Camp'} · Mobile`,
+      }
+    : realmTitleFor(
+        seed.name,
+        govLaw,
+        false,
+        govLaw === 3,
+        econLaw === 4,
+      );
+  const headerClickDrawer = activeCamp ? 'camp' : 'politics';
+  const headerFlagId = activeCamp
+    ? activeCamp.exiledFromCountryId >= 0
+      ? activeCamp.exiledFromCountryId
+      : activeCamp.originCountryId >= 0
+        ? activeCamp.originCountryId
+        : seed.id
+    : seed.id;
 
   // Maintain rolling live history series per (bookmark, countryId) for pinnable sparkline charts
   const histKey = `${bookmark}:${playerCountryId}`;
@@ -310,16 +333,16 @@ export const TopBar = memo(function TopBar({
 
   return (
     <header className="topbar">
-      {showHint && !hasFullScreenFolio && activeDrawer === null && activeLens === 'none' && (
+      {showHint && !hasFullScreenFolio && (activeDrawer === null || activeDrawer === 'state') && activeLens === 'none' && (
         <div className="topbar-hint" role="note">
-          Tip: right-click or middle-click any stat to inspect &amp; pin it
+          Right-click any badge to pin details
         </div>
       )}
       {/* Left-Anchored Deck: Dynamic Flag + Dynamic Realm Title + Two-Tier Victoria 3 Stat Block */}
       <div className="topbar-group topbar-left-deck">
         <div className={`topbar-flag-slot ${flagForm}`}>
           <CountryFlag
-            countryId={seed.id}
+            countryId={headerFlagId}
             bookmark={bookmark}
             skin={activeSkin}
             flagForm={flagForm}
@@ -327,16 +350,16 @@ export const TopBar = memo(function TopBar({
             econLaw={econLaw}
             isRepublic={isRepublic}
             size="topbar"
-            onClick={() => setActiveDrawer('politics')}
-            title={`${realmTitle.fullTitle} (${realmTitle.governmentLabel}) · Open Politics (F7)`}
+            onClick={() => setActiveDrawer(headerClickDrawer)}
+            title={`${realmTitle.fullTitle} (${realmTitle.governmentLabel})`}
           />
         </div>
 
         <button
           type="button"
           className="realm-title-btn"
-          onClick={() => setActiveDrawer('politics')}
-          title={`${realmTitle.fullTitle} · ${realmTitle.governmentLabel} — Click to inspect Politics & Laws (F7)`}
+          onClick={() => setActiveDrawer(headerClickDrawer)}
+          title={`${realmTitle.fullTitle} · ${realmTitle.governmentLabel}`}
         >
           <span className="realm-title-main">{realmTitle.fullTitle}</span>
           <span className="realm-title-sub">{realmTitle.governmentLabel}</span>
@@ -401,12 +424,19 @@ export const TopBar = memo(function TopBar({
                     value: `£${fmtMoney(country.treasury)}`,
                     category: 'economy',
                     description: reserveOverflow
-                      ? 'Gold reserves are full! Above the 20% annual-GDP reserve cap, 75% of weekly surplus is lost to hoarding inefficiency. Cut taxes, subsidize goods, or fund construction.'
-                      : 'Liquid sovereign bullion reserve. Surpluses build gold reserves up to 20% of annual GDP; deficits draw credit against national GDP.',
+                      ? 'Gold reserves are full! Above the 20% annual fiscal GDP reserve cap, 75% of weekly surplus is lost to hoarding inefficiency. Cut taxes, subsidize goods, or fund construction.'
+                      : 'Liquid sovereign bullion reserve. Surpluses build gold reserves up to 20% of annual fiscal GDP; deficits draw credit against national GDP.',
                     chart: {
                       label: 'Treasury Reserve Trend',
                       values: treasurySeries,
-                      color: treasuryStatus.effectiveNet >= 0 ? '#2f7a4a' : '#a83127',
+                      color:
+                        treasuryStatus.tone === 'pos'
+                          ? '#2f7a4a'
+                          : treasuryStatus.tone === 'neg'
+                            ? '#a83127'
+                            : treasuryStatus.tone === 'warn'
+                              ? '#b27b26'
+                              : '#8b7a5e',
                       latest: fmtSignedCash(treasuryStatus.effectiveNet),
                       zeroLine: true,
                     },
@@ -417,7 +447,7 @@ export const TopBar = memo(function TopBar({
                             {country.debt > 0
                               ? `Sovereign Debt (${Math.round(debtPct * 100)}% of limit)`
                               : reserveOverflow
-                                ? 'Gold Reserve Full (-75% surplus)'
+                                ? 'Gold Reserve Full (−75% surplus)'
                                 : `Gold Reserve (${Math.round(reservePct * 100)}% of £${fmtMoney(reserveCap)})`}
                           </span>
                           <strong className="num">
@@ -465,7 +495,7 @@ export const TopBar = memo(function TopBar({
                         ? [
                             {
                               label: 'Reserve Overflow',
-                              value: '-75% surplus efficiency',
+                              value: '−75% surplus efficiency',
                               tone: 'warn' as const,
                             },
                           ]
@@ -473,10 +503,10 @@ export const TopBar = memo(function TopBar({
                       { label: 'Taxes Collected', value: `+£${fmtMoney(effectiveTax)}`, tone: 'pos' },
                       { label: 'Customs Tariffs', value: `+£${fmtMoney(tariffInc)}`, tone: 'pos' },
                       ...(otherInc > 0.5
-                        ? [{ label: 'Minting & Other', value: `+£${fmtMoney(otherInc)}`, tone: 'pos' as const }]
+                        ? [{ label: 'Excises & Other', value: `+£${fmtMoney(otherInc)}`, tone: 'pos' as const }]
                         : []),
-                      { label: 'Administration & Military', value: `-£${fmtMoney(stateAndMilExp)}`, tone: 'neg' },
-                      { label: 'Debt Interest', value: `-£${fmtMoney(interestWk)}`, tone: interestWk > 0.1 ? 'warn' : 'muted' },
+                      { label: 'Administration & Military', value: `−£${fmtMoney(stateAndMilExp)}`, tone: 'neg' },
+                      { label: 'Debt Interest', value: interestWk < 0.5 ? '£0' : `−£${fmtMoney(interestWk)}`, tone: interestWk > 0.5 ? 'warn' : 'muted' },
                       {
                         label: 'Credit Limit',
                         value: `£${fmtMoney(country.debt)} / £${fmtMoney(country.creditLimit)}`,
@@ -490,6 +520,11 @@ export const TopBar = memo(function TopBar({
                     type="button"
                     className={`topbar-stat topbar-stat-btn topbar-treasury-btn ${weeklyToneCls}`}
                     onClick={() => setActiveDrawer('market', true)}
+                    title={
+                      treasuryStatus.effectiveNet < 0
+                        ? 'Weekly deficit — click to open Economy & Budget (F5) · Right-click to pin'
+                        : 'Click to open Economy & Budget (F5) · Right-click to pin'
+                    }
                   >
                     <span className="topbar-stat-icon topbar-kpi-badge">
                       <UiIcon name="treasury" size={18} />
@@ -731,7 +766,7 @@ export const TopBar = memo(function TopBar({
                   value: String(Math.round(country.prestige)),
                   category: 'politics',
                   description:
-                    'Ranks your standing in Europe from GDP, military power, and landmarks.',
+                    'Ranks your standing across Eurasia from GDP, military power, and landmarks.',
                   rows: [
                     { label: 'Prestige Score', value: `${Math.round(country.prestige)}`, tone: 'pos' },
                   ],
@@ -775,9 +810,12 @@ export const TopBar = memo(function TopBar({
               type="button"
               className="era-badge kpi-hide-md"
               onClick={() => setActiveDrawer('tech', true)}
+              title={`Tech Era ${techEra.level + 1}: ${ERA_TITLES[techEra.level] ?? ''} (historical benchmark ${techEra.yearHint}) — Click to open Technology Tree (F8)`}
             >
-              <span>{ERA_TITLES[techEra.level] ?? `Era ${techEra.level}`}</span>
-              <span className="era-year-hint">· {techEra.yearHint}</span>
+              <span>
+                Tech Era {techEra.level + 1}
+                <span className="era-badge-sub"> · {ERA_TITLES[techEra.level] ?? `Era ${techEra.level}`}</span>
+              </span>
             </button>
           </NestedTooltip>
         )}
@@ -803,6 +841,55 @@ export const TopBar = memo(function TopBar({
           aria-label="Open Campaign Menu"
         >
           <OrnateMenuEmblem activeSkin={activeSkin} />
+        </button>
+
+        {isPlayingCamp && (
+          <button
+            type="button"
+            className="topbar-camp-badge"
+            onClick={() => setActiveDrawer('camp', true)}
+            title="Landless Camp — Manage provisions, modules, contracts & settlement"
+          >
+            <span>Camp</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          className={`topbar-icon-btn ${worldNewsOpen ? 'is-active' : ''}`}
+          onClick={() => toggleWorldNewsDrawer()}
+          title="World Chronicle — Live wars, treaties, camps & expeditions"
+          aria-label="Toggle World Chronicle"
+        >
+          <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+          </svg>
+          {worldNewsUnread > 0 && (
+            <span className="topbar-unread-dot">{worldNewsUnread > 9 ? '9+' : worldNewsUnread}</span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          className={`topbar-icon-btn ${!audioEnabled ? 'is-muted' : ''}`}
+          onClick={toggleAudioEnabled}
+          title={audioEnabled ? 'Mute ambient wind & tactile audio' : 'Unmute ambient wind & tactile audio'}
+          aria-label={audioEnabled ? 'Mute audio' : 'Unmute audio'}
+        >
+          {audioEnabled ? (
+            <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+            </svg>
+          ) : (
+            <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <line x1="23" y1="9" x2="17" y2="15" />
+              <line x1="17" y1="9" x2="23" y2="15" />
+            </svg>
+          )}
         </button>
 
         <TimeTelegraph

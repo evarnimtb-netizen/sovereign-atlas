@@ -34,6 +34,7 @@ export interface RawWaterLabelDef {
 export interface BakedWaterLabel {
   id: string;
   text: string;
+  chars: readonly string[];
   tier: SeaLabelTier;
   kind: 'sea' | 'lake';
   uppercase: boolean;
@@ -160,6 +161,186 @@ export const RAW_SEA_LABELS: readonly RawWaterLabelDef[] = [
     fontRange: [14, 24],
     tracking: 0.36,
     zoomWindow: [0.6, 0.85, 2.1, 3.0],
+  },
+  {
+    id: 'world_north_pacific',
+    text: 'NORTH PACIFIC',
+    tier: 0,
+    uppercase: true,
+    p0: [152.0, 24.0],
+    p1: [176.0, 31.0],
+    p2: [-156.0, 35.0],
+    fontRange: [12, 20],
+    tracking: 0.32,
+    zoomWindow: [0.6, 0.85, 2.4, 3.4],
+  },
+  {
+    id: 'world_south_pacific',
+    text: 'SOUTH PACIFIC',
+    tier: 0,
+    uppercase: true,
+    p0: [-148.0, -34.0],
+    p1: [-126.0, -29.0],
+    p2: [-104.0, -24.0],
+    fontRange: [12, 20],
+    tracking: 0.32,
+    zoomWindow: [0.6, 0.85, 2.4, 3.4],
+  },
+  {
+    id: 'world_southern_ocean',
+    text: 'SOUTHERN OCEAN',
+    tier: 0,
+    uppercase: true,
+    p0: [8.0, -61.5],
+    p1: [38.0, -63.0],
+    p2: [68.0, -61.5],
+    fontRange: [11, 18],
+    tracking: 0.32,
+    zoomWindow: [0.6, 0.9, 2.8, 3.8],
+  },
+  {
+    id: 'weddell_sea',
+    text: 'WEDDELL SEA',
+    tier: 1,
+    uppercase: true,
+    p0: [-52.0, -68.5],
+    p1: [-40.0, -71.5],
+    p2: [-26.0, -70.0],
+    fontRange: [10, 15],
+    tracking: 0.24,
+    zoomWindow: [0.7, 1.1, 4.5, 6.5],
+  },
+  {
+    id: 'ross_sea',
+    text: 'ROSS SEA',
+    tier: 1,
+    uppercase: true,
+    p0: [168.0, -72.5],
+    p1: [179.0, -75.0],
+    p2: [-168.0, -73.0],
+    fontRange: [10, 15],
+    tracking: 0.24,
+    zoomWindow: [0.7, 1.1, 4.5, 6.5],
+  },
+  {
+    id: 'amundsen_sea',
+    text: 'AMUNDSEN SEA',
+    tier: 1,
+    uppercase: true,
+    p0: [-126.0, -71.0],
+    p1: [-112.0, -72.2],
+    p2: [-98.0, -70.8],
+    fontRange: [9.5, 14],
+    tracking: 0.20,
+    zoomWindow: [0.8, 1.2, 4.8, 7.0],
+  },
+  {
+    id: 'drake_passage',
+    text: 'DRAKE PASSAGE',
+    tier: 1,
+    uppercase: true,
+    p0: [-70.0, -58.5],
+    p1: [-64.0, -59.0],
+    p2: [-58.0, -58.0],
+    fontRange: [9.5, 13.5],
+    tracking: 0.18,
+    zoomWindow: [0.9, 1.4, 5.8, 8.2],
+  },
+  {
+    id: 'scotia_sea',
+    text: 'SCOTIA SEA',
+    tier: 1,
+    uppercase: true,
+    p0: [-52.0, -56.5],
+    p1: [-43.0, -56.8],
+    p2: [-34.0, -55.8],
+    fontRange: [9.5, 13.5],
+    tracking: 0.18,
+    zoomWindow: [0.9, 1.4, 5.5, 8.0],
+  },
+  {
+    id: 'hudson_bay',
+    text: 'HUDSON BAY',
+    tier: 1,
+    uppercase: true,
+    p0: [-90.5, 58.2],
+    p1: [-85.0, 59.5],
+    p2: [-79.5, 58.2],
+    fontRange: [9.5, 14],
+    tracking: 0.20,
+    zoomWindow: [0.9, 1.4, 6.2, 9.0],
+  },
+  {
+    id: 'baffin_bay',
+    text: 'BAFFIN BAY',
+    tier: 1,
+    uppercase: true,
+    p0: [-72.0, 72.0],
+    p1: [-66.5, 73.5],
+    p2: [-61.0, 71.8],
+    fontRange: [9.5, 13.5],
+    tracking: 0.18,
+    zoomWindow: [0.9, 1.4, 6.0, 8.8],
+  },
+  {
+    id: 'bering_sea',
+    text: 'BERING SEA',
+    tier: 1,
+    uppercase: true,
+    p0: [170.0, 57.5],
+    p1: [-179.0, 58.8],
+    p2: [-168.0, 57.2],
+    fontRange: [10, 14.5],
+    tracking: 0.22,
+    zoomWindow: [0.8, 1.3, 5.8, 8.5],
+  },
+  {
+    id: 'coral_sea',
+    text: 'CORAL SEA',
+    tier: 1,
+    uppercase: true,
+    p0: [148.5, -16.8],
+    p1: [154.0, -18.5],
+    p2: [159.5, -19.8],
+    fontRange: [10, 14.5],
+    tracking: 0.20,
+    zoomWindow: [0.9, 1.4, 6.5, 9.5],
+  },
+  {
+    id: 'tasman_sea',
+    text: 'TASMAN SEA',
+    tier: 1,
+    uppercase: true,
+    p0: [155.5, -37.5],
+    p1: [160.5, -38.8],
+    p2: [165.5, -39.5],
+    fontRange: [10, 14],
+    tracking: 0.20,
+    zoomWindow: [0.9, 1.4, 6.8, 9.8],
+  },
+  {
+    id: 'mozambique_channel',
+    text: 'MOZAMBIQUE CHANNEL',
+    tier: 1,
+    uppercase: true,
+    p0: [39.5, -22.5],
+    p1: [42.0, -18.5],
+    p2: [44.2, -14.8],
+    fontRange: [9.5, 13.5],
+    tracking: 0.16,
+    zoomWindow: [1.0, 1.5, 7.2, 10.5],
+  },
+  {
+    id: 'gulf_of_guinea',
+    text: 'GULF OF GUINEA',
+    tier: 1,
+    uppercase: true,
+    p0: [-3.5, 2.2],
+    p1: [2.0, 1.2],
+    p2: [7.2, 0.2],
+    fontRange: [10, 14],
+    tracking: 0.20,
+    zoomWindow: [0.9, 1.4, 6.8, 9.8],
   },
   {
     id: 'world_arctic',
@@ -393,6 +574,92 @@ export const RAW_SEA_LABELS: readonly RawWaterLabelDef[] = [
     fontRange: [9.2, 12.5],
     tracking: 0.12,
     zoomWindow: [3.2, 4.3, 13.0, 18.0],
+  },
+  // ── Asian Oceans, Seas, Gulfs, Straits & Inland Seas ──
+  {
+    id: 'indian_ocean', text: 'Indian Ocean', tier: 0, uppercase: true,
+    p0: [62.0, -7.5], p1: [76.0, -6.0], p2: [90.0, -8.0],
+    fontRange: [13, 20], tracking: 0.24, zoomWindow: [0.6, 1.0, 4.5, 7.0],
+  },
+  {
+    id: 'arabian_sea', text: 'Arabian Sea', tier: 1,
+    p0: [59.5, 16.5], p1: [64.5, 15.2], p2: [69.5, 14.5],
+    fontRange: [11, 16], tracking: 0.18, zoomWindow: [1.2, 1.8, 9.0, 13.0],
+  },
+  {
+    id: 'bay_of_bengal', text: 'Bay of Bengal', tier: 1,
+    p0: [84.5, 15.5], p1: [88.2, 14.5], p2: [92.0, 13.8],
+    fontRange: [11, 16], tracking: 0.18, zoomWindow: [1.2, 1.8, 9.0, 13.0],
+  },
+  {
+    id: 'south_china_sea', text: 'South China Sea', tier: 1,
+    p0: [110.5, 12.5], p1: [114.2, 14.2], p2: [117.5, 16.5],
+    fontRange: [10.5, 15.5], tracking: 0.16, zoomWindow: [1.3, 2.0, 10.0, 14.0],
+  },
+  {
+    id: 'east_china_sea', text: 'East China Sea', tier: 1,
+    p0: [122.8, 28.0], p1: [125.5, 29.8], p2: [128.0, 31.4],
+    fontRange: [10, 14], tracking: 0.14, zoomWindow: [1.8, 2.6, 11.0, 15.0],
+  },
+  {
+    id: 'sea_of_japan', text: 'Sea of Japan', tier: 1,
+    p0: [131.5, 38.2], p1: [134.8, 40.0], p2: [137.8, 41.8],
+    fontRange: [10, 14], tracking: 0.15, zoomWindow: [1.6, 2.4, 11.0, 15.0],
+  },
+  {
+    id: 'yellow_sea', text: 'Yellow Sea', tier: 2,
+    p0: [121.8, 36.2], p1: [123.5, 35.5], p2: [124.8, 34.6],
+    fontRange: [9.5, 13], tracking: 0.14, zoomWindow: [2.4, 3.3, 12.0, 16.0],
+  },
+  {
+    id: 'persian_gulf', text: 'Persian Gulf', tier: 2,
+    p0: [49.2, 28.2], p1: [51.8, 26.8], p2: [54.2, 25.8],
+    fontRange: [9.5, 13], tracking: 0.14, zoomWindow: [2.2, 3.1, 12.0, 16.0],
+  },
+  {
+    id: 'red_sea', text: 'Red Sea', tier: 2,
+    p0: [35.5, 24.5], p1: [38.2, 20.0], p2: [41.2, 15.8],
+    fontRange: [9.8, 13.5], tracking: 0.16, zoomWindow: [2.0, 2.8, 12.0, 16.0],
+  },
+  {
+    id: 'java_sea', text: 'Java Sea', tier: 2,
+    p0: [108.5, -5.0], p1: [111.5, -5.1], p2: [114.5, -5.2],
+    fontRange: [9.5, 13], tracking: 0.14, zoomWindow: [2.2, 3.1, 12.0, 16.0],
+  },
+  {
+    id: 'caspian_sea', text: 'Caspian Sea', tier: 1,
+    p0: [49.8, 44.8], p1: [50.7, 41.8], p2: [51.2, 38.8],
+    fontRange: [10, 14], tracking: 0.15, zoomWindow: [1.8, 2.6, 12.0, 16.0],
+  },
+  {
+    id: 'aral_sea', text: 'Aral Sea', tier: 2,
+    p0: [58.6, 45.2], p1: [59.6, 45.0], p2: [60.6, 44.8],
+    fontRange: [8.8, 11.5], tracking: 0.12, zoomWindow: [3.0, 4.0, 13.0, 18.0],
+  },
+  {
+    id: 'lake_baikal', text: 'Lake Baikal', tier: 2,
+    p0: [105.5, 51.8], p1: [107.8, 53.3], p2: [109.8, 54.8],
+    fontRange: [9.2, 12.5], tracking: 0.12, zoomWindow: [2.4, 3.4, 12.0, 16.0],
+  },
+  {
+    id: 'strait_malacca', text: 'Strait of Malacca', tier: 3,
+    p0: [99.2, 4.4], p1: [101.2, 2.6], p2: [103.2, 1.4],
+    fontRange: [8.6, 11.5], tracking: 0.10, zoomWindow: [3.2, 4.4, 14.0, 20.0],
+  },
+  {
+    id: 'strait_hormuz', text: 'Strait of Hormuz', tier: 3,
+    p0: [55.2, 26.7], p1: [56.3, 26.5], p2: [57.3, 26.1],
+    fontRange: [8.4, 11.0], tracking: 0.10, zoomWindow: [3.5, 4.8, 15.0, 22.0],
+  },
+  {
+    id: 'taiwan_strait', text: 'Taiwan Strait', tier: 3,
+    p0: [118.4, 23.8], p1: [119.5, 24.6], p2: [120.6, 25.4],
+    fontRange: [8.4, 11.0], tracking: 0.10, zoomWindow: [3.5, 4.8, 15.0, 22.0],
+  },
+  {
+    id: 'korea_strait', text: 'Korea Strait', tier: 3,
+    p0: [128.4, 34.4], p1: [129.3, 34.7], p2: [130.2, 35.1],
+    fontRange: [8.4, 11.0], tracking: 0.10, zoomWindow: [3.5, 4.8, 15.0, 22.0],
   },
   {
     id: 'balearic_sea',
@@ -882,6 +1149,7 @@ function bakeSeaDef(def: RawWaterLabelDef): BakedWaterLabel {
   return {
     id: def.id,
     text: def.text,
+    chars: Array.from(def.text),
     tier: def.tier,
     kind: 'sea',
     uppercase: Boolean(def.uppercase),
@@ -907,26 +1175,40 @@ export function buildWaterLabels(lakes: readonly LakeLabelMeta[] = []): BakedWat
     const lk = lakes[i];
     const display = LAKE_DISPLAY_NAMES[lk.id] ?? lk.id;
     const isDutchEstuary = DUTCH_ESTUARY_IDS.has(lk.id);
-    const isDutchMajor = lk.id === 'Zuiderzee' || lk.id === 'WaddenSea';
-    const zoomWindow: [number, number, number, number] = isDutchEstuary
-      ? [4.6, 5.8, 20.0, 26.0]
-      : isDutchMajor
-        ? [2.8, 3.8, 18.0, 24.0]
-        : lk.major
-          ? [2.1, 3.1, 18.0, 24.0]
-          : [3.6, 4.8, 18.0, 24.0];
-    const fontMin = lk.major ? 9.4 : 8.8;
-    const fontMax = isDutchMajor ? 12.8 : lk.major ? 12.4 : 10.8;
+    const isWaddenSea = lk.id === 'WaddenSea';
+    const isDutchMajor = lk.id === 'Zuiderzee' || isWaddenSea;
+    const zoomWindow: [number, number, number, number] = isWaddenSea
+      ? [5.8, 7.2, 18.0, 24.0]
+      : isDutchEstuary
+        ? [4.6, 5.8, 20.0, 26.0]
+        : isDutchMajor
+          ? [2.8, 3.8, 18.0, 24.0]
+          : lk.major
+            ? [2.1, 3.1, 18.0, 24.0]
+            : [3.6, 4.8, 18.0, 24.0];
+    const fontMin = isWaddenSea ? 8.8 : lk.major ? 9.4 : 8.8;
+    const fontMax = isWaddenSea ? 11.4 : isDutchMajor ? 12.8 : lk.major ? 12.4 : 10.8;
+    // Shift Wadden Sea northwest into the open western channel so it never sits under Friesland & Groningen
+    const p0: [number, number] = isWaddenSea ? [4.86, 53.20] : lk.p0;
+    const p1: [number, number] = isWaddenSea ? [5.28, 53.40] : lk.p1;
+    const p2: [number, number] = isWaddenSea ? [5.76, 53.50] : lk.p2;
+    const midVec = isWaddenSea
+      ? lonLatToUnitVec(
+          0.25 * p0[0] + 0.5 * p1[0] + 0.25 * p2[0],
+          0.25 * p0[1] + 0.5 * p1[1] + 0.25 * p2[1],
+        )
+      : lk.midVec;
     out.push({
       id: `lake_${lk.id}`,
       text: display,
+      chars: Array.from(display),
       tier: lk.major ? 2 : 3,
       kind: 'lake',
       uppercase: false,
-      p0: lk.p0,
-      p1: lk.p1,
-      p2: lk.p2,
-      centerVec: lk.midVec,
+      p0,
+      p1,
+      p2,
+      centerVec: midVec,
       fontMin,
       fontMax,
       tracking: lk.major ? 0.08 : 0.06,
@@ -939,33 +1221,24 @@ export function buildWaterLabels(lakes: readonly LakeLabelMeta[] = []): BakedWat
   return out;
 }
 
-function evalQuad(
-  ax: number,
-  ay: number,
-  bx: number,
-  by: number,
-  cx: number,
-  cy: number,
-  t: number,
-): [number, number, number] {
-  const u = 1 - t;
-  const x = u * u * ax + 2 * u * t * bx + t * t * cx;
-  const y = u * u * ay + 2 * u * t * by + t * t * cy;
-  const dx = 2 * u * (bx - ax) + 2 * t * (cx - bx);
-  const dy = 2 * u * (by - ay) + 2 * t * (cy - by);
-  return [x, y, Math.atan2(dy, dx)];
-}
-
 const ARC_SAMPLES = 10;
 const arcCumScratch = new Float32Array(ARC_SAMPLES + 1);
 const glyphWidthScratch: number[] = [];
+const placedXScratch: number[] = [];
+const placedYScratch: number[] = [];
+const placedRScratch: number[] = [];
+const guardXScratch = new Float64Array(3);
+const guardYScratch = new Float64Array(3);
 
 function buildArc(ax: number, ay: number, bx: number, by: number, cx: number, cy: number): number {
   arcCumScratch[0] = 0;
   let px = ax;
   let py = ay;
   for (let k = 1; k <= ARC_SAMPLES; k++) {
-    const [nx, ny] = evalQuad(ax, ay, bx, by, cx, cy, k / ARC_SAMPLES);
+    const t = k / ARC_SAMPLES;
+    const u = 1 - t;
+    const nx = u * u * ax + 2 * u * t * bx + t * t * cx;
+    const ny = u * u * ay + 2 * u * t * by + t * t * cy;
     arcCumScratch[k] = arcCumScratch[k - 1] + Math.hypot(nx - px, ny - py);
     px = nx;
     py = ny;
@@ -1017,13 +1290,25 @@ export function drawWaterLabels(
         : 0.74;
   // Slightly soften bright pale ink at deep night so water names blend atmospherically
   const nightScale = 1 - clamp((atmoPhase - 0.35) * 0.32, 0, 0.24);
-  const placed: CollisionDisc[] = obstacles ? obstacles.slice() : [];
+  placedXScratch.length = 0;
+  placedYScratch.length = 0;
+  placedRScratch.length = 0;
+  if (obstacles) {
+    for (let oi = 0; oi < obstacles.length; oi++) {
+      const o = obstacles[oi];
+      placedXScratch.push(o.x);
+      placedYScratch.push(o.y);
+      placedRScratch.push(o.r);
+    }
+  }
 
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
   const baseTf = ctx.getTransform();
+  let lastFontBucket = -1;
+  let lastStyleKind: 'sea' | 'lake' | '' = '';
 
   for (let i = 0; i < labels.length; i++) {
     const lbl = labels[i];
@@ -1086,13 +1371,16 @@ export function drawWaterLabels(
     const styleKind = lbl.kind === 'lake' ? 'lake' : 'sea';
 
     // Measure glyphs using the cached sprites (or canvas font fallback in headless tests)
-    const fallbackFont =
-      styleKind === 'sea'
-        ? `italic 500 ${fontBucket}px "Crimson Pro", "Palatino Linotype", "Georgia", serif`
-        : `italic 600 ${fontBucket}px "Crimson Pro", "Palatino Linotype", "Georgia", serif`;
-    ctx.font = fallbackFont;
+    if (fontBucket !== lastFontBucket || styleKind !== lastStyleKind) {
+      ctx.font =
+        styleKind === 'sea'
+          ? `italic 500 ${fontBucket}px "Crimson Pro", "Palatino Linotype", "Georgia", serif`
+          : `italic 600 ${fontBucket}px "Crimson Pro", "Palatino Linotype", "Georgia", serif`;
+      lastFontBucket = fontBucket;
+      lastStyleKind = styleKind;
+    }
 
-    const chars = Array.from(lbl.text);
+    const chars = lbl.chars;
     glyphWidthScratch.length = chars.length;
     let rawW = 0;
     for (let c = 0; c < chars.length; c++) {
@@ -1156,23 +1444,25 @@ export function drawWaterLabels(
 
     // Light collision guard against previously placed higher-priority water labels & capital stars
     const collR = lbl.kind === 'lake' ? Math.max(18, idealPx * 1.7) : Math.max(22, idealPx * 1.45);
-    const guardPts: ReadonlyArray<[number, number]> =
-      totalWordW > 75 && lbl.kind === 'sea'
-        ? [
-            [midX, midY],
-            [0.75 * drawAx + 0.25 * drawCx, 0.75 * drawAy + 0.25 * drawCy],
-            [0.25 * drawAx + 0.75 * drawCx, 0.25 * drawAy + 0.75 * drawCy],
-          ]
-        : [[midX, midY]];
+    let guardCount = 1;
+    guardXScratch[0] = midX;
+    guardYScratch[0] = midY;
+    if (totalWordW > 75 && lbl.kind === 'sea') {
+      guardCount = 3;
+      guardXScratch[1] = 0.75 * drawAx + 0.25 * drawCx;
+      guardYScratch[1] = 0.75 * drawAy + 0.25 * drawCy;
+      guardXScratch[2] = 0.25 * drawAx + 0.75 * drawCx;
+      guardYScratch[2] = 0.25 * drawAy + 0.75 * drawCy;
+    }
     let blocked = false;
-    for (let g = 0; g < guardPts.length && !blocked; g++) {
-      const gx = guardPts[g][0];
-      const gy = guardPts[g][1];
-      for (let p = 0; p < placed.length; p++) {
-        const d = placed[p];
-        const minD = collR * 0.6 + d.r;
-        const dx = gx - d.x;
-        const dy = gy - d.y;
+    const placedLen = placedXScratch.length;
+    for (let g = 0; g < guardCount && !blocked; g++) {
+      const gx = guardXScratch[g];
+      const gy = guardYScratch[g];
+      for (let p = 0; p < placedLen; p++) {
+        const minD = collR * 0.6 + placedRScratch[p];
+        const dx = gx - placedXScratch[p];
+        const dy = gy - placedYScratch[p];
         if (dx * dx + dy * dy < minD * minD) {
           blocked = true;
           break;
@@ -1180,8 +1470,11 @@ export function drawWaterLabels(
       }
     }
     if (blocked) continue;
-    for (let g = 0; g < guardPts.length; g++) {
-      placed.push({ x: guardPts[g][0], y: guardPts[g][1], r: collR * 0.52 });
+    const storedR = collR * 0.52;
+    for (let g = 0; g < guardCount; g++) {
+      placedXScratch.push(guardXScratch[g]);
+      placedYScratch.push(guardYScratch[g]);
+      placedRScratch.push(storedR);
     }
 
     const alpha =
@@ -1204,7 +1497,12 @@ export function drawWaterLabels(
       if (ch === ' ') continue;
 
       const t = distToT(centerD, effectiveArcLen);
-      const [gx, gy, angle] = evalQuad(drawAx, drawAy, drawBx, drawBy, drawCx, drawCy, t);
+      const u = 1 - t;
+      const gx = u * u * drawAx + 2 * u * t * drawBx + t * t * drawCx;
+      const gy = u * u * drawAy + 2 * u * t * drawBy + t * t * drawCy;
+      const ddx = 2 * u * (drawBx - drawAx) + 2 * t * (drawCx - drawBx);
+      const ddy = 2 * u * (drawBy - drawAy) + 2 * t * (drawCy - drawBy);
+      const angle = Math.atan2(ddy, ddx);
 
       const cosA = Math.cos(angle);
       const sinA = Math.sin(angle);

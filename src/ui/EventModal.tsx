@@ -335,7 +335,7 @@ function buildEventFolio(
         quote: '“A purse well placed quiets louder voices than any decree.”',
         emblem: 'coin',
         effects: [
-          { label: 'Treasury -£3,000', tone: 'warn' },
+          { label: 'Treasury −£3,000', tone: 'warn' },
           { label: 'Law Enactment +15%', tone: 'pos' },
           { label: `${igName} Approval +14`, tone: 'pos' },
         ],
@@ -399,7 +399,7 @@ function buildEventFolio(
           quote: '“Spare the provinces today that they may prosper tomorrow.”',
           emblem: 'coin',
           effects: [
-            { label: 'Treasury -£4,400', tone: 'warn' },
+            { label: 'Treasury −£4,400', tone: 'warn' },
             { label: 'Provincial Unrest -8%', tone: 'pos' },
             { label: `${igName} Approval +24`, tone: 'pos' },
           ],
@@ -430,7 +430,7 @@ function buildEventFolio(
           emblem: 'wheat',
           effects: [
             { label: `Tax Rate → ${Math.round(loweredTax * 100)}%`, tone: 'pos' },
-            { label: 'Treasury -£4,400', tone: 'warn' },
+            { label: 'Treasury −£4,400', tone: 'warn' },
             { label: 'Provincial Unrest -8%', tone: 'pos' },
           ],
           tooltipTitle: 'Permanent Fiscal Reform',
@@ -479,7 +479,7 @@ function buildEventFolio(
           quote: '“Keep the workshops humming by honoring the craftsmen’s bread.”',
           emblem: 'scales',
           effects: [
-            { label: 'Treasury -£4,400', tone: 'warn' },
+            { label: 'Treasury −£4,400', tone: 'warn' },
             { label: 'Provincial Unrest -8%', tone: 'pos' },
             { label: `${igName} Approval +24`, tone: 'pos' },
           ],
@@ -510,7 +510,7 @@ function buildEventFolio(
           emblem: 'wheat',
           effects: [
             { label: 'Grain Import Tariff → 0%', tone: 'pos' },
-            { label: 'Treasury -£4,400', tone: 'warn' },
+            { label: 'Treasury −£4,400', tone: 'warn' },
             { label: 'Provincial Unrest -8%', tone: 'pos' },
           ],
           tooltipTitle: 'Open Grain Wharves',

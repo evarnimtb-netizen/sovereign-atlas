@@ -1,5 +1,6 @@
 import type { LocationNode } from '../types/map.ts';
 import type { BookmarkId, MapMode, WarRoomView } from '../types/sim.ts';
+import type { CampView } from '../types/worldLife.ts';
 import type { CompactCountryMilitary } from './armyRenderer.ts';
 import {
   MAP_MODE_META,
@@ -21,7 +22,13 @@ import {
   type MapModeMeta,
   type MapModeSwatch,
 } from './mapModes.ts';
-import { GlobeRenderer, type AtmosphereMode, type GlobeRendererOptions, type GlobeTelemetry } from './renderer.ts';
+import {
+  GlobeRenderer,
+  type AtmosphereMode,
+  type AudioBiomeHint,
+  type GlobeRendererOptions,
+  type GlobeTelemetry,
+} from './renderer.ts';
 import type { GraphicsQuality } from './graphicsQuality.ts';
 
 export type GlobeControllerOptions = GlobeRendererOptions;
@@ -80,6 +87,41 @@ export class GlobeController {
   /** Updates active tech level & calendar year so procedural Victoria 3 cities evolve visually across eras. */
   setEraContext(techLevel: number, year: number): void {
     this.renderer.setEraContext(techLevel, year);
+  }
+
+  /** Updates simulation week/date for smooth seasonal shader tints across both hemispheres. */
+  setSimDate(week: number, month?: number, day?: number, year?: number): void {
+    this.renderer.setSimDate(week, month, day, year);
+  }
+
+  /** Convenience week-based setter for seasonal globe cycle. */
+  setSimWeek(week: number): void {
+    this.renderer.setSimWeek(week);
+  }
+
+  /** Pins or releases the continuous 0..1 seasonal shader phase. */
+  setSeason(phase: number | null): void {
+    this.renderer.setSeasonPhase(phase);
+  }
+
+  /** Updates active landless camps rendered as upgradeable 3D miniature encampments. */
+  setCamps(camps: readonly CampView[]): void {
+    this.renderer.setCamps(camps);
+  }
+
+  /** Non-blocking hit-test returning the CampView under screen CSS coordinates, if any. */
+  hitTestCamp(screenX: number, screenY: number): CampView | null {
+    return this.renderer.hitTestCamp(screenX, screenY);
+  }
+
+  /** Lightweight camera/biome hint for dynamic Web Audio ambient soundscapes. */
+  getAudioBiomeHint(): AudioBiomeHint {
+    return this.renderer.getAudioBiomeHint();
+  }
+
+  /** Alias for getAudioBiomeHint() used by soundscape callers. */
+  getAudioEnv(): AudioBiomeHint {
+    return this.renderer.getAudioBiomeHint();
   }
 
   /** Updates visible built railway tracks `[fromStateId, toStateId, ...]` rendered on the globe. */
@@ -164,6 +206,11 @@ export class GlobeController {
     this.renderer.flyTo(lon, lat, zoomScale);
   }
 
+  /** Smoothly flies camera to geographic coordinates using a zoom ratio (`1.0` = whole globe). */
+  flyToZoomRatio(lon: number, lat: number, zoomRatio: number, durationMs = 700): void {
+    this.renderer.flyToZoomRatio(lon, lat, zoomRatio, durationMs);
+  }
+
   /** Forces canvas viewport resize measurement. */
   resize(): void {
     this.renderer.resize();
@@ -198,4 +245,4 @@ export {
   sampleLensRoiColor,
   setActiveBookmarkCountries,
 };
-export type { GlobeMapMode, GlobeTelemetry, MapModeLegendStop, MapModeMeta, MapModeSwatch };
+export type { AudioBiomeHint, GlobeMapMode, GlobeTelemetry, MapModeLegendStop, MapModeMeta, MapModeSwatch };

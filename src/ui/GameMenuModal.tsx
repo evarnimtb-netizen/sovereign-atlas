@@ -348,7 +348,7 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
           <section className="game-menu-section">
             <div className="row-between">
               <div className="game-menu-section-title game-menu-section-title-inline u-row u-gap-1">
-                <UiIcon name="europe" size={18} />
+                <UiIcon name="globe" size={18} />
                 <span>Switch Realm</span>
               </div>
               <span className="badge num">{filteredRealms.length} / {countries.length}</span>
@@ -358,7 +358,7 @@ const GameMenuModalContent = memo(function GameMenuModalContent({
               className="game-menu-search"
               value={realmQuery}
               onChange={(e) => setRealmQuery(e.target.value)}
-              placeholder="Filter European powers or capitals…"
+              placeholder="Filter realms or capitals…"
               aria-label="Filter realms to switch to"
             />
             {confirmAction?.type === 'switch' && (

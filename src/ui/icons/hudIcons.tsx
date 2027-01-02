@@ -559,7 +559,7 @@ function renderUiPaths(name: UiIconName): ReactNode {
         </>
       );
     case 'filter':
-      return <path d="M3.5 5.5h17l-6.5 7.2V19l-4-2v-4.3L3.5 5.5z" fill="currentColor" fillOpacity={0.2} />;
+      return <path d="M4 5.5h16l-6.2 6.8V19l-3.6-1.8v-4.9L4 5.5z" fill="currentColor" fillOpacity={0.22} />;
     case 'globe':
       return (
         <>

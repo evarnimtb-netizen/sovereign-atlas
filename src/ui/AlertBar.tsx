@@ -5,6 +5,7 @@ import {
   fmtCompact,
   fmtMoney,
   fmtPct,
+  fmtSignedMoney,
   isFullScreenDrawer,
   openGoodDetail,
   openPendingEvent,
@@ -47,6 +48,18 @@ const SHORT_PRODUCER_NAMES: Readonly<Record<number, string>> = {
   12: 'Luxury',
   13: 'Arms',
   14: 'Power',
+  15: 'Roads',
+  16: 'Port',
+  17: 'Warehouse',
+  18: 'Rail',
+  19: 'Market',
+  20: 'Bank',
+  21: 'Trade Co.',
+  22: 'Canal',
+  23: 'Admin',
+  24: 'University',
+  25: 'Barracks',
+  26: 'Press',
 };
 
 function findProducerBuilding(goodId: number, techLevel: number): BuildingDef | null {
@@ -370,7 +383,7 @@ const AlertBarInner = memo(function AlertBarInner({
     alerts.push({
       key: 'war',
       title: `${warCount} Active War${warCount > 1 ? 's' : ''}`,
-      summary: 'Your armies are engaged on strategic theaters across Europe.',
+      summary: 'Your armies are engaged on strategic theaters across Eurasia.',
       impact: 'Monitor frontline supply health, river crossings, and war support.',
       severity: 'critical',
       icon: 'war',
@@ -754,8 +767,8 @@ const AlertBarInner = memo(function AlertBarInner({
       icon: 'waste',
       details: [
         { label: 'Treasury / Cap', value: `£${fmtMoney(country.treasury)} / £${fmtMoney(reserveCap)}`, tone: 'warn' },
-        { label: 'Weekly Surplus', value: `+£${fmtMoney(country.weeklyBalance)}/wk`, tone: 'pos' },
-        { label: 'Overflow Penalty', value: '-75% surplus kept', tone: 'warn' },
+        { label: 'Weekly Surplus', value: fmtSignedMoney(country.weeklyBalance, '£', '/wk'), tone: 'pos' },
+        { label: 'Overflow Penalty', value: '−75% surplus kept', tone: 'warn' },
       ],
       actionLabel: 'Open Economy',
       onAction: () => {
@@ -775,13 +788,13 @@ const AlertBarInner = memo(function AlertBarInner({
     alerts.push({
       key: 'construction',
       title: 'Construction Capacity Idle',
-      summary: `Treasury surplus (+£${fmtMoney(country.weeklyBalance)}/wk) can fund new buildings.`,
+      summary: `Treasury surplus (${fmtSignedMoney(country.weeklyBalance, '£', '/wk')}) can fund new buildings.`,
       impact: 'Queue farms, workshops, roads, or universities to expand GDP and fix local shortages.',
       severity: 'info',
       icon: 'construction',
       details: [
         { label: 'Construction Points', value: `${fmtCompact(country.constructionPoints)} pts`, tone: 'pos' },
-        { label: 'Weekly Surplus', value: `+£${fmtMoney(country.weeklyBalance)}/wk`, tone: 'pos' },
+        { label: 'Weekly Surplus', value: fmtSignedMoney(country.weeklyBalance, '£', '/wk'), tone: 'pos' },
       ],
       actionLabel: 'Build on Map',
       onAction: () => {

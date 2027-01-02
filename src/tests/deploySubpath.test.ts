@@ -286,6 +286,7 @@ describe('GitHub Pages subpath deploy invariants (/sovereign-atlas/)', () => {
       const re = /\$\{this\.mapBaseUrl\}\/([^`'"\s)]+)/g;
       let m: RegExpExecArray | null;
       while ((m = re.exec(src)) !== null) {
+        if (m[1].includes('${')) continue; // dynamic optional region-pack loop
         record('src/map/renderer.ts', `maps/${m[1]}`);
       }
       expect(referencedBySource.get('src/map/renderer.ts')?.size ?? 0).toBeGreaterThanOrEqual(7);

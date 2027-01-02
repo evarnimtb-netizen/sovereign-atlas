@@ -95,12 +95,13 @@ fn good_title_case(key: &str) -> String {
     out
 }
 
-fn write_leader_json(out: &mut String, s: &SimState, l: &crate::state::Leader) {
-    let name = if l.assigned_country >= 0 && (l.assigned_country as usize) < s.n_countries {
-        country_leader_name(s, l.assigned_country as usize, l.name_seed)
+fn write_leader_json(out: &mut String, s: &SimState, l: &crate::state::Leader, view_country: usize) {
+    let name_cid = if l.assigned_country >= 0 && (l.assigned_country as usize) < s.n_countries {
+        l.assigned_country as usize
     } else {
-        leaders::leader_name_from_seed(l.name_seed)
+        view_country
     };
+    let name = country_leader_name(s, name_cid, l.name_seed);
     let (trait_id, trait_name, trait_effect) = leaders::primary_trait_info(l.trait_flags);
     let _ = write!(out, "{{\"leaderId\":{},\"name\":", l.id);
     push_json_str(out, &name);
@@ -1040,6 +1041,18 @@ pub extern "C" fn sim_load(ptr: *const u8, len: usize) -> i32 {
     }
 }
 
+#[no_mangle]
+pub extern "C" fn sim_get_player_country_id() -> u32 {
+    let guard = SIM.lock().unwrap();
+    guard.as_ref().map_or(0, |s| s.player_country_id as u32)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_start_year() -> u32 {
+    let guard = SIM.lock().unwrap();
+    guard.as_ref().map_or(1667, |s| s.start_year as u32)
+}
+
 // ---- JSON Query Exports ----
 
 #[no_mangle]
@@ -1879,15 +1892,26 @@ pub extern "C" fn sim_get_leaders_json(country_id: u32) -> u32 {
         if let Some(l) = s.leaders.iter().find(|x| x.id == lid as u32 && x.alive) {
             if !first { out.push(','); }
             first = false;
-            write_leader_json(&mut out, s, l);
+            write_leader_json(&mut out, s, l, c);
         }
     }
     out.push_str("],\"pool\":[");
+    let mut pool_list: Vec<&crate::state::Leader> = s
+        .leaders
+        .iter()
+        .filter(|x| x.alive && x.assigned_country == -1)
+        .collect();
+    let salt = (c as u32).wrapping_mul(0x9E37_79B9);
+    pool_list.sort_by(|a, b| {
+        let ka = (a.id ^ salt).wrapping_mul(0x45D9_F3B);
+        let kb = (b.id ^ salt).wrapping_mul(0x45D9_F3B);
+        ka.cmp(&kb).then_with(|| a.id.cmp(&b.id))
+    });
     let mut first_p = true;
-    for l in s.leaders.iter().filter(|x| x.alive && x.assigned_country == -1).take(18) {
+    for l in pool_list.into_iter().take(18) {
         if !first_p { out.push(','); }
         first_p = false;
-        write_leader_json(&mut out, s, l);
+        write_leader_json(&mut out, s, l, c);
     }
     out.push_str("]}");
     store_json(out)
@@ -2308,16 +2332,25 @@ pub extern "C" fn sim_get_diplomacy_json(country_id: u32, target_country_id: i32
         );
     }
     let gp_mask = warfare::great_power_mask(s);
-    let _ = write!(out, "],\"greatPowerMask\":{},\"plays\":[", gp_mask);
+    let _ = write!(out, "],\"greatPowerMask\":{},\"greatPowerIds\":", gp_mask.low_u32());
+    gp_mask.write_ids_json(&mut out);
+    out.push_str(",\"plays\":[");
     let mut first = true;
     for p in s.diplomatic_plays.iter().filter(|p| p.active) {
         if !first { out.push(','); }
         first = false;
         let _ = write!(
             out,
-            "{{\"id\":{},\"initiator\":{},\"target\":{},\"goalKind\":{},\"goalStateId\":{},\"stage\":{},\"weeksLeft\":{},\"escalation\":{:.1},\"backersInitMask\":{},\"backersTargMask\":{},\"backersInitCount\":{},\"backersTargCount\":{},\"congressOpen\":{},\"active\":true}}",
+            "{{\"id\":{},\"initiator\":{},\"target\":{},\"goalKind\":{},\"goalStateId\":{},\"stage\":{},\"weeksLeft\":{},\"escalation\":{:.1},\"backersInitMask\":{},\"backersTargMask\":{},\"backersInitIds\":",
             p.id, p.initiator, p.target, p.goal_kind, p.goal_state_id, p.stage, p.weeks_left,
-            f(p.escalation), p.backers_init, p.backers_targ,
+            f(p.escalation), p.backers_init.low_u32(), p.backers_targ.low_u32()
+        );
+        p.backers_init.write_ids_json(&mut out);
+        out.push_str(",\"backersTargIds\":");
+        p.backers_targ.write_ids_json(&mut out);
+        let _ = write!(
+            out,
+            ",\"backersInitCount\":{},\"backersTargCount\":{},\"congressOpen\":{},\"active\":true}}",
             p.backers_init.count_ones(), p.backers_targ.count_ones(),
             if p.stage >= 1 { "true" } else { "false" }
         );
@@ -3253,4 +3286,117 @@ pub extern "C" fn sim_get_trade_lens_details_json(country_id: u32, good_filter: 
     }
     out.push_str("]}");
     store_json(out)
+}
+
+
+#[no_mangle]
+pub extern "C" fn sim_get_daughters_json(country_id: u32) -> i32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let json = crate::daughters::write_daughters_json(s, country_id as usize);
+    store_json(json) as i32
+}
+
+#[no_mangle]
+pub extern "C" fn sim_spawn_daughter_country(
+    parent_id: u32,
+    tier: u32,
+    states_ptr: u32,
+    states_len: u32,
+    name_ptr: u32,
+    name_len: u32,
+) -> i32 {
+    let mut guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_mut() else {
+        return -1;
+    };
+    if states_ptr == 0 || states_len == 0 || states_len > 256 {
+        return -1;
+    }
+    let state_ids: Vec<usize> = unsafe {
+        let bytes = std::slice::from_raw_parts(states_ptr as *const u8, (states_len as usize) * 2);
+        bytes
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]) as usize)
+            .collect()
+    };
+    let custom_name = if name_ptr != 0 && name_len > 0 && name_len <= 128 {
+        unsafe {
+            let bytes = std::slice::from_raw_parts(name_ptr as *const u8, name_len as usize);
+            std::str::from_utf8(bytes).ok()
+        }
+    } else {
+        None
+    };
+    match crate::daughters::spawn_daughter_country(
+        s,
+        parent_id as usize,
+        &state_ids,
+        tier as u8,
+        custom_name,
+    ) {
+        Ok(child_id) => child_id as i32,
+        Err(_) => -1,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_gov_mechanics_json(country_id: u32) -> i32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let json = crate::gov_mech::write_gov_mechanics_json(s, country_id as usize);
+    store_json(json) as i32
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_camps_json() -> i32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let json = crate::camps::write_camps_json(s);
+    store_json(json) as i32
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_world_news_json(since_week: i32) -> i32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let json = crate::camps::write_world_news_json(s, since_week);
+    store_json(json) as i32
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_country_nickname(country_id: u32) -> u8 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let cid = country_id as usize;
+    s.gov_mech.get(cid).map(|g| g.nickname_code).unwrap_or(0)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_set_camp_name(country_id: u32, name_ptr: u32, name_len: u32) -> i32 {
+    let mut guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_mut() else {
+        return 0;
+    };
+    if name_ptr == 0 || name_len == 0 || name_len > 128 {
+        return 0;
+    }
+    let name = unsafe {
+        let bytes = std::slice::from_raw_parts(name_ptr as *const u8, name_len as usize);
+        match std::str::from_utf8(bytes) {
+            Ok(v) => v,
+            Err(_) => return 0,
+        }
+    };
+    if crate::camps::set_camp_name(s, country_id as usize, name) { 1 } else { 0 }
 }

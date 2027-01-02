@@ -223,6 +223,9 @@ export const REAL_CITY_COORDS: Readonly<Record<string, readonly [number, number]
   sarajevo: [18.41, 43.86],
   ragusa: [18.09, 42.65],
   dubrovnik: [18.09, 42.65],
+
+  // Asia key inland river capitals (prevents false coastal drift or straddling river centerline)
+  'phnom penh': [104.92, 11.56],
 };
 
 export function lookupRealCityCoord(name: string): readonly [number, number] | null {

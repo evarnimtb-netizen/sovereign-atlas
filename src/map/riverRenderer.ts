@@ -1684,7 +1684,13 @@ export class RiverRenderer {
   private projX: Float32Array = new Float32Array(256);
   private projY: Float32Array = new Float32Array(256);
   private visMask: Uint8Array = new Uint8Array(256);
+  private projStamp: Uint32Array = new Uint32Array(256);
+  private curProjStamp = 0;
   private labelCumDist: Float32Array = new Float32Array(256);
+  private readonly labelCharWidths: number[] = [];
+  private readonly labelSprites: Array<ReturnType<typeof getOutlinedGlyphSprite>> = [];
+  private arcSampleX = 0;
+  private arcSampleY = 0;
   private placedLabelX: Float32Array = new Float32Array(64);
   private placedLabelY: Float32Array = new Float32Array(64);
   private placedLabelCount = 0;
@@ -1919,6 +1925,8 @@ export class RiverRenderer {
       this.projX = new Float32Array(maxPts);
       this.projY = new Float32Array(maxPts);
       this.visMask = new Uint8Array(maxPts);
+      this.projStamp = new Uint32Array(maxPts);
+      this.curProjStamp = 0;
       this.labelCumDist = new Float32Array(maxPts);
     }
   }
@@ -2406,44 +2414,115 @@ export class RiverRenderer {
     this.placedLabelCount = 0;
 
     // 3. Tier 3 Major & Tier 2 Regional rivers with variable geographic widths & clean coastal mouths
+    if (webglRiversActive && (lensActive || skipLabels || zoomRatio < 5.2)) {
+      ctx.restore();
+      return;
+    }
     for (let r = 0; r < this.rivers.length; r++) {
       const rv = this.rivers[r];
       const tier = rv.tier;
       if (tier === 1) continue;
       if (tier === 2 && tier2Fade <= 0.02) continue;
+      if (webglRiversActive && (rv.labelAnchorIndices.length === 0 || (tier === 2 && zoomRatio < 8.0))) continue;
 
       const midDot = rv.midVec[0] * cx + rv.midVec[1] * cy + rv.midVec[2] * cz;
       if (midDot < -0.35) continue;
 
-      if (isBboxOffscreen(project, rv.minLon, rv.maxLon, rv.minLat, rv.maxLat, vpW, vpH, 90)) {
+      if (!webglRiversActive && isBboxOffscreen(project, rv.minLon, rv.maxLon, rv.minLat, rv.maxLat, vpW, vpH, 90)) {
         continue;
       }
 
       const cnt = rv.count;
       const v3 = rv.vec3;
       const ll = rv.lonLat;
+      const mainEnd = rv.mouth === 'sea' ? Math.min(cnt - 1, rv.estuaryStartIdx + 1) : cnt - 1;
       let anyVisible = false;
 
-      for (let i = 0; i < cnt; i++) {
-        const dot = v3[i * 3] * cx + v3[i * 3 + 1] * cy + v3[i * 3 + 2] * cz;
-        if (dot > RIVER_DOT_MIN) {
-          const p = project(ll[i * 2], ll[i * 2 + 1]);
+      if (webglRiversActive) {
+        // WebGL2 renders all 3D river channels; Canvas 2D only needs local curve windows around visible label anchors.
+        let stamp = ++this.curProjStamp;
+        if (stamp >= 0x7fffffff) {
+          this.projStamp.fill(0);
+          stamp = 1;
+          this.curProjStamp = 1;
+        }
+        const anchors = rv.labelAnchorIndices;
+        for (let si = 0; si < anchors.length; si++) {
+          const anchorIdx = anchors[si];
+          if (anchorIdx <= 1 || anchorIdx >= mainEnd - 1) continue;
+          const aDot = v3[anchorIdx * 3] * cx + v3[anchorIdx * 3 + 1] * cy + v3[anchorIdx * 3 + 2] * cz;
+          if (aDot <= RIVER_DOT_MIN) continue;
+          const ap = project(ll[anchorIdx * 2], ll[anchorIdx * 2 + 1]);
           if (
-            p &&
-            Number.isFinite(p[0]) &&
-            Number.isFinite(p[1]) &&
-            isNearViewport(p[0], p[1], vpW, vpH)
+            !ap ||
+            !Number.isFinite(ap[0]) ||
+            !Number.isFinite(ap[1]) ||
+            ap[0] < 22 ||
+            ap[0] > vpW - 22 ||
+            ap[1] < 52 ||
+            ap[1] > vpH - 48
           ) {
-            px[i] = p[0];
-            py[i] = p[1];
-            vis[i] = 1;
-            anyVisible = true;
             continue;
           }
+
+          const winStart = anchorIdx > 14 ? anchorIdx - 14 : 0;
+          const winEnd = anchorIdx + 14 < mainEnd ? anchorIdx + 14 : mainEnd;
+          if (winStart > 0 && this.projStamp[winStart - 1] !== stamp) {
+            vis[winStart - 1] = 0;
+          }
+          if (winEnd < mainEnd && this.projStamp[winEnd + 1] !== stamp) {
+            vis[winEnd + 1] = 0;
+          }
+          px[anchorIdx] = ap[0];
+          py[anchorIdx] = ap[1];
+          vis[anchorIdx] = 1;
+          this.projStamp[anchorIdx] = stamp;
+
+          for (let i = winStart; i <= winEnd; i++) {
+            if (this.projStamp[i] === stamp) continue;
+            this.projStamp[i] = stamp;
+            const dot = v3[i * 3] * cx + v3[i * 3 + 1] * cy + v3[i * 3 + 2] * cz;
+            if (dot > RIVER_DOT_MIN) {
+              const p = project(ll[i * 2], ll[i * 2 + 1]);
+              if (
+                p &&
+                Number.isFinite(p[0]) &&
+                Number.isFinite(p[1]) &&
+                isNearViewport(p[0], p[1], vpW, vpH)
+              ) {
+                px[i] = p[0];
+                py[i] = p[1];
+                vis[i] = 1;
+                continue;
+              }
+            }
+            vis[i] = 0;
+          }
+          anyVisible = true;
         }
-        vis[i] = 0;
+        if (!anyVisible) continue;
+      } else {
+        for (let i = 0; i < cnt; i++) {
+          const dot = v3[i * 3] * cx + v3[i * 3 + 1] * cy + v3[i * 3 + 2] * cz;
+          if (dot > RIVER_DOT_MIN) {
+            const p = project(ll[i * 2], ll[i * 2 + 1]);
+            if (
+              p &&
+              Number.isFinite(p[0]) &&
+              Number.isFinite(p[1]) &&
+              isNearViewport(p[0], p[1], vpW, vpH)
+            ) {
+              px[i] = p[0];
+              py[i] = p[1];
+              vis[i] = 1;
+              anyVisible = true;
+              continue;
+            }
+          }
+          vis[i] = 0;
+        }
+        if (!anyVisible) continue;
       }
-      if (!anyVisible) continue;
 
       const isTier2 = tier === 2;
       const alpha = isTier2 ? baseAlpha * tier2Fade * 0.96 : baseAlpha;
@@ -2452,7 +2531,6 @@ export class RiverRenderer {
       const mouthW = (isTier2 ? 2.85 * 0.72 : 3.25) * zoomWidthScale * closeRiverBoost;
       const headW = (isTier2 ? 0.82 : 1.08) * Math.min(3.1, 0.85 + zoomWidthScale * 0.62) * Math.sqrt(closeRiverBoost);
       const segs = isTier2 ? 8 : 16;
-      const mainEnd = rv.mouth === 'sea' ? Math.min(cnt - 1, rv.estuaryStartIdx + 1) : cnt - 1;
       const ws = rv.widths;
 
       if (!webglRiversActive) {
@@ -2535,6 +2613,27 @@ export class RiverRenderer {
     ctx.restore();
   }
 
+  private sampleArcAt(
+    px: Float32Array,
+    py: Float32Array,
+    cum: Float32Array,
+    runStart: number,
+    spanCount: number,
+    totalPx: number,
+    d: number,
+  ): void {
+    const dc = d < 0 ? 0 : d > totalPx ? totalPx : d;
+    let seg = 0;
+    while (seg < spanCount - 2 && cum[seg + 1] < dc) seg++;
+    const l0 = cum[seg];
+    const l1 = cum[seg + 1];
+    const t = l1 > l0 + 1e-4 ? (dc - l0) / (l1 - l0) : 0;
+    const i0 = runStart + seg;
+    const i1 = i0 + 1;
+    this.arcSampleX = px[i0] + (px[i1] - px[i0]) * t;
+    this.arcSampleY = py[i0] + (py[i1] - py[i0]) * t;
+  }
+
   /**
    * Renders a river's cartographic name curved character-by-character centered strictly on its
    * precomputed FIXED geographic anchor station(s) — NEVER shifts or jumps when panning!
@@ -2557,14 +2656,26 @@ export class RiverRenderer {
 
     const fontBucket = Math.max(8, Math.round(fontSize));
     const glyphScale = fontSize / fontBucket;
-    ctx.save();
-    ctx.font = `italic 600 ${fontBucket}px "Crimson Pro", Georgia, serif`;
     const charSpacing = fontSize * 0.14;
     let totalTextW = 0;
-    const charWidths: number[] = new Array(label.length);
+    const charWidths = this.labelCharWidths;
+    const sprites = this.labelSprites;
+    charWidths.length = label.length;
+    sprites.length = label.length;
+    let fallbackFontSet = false;
     for (let c = 0; c < label.length; c++) {
       const sp = getOutlinedGlyphSprite(label[c], fontBucket, 'river');
-      const cw = sp ? sp.advance * glyphScale : ctx.measureText(label[c]).width;
+      sprites[c] = sp;
+      let cw: number;
+      if (sp) {
+        cw = sp.advance * glyphScale;
+      } else {
+        if (!fallbackFontSet) {
+          ctx.font = `italic 600 ${fontBucket}px "Crimson Pro", Georgia, serif`;
+          fallbackFontSet = true;
+        }
+        cw = ctx.measureText(label[c]).width;
+      }
       charWidths[c] = cw;
       totalTextW += cw;
       if (c + 1 < label.length) totalTextW += charSpacing;
@@ -2574,15 +2685,9 @@ export class RiverRenderer {
     const padTop = 52;
     const padBot = 48;
 
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = `rgba(14, 34, 48, ${(0.82 * alpha).toFixed(3)})`;
-    ctx.lineWidth = Math.max(2.1, fontSize * 0.22);
-    ctx.fillStyle = `rgba(220, 240, 248, ${(0.90 * alpha).toFixed(3)})`;
-
     let placedForThisRiver = 0;
     const maxForThisRiver = zoomRatio < 9.5 ? 1 : rv.labelAnchorIndices.length;
+    let fallbackStyleSet = false;
 
     for (let si = 0; si < rv.labelAnchorIndices.length && placedForThisRiver < maxForThisRiver; si++) {
       const anchorIdx = rv.labelAnchorIndices[si];
@@ -2622,20 +2727,12 @@ export class RiverRenderer {
       const spanEndD = anchorD + totalTextW * 0.5;
       if (spanStartD < 0 || spanEndD > totalPx) continue;
 
-      const sampleAt = (d: number): [number, number] => {
-        const dc = d < 0 ? 0 : d > totalPx ? totalPx : d;
-        let seg = 0;
-        while (seg < spanCount - 2 && cum[seg + 1] < dc) seg++;
-        const l0 = cum[seg];
-        const l1 = cum[seg + 1];
-        const t = l1 > l0 + 1e-4 ? (dc - l0) / (l1 - l0) : 0;
-        const i0 = runStart + seg;
-        const i1 = i0 + 1;
-        return [px[i0] + (px[i1] - px[i0]) * t, py[i0] + (py[i1] - py[i0]) * t];
-      };
-
-      const [startX, startY] = sampleAt(spanStartD);
-      const [endX, endY] = sampleAt(spanEndD);
+      this.sampleArcAt(px, py, cum, runStart, spanCount, totalPx, spanStartD);
+      const startX = this.arcSampleX;
+      const startY = this.arcSampleY;
+      this.sampleArcAt(px, py, cum, runStart, spanCount, totalPx, spanEndD);
+      const endX = this.arcSampleX;
+      const endY = this.arcSampleY;
       // Skip if either end of the fixed text span extends well outside the screen
       if (
         startX < -16 || startX > vpW + 16 || startY < 24 || startY > vpH - 20 ||
@@ -2671,18 +2768,21 @@ export class RiverRenderer {
       const prevAlpha = ctx.globalAlpha;
       ctx.globalAlpha = prevAlpha * alpha;
       const baseTf = ctx.getTransform();
+      const tanStep = Math.min(7, totalPx * 0.12);
       for (let c = 0; c < label.length; c++) {
-        const ch = label[c];
         const cw = charWidths[c];
         const centerOffset = cursor + cw * 0.5;
         cursor += cw + charSpacing;
 
         const d = reverse ? spanEndD - centerOffset : spanStartD + centerOffset;
-        const [gx, gy] = sampleAt(d);
-        const tanStep = Math.min(7, totalPx * 0.12);
-        const [ax, ay] = sampleAt(reverse ? d + tanStep : d - tanStep);
-        const [bx, by] = sampleAt(reverse ? d - tanStep : d + tanStep);
-        const angle = Math.atan2(by - ay, bx - ax);
+        this.sampleArcAt(px, py, cum, runStart, spanCount, totalPx, d);
+        const gx = this.arcSampleX;
+        const gy = this.arcSampleY;
+        this.sampleArcAt(px, py, cum, runStart, spanCount, totalPx, reverse ? d + tanStep : d - tanStep);
+        const ax = this.arcSampleX;
+        const ay = this.arcSampleY;
+        this.sampleArcAt(px, py, cum, runStart, spanCount, totalPx, reverse ? d - tanStep : d + tanStep);
+        const angle = Math.atan2(this.arcSampleY - ay, this.arcSampleX - ax);
 
         // Offset slightly above the river center so the bright water ribbon stays visible beneath the letters
         const cosA = Math.cos(angle);
@@ -2699,7 +2799,7 @@ export class RiverRenderer {
           baseTf.a * tx + baseTf.c * ty + baseTf.e,
           baseTf.b * tx + baseTf.d * ty + baseTf.f,
         );
-        const sp = getOutlinedGlyphSprite(ch, fontBucket, 'river');
+        const sp = sprites[c];
         if (sp) {
           ctx.drawImage(
             sp.canvas,
@@ -2709,15 +2809,26 @@ export class RiverRenderer {
             sp.h * glyphScale,
           );
         } else {
-          ctx.strokeText(ch, 0, 0);
-          ctx.fillText(ch, 0, 0);
+          if (!fallbackFontSet) {
+            ctx.font = `italic 600 ${fontBucket}px "Crimson Pro", Georgia, serif`;
+            fallbackFontSet = true;
+          }
+          if (!fallbackStyleSet) {
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.lineJoin = 'round';
+            ctx.strokeStyle = `rgba(14, 34, 48, ${(0.82 * alpha).toFixed(3)})`;
+            ctx.lineWidth = Math.max(2.1, fontSize * 0.22);
+            ctx.fillStyle = `rgba(220, 240, 248, ${(0.90 * alpha).toFixed(3)})`;
+            fallbackStyleSet = true;
+          }
+          ctx.strokeText(label[c], 0, 0);
+          ctx.fillText(label[c], 0, 0);
         }
       }
       ctx.setTransform(baseTf);
       ctx.globalAlpha = prevAlpha;
     }
-
-    ctx.restore();
   }
 
   /**

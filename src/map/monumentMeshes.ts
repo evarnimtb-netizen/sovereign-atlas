@@ -382,6 +382,41 @@ export function buildClassicalGateMonumentMesh(): UnitMeshData {
   return b.build();
 }
 
+/**
+ * Archetype 5 — East Asian Pagoda procedural fallback (replaced at runtime by `pagoda.glb`).
+ */
+export function buildPagodaMonumentMesh(): UnitMeshData {
+  const b = new MonumentMeshBuilder();
+  b.plinth(-0.66, -0.66, 0.66, 0.66, -0.18, 0.14, 0.05);
+  let z = 0.14;
+  for (let tier = 0; tier < 5; tier++) {
+    const s = 0.44 - tier * 0.055;
+    const h = 0.34 - tier * 0.03;
+    b.box(-s, -s, s, s, z, z + h, 0, true);
+    b.pitchedRoof(-s, -s, s, s, z + h, z + h + 0.16, true, 0.13 - tier * 0.015, 0.18, 1);
+    z += h + 0.10;
+  }
+  b.frustum(0, 0, 0.06, 0.0, z + 0.04, z + 0.62, 6, 3);
+  return b.build();
+}
+
+/**
+ * Archetype 6 — Stepped Temple Tower / Stupa Mountain procedural fallback (replaced at runtime by `temple_tower.glb`).
+ */
+export function buildTempleTowerMonumentMesh(): UnitMeshData {
+  const b = new MonumentMeshBuilder();
+  b.plinth(-0.78, -0.78, 0.78, 0.78, -0.18, 0.16, 0.04);
+  b.plinth(-0.60, -0.60, 0.60, 0.60, 0.16, 0.44, 0.03);
+  b.box(-0.42, -0.42, 0.42, 0.42, 0.44, 0.88, 0, true);
+  b.frustum(0, 0, 0.30, 0.16, 0.88, 1.56, 4, 1, Math.PI * 0.25);
+  b.frustum(0, 0, 0.14, 0.0, 1.56, 2.02, 4, 3, Math.PI * 0.25);
+  for (const [cx, cy] of [[-0.42, -0.42], [0.42, -0.42], [-0.42, 0.42], [0.42, 0.42]]) {
+    b.frustum(cx, cy, 0.16, 0.05, 0.44, 1.02, 4, 1, Math.PI * 0.25);
+    b.frustum(cx, cy, 0.05, 0.0, 1.02, 1.24, 4, 3, Math.PI * 0.25);
+  }
+  return b.build();
+}
+
 export interface MonumentInstanceBatches {
   grandDome: Float32Array;
   grandDomeCount: number;
@@ -393,6 +428,10 @@ export interface MonumentInstanceBatches {
   citadelKremlinCount: number;
   classicalGate: Float32Array;
   classicalGateCount: number;
+  pagoda: Float32Array;
+  pagodaCount: number;
+  templeTower: Float32Array;
+  templeTowerCount: number;
   totalCount: number;
 }
 
@@ -410,6 +449,8 @@ export function packMonumentInstances(
   const gothicCathedral: number[] = [];
   const citadelKremlin: number[] = [];
   const classicalGate: number[] = [];
+  const pagoda: number[] = [];
+  const templeTower: number[] = [];
 
   for (let i = 0; i < monuments.length; i++) {
     const m = monuments[i];
@@ -447,6 +488,18 @@ export function packMonumentInstances(
       dRad = 0.00184 * sc;
       hRad = 0.00216 * sc;
       roofMode = 1;
+    } else if (m.archetype === 5) {
+      // East Asian Pagoda (tall graceful spire)
+      wRad = 0.00158 * sc;
+      dRad = 0.00158 * sc;
+      hRad = 0.00265 * sc;
+      roofMode = 1;
+    } else if (m.archetype === 6) {
+      // Stepped Temple Mountain / Tower
+      wRad = 0.00192 * sc;
+      dRad = 0.00192 * sc;
+      hRad = 0.00235 * sc;
+      roofMode = 0;
     } else {
       // Classical Temple / Triumphal Gate
       wRad = 0.00188 * sc;
@@ -464,7 +517,11 @@ export function packMonumentInstances(
             ? gothicCathedral
             : m.archetype === 3
               ? citadelKremlin
-              : classicalGate;
+              : m.archetype === 5
+                ? pagoda
+                : m.archetype === 6
+                  ? templeTower
+                  : classicalGate;
 
     target.push(
       m.lon,
@@ -489,6 +546,8 @@ export function packMonumentInstances(
   const gothicCathedralCount = gothicCathedral.length / MONUMENT_INST_FLOATS;
   const citadelKremlinCount = citadelKremlin.length / MONUMENT_INST_FLOATS;
   const classicalGateCount = classicalGate.length / MONUMENT_INST_FLOATS;
+  const pagodaCount = pagoda.length / MONUMENT_INST_FLOATS;
+  const templeTowerCount = templeTower.length / MONUMENT_INST_FLOATS;
 
   return {
     grandDome: new Float32Array(grandDome),
@@ -501,11 +560,17 @@ export function packMonumentInstances(
     citadelKremlinCount,
     classicalGate: new Float32Array(classicalGate),
     classicalGateCount,
+    pagoda: new Float32Array(pagoda),
+    pagodaCount,
+    templeTower: new Float32Array(templeTower),
+    templeTowerCount,
     totalCount:
       grandDomeCount +
       royalPalaceCount +
       gothicCathedralCount +
       citadelKremlinCount +
-      classicalGateCount,
+      classicalGateCount +
+      pagodaCount +
+      templeTowerCount,
   };
 }

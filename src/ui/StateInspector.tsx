@@ -16,9 +16,11 @@ import { getBookmarkCountries } from '../data/scenario1836.ts';
 import { CommandOpcode } from '../types/commands.ts';
 import type { BuildingOwnership } from '../types/sim.ts';
 import {
+  flyToState,
   fmtCompact,
   fmtMoney,
   fmtPct,
+  fmtSignedMoney,
   inspectCountry,
   openDiplomacyWith,
   openEntityRef,
@@ -27,6 +29,7 @@ import {
   setActiveDrawer,
   setFreePort,
   setLens,
+  setSelectedState,
   setStateDecree,
   useStoreSlice,
 } from '../store/gameStore.ts';
@@ -63,11 +66,11 @@ const KEY_LAW_IDS: readonly number[] = [0, 1, 2, 3, 4, 5, 7, 10];
 
 const DECREES: readonly { id: number; label: string; upkeep: number; chip: string }[] = [
   { id: 0, label: 'No Decree', upkeep: 0, chip: '' },
-  { id: 1, label: 'Road Maintenance (+15% Access · £200/wk)', upkeep: 200, chip: '+15% Access · -£200/wk' },
-  { id: 2, label: 'Encourage Industry (+12% Output · £300/wk)', upkeep: 300, chip: '+12% Output · -£300/wk' },
-  { id: 3, label: 'Martial Law (-25% Unrest · £240/wk)', upkeep: 240, chip: '-25% Unrest · -£240/wk' },
-  { id: 4, label: 'Promote Literacy (+25% Literacy · £200/wk)', upkeep: 200, chip: '+25% Literacy · -£200/wk' },
-  { id: 5, label: 'Tax Relief (+1.2 Living Std · £240/wk)', upkeep: 240, chip: '+1.2 Living Std · -£240/wk' },
+  { id: 1, label: 'Road Maintenance (+15% Access · £200/wk)', upkeep: 200, chip: '+15% Access · −£200/wk' },
+  { id: 2, label: 'Encourage Industry (+12% Output · £300/wk)', upkeep: 300, chip: '+12% Output · −£300/wk' },
+  { id: 3, label: 'Martial Law (−25% Unrest · £240/wk)', upkeep: 240, chip: '−25% Unrest · −£240/wk' },
+  { id: 4, label: 'Promote Literacy (+25% Literacy · £200/wk)', upkeep: 200, chip: '+25% Literacy · −£200/wk' },
+  { id: 5, label: 'Tax Relief (+1.2 Living Std · £240/wk)', upkeep: 240, chip: '+1.2 Living Std · −£240/wk' },
 ];
 
 const BOTTLENECK_LABELS: Readonly<Record<string, string>> = {
@@ -152,29 +155,50 @@ export const StateInspector = memo(function StateInspector() {
 
   // Request live country profile whenever inspected owner changes or Country tab is opened
   useEffect(() => {
-    if (data) {
+    if (data && data.ownerId >= 0) {
       inspectCountry(data.ownerId);
     }
   }, [data?.ownerId, sidebarMode]);
 
   if (!data) {
+    const capCountries = getBookmarkCountries(bookmark);
+    const capName = capCountries[playerCountryId]?.capitalHubName;
+    const capState = capName ? graph?.states.find((s) => s.name === capName) : undefined;
     return (
       <EmptyActionState
         icon="globe"
         title="Select a Province"
-        hint="Click any European province on the globe to inspect its local economy, buildings, population, or ruling country."
+        hint="Click any Eurasian province on the globe to inspect its local economy, buildings, population, or ruling country."
+        actionLabel={capState ? `Inspect Capital (${capState.name})` : undefined}
+        onAction={
+          capState
+            ? () => {
+                setSelectedState(capState.id);
+                flyToState(capState.id);
+              }
+            : undefined
+        }
       />
     );
   }
 
   const countries = getBookmarkCountries(bookmark);
-  const ownerSeed = countries[data.ownerId];
-  const isOwned = data.ownerId === playerCountryId;
+  const isUnowned =
+    data.ownerId < 0 || stateNode?.initialCountryId === 'antarctica_unclaimed';
+  const isPolarUnclaimed =
+    isUnowned &&
+    (stateNode?.initialCountryId === 'antarctica_unclaimed' ||
+      (stateNode?.lat ?? 0) <= -52 ||
+      /^(ice_sheet|tundra|glacier)$/i.test(String(selectedLoc?.terrain ?? data.terrain)));
+  const ownerSeed = isUnowned ? undefined : countries[data.ownerId];
+  const isOwned = !isUnowned && data.ownerId === playerCountryId;
   const countryProfile =
-    inspectedCountryProfile && inspectedCountryProfile.countryId === data.ownerId
+    !isUnowned && inspectedCountryProfile && inspectedCountryProfile.countryId === data.ownerId
       ? inspectedCountryProfile
       : null;
-  const compactRow = snapshot?.countriesCompact?.find((c) => c.countryId === data.ownerId) ?? null;
+  const compactRow = !isUnowned
+    ? snapshot?.countriesCompact?.find((c) => c.countryId === data.ownerId) ?? null
+    : null;
 
   // Resolve Head of State / Province Ruler for direct 1-click Leader Dossier access
   const livePlayerRuler = isOwned ? cabinet.find((l) => l.role === 'ruler') ?? null : null;
@@ -371,21 +395,33 @@ export const StateInspector = memo(function StateInspector() {
             </div>
 
             <div className="row-between state-header-row">
-              <button
-                type="button"
-                className="atlas-inline-link row-center state-owner-btn"
-                onClick={() => setSidebarMode('country')}
-                title={`Switch to ${data.ownerName} Country overview`}
-              >
-                <span
-                  className="nation-crest state-owner-crest"
-                  style={{ background: ownerSeed?.color ?? '#64748b' }}
-                />
-                <strong className="state-owner-name">{data.ownerName}</strong>
-                <UiIcon name="chevron-right" size={14} tone="muted" />
-              </button>
+              {isUnowned ? (
+                <span className="row-center state-owner-btn">
+                  <span
+                    className="nation-crest state-owner-crest"
+                    style={{ background: isPolarUnclaimed ? '#b9d1e0' : '#94a3b8' }}
+                  />
+                  <strong className="state-owner-name">
+                    {isPolarUnclaimed ? 'Unclaimed Polar Territory' : 'Unclaimed Territory'}
+                  </strong>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="atlas-inline-link row-center state-owner-btn"
+                  onClick={() => setSidebarMode('country')}
+                  title={`Switch to ${data.ownerName} Country overview`}
+                >
+                  <span
+                    className="nation-crest state-owner-crest"
+                    style={{ background: ownerSeed?.color ?? '#64748b' }}
+                  />
+                  <strong className="state-owner-name">{data.ownerName}</strong>
+                  <UiIcon name="chevron-right" size={14} tone="muted" />
+                </button>
+              )}
               <div className="row-center u-gap-1">
-                {ownerRuler && (
+                {!isUnowned && ownerRuler && (
                   <button
                     type="button"
                     className="state-ruler-chip"
@@ -401,22 +437,32 @@ export const StateInspector = memo(function StateInspector() {
 
             {/* Local Geography, RGO Painted Medallion & Status Chips */}
             <div className="badge-row state-badges-row">
-              {selectedLoc && (
-                <button
-                  type="button"
-                  className="badge badge-brass state-rgo-badge"
-                  onClick={() => openGoodDetail(selectedLoc.rgoGoodId)}
-                  title="Open local resource commodity ledger"
-                >
-                  <GoodIcon goodId={selectedLoc.rgoGoodId} size={26} />
-                  <span>Local Resource: {GOODS[selectedLoc.rgoGoodId]?.name ?? `Good ${selectedLoc.rgoGoodId}`}</span>
-                </button>
+              {isUnowned ? (
+                <span className="badge badge-cobalt">
+                  {isPolarUnclaimed
+                    ? 'Glacial Ice Shelf · Unclaimed Polar Territory'
+                    : `${capFirstWord(selectedLoc?.terrain ?? data.terrain)} · Unclaimed Territory`}
+                </span>
+              ) : (
+                <>
+                  {selectedLoc && (
+                    <button
+                      type="button"
+                      className="badge badge-brass state-rgo-badge"
+                      onClick={() => openGoodDetail(selectedLoc.rgoGoodId)}
+                      title="Open local resource commodity ledger"
+                    >
+                      <GoodIcon goodId={selectedLoc.rgoGoodId} size={26} />
+                      <span>Local Resource: {GOODS[selectedLoc.rgoGoodId]?.name ?? `Good ${selectedLoc.rgoGoodId}`}</span>
+                    </button>
+                  )}
+                  <span className="badge badge-ochre u-row u-gap-1">
+                    <UiIcon name="population" size={14} />
+                    <span>{fmtCompact(data.population)}</span>
+                  </span>
+                  <span className="badge">{capFirstWord(selectedLoc?.terrain ?? data.terrain)}</span>
+                </>
               )}
-              <span className="badge badge-ochre u-row u-gap-1">
-                <UiIcon name="population" size={14} />
-                <span>{fmtCompact(data.population)}</span>
-              </span>
-              <span className="badge">{capFirstWord(selectedLoc?.terrain ?? data.terrain)}</span>
               {data.coastal && (
                 <span className="badge badge-teal u-row u-gap-1">
                   <UiIcon name="trade" size={13} />
@@ -440,6 +486,7 @@ export const StateInspector = memo(function StateInspector() {
 
             <div className="stat-grid-3 state-kpi-grid">
               <NestedTooltip
+                className="nt-block"
                 content={{
                   title: 'Provincial GDP per Capita',
                   value: `£${data.gdpPerCapita.toFixed(1)}`,
@@ -462,6 +509,7 @@ export const StateInspector = memo(function StateInspector() {
                 </div>
               </NestedTooltip>
               <NestedTooltip
+                className="nt-block"
                 content={{
                   title: 'Standard of Living',
                   value: data.sol.toFixed(1),
@@ -494,6 +542,7 @@ export const StateInspector = memo(function StateInspector() {
                 </div>
               </NestedTooltip>
               <NestedTooltip
+                className="nt-block"
                 content={{
                   title: 'Provincial Literacy',
                   value: fmtPct(data.literacy),
@@ -930,9 +979,9 @@ export const StateInspector = memo(function StateInspector() {
                           {level > 0 && (
                             <span
                               className={`num state-bld-profit-pill ${profit >= 0 ? 'pos' : 'neg'}`}
-                              title={`Staff ${fmtPct(emp)} · Weekly profit ${fmtMoney(profit, true)}/wk`}
+                              title={`Staff ${fmtPct(emp)} · Weekly profit ${fmtSignedMoney(profit, '£', '/wk')}`}
                             >
-                              {fmtMoney(profit, true)}
+                              {fmtSignedMoney(profit, '£')}
                             </span>
                           )}
                           {isOwned && (
@@ -1363,7 +1412,22 @@ export const StateInspector = memo(function StateInspector() {
           MODE B: COUNTRY (Full Owning Realm Overview — Flag, Ruler, 6 KPI
           Plaques, Legitimacy, IGs, Active Laws, Allies/Rivals/Wars)
          ===================================================================== */}
-      {sidebarMode === 'country' && (
+      {sidebarMode === 'country' && isUnowned && (
+        <div className="card">
+          <EmptyActionState
+            icon="globe"
+            title={isPolarUnclaimed ? 'Unclaimed Polar Territory' : 'Unclaimed Territory'}
+            hint={
+              isPolarUnclaimed
+                ? 'Glacial ice shelf with no sovereign government, tax base, or diplomatic standing.'
+                : 'No sovereign realm administers this territory.'
+            }
+            actionLabel="Back to Province"
+            onAction={() => setSidebarMode('province')}
+          />
+        </div>
+      )}
+      {sidebarMode === 'country' && !isUnowned && (
         <>
           {/* Country Hero Banner & Actions */}
           <div className="card card-brass">
@@ -1498,7 +1562,7 @@ export const StateInspector = memo(function StateInspector() {
               </div>
               <div className="country-kpi-val num">£{fmtMoney(cTreasury)}</div>
               <div className={`country-kpi-sub num ${cWeeklyNet >= 0 ? 'pos' : 'neg'}`}>
-                {cWeeklyNet >= 0 ? '+' : ''}£{fmtMoney(cWeeklyNet)}/wk
+                {fmtSignedMoney(cWeeklyNet, '£', '/wk')}
                 {cDebt > 1
                   ? ` · Debt £${fmtCompact(cDebt)}`
                   : countryProfile?.goldReserveCap

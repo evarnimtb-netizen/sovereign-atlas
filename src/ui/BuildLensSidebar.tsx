@@ -11,7 +11,7 @@ import {
   clearLens,
   flyToState,
   fmtCompact,
-  fmtMoney,
+  fmtSignedMoney,
   sendCommand,
   setLens,
   setSelectedState,
@@ -366,8 +366,8 @@ export const BuildLensSidebar = memo(function BuildLensSidebar() {
                     {isProductive ? (
                       <span className={`lens-metric-pill ${profitPos ? 'is-pos' : 'is-neg'}`}>
                         {isCmdEcon
-                          ? `Surplus ${profitPos ? '+' : ''}${fmtMoney(row.estProfit)} val/wk`
-                          : `${profitPos ? '+' : ''}£${fmtMoney(row.estProfit)}/wk`}
+                          ? `Surplus ${fmtSignedMoney(row.estProfit, '', ' val/wk')}`
+                          : fmtSignedMoney(row.estProfit, '£', '/wk')}
                       </span>
                     ) : (
                       <span

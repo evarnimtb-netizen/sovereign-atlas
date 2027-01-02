@@ -943,3 +943,71 @@ export function buildSplitFoliageMeshes(): { shadow: UnitMeshData; canopy: UnitM
     canopy: { data: new Float32Array(canopyOut), vertCount: canopyOut.length / FOLIAGE_CARD_FLOATS },
   };
 }
+
+/**
+ * Lean mid-zoom impostor canopy mesh (2 orthogonal slightly-tilted crossed quads = 12 verts, 4 tris).
+ * Cuts vertex invocations & overdraw by 71.4% vs the 42-vert copse mesh while staying lush from BOTH
+ * straight top-down (flat mid-zoom) AND tilted camera angles via symmetric 32° cross-tilt + 1.38× width.
+ * Spherical normals match `buildSplitFoliageMeshes()` seamlessly so lighting transitions cleanly at 16.5×.
+ */
+export function buildMidForestCanopyMesh(): UnitMeshData {
+  const out: number[] = [];
+
+  const pushTo = (
+    x: number, y: number, z: number,
+    nx: number, ny: number, nz: number,
+    u: number, v: number,
+  ): void => {
+    const l = Math.hypot(nx, ny, nz) || 1;
+    out.push(x, y, z, nx / l, ny / l, nz / l, u, v);
+  };
+
+  const halfW = 0.68 * 1.38;
+  const h = 1.08;
+  const tilt = 0.56; // ~32°: lush '+' silhouette top-down (sin=0.53) & tall volumetric profile tilted (cos=0.85)
+  const topZ = h * Math.cos(tilt);
+  const tiltHalf = h * Math.sin(tilt) * 0.5;
+  const canopyCenterZ = topZ * 0.46;
+  const skyBias = 0.52;
+
+  const nrm = (x: number, y: number, z: number): [number, number, number] => [
+    x * 1.12,
+    y * 1.12,
+    (z - canopyCenterZ) * 0.92 + skyBias,
+  ];
+
+  for (let p = 0; p < 2; p++) {
+    const a = 0.38 + p * (Math.PI * 0.5);
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    const px = -sa;
+    const py = ca;
+
+    // Bottom edge anchored at z = 0, shifted -tiltHalf along perp; top edge shifted +tiltHalf so quads cross cleanly at center
+    const ax = -ca * halfW - px * tiltHalf;
+    const ay = -sa * halfW - py * tiltHalf;
+    const bx =  ca * halfW - px * tiltHalf;
+    const by =  sa * halfW - py * tiltHalf;
+    const cx =  ca * halfW + px * tiltHalf;
+    const cy =  sa * halfW + py * tiltHalf;
+    const dx = -ca * halfW + px * tiltHalf;
+    const dy = -sa * halfW + py * tiltHalf;
+
+    const na = nrm(ax, ay, 0.0);
+    const nb = nrm(bx, by, 0.0);
+    const nc = nrm(cx, cy, topZ);
+    const nd = nrm(dx, dy, topZ);
+
+    pushTo(ax, ay, 0.0,  na[0], na[1], na[2], 0.02, 0.98);
+    pushTo(bx, by, 0.0,  nb[0], nb[1], nb[2], 0.98, 0.98);
+    pushTo(cx, cy, topZ, nc[0], nc[1], nc[2], 0.98, 0.02);
+    pushTo(ax, ay, 0.0,  na[0], na[1], na[2], 0.02, 0.98);
+    pushTo(cx, cy, topZ, nc[0], nc[1], nc[2], 0.98, 0.02);
+    pushTo(dx, dy, topZ, nd[0], nd[1], nd[2], 0.02, 0.02);
+  }
+
+  return {
+    data: new Float32Array(out),
+    vertCount: out.length / FOLIAGE_CARD_FLOATS,
+  };
+}

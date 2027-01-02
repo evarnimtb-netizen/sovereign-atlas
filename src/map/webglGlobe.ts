@@ -38,6 +38,7 @@ import {
 import { indexUnitMeshData, tryLoadGlbIndexedUnitMesh, tryLoadGlbUnitMesh, type IndexedUnitMeshData } from './glbLoader.ts';
 import { CdlodTileCache } from './cdlodTerrain.ts';
 import {
+  buildMidForestCanopyMesh,
   buildSplitFoliageMeshes,
   buildFoliageAtlasCanvas,
   FOLIAGE_CARD_FLOATS,
@@ -53,9 +54,35 @@ import {
 import {
   bakeCityTrimSheetFromImage,
   bakeSeamlessPbrLayerFromImage,
-  buildRoadPbrAtlas,
+  buildRoadPbrArray,
   buildTerrainMaterialArrays,
 } from './terrainMaterials.ts';
+import {
+  ROAD_CROWN_LIFT,
+  ROAD_HALF_WIDTHS_RAD,
+  ROAD_SHOULDER_DROP,
+  ROAD_SURFACE_LIFT,
+  TERRAIN_RELIEF_BASE,
+  TERRAIN_RELIEF_TILT,
+  type RoadTier,
+} from './roadConfig.ts';
+import {
+  buildCrownedRoadMesh,
+  ROAD_FLOATS_PER_VERT,
+  type CityEndpointSnapLike,
+  type UnifiedRiverCrossing,
+} from './roadMeshBuilder.ts';
+import {
+  buildDuskLanternInstances,
+  buildMilepostInstances,
+  buildMilepost3dMesh,
+  buildWagon3dMesh,
+  buildWagonTracks3d,
+  collectAvenuePoplarSpots,
+  fillWagonInstances3d,
+  LANTERN_FLOATS_PER_INST,
+  type WagonTrack3d,
+} from './roadProps3d.ts';
 import {
   PolylineSdfGrid,
   SpatialOccupancyGrid,
@@ -68,11 +95,14 @@ import { buildWorldParcelAndSdfTextures } from './parcelSdfBuilder.ts';
 import {
   BRIDGE_DOCK_INST_FLOATS,
   buildArchedBridge3dMesh,
+  buildFordCauseway3dMesh,
   buildMineCrane3dMesh,
+  buildRailViaduct3dMesh,
   buildRiverWharf3dMesh,
-  computeRiverCrossingBridges,
   packBridgeInstances,
+  packFordCausewayInstances,
   packMineCraneInstances,
+  packRailViaductInstances,
   packRiverWharfInstances,
   type MineCraneAnchor,
   type RiverWharfAnchor,
@@ -83,17 +113,18 @@ import {
   buildClassicalGateMonumentMesh,
   buildGothicCathedralMonumentMesh,
   buildGrandDomeMonumentMesh,
+  buildPagodaMonumentMesh,
   buildRoyalPalaceMonumentMesh,
+  buildTempleTowerMonumentMesh,
   packMonumentInstances,
 } from './monumentMeshes.ts';
 
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
-const PALETTE_WIDTH = 512;
+const PALETTE_WIDTH = 4096;
 const CAPSULE_FLOATS_PER_VERT = 14;
 const CITY_UNIT_FLOATS_PER_VERT = 7; // pos(3), normal(3), part(1)
 const CITY_INST_FLOATS = 14;         // lonLat(2), scale(3), orient(3), wallRgb(3), roofRgb(3)
-const ROAD_FLOATS_PER_VERT = 9;      // unitSpherePos(3), uv(across -1..1, alongKm, tier 0..3 (+8 = bridge deck), urbanProx 0..1), sunLight(across, along)
 
 interface CompiledProgram {
   program: WebGLProgram;
@@ -171,6 +202,136 @@ function buildCapsuleQuadArray(coords: Float32Array | readonly number[]): Float3
     emit(x0, y0, z0, x1, y1, z1, 0, 1);
   }
   return quadArr;
+}
+
+interface BorderChunk {
+  offset: number; // vertex offset (multiple of 6)
+  count: number;  // vertex count (multiple of 6)
+  cx: number;
+  cy: number;
+  cz: number;
+  radiusRad: number;
+}
+
+/**
+ * Spatial chunk packer for 14-float-per-vert capsule border quads (6 verts/seg).
+ * Sorts segments into a (cols x rows) lon/lat grid with bounding sphere metadata so
+ * Pass 4 frustum-culls off-screen borders cleanly and merges contiguous visible spans.
+ */
+function buildBorderChunks(
+  quadArr: Float32Array,
+  cols = 14,
+  rows = 8,
+): { data: Float32Array; chunks: BorderChunk[] } {
+  const segFloats = 6 * CAPSULE_FLOATS_PER_VERT;
+  const segCount = Math.floor(quadArr.length / segFloats);
+  if (segCount < 160) {
+    if (segCount === 0) return { data: quadArr, chunks: [] };
+    return {
+      data: quadArr,
+      chunks: [],
+    };
+  }
+
+  let minLon = Infinity;
+  let maxLon = -Infinity;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  const segLon = new Float32Array(segCount);
+  const segLat = new Float32Array(segCount);
+  const segMx = new Float32Array(segCount);
+  const segMy = new Float32Array(segCount);
+  const segMz = new Float32Array(segCount);
+
+  for (let s = 0; s < segCount; s++) {
+    const o = s * segFloats;
+    let mx = (quadArr[o] + quadArr[o + 3]) * 0.5;
+    let my = (quadArr[o + 1] + quadArr[o + 4]) * 0.5;
+    let mz = (quadArr[o + 2] + quadArr[o + 5]) * 0.5;
+    const ml = Math.hypot(mx, my, mz) || 1;
+    mx /= ml; my /= ml; mz /= ml;
+    const lon = Math.atan2(my, mx) * RAD2DEG;
+    const lat = Math.asin(Math.max(-1, Math.min(1, mz))) * RAD2DEG;
+    segLon[s] = lon;
+    segLat[s] = lat;
+    segMx[s] = mx;
+    segMy[s] = my;
+    segMz[s] = mz;
+    if (lon < minLon) minLon = lon;
+    if (lon > maxLon) maxLon = lon;
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+  }
+
+  const lonSpan = Math.max(0.1, maxLon - minLon);
+  const latSpan = Math.max(0.1, maxLat - minLat);
+  const nB = cols * rows;
+  const counts = new Int32Array(nB);
+  const segBucket = new Int32Array(segCount);
+
+  for (let s = 0; s < segCount; s++) {
+    const bx = Math.min(cols - 1, Math.max(0, Math.floor(((segLon[s] - minLon) / lonSpan) * cols)));
+    const by = Math.min(rows - 1, Math.max(0, Math.floor(((segLat[s] - minLat) / latSpan) * rows)));
+    const bi = by * cols + bx;
+    segBucket[s] = bi;
+    counts[bi]++;
+  }
+
+  const offsets = new Int32Array(nB);
+  let run = 0;
+  for (let b = 0; b < nB; b++) {
+    offsets[b] = run;
+    run += counts[b];
+  }
+
+  const cursors = new Int32Array(offsets);
+  const sorted = new Float32Array(segCount * segFloats);
+  const sumX = new Float64Array(nB);
+  const sumY = new Float64Array(nB);
+  const sumZ = new Float64Array(nB);
+
+  for (let s = 0; s < segCount; s++) {
+    const bi = segBucket[s];
+    const dstSeg = cursors[bi]++;
+    const srcOff = s * segFloats;
+    const dstOff = dstSeg * segFloats;
+    sorted.set(quadArr.subarray(srcOff, srcOff + segFloats), dstOff);
+    sumX[bi] += segMx[s];
+    sumY[bi] += segMy[s];
+    sumZ[bi] += segMz[s];
+  }
+
+  const chunks: BorderChunk[] = [];
+  for (let b = 0; b < nB; b++) {
+    const c = counts[b];
+    if (c <= 0) continue;
+    let cx = sumX[b] / c;
+    let cy = sumY[b] / c;
+    let cz = sumZ[b] / c;
+    const cl = Math.hypot(cx, cy, cz) || 1;
+    cx /= cl; cy /= cl; cz /= cl;
+    const startSeg = offsets[b];
+    let maxD2 = 0;
+    for (let j = 0; j < c; j++) {
+      const o = (startSeg + j) * segFloats;
+      const d0x = sorted[o] - cx, d0y = sorted[o + 1] - cy, d0z = sorted[o + 2] - cz;
+      const d1x = sorted[o + 3] - cx, d1y = sorted[o + 4] - cy, d1z = sorted[o + 5] - cz;
+      const d2a = d0x * d0x + d0y * d0y + d0z * d0z;
+      const d2b = d1x * d1x + d1y * d1y + d1z * d1z;
+      if (d2a > maxD2) maxD2 = d2a;
+      if (d2b > maxD2) maxD2 = d2b;
+    }
+    chunks.push({
+      offset: startSeg * 6,
+      count: c * 6,
+      cx,
+      cy,
+      cz,
+      radiusRad: Math.sqrt(maxD2) + 0.012,
+    });
+  }
+
+  return { data: sorted, chunks };
 }
 
 // ---------- Shared GLSL ES 3.00 Domain-Masked Sampler ----------
@@ -297,6 +458,116 @@ vec3 applyAcesGrade(vec3 c) {
 }
 `;
 
+// Shared Victoria 3 Multi-Band Biome Beaches, Volcanic Basalt Arcs, Glacial Polar Coasts & Dusk/Night Aurora
+const COAST_POLAR_GLSL = `
+float cpHash31(vec3 p) {
+  p = fract(p * vec3(443.897, 441.423, 437.195));
+  p += dot(p, p.yzx + 19.19);
+  return fract((p.x + p.y) * p.z);
+}
+
+float cpNoise3(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  vec3 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(
+      mix(cpHash31(i + vec3(0.0, 0.0, 0.0)), cpHash31(i + vec3(1.0, 0.0, 0.0)), u.x),
+      mix(cpHash31(i + vec3(0.0, 1.0, 0.0)), cpHash31(i + vec3(1.0, 1.0, 0.0)), u.x),
+      u.y
+    ),
+    mix(
+      mix(cpHash31(i + vec3(0.0, 0.0, 1.0)), cpHash31(i + vec3(1.0, 0.0, 1.0)), u.x),
+      mix(cpHash31(i + vec3(0.0, 1.0, 1.0)), cpHash31(i + vec3(1.0, 1.0, 1.0)), u.x),
+      u.y
+    ),
+    u.z
+  );
+}
+
+float cpArcBlob(vec2 lonLat, vec2 center, vec2 radii) {
+  vec2 d = (lonLat - center) / radii;
+  return 1.0 - smoothstep(0.45, 1.0, dot(d, d));
+}
+
+// Volcanic coastal basalt sand mask (Iceland, Azores, Canaries, Hawaii, Java/Sumatra, Japan, Kamchatka, Galapagos, Caribbean, Andes, NZ)
+float cpVolcanicCoastMask(float lonDeg, float latDeg) {
+  vec2 ll = vec2(lonDeg, latDeg);
+  float m = 0.0;
+  m = max(m, cpArcBlob(ll, vec2(-19.5, 64.8), vec2(7.0, 3.2)));   // Iceland
+  m = max(m, cpArcBlob(ll, vec2(-27.8, 38.4), vec2(4.2, 2.2)));   // Azores
+  m = max(m, cpArcBlob(ll, vec2(-15.6, 28.1), vec2(3.6, 2.0)));   // Canaries
+  m = max(m, cpArcBlob(ll, vec2(-156.5, 20.3), vec2(4.8, 3.2)));  // Hawaii
+  m = max(m, cpArcBlob(ll, vec2(107.0, -5.8), vec2(15.0, 4.8)));  // Java / Sumatra
+  m = max(m, cpArcBlob(ll, vec2(138.0, 36.2), vec2(9.5, 6.8)));   // Japan arc
+  m = max(m, cpArcBlob(ll, vec2(157.5, 53.5), vec2(6.5, 8.5)));   // Kamchatka / Kurils
+  m = max(m, cpArcBlob(ll, vec2(-90.5, -0.4), vec2(3.2, 2.5)));   // Galapagos
+  m = max(m, cpArcBlob(ll, vec2(-61.3, 14.5), vec2(3.2, 4.8)));   // Lesser Antilles
+  m = max(m, cpArcBlob(ll, vec2(-71.2, -23.0), vec2(3.8, 17.0))); // Andean volcanic coast
+  m = max(m, cpArcBlob(ll, vec2(175.6, -38.6), vec2(4.2, 3.8)));  // NZ North Island
+  return clamp(m, 0.0, 1.0);
+}
+
+float cpGreenlandMask(float lonDeg, float latDeg) {
+  float gx = smoothstep(-74.0, -64.0, lonDeg) * (1.0 - smoothstep(-18.0, -10.0, lonDeg));
+  float gy = smoothstep(59.2, 62.5, latDeg) * (1.0 - smoothstep(81.5, 84.5, latDeg));
+  return gx * gy;
+}
+
+float cpPolarIceCoastMask(float lonDeg, float latDeg) {
+  float antarctica = 1.0 - smoothstep(-65.2, -61.5, latDeg);
+  float greenland = cpGreenlandMask(lonDeg, latDeg);
+  float highArctic = smoothstep(76.5, 81.5, latDeg);
+  return clamp(max(antarctica, max(greenland, highArctic)), 0.0, 1.0);
+}
+
+// Latitude- and geology-aware Victoria 3 coastal sand palette (NO neon yellow ring, NO sand on Antarctica!)
+vec3 cpCoastalSandColor(float lonDeg, float latDeg, float varN, out float iceCoastMask, out float volcMask) {
+  float absLat = abs(latDeg);
+  volcMask = cpVolcanicCoastMask(lonDeg, latDeg);
+  iceCoastMask = cpPolarIceCoastMask(lonDeg, latDeg);
+
+  vec3 coralIvory   = vec3(0.84, 0.79, 0.67); // Tropical |lat| < 23°
+  vec3 medGold      = vec3(0.76, 0.68, 0.50); // Subtropical / Mediterranean 23°..42°
+  vec3 tempOchre    = vec3(0.65, 0.60, 0.48); // Temperate 42°..58° dune & shingle
+  vec3 subpolarPeb  = vec3(0.45, 0.46, 0.46); // Subpolar 58°..66° damp slate-grey pebbles
+  vec3 basaltSand   = vec3(0.18, 0.19, 0.22); // Volcanic charcoal-slate basalt sand
+  vec3 glacialShelf = mix(vec3(0.62, 0.80, 0.92), vec3(0.92, 0.96, 0.99), smoothstep(0.28, 0.76, varN));
+
+  vec3 sand = mix(coralIvory, medGold, smoothstep(19.0, 29.0, absLat));
+  sand = mix(sand, tempOchre, smoothstep(39.0, 48.0, absLat));
+  sand = mix(sand, subpolarPeb, smoothstep(56.0, 65.0, absLat));
+  sand *= 0.92 + 0.16 * varN;
+  sand = mix(sand, basaltSand * (0.85 + 0.30 * varN), volcMask * 0.90);
+  sand = mix(sand, glacialShelf, iceCoastMask);
+  return sand;
+}
+
+// Soft translucent polar aurora australis / borealis ribbon (ONLY active dusk/night uDayNightPhase > 0.25!)
+vec3 cpPolarAurora(vec3 p, float latDeg, float animTime, float dayNight) {
+  float nightVis = smoothstep(0.25, 0.88, dayNight);
+  float absLat = abs(latDeg);
+  if (nightVis < 0.005 || absLat < 56.0) return vec3(0.0);
+  float oval = smoothstep(57.0, 66.5, absLat) * (1.0 - smoothstep(74.0, 84.5, absLat));
+  if (oval < 0.005) return vec3(0.0);
+
+  vec3 q = p * 7.5 + vec3(animTime * 0.045, -animTime * 0.032, animTime * 0.018);
+  float warp = cpNoise3(q * 0.85) * 1.35;
+  float curtain = sin((p.x * 11.0 - p.y * 9.5) + warp * 4.2 + animTime * 0.28);
+  float ribbon = pow(clamp(1.0 - abs(curtain), 0.0, 1.0), 3.4);
+  float shimmer = 0.55 + 0.45 * cpNoise3(p * 18.0 + vec3(-animTime * 0.09, animTime * 0.06, 2.3));
+  float strength = oval * ribbon * shimmer * nightVis;
+
+  vec3 emerald = vec3(0.14, 0.86, 0.62);
+  vec3 cyanIce = vec3(0.24, 0.72, 0.95);
+  vec3 violet  = vec3(0.48, 0.36, 0.88);
+  float hueT = clamp(0.5 + 0.5 * sin(warp * 3.1 + p.z * 2.0), 0.0, 1.0);
+  vec3 tint = mix(emerald, cyanIce, smoothstep(0.15, 0.75, hueT));
+  tint = mix(tint, violet, smoothstep(0.68, 1.0, hueT) * 0.55);
+  return tint * strength * 0.34;
+}
+`;
+
 // Real-Time 2048x2048 Texel-Snapped Directional Shadow Map Hardware PCF Sampler (Spec 01 §2!)
 const SHADOW_SAMPLE_GLSL = `
 uniform highp sampler2DShadow uShadowMap;
@@ -361,16 +632,22 @@ uniform sampler2D uEuropeTerrainTex;
 uniform vec4 uEuropeBounds; // (minLon, maxLon, minLat, maxLat)
 uniform float uEuropeSeaNorm;
 uniform float uHasEuropeTerrain;
+uniform sampler2D uAsiaTerrainTex;
+uniform vec4 uAsiaBounds;
+uniform float uAsiaSeaNorm;
+uniform float uHasAsiaTerrain;
 uniform sampler2D uWorldTerrainTex;
 uniform vec4 uWorldBounds;
 uniform float uWorldSeaNorm;
 uniform float uHasWorldTerrain;
 uniform float uDayNightPhase;
+uniform float uCloudStrength;
 uniform samplerCube uIblCube;
 uniform float uHasIblCube;
 
 ${MASKED_SAMPLER_GLSL}
 ${ATMO_GRADE_GLSL}
+${COAST_POLAR_GLSL}
 
 float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -536,6 +813,18 @@ void main() {
       fragColor = vec4(0.16, 0.23, 0.16, 1.0);
       return;
     }
+  } else if (uHasAsiaTerrain > 0.5 &&
+      lonDeg >= uAsiaBounds.x && lonDeg <= uAsiaBounds.y &&
+      latDeg >= uAsiaBounds.z && latDeg <= uAsiaBounds.w) {
+    vec2 auvQuick = vec2(
+      (lonDeg - uAsiaBounds.x) / (uAsiaBounds.y - uAsiaBounds.x),
+      (uAsiaBounds.w - latDeg) / (uAsiaBounds.w - uAsiaBounds.z)
+    );
+    float rawAsiaQuick = texture(uAsiaTerrainTex, auvQuick).r;
+    if (rawAsiaQuick > uAsiaSeaNorm + 0.055) {
+      fragColor = vec4(0.16, 0.23, 0.16, 1.0);
+      return;
+    }
   }
 
   float shelf = 0.26;
@@ -574,6 +863,25 @@ void main() {
     float blend = gotBathy ? (fx * fy) : 1.0;
     shelf = mix(shelf, eShelf, blend);
     gotBathy = true;
+  } else if (uHasAsiaTerrain > 0.5 &&
+      lonDeg >= uAsiaBounds.x && lonDeg <= uAsiaBounds.y &&
+      latDeg >= uAsiaBounds.z && latDeg <= uAsiaBounds.w) {
+    vec2 auv = vec2(
+      (lonDeg - uAsiaBounds.x) / (uAsiaBounds.y - uAsiaBounds.x),
+      (uAsiaBounds.w - latDeg) / (uAsiaBounds.w - uAsiaBounds.z)
+    );
+    float aShelf = sampleSmoothOceanShelf(uAsiaTerrainTex, auv, uAsiaSeaNorm, bathyWarp);
+    float fx = min(
+      smoothstep(uAsiaBounds.x, uAsiaBounds.x + 3.0, lonDeg),
+      smoothstep(uAsiaBounds.y, uAsiaBounds.y - 3.0, lonDeg)
+    );
+    float fy = min(
+      smoothstep(uAsiaBounds.z, uAsiaBounds.z + 3.0, latDeg),
+      smoothstep(uAsiaBounds.w, uAsiaBounds.w - 3.0, latDeg)
+    );
+    float blend = gotBathy ? (fx * fy) : 1.0;
+    shelf = mix(shelf, aShelf, blend);
+    gotBathy = true;
   }
 
   // Eliminate polar equirectangular compression & north-south striping above 64°N / below -64°S!
@@ -594,10 +902,15 @@ void main() {
   float closeT = smoothstep(2.2, 10.5, uZoomRatio);
   float paperT = 1.0 - smoothstep(2.4, 4.6, uZoomRatio);
 
-  // Luminous Victoria 3 Beer-Lambert coastal turquoise-cerulean absorption ramp
-  vec3 v3BayAqua = vec3(0.28, 0.68, 0.78);
-  vec3 v3MidSea  = vec3(0.14, 0.44, 0.58);
-  ocean = mix(ocean, mix(v3MidSea, v3BayAqua, smoothstep(0.56, 0.985, cleanShelf)), closeT * 0.54);
+  // Luminous Victoria 3 Beer-Lambert coastal turquoise-cerulean absorption ramp (latitude- & volcano-aware!)
+  float tropAquaT = 1.0 - smoothstep(18.0, 40.0, absLat);
+  float polarSeaT = smoothstep(56.0, 68.0, absLat);
+  float volcSeaT = cpVolcanicCoastMask(lonDeg, latDeg);
+  vec3 v3BayAqua = mix(vec3(0.26, 0.66, 0.76), vec3(0.22, 0.78, 0.80), tropAquaT);
+  v3BayAqua = mix(v3BayAqua, vec3(0.22, 0.44, 0.56), polarSeaT * 0.72);
+  v3BayAqua = mix(v3BayAqua, vec3(0.14, 0.30, 0.38), volcSeaT * 0.55);
+  vec3 v3MidSea  = mix(vec3(0.13, 0.42, 0.56), vec3(0.09, 0.24, 0.35), polarSeaT * 0.65);
+  ocean = mix(ocean, mix(v3MidSea, v3BayAqua, smoothstep(0.56, 0.985, cleanShelf)), closeT * 0.56);
 
   float w1 = 0.5;
   float w2 = 0.5;
@@ -641,7 +954,6 @@ void main() {
       float invW = 1.0 / (uEuropeBounds.y - uEuropeBounds.x);
       float invH = 1.0 / (uEuropeBounds.w - uEuropeBounds.z);
       float rDeg = 1.15;
-      float rDiag = rDeg * 0.7071;
       vec2 euvC = vec2(
         (lonDeg - uEuropeBounds.x) * invW,
         (uEuropeBounds.w - latDeg) * invH
@@ -652,12 +964,8 @@ void main() {
         smoothstep(lo, hi, textureLod(uEuropeTerrainTex, euvC + vec2( rDeg * invW, 0.0), 1.5).r) +
         smoothstep(lo, hi, textureLod(uEuropeTerrainTex, euvC + vec2(-rDeg * invW, 0.0), 1.5).r) +
         smoothstep(lo, hi, textureLod(uEuropeTerrainTex, euvC + vec2(0.0,  rDeg * invH), 1.5).r) +
-        smoothstep(lo, hi, textureLod(uEuropeTerrainTex, euvC + vec2(0.0, -rDeg * invH), 1.5).r) +
-        smoothstep(lo, hi, textureLod(uEuropeTerrainTex, euvC + vec2( rDiag * invW,  rDiag * invH), 1.5).r) +
-        smoothstep(lo, hi, textureLod(uEuropeTerrainTex, euvC + vec2(-rDiag * invW,  rDiag * invH), 1.5).r) +
-        smoothstep(lo, hi, textureLod(uEuropeTerrainTex, euvC + vec2( rDiag * invW, -rDiag * invH), 1.5).r) +
-        smoothstep(lo, hi, textureLod(uEuropeTerrainTex, euvC + vec2(-rDiag * invW, -rDiag * invH), 1.5).r);
-      inlandLakeMask = smoothstep(6.2, 7.8, enc);
+        smoothstep(lo, hi, textureLod(uEuropeTerrainTex, euvC + vec2(0.0, -rDeg * invH), 1.5).r);
+      inlandLakeMask = smoothstep(3.1, 3.9, enc);
     }
 
     if (inlandLakeMask > 0.01) {
@@ -667,25 +975,46 @@ void main() {
       ocean = mix(ocean, lakeFresh, inlandLakeMask * 0.88);
     }
 
-    // Reuse w1/w2 + crisp trig caustics (zero extra vNoise3 calls!)
+    // Reuse w1/w2 + crisp dual-phase animated underwater caustics (zero extra vNoise3 calls!)
     float oceanOnly = 1.0 - inlandLakeMask * 0.90;
-    float shoalGlow = smoothstep(0.68, 0.985, cleanShelf);
+    float iceSeaMask = cpPolarIceCoastMask(lonDeg, latDeg);
+    float shoalGlow = smoothstep(0.66, 0.988, cleanShelf);
     if (shoalGlow > 0.01) {
-      float c1 = abs(sin((p.x + p.y) * 145.0 + uAnimTime * 0.8 + w1 * 5.2));
-      float c2 = abs(sin((p.x - p.z) * 175.0 - uAnimTime * 0.65 + w2 * 5.8));
-      float caustic = pow(clamp(1.0 - min(c1, c2), 0.0, 1.0), 3.0) * shoalGlow * oceanOnly * (1.0 - 0.5 * uDayNightPhase);
-      vec3 sandRefract = mix(vec3(0.20, 0.50, 0.57), vec3(0.32, 0.60, 0.60), smoothstep(0.84, 0.992, cleanShelf));
-      ocean = mix(ocean, sandRefract, shoalGlow * closeT * 0.34 * oceanOnly);
-      ocean += vec3(0.28, 0.50, 0.54) * caustic * closeT * 0.22;
+      float c1 = abs(sin((p.x + p.y) * 145.0 + uAnimTime * 0.95 + w1 * 5.4));
+      float c2 = abs(sin((p.x - p.z) * 175.0 - uAnimTime * 0.72 + w2 * 6.0));
+      float c3 = abs(sin((p.y + p.z) * 210.0 + uAnimTime * 0.58 + (w1 - w2) * 4.8));
+      float causticNet = pow(clamp(1.0 - min(min(c1, c2), c3), 0.0, 1.0), 3.2);
+      float caustic = causticNet * shoalGlow * oceanOnly * (1.0 - iceSeaMask * 0.72) * (1.0 - 0.55 * uDayNightPhase);
+      vec3 coralSandRef = mix(vec3(0.20, 0.52, 0.59), vec3(0.38, 0.68, 0.64), tropAquaT * 0.65 + smoothstep(0.84, 0.992, cleanShelf) * 0.35);
+      vec3 sandRefract = mix(coralSandRef, vec3(0.28, 0.52, 0.66), iceSeaMask * 0.70);
+      sandRefract = mix(sandRefract, vec3(0.16, 0.30, 0.36), volcSeaT * 0.45);
+      ocean = mix(ocean, sandRefract, shoalGlow * closeT * 0.38 * oceanOnly);
+      ocean += vec3(0.30, 0.56, 0.60) * caustic * closeT * 0.28;
     }
 
-    float shoreZone = smoothstep(0.88, 0.996, cleanShelf);
+    // Animated two-line phase-offset rolling breaking surf foam + cellular sea-lace breakup
+    float shoreZone = smoothstep(0.82, 0.997, cleanShelf);
     if (shoreZone > 0.01) {
-      float lapWave = 0.5 + 0.5 * sin(cleanShelf * 46.0 - uAnimTime * 1.45 + w1 * 4.4);
-      float lace = smoothstep(0.38, 0.84, w0);
-      float shoreEdge = smoothstep(0.956, 0.998, cleanShelf) * (0.45 + 0.55 * lapWave) * smoothstep(0.28, 0.78, w1);
-      float foamAmt = clamp(max(shoreZone * lace * (0.30 + 0.26 * lapWave), shoreEdge * 0.52), 0.0, 0.65) * closeT * oceanOnly;
-      ocean = mix(ocean, vec3(0.86, 0.93, 0.96), foamAmt * 0.48);
+      float rollSpeed = uAnimTime * 0.28;
+      float phaseA = fract(cleanShelf * 5.6 - rollSpeed + w1 * 0.75);
+      float phaseB = fract(cleanShelf * 5.6 - rollSpeed + 0.50 + w2 * 0.65);
+      float breakerA = smoothstep(0.66, 0.88, phaseA) * (1.0 - smoothstep(0.88, 0.985, phaseA));
+      float breakerB = smoothstep(0.68, 0.90, phaseB) * (1.0 - smoothstep(0.90, 0.990, phaseB)) * 0.78;
+      float lace = smoothstep(0.32, 0.84, w0 * 0.62 + w2 * 0.38);
+      float swashOsc = 0.5 + 0.5 * sin(uAnimTime * 1.45 + w1 * 4.6);
+      float shoreEdge = smoothstep(0.946, 0.997, cleanShelf) * (0.48 + 0.52 * swashOsc) * smoothstep(0.26, 0.78, w1);
+      float dualBreakers = max(breakerA, breakerB) * shoreZone * lace;
+      float foamAmt = clamp(max(dualBreakers * 0.88, shoreEdge * 0.74), 0.0, 0.82) * closeT * oceanOnly;
+      vec3 foamCol = mix(vec3(0.90, 0.95, 0.97), vec3(0.76, 0.90, 0.98), iceSeaMask * 0.72);
+      ocean = mix(ocean, foamCol, foamAmt * 0.62);
+    }
+
+    // Subtle isotropic 3D polar brash sea-ice skirt clinging to Antarctica & high-Arctic coastlines (zero equirectangular striping!)
+    if (iceSeaMask > 0.05 && cleanShelf > 0.72) {
+      float brashN = vNoise3(p * 115.0 + vec3(uAnimTime * 0.008, -uAnimTime * 0.006, 0.0));
+      float brashEdge = smoothstep(0.78, 0.96, cleanShelf + (brashN - 0.5) * 0.14) * smoothstep(0.44, 0.82, brashN);
+      vec3 brashCol = mix(vec3(0.64, 0.81, 0.92), vec3(0.92, 0.96, 0.99), smoothstep(0.50, 0.88, brashN));
+      ocean = mix(ocean, brashCol, brashEdge * iceSeaMask * (0.58 + 0.24 * closeT));
     }
   }
 
@@ -723,17 +1052,17 @@ void main() {
     ocean = mix(ocean, paperSea, paperT * 0.78);
   }
 
-  // Soft drifting cloud shadows & high-altitude cloud wisps across the sea (1 noise call -> 50% cheaper!)
-  float oceanCloudZoom = smoothstep(1.4, 4.2, uZoomRatio);
+  // Soft drifting cloud shadows & high-altitude cloud wisps across the sea (1 noise call, skipped on Low-Tier PC!)
+  float oceanCloudZoom = smoothstep(1.4, 4.2, uZoomRatio) * uCloudStrength;
   if (oceanCloudZoom > 0.01) {
     vec3 cDrift = vec3(uAnimTime * 0.014, uAnimTime * 0.005, -uAnimTime * 0.003);
     float c1 = vNoise3(p * 13.5 + cDrift);
     float cMask = smoothstep(0.56, 0.86, c1);
     // Subtle dark cloud shadow on ocean surface
-    ocean *= 1.0 - cMask * 0.12 * oceanCloudZoom;
+    ocean *= 1.0 - cMask * 0.10 * oceanCloudZoom;
     // Gossamer sunlit cloud veil mostly at macro/medium altitudes, fading out when deep-zoomed into towns
-    float wispVis = smoothstep(1.1, 2.4, uZoomRatio) * (1.0 - smoothstep(6.5, 16.0, uZoomRatio));
-    ocean = mix(ocean, vec3(0.88, 0.92, 0.95), cMask * wispVis * 0.13);
+    float wispVis = smoothstep(1.1, 2.4, uZoomRatio) * (1.0 - smoothstep(5.5, 12.5, uZoomRatio));
+    ocean = mix(ocean, vec3(0.88, 0.92, 0.95), cMask * wispVis * 0.11 * uCloudStrength);
   }
 
   // Subtle limb darkening & luminous atmospheric Fresnel horizon rim
@@ -746,6 +1075,10 @@ void main() {
   vec3 rimCol = mix(vec3(0.46, 0.69, 0.84), vec3(0.94, 0.58, 0.36), atmoDusk * 0.74);
   rimCol = mix(rimCol, vec3(0.32, 0.52, 0.88), atmoNight * 0.85);
   ocean = applyAtmosphere(ocean, uDayNightPhase, 1.0);
+  // Subtle translucent polar aurora australis / borealis glow ONLY during dusk/night!
+  if (uDayNightPhase > 0.25 && absLat > 56.0) {
+    ocean += cpPolarAurora(p, latDeg, uAnimTime, uDayNightPhase);
+  }
   ocean = mix(ocean, rimCol, rim * (0.28 + 0.16 * atmoDusk + 0.12 * atmoNight));
   ocean = applyAcesGrade(ocean);
   // Subtle 1-LSB screen dithering eliminates 8-bit display color banding on deep ocean gradients!
@@ -776,10 +1109,15 @@ uniform sampler2D uEuropeTerrainTex;
 uniform vec4 uEuropeBounds;
 uniform float uEuropeSeaNorm;
 uniform float uHasEuropeTerrain;
+uniform sampler2D uAsiaTerrainTex;
+uniform vec4 uAsiaBounds;
+uniform float uAsiaSeaNorm;
+uniform float uHasAsiaTerrain;
 
 out float vCamZ;
 out vec2 vScreenS;
 out vec2 vLonLatDeg;
+out vec3 vSpherePos;
 
 ${DIORAMA_PROJ_GLSL}
 
@@ -787,6 +1125,7 @@ void main() {
   float lonDeg = atan(aPos.y, aPos.x) * 57.2957795;
   float latDeg = asin(clamp(aPos.z, -1.0, 1.0)) * 57.2957795;
   vLonLatDeg = vec2(lonDeg, latDeg);
+  vSpherePos = normalize(aPos);
 
   vec3 pos = aPos;
   float tiltT = smoothstep(0.04, 0.48, uTiltRad);
@@ -800,6 +1139,9 @@ void main() {
     float wh = texture(uWorldTerrainTex, wuv).r;
     float welev = max(0.0, wh - uWorldSeaNorm);
     hElev = pow(min(welev, 0.88), 0.86) * smoothstep(0.02, 0.14, welev);
+    // Smoothly converge equirectangular polar pinch at South Pole (-89..-82°) to uniform plateau height
+    float southPoleUniform = 1.0 - smoothstep(-89.2, -82.0, latDeg);
+    hElev = mix(hElev, 0.34, southPoleUniform);
   }
   if (uHasEuropeTerrain > 0.5 &&
       lonDeg >= uEuropeBounds.x && lonDeg <= uEuropeBounds.y &&
@@ -830,6 +1172,7 @@ precision highp float;
 in float vCamZ;
 in vec2 vScreenS;
 in vec2 vLonLatDeg;
+in vec3 vSpherePos;
 out vec4 fragColor;
 
 uniform sampler2D uWorldTerrainTex;
@@ -840,14 +1183,19 @@ uniform sampler2D uEuropeTerrainTex;
 uniform vec4 uEuropeBounds;
 uniform float uEuropeSeaNorm;
 uniform float uHasEuropeTerrain;
+uniform float uZoomRatio;
+uniform float uAnimTime;
 uniform float uDayNightPhase;
 uniform float uSeasonPhase;
 
 ${MASKED_SAMPLER_GLSL}
 ${ATMO_GRADE_GLSL}
+${COAST_POLAR_GLSL}
 
 float wHash2(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
 }
 
 float wNoise(vec2 p) {
@@ -865,10 +1213,16 @@ void main() {
   if (vCamZ < -0.002) discard;
 
   vec3 col = vec3(0.32, 0.34, 0.27);
+  vec3 sp = normalize(vSpherePos);
+  float lonDeg = vLonLatDeg.x;
+  float latDeg = vLonLatDeg.y;
+  float absLat = abs(latDeg);
+  float closeT = smoothstep(2.0, 7.5, uZoomRatio);
+
   if (uHasWorldTerrain > 0.5) {
     vec2 wuv = clamp(vec2(
-      (vLonLatDeg.x - uWorldBounds.x) / (uWorldBounds.y - uWorldBounds.x),
-      (uWorldBounds.w - vLonLatDeg.y) / (uWorldBounds.w - uWorldBounds.z)
+      (lonDeg - uWorldBounds.x) / (uWorldBounds.y - uWorldBounds.x),
+      (uWorldBounds.w - latDeg) / (uWorldBounds.w - uWorldBounds.z)
     ), 0.0, 1.0);
     vec4 td = sampleMaskedTerrain(uWorldTerrainTex, wuv, uWorldSeaNorm, true);
     float landElev = clamp((td.r - uWorldSeaNorm) / max(0.001, 1.0 - uWorldSeaNorm), 0.0, 1.0);
@@ -876,71 +1230,179 @@ void main() {
     // Blend seamlessly with high-res ETM1 inside Europe bounds (eliminates flat untextured cliff wall across Bosphorus/Anatolia & Maghreb!)
     float euBlend = 0.0;
     if (uHasEuropeTerrain > 0.5 &&
-        vLonLatDeg.x >= uEuropeBounds.x && vLonLatDeg.x <= uEuropeBounds.y &&
-        vLonLatDeg.y >= uEuropeBounds.z && vLonLatDeg.y <= uEuropeBounds.w) {
+        lonDeg >= uEuropeBounds.x && lonDeg <= uEuropeBounds.y &&
+        latDeg >= uEuropeBounds.z && latDeg <= uEuropeBounds.w) {
       vec2 euv = vec2(
-        (vLonLatDeg.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
-        (uEuropeBounds.w - vLonLatDeg.y) / (uEuropeBounds.w - uEuropeBounds.z)
+        (lonDeg - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
+        (uEuropeBounds.w - latDeg) / (uEuropeBounds.w - uEuropeBounds.z)
       );
       vec4 etd = sampleMaskedTerrain(uEuropeTerrainTex, euv, uEuropeSeaNorm, true);
       float eElev = clamp((etd.r - uEuropeSeaNorm) / max(0.001, 1.0 - uEuropeSeaNorm), 0.0, 1.0);
-      float fx = min(smoothstep(uEuropeBounds.x, uEuropeBounds.x + 2.5, vLonLatDeg.x), smoothstep(uEuropeBounds.y, uEuropeBounds.y - 2.5, vLonLatDeg.x));
-      float fy = min(smoothstep(uEuropeBounds.z, uEuropeBounds.z + 2.5, vLonLatDeg.y), smoothstep(uEuropeBounds.w, uEuropeBounds.w - 2.5, vLonLatDeg.y));
+      float fx = min(smoothstep(uEuropeBounds.x, uEuropeBounds.x + 2.5, lonDeg), smoothstep(uEuropeBounds.y, uEuropeBounds.y - 2.5, lonDeg));
+      float fy = min(smoothstep(uEuropeBounds.z, uEuropeBounds.z + 2.5, latDeg), smoothstep(uEuropeBounds.w, uEuropeBounds.w - 2.5, latDeg));
       euBlend = fx * fy;
       td = mix(td, etd, euBlend);
       landElev = mix(landElev, eElev, euBlend);
     }
 
     float bio = td.a;
-    float absLat = abs(vLonLatDeg.y);
-    vec2 geoKm = vec2(vLonLatDeg.x * cos(vLonLatDeg.y * 0.01745329), vLonLatDeg.y);
-    float microM = wNoise(geoKm * 8.0) * 0.55 + wNoise(geoKm * 22.0 + vec2(4.1, 9.7)) * 0.30 + wNoise(geoKm * 56.0) * 0.15;
+    // Isotropic 3D noise for polar regions & zero-seam global detail (NO equirectangular striping on Antarctica/Greenland!)
+    float isoMacro = cpNoise3(sp * 14.0 + vec3(2.1, 7.3, 4.9));
+    float isoMid   = closeT > 0.01 ? cpNoise3(sp * 42.0 + vec3(9.4, 3.2, 11.7)) : 0.5;
+    float isoFine  = closeT > 0.08 ? cpNoise3(sp * 118.0 + vec3(5.8, 13.1, 2.6)) : 0.5;
+    float microM = isoMacro * 0.50 + isoMid * 0.34 + isoFine * 0.16;
 
-    vec3 desertSand = vec3(0.68, 0.59, 0.43);
-    vec3 steppeScrub = vec3(0.56, 0.53, 0.37);
-    vec3 grassPlain = vec3(0.42, 0.52, 0.31);
-    vec3 deepForest = vec3(0.24, 0.37, 0.22);
-    vec3 uplandRock = vec3(0.50, 0.45, 0.37);
-    vec3 highRock = vec3(0.42, 0.39, 0.36);
+    // Global Multi-Biome Palettes matching Victoria 3 Europe/Asia richness
+    vec3 rainforest = mix(vec3(0.11, 0.27, 0.14), vec3(0.20, 0.39, 0.18), smoothstep(0.25, 0.78, microM));
+    vec3 savanna    = mix(vec3(0.51, 0.49, 0.25), vec3(0.62, 0.54, 0.29), smoothstep(0.20, 0.82, isoMacro));
+    vec3 desertOchre = vec3(0.74, 0.61, 0.40);
+    vec3 desertRose  = vec3(0.69, 0.47, 0.32); // Outback / Namib / Atacama / Sahara terracotta variation
+    vec3 desertSand  = mix(desertOchre, desertRose, smoothstep(0.32, 0.76, cpNoise3(sp * 9.5 + vec3(4.3, 1.8, 6.2))));
+    vec3 grassPlain  = vec3(0.38, 0.51, 0.28);
+    vec3 deepForest  = vec3(0.20, 0.34, 0.19);
+    vec3 borealTaiga = vec3(0.19, 0.29, 0.21);
+    vec3 tundraMoss  = vec3(0.42, 0.44, 0.36);
 
-    float subTropArid = smoothstep(0.24, 0.05, bio) * smoothstep(42.0, 26.0, absLat);
-    vec3 lowland = mix(steppeScrub, grassPlain, smoothstep(0.18, 0.52, bio));
-    lowland = mix(lowland, deepForest, smoothstep(0.50, 0.88, bio));
-    lowland = mix(lowland, desertSand, subTropArid);
-    lowland = mix(lowland, vec3(0.56, 0.57, 0.52), smoothstep(64.0, 75.0, absLat));
-    lowland *= 0.90 + 0.20 * microM;
+    // Regional biome masks (smooth, natural global transitions)
+    float tropBelt = 1.0 - smoothstep(10.0, 26.0, absLat);
+    float subTropBelt = (1.0 - smoothstep(24.0, 42.0, absLat)) * smoothstep(2.0, 12.0, absLat);
+    float rainforestMask = tropBelt * smoothstep(0.46, 0.82, bio);
+    float savannaMask = (1.0 - smoothstep(12.0, 32.0, absLat)) * smoothstep(0.08, 0.34, bio) * (1.0 - smoothstep(0.46, 0.70, bio));
+    float aridMask = (1.0 - smoothstep(0.04, 0.28, bio)) * subTropBelt;
+    float gobiMask = cpArcBlob(vec2(lonDeg, latDeg), vec2(103.0, 42.5), vec2(22.0, 8.0)) * (1.0 - smoothstep(0.10, 0.42, bio));
+    float outbackMask = cpArcBlob(vec2(lonDeg, latDeg), vec2(133.0, -25.0), vec2(18.0, 9.5)) * (1.0 - smoothstep(0.08, 0.40, bio));
+    aridMask = clamp(max(aridMask, max(gobiMask, outbackMask)), 0.0, 1.0);
+    float taigaMask = smoothstep(50.0, 62.0, latDeg) * smoothstep(0.28, 0.68, bio);
+    float tundraMask = smoothstep(61.0, 72.0, latDeg);
 
+    vec3 lowland = mix(savanna, grassPlain, smoothstep(0.22, 0.54, bio));
+    lowland = mix(lowland, deepForest, smoothstep(0.50, 0.86, bio));
+    lowland = mix(lowland, borealTaiga, taigaMask * 0.78);
+    lowland = mix(lowland, rainforest, rainforestMask * 0.88);
+    lowland = mix(lowland, savanna, savannaMask * 0.62);
+    lowland = mix(lowland, tundraMoss, tundraMask * 0.70);
+
+    // Great Deserts: warm terracotta/ochre dunes + wind-sculpted sand ripple shading
+    float duneRip = 0.0;
+    vec2 duneGrad = vec2(0.0);
+    if (aridMask > 0.01) {
+      vec3 duneCol = desertSand;
+      if (closeT > 0.02) {
+        float wWarp = isoMid * 2.2 + isoFine * 0.6;
+        float dCoord = dot(sp.xy, vec2(0.82, 0.57)) * 185.0 + sp.z * 92.0 + wWarp * 3.8;
+        duneRip = sin(dCoord);
+        float duneRidge = pow(clamp(0.5 + 0.5 * duneRip, 0.0, 1.0), 1.4);
+        duneCol *= mix(0.86, 1.12, duneRidge * closeT);
+        float dc = cos(dCoord) * closeT * aridMask;
+        duneGrad = vec2(0.82, 0.57) * dc * 0.24;
+      }
+      lowland = mix(lowland, duneCol, aridMask);
+    }
+
+    lowland *= 0.88 + 0.24 * microM;
+
+    // Andean / Rockies / Rift / Himalaya stratified mountain rock & scree
+    float strataN = closeT > 0.01 ? (0.5 + 0.5 * sin(landElev * 54.0 + isoMacro * 8.4 + isoMid * 3.2)) : 0.5;
+    vec3 uplandRock = mix(vec3(0.49, 0.42, 0.34), vec3(0.62, 0.53, 0.42), smoothstep(0.25, 0.75, strataN));
+    vec3 highRock = mix(vec3(0.32, 0.31, 0.32), vec3(0.60, 0.56, 0.51), smoothstep(0.28, 0.80, isoMid * 0.6 + strataN * 0.4));
     vec3 biome = mix(lowland, uplandRock, smoothstep(0.14, 0.42, landElev));
     biome = mix(biome, highRock, smoothstep(0.42, 0.70, landElev));
 
-    float sTheta = (uSeasonPhase - 0.04) * 6.2831853;
-    float winterW = pow(clamp(cos(sTheta), 0.0, 1.0), 1.35);
-    float snowLine = clamp(mix(0.58, 0.26, smoothstep(37.0, 66.0, absLat)) - winterW * 0.20 + (microM - 0.5) * 0.08, 0.16, 0.72);
-    float snowMask = smoothstep(snowLine - 0.05, snowLine + 0.11, landElev);
-
+    // Normal perturbation base (enhanced with dunes & sastrugi below)
     float nx = td.g * 2.0 - 1.0;
     float ny = -(td.b * 2.0 - 1.0);
     float nz = sqrt(max(0.06, 1.0 - nx * nx - ny * ny));
-    vec3 nrm = normalize(vec3(nx * 1.25 + (microM - 0.5) * 0.16, ny * 1.25 + (microM - 0.5) * 0.16, nz));
+    float slopeMag = length(vec2(nx, ny));
+
+    // Seasonal snowline
+    float sTheta = (uSeasonPhase - 0.04) * 6.2831853;
+    float hemiSign = latDeg >= 0.0 ? 1.0 : -1.0;
+    float winterW = pow(clamp(cos(sTheta) * hemiSign, 0.0, 1.0), 1.35);
+    float snowLine = clamp(mix(0.62, 0.24, smoothstep(34.0, 64.0, absLat)) - winterW * 0.16 + (isoMacro - 0.5) * 0.09, 0.14, 0.74);
+    float snowMask = smoothstep(snowLine - 0.06, snowLine + 0.11, landElev + (nz - 0.75) * 0.08);
+
+    // Pure Isotropic 3D Polar Ice Caps (Antarctica & Greenland — ZERO equirectangular striping!)
+    float polarCapMask = clamp(max(1.0 - smoothstep(-64.5, -61.0, latDeg), cpGreenlandMask(lonDeg, latDeg) * 0.96), 0.0, 1.0);
+    float sastrugiBump = 0.0;
+    float glacialBlueIce = 0.0;
+    if (polarCapMask > 0.01) {
+      float sastrugi1 = 1.0 - abs(cpNoise3(sp * 26.0 + vec3(3.7, 1.4, 8.2)) * 2.0 - 1.0);
+      float sastrugi2 = closeT > 0.02 ? (1.0 - abs(cpNoise3(sp * 72.0 + vec3(11.3, 5.1, 2.9)) * 2.0 - 1.0)) : 0.5;
+      float sastrugi = sastrugi1 * 0.62 + sastrugi2 * 0.38;
+      sastrugiBump = (sastrugi - 0.5) * polarCapMask * (0.28 + 0.32 * closeT);
+      // Exposed crevassed glacial blue-ice near ice-shelf coast, steep escarpments & deep wind-scoured fissures
+      float crevasse = smoothstep(0.68, 0.94, sastrugi2) * closeT;
+      glacialBlueIce = clamp(
+        (1.0 - smoothstep(0.008, 0.085, landElev)) * 0.78 +
+        smoothstep(0.14, 0.38, slopeMag) * 0.72 +
+        crevasse * 0.45,
+        0.0,
+        1.0
+      ) * polarCapMask;
+      vec3 freshSnow = mix(vec3(0.84, 0.90, 0.96), vec3(0.97, 0.98, 1.00), smoothstep(0.28, 0.80, sastrugi * 0.65 + landElev * 0.35));
+      vec3 blueIce = mix(vec3(0.26, 0.56, 0.80), vec3(0.48, 0.78, 0.94), smoothstep(0.22, 0.82, isoMacro * 0.5 + sastrugi1 * 0.5));
+      vec3 polarAlbedo = mix(freshSnow, blueIce, glacialBlueIce * 0.76);
+      biome = mix(biome, polarAlbedo, polarCapMask * (1.0 - smoothstep(0.28, 0.52, slopeMag) * 0.25));
+      snowMask = max(snowMask, polarCapMask * 0.92);
+    }
+
+    // Victoria 3 Multi-Band Coastal Beaches & Animated Wet Tidal Swash on ALL non-Eurasia continents!
+    float iceCoastMask = 0.0;
+    float volcMask = 0.0;
+    float coastWetRim = 0.0;
+    if (landElev < 0.085) {
+      float shoreN = (isoMid - 0.5) * 0.008 + (isoFine - 0.5) * 0.004;
+      float coastBevel = 1.0 - smoothstep(0.004, 0.056, landElev + shoreN);
+      vec3 sandCol = cpCoastalSandColor(lonDeg, latDeg, microM, iceCoastMask, volcMask);
+      biome = mix(biome, sandCol, coastBevel * mix(0.48, 0.82, max(iceCoastMask, 0.45 * closeT)));
+
+      float swashWave = 0.016 + 0.009 * sin(uAnimTime * 1.15 + isoMid * 6.28318);
+      coastWetRim = (1.0 - smoothstep(0.0018, swashWave, landElev + shoreN * 0.5)) * (1.0 - iceCoastMask) * closeT;
+      biome = mix(biome, biome * vec3(0.58, 0.56, 0.51), coastWetRim * 0.58);
+
+      float waterKiss = (1.0 - smoothstep(0.0005, 0.011, landElev + shoreN * 0.3)) * (1.0 - iceCoastMask * 0.65);
+      vec3 seaEdge = mix(vec3(0.16, 0.38, 0.46), vec3(0.24, 0.58, 0.66), closeT * 0.55);
+      biome = mix(biome, seaEdge, waterKiss * 0.52);
+
+      float surfKiss = (1.0 - smoothstep(0.0004, 0.0055, landElev + shoreN * 0.2)) * smoothstep(0.35, 0.84, isoFine + 0.25 * sin(uAnimTime * 1.5 + isoMid * 5.0));
+      vec3 surfTint = mix(vec3(0.90, 0.95, 0.97), vec3(0.76, 0.90, 0.98), iceCoastMask * 0.72);
+      biome = mix(biome, surfTint, surfKiss * 0.44 * closeT);
+    }
+
+    vec3 rawNrm = normalize(vec3(
+      nx * (1.35 + 0.35 * closeT) + (isoMid - 0.5) * 0.18 + duneGrad.x + sastrugiBump,
+      ny * (1.35 + 0.35 * closeT) + (isoFine - 0.5) * 0.18 + duneGrad.y - sastrugiBump * 0.65,
+      nz
+    ));
+    // Smooth tangent normal right across the geographic South Pole to eliminate equirectangular whisper bend
+    float poleNrmSmooth = smoothstep(-86.5, -76.0, asin(clamp(sp.z, -1.0, 1.0)) * 57.2957795);
+    vec3 nrm = normalize(mix(vec3(0.0, 0.0, 1.0), rawNrm, poleNrmSmooth));
     vec3 sunDir = normalize(vec3(-0.62, 0.56, 0.55));
-    float diff = clamp(dot(nrm, sunDir) * 0.65 + 0.35, 0.0, 1.0);
+    vec3 viewDir = vec3(0.0, 0.0, 1.0);
+    vec3 halfDir = normalize(sunDir + viewDir);
+    float diff = clamp(dot(nrm, sunDir) * 0.62 + 0.38, 0.0, 1.0);
     float ao = 0.80 + 0.20 * nz;
 
-    vec3 shadowTint = vec3(0.54, 0.60, 0.70);
-    vec3 sunTint = vec3(1.16, 1.10, 0.96);
+    vec3 shadowTint = mix(vec3(0.48, 0.57, 0.70), vec3(0.44, 0.60, 0.82), polarCapMask * 0.72);
+    vec3 sunTint = mix(vec3(1.18, 1.11, 0.95), vec3(1.06, 1.08, 1.12), polarCapMask * 0.68);
     col = biome * mix(shadowTint, sunTint, diff) * ao;
-    vec3 snowLit = mix(vec3(0.58, 0.68, 0.82), vec3(0.95, 0.94, 0.90), smoothstep(0.18, 0.78, diff)) * (0.90 + 0.10 * nz);
-    col = mix(col, snowLit, snowMask * 0.76);
+    vec3 snowLit = mix(vec3(0.48, 0.66, 0.88), vec3(0.98, 0.98, 1.00), smoothstep(0.14, 0.76, diff)) * (0.90 + 0.10 * nz);
+    col = mix(col, snowLit, snowMask * (1.0 - glacialBlueIce * 0.52) * 0.76);
 
-    // Smoothly feather the first 5°–6° outside playable Europe (Anatolia/Bosphorus, Maghreb, Caucasus, Steppe)
-    // from matching painterly terrain into antique parchment vellum (ZERO harsh 68% grey polygon step!)
-    float dEastAnatolia = max(0.0, vLonLatDeg.x - 28.5) * smoothstep(42.5, 40.5, vLonLatDeg.y);
-    float dSouthMaghreb = max(0.0, 36.2 - vLonLatDeg.y);
-    float dFarEast = max(0.0, vLonLatDeg.x - 42.5);
-    float dNorth = max(0.0, vLonLatDeg.y - 69.5);
-    float dWest = max(0.0, -11.5 - vLonLatDeg.x);
+    // Crisp wet tidal swash mirror sheen & glacial blue-ice subsurface glint!
+    float specBase = pow(max(dot(nrm, halfDir), 0.0), mix(34.0, 72.0, coastWetRim));
+    float specAmt = (coastWetRim * 0.42 + glacialBlueIce * 0.24 + volcMask * coastWetRim * 0.26) * (1.0 - 0.55 * uDayNightPhase);
+    col += vec3(0.94, 0.97, 1.00) * specBase * specAmt;
+
+    // Gentle cartographic warmth outside playable Europe (kept light so Americas, Africa, Oceania & Antarctica stay lush & sculptural!)
+    float dEastAnatolia = max(0.0, lonDeg - 28.5) * smoothstep(42.5, 40.5, latDeg);
+    float dSouthMaghreb = max(0.0, 36.2 - latDeg);
+    float dFarEast = max(0.0, lonDeg - 42.5);
+    float dNorth = max(0.0, latDeg - 69.5);
+    float dWest = max(0.0, -11.5 - lonDeg);
     float distFromPlayableDeg = max(max(dEastAnatolia, dSouthMaghreb), max(dFarEast, max(dNorth, dWest)));
-    float vellumFade = mix(0.06, 0.64, smoothstep(0.6, 6.2, distFromPlayableDeg));
+    float paperFarT = 1.0 - smoothstep(2.0, 5.2, uZoomRatio);
+    float vellumFade = mix(0.04, mix(0.10, 0.28, paperFarT), smoothstep(0.6, 6.2, distFromPlayableDeg)) * (1.0 - polarCapMask * 0.85);
 
     float luma = dot(col, vec3(0.299, 0.587, 0.114));
     vec3 vellum = mix(vec3(0.38, 0.35, 0.28), vec3(0.68, 0.63, 0.52), clamp(luma * 1.14, 0.0, 1.0));
@@ -948,10 +1410,13 @@ void main() {
     col = mix(col, vellum, vellumFade);
   }
 
-  float shade = 0.76 + 0.24 * pow(clamp(vCamZ, 0.0, 1.0), 0.52);
+  float shade = 0.78 + 0.22 * pow(clamp(vCamZ, 0.0, 1.0), 0.52);
   vec2 sunVec = vScreenS - vec2(-0.28, 0.30);
-  float sun = 1.04 - 0.10 * clamp(length(sunVec), 0.0, 1.2);
+  float sun = 1.04 - 0.09 * clamp(length(sunVec), 0.0, 1.2);
   vec3 finalW = applyAtmosphere(col * shade * sun, uDayNightPhase, 0.0);
+  if (uDayNightPhase > 0.25 && absLat > 56.0) {
+    finalW += cpPolarAurora(sp, latDeg, uAnimTime, uDayNightPhase) * 0.68;
+  }
   fragColor = vec4(applyAcesGrade(finalW), 1.0);
 }
 `;
@@ -976,6 +1441,10 @@ uniform sampler2D uEuropeTerrainTex;
 uniform vec4 uEuropeBounds;
 uniform float uEuropeSeaNorm;
 uniform float uHasEuropeTerrain;
+uniform sampler2D uAsiaTerrainTex;
+uniform vec4 uAsiaBounds;
+uniform float uAsiaSeaNorm;
+uniform float uHasAsiaTerrain;
 
 out float vCamZ;
 out vec2 vScreenS;
@@ -994,16 +1463,33 @@ void main() {
   vLonLatDeg = llDeg;
 
   vec3 pos = aPos;
-  if (uHasEuropeTerrain > 0.5) {
-    vec2 uv = clamp(vec2(
-      (llDeg.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
-      (uEuropeBounds.w - llDeg.y) / (uEuropeBounds.w - uEuropeBounds.z)
-    ), 0.0, 1.0);
-    float h = texture(uEuropeTerrainTex, uv).r;
-    float elev = max(0.0, h - uEuropeSeaNorm);
+  bool inEuV = uHasEuropeTerrain > 0.5 &&
+    llDeg.x >= uEuropeBounds.x && llDeg.x <= uEuropeBounds.y &&
+    llDeg.y >= uEuropeBounds.z && llDeg.y <= uEuropeBounds.w;
+  bool inAsV = !inEuV && uHasAsiaTerrain > 0.5 &&
+    llDeg.x >= uAsiaBounds.x && llDeg.x <= uAsiaBounds.y &&
+    llDeg.y >= uAsiaBounds.z && llDeg.y <= uAsiaBounds.w;
+  if (inEuV || inAsV) {
+    float h = 0.0;
+    float seaN = uEuropeSeaNorm;
+    if (inEuV) {
+      vec2 uv = clamp(vec2(
+        (llDeg.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
+        (uEuropeBounds.w - llDeg.y) / (uEuropeBounds.w - uEuropeBounds.z)
+      ), 0.0, 1.0);
+      h = texture(uEuropeTerrainTex, uv).r;
+    } else {
+      vec2 uv = clamp(vec2(
+        (llDeg.x - uAsiaBounds.x) / (uAsiaBounds.y - uAsiaBounds.x),
+        (uAsiaBounds.w - llDeg.y) / (uAsiaBounds.w - uAsiaBounds.z)
+      ), 0.0, 1.0);
+      h = texture(uAsiaTerrainTex, uv).r;
+      seaN = uAsiaSeaNorm;
+    }
+    float elev = max(0.0, h - seaN);
     float coastGate = smoothstep(0.02, 0.14, elev);
     float tiltT = smoothstep(0.04, 0.48, uTiltRad);
-    float reliefAmp = 0.0036 + tiltT * 0.0040; // Squeezed compact diorama mountains (NEVER blocks Iberia!)
+    float reliefAmp = 0.0036 + tiltT * 0.0040; // Squeezed compact diorama mountains (NEVER blocks Iberia or Himalayas!)
     float hElev = pow(min(elev, 0.88), 0.86) * coastGate;
     pos *= 1.0 + hElev * reliefAmp;
   }
@@ -1039,13 +1525,26 @@ uniform sampler2D uRoadMaskTex;
 uniform sampler2D uWorldSdfTex;
 uniform sampler2D uParcelMapTex;
 uniform float uHasParcelSdf;
+uniform sampler2D uAsiaWorldSdfTex;
+uniform sampler2D uAsiaParcelMapTex;
+uniform float uHasAsiaParcelSdf;
 uniform vec4 uEuropeBounds;
 uniform float uEuropeSeaNorm;
 uniform float uHasEuropeTerrain;
+uniform sampler2D uAsiaTerrainTex;
+uniform vec4 uAsiaBounds;
+uniform float uAsiaSeaNorm;
+uniform float uHasAsiaTerrain;
 
 void main() {
   if (vCamZ < -0.002) discard;
-  if (uHasEuropeTerrain > 0.5) {
+  bool inEuP = uHasEuropeTerrain > 0.5 &&
+    vLonLatDeg.x >= uEuropeBounds.x && vLonLatDeg.x <= uEuropeBounds.y &&
+    vLonLatDeg.y >= uEuropeBounds.z && vLonLatDeg.y <= uEuropeBounds.w;
+  bool inAsP = !inEuP && uHasAsiaTerrain > 0.5 &&
+    vLonLatDeg.x >= uAsiaBounds.x && vLonLatDeg.x <= uAsiaBounds.y &&
+    vLonLatDeg.y >= uAsiaBounds.z && vLonLatDeg.y <= uAsiaBounds.w;
+  if (inEuP) {
     vec2 uv = clamp(vec2(
       (vLonLatDeg.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
       (uEuropeBounds.w - vLonLatDeg.y) / (uEuropeBounds.w - uEuropeBounds.z)
@@ -1056,6 +1555,14 @@ void main() {
     float roadPass = texture(uRoadMaskTex, uv).r;
     if (landElev <= 0.001) discard;
     if (roadPass < 0.12 && landElev >= 0.32 && (slopeMag >= 0.17 || landElev >= 0.40)) discard;
+  } else if (inAsP) {
+    vec2 uv = clamp(vec2(
+      (vLonLatDeg.x - uAsiaBounds.x) / (uAsiaBounds.y - uAsiaBounds.x),
+      (uAsiaBounds.w - vLonLatDeg.y) / (uAsiaBounds.w - uAsiaBounds.z)
+    ), 0.0, 1.0);
+    vec4 td = texture(uAsiaTerrainTex, uv);
+    float landElev = clamp((td.r - uAsiaSeaNorm) / max(0.001, 1.0 - uAsiaSeaNorm), 0.0, 1.0);
+    if (landElev <= 0.001) discard;
   }
   uint lid = uint(max(0, vLocId + 1));
   uint sid = uint(max(0, vStateId + 1));
@@ -1091,14 +1598,26 @@ uniform int uMapStyle; // 0=political, 1=terrain, 2=data choropleth, 3=lens
 uniform float uAnimTime;
 uniform float uDayNightPhase;
 uniform float uSeasonPhase;
+uniform float uCloudStrength;
 uniform sampler2D uEuropeTerrainTex;
 uniform sampler2D uRoadMaskTex;
 uniform sampler2D uWorldSdfTex;
 uniform sampler2D uParcelMapTex;
 uniform float uHasParcelSdf;
+uniform sampler2D uAsiaWorldSdfTex;
+uniform sampler2D uAsiaParcelMapTex;
+uniform float uHasAsiaParcelSdf;
 uniform vec4 uEuropeBounds;
 uniform float uEuropeSeaNorm;
 uniform float uHasEuropeTerrain;
+uniform sampler2D uAsiaTerrainTex;
+uniform vec4 uAsiaBounds;
+uniform float uAsiaSeaNorm;
+uniform float uHasAsiaTerrain;
+uniform sampler2D uWorldTerrainTex;
+uniform vec4 uWorldBounds;
+uniform float uWorldSeaNorm;
+uniform float uHasWorldTerrain;
 uniform highp sampler2DArray uTerrainAlbedoArr;
 uniform highp sampler2DArray uTerrainNrmRoughArr;
 uniform samplerCube uIblCube;
@@ -1106,6 +1625,7 @@ uniform float uHasIblCube;
 
 ${MASKED_SAMPLER_GLSL}
 ${ATMO_GRADE_GLSL}
+${COAST_POLAR_GLSL}
 ${SHADOW_SAMPLE_GLSL}
 
 // 3-Cell Voronoi Stochastic Anti-Tiling PBR Sampler (mathematically eliminates ALL rock/meadow repetition!)
@@ -1116,8 +1636,8 @@ vec2 hash22(vec2 p) {
 }
 
 void samplePbrLayer(float layer, vec2 uvA, vec2 uvB, float macroMix, out vec4 albH, out vec4 nrmRA) {
-  // Fast 1-tap hardware mipmapped fetch at overview/mid zoom (< 5.5x where rotated anti-tiling is imperceptible)
-  if (uZoomRatio < 5.5) {
+  // Fast 1-tap hardware mipmapped fetch at overview/mid zoom (< 13.0x where rotated anti-tiling is imperceptible)
+  if (uZoomRatio < 13.0) {
     albH = texture(uTerrainAlbedoArr, vec3(uvA, layer));
     nrmRA = texture(uTerrainNrmRoughArr, vec3(uvA, layer));
     return;
@@ -1288,24 +1808,133 @@ void main() {
   float coastAlpha = 1.0;
   float impassableMtn = 0.0;
 
-  if (uHasEuropeTerrain > 0.5) {
-    vec2 uv = clamp(vec2(
+  bool inEuBounds = uHasEuropeTerrain > 0.5 &&
+    vLonLatDeg.x >= uEuropeBounds.x && vLonLatDeg.x <= uEuropeBounds.y &&
+    vLonLatDeg.y >= uEuropeBounds.z && vLonLatDeg.y <= uEuropeBounds.w;
+  bool inAsBounds = uHasAsiaTerrain > 0.5 &&
+    vLonLatDeg.x >= uAsiaBounds.x && vLonLatDeg.x <= uAsiaBounds.y &&
+    vLonLatDeg.y >= uAsiaBounds.z && vLonLatDeg.y <= uAsiaBounds.w;
+  bool inWorldLoc = uHasWorldTerrain > 0.5;
+
+  float euEdgeW = 0.0;
+  vec2 euUv = vec2(0.0);
+  if (inEuBounds) {
+    euUv = clamp(vec2(
       (vLonLatDeg.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
       (uEuropeBounds.w - vLonLatDeg.y) / (uEuropeBounds.w - uEuropeBounds.z)
     ), 0.0, 1.0);
+    float fx = smoothstep(uEuropeBounds.x, uEuropeBounds.x + 7.5, vLonLatDeg.x)
+             * smoothstep(uEuropeBounds.y, uEuropeBounds.y - 7.5, vLonLatDeg.x)
+             * smoothstep(0.0, 0.085, euUv.x)
+             * smoothstep(0.0, 0.085, 1.0 - euUv.x);
+    float fy = smoothstep(uEuropeBounds.z, uEuropeBounds.z + 7.5, vLonLatDeg.y)
+             * smoothstep(uEuropeBounds.w, uEuropeBounds.w - 7.5, vLonLatDeg.y)
+             * smoothstep(0.0, 0.085, euUv.y)
+             * smoothstep(0.0, 0.085, 1.0 - euUv.y);
+    euEdgeW = fx * fy;
+  }
 
-    // Silky smooth organic coastline feathering tuned for 2048x2048 ETM1 (zero speckled/crunchy pixel edges!)
-    float rawCoastH = texture(uEuropeTerrainTex, uv).r;
-    float coastWarp = (vNoise(geoKm * 24.0) - 0.5) * 0.0048
-                    + (vNoise(geoKm * 68.0 + vec2(11.3, 4.7)) - 0.5) * 0.0022;
-    coastAlpha = smoothstep(uEuropeSeaNorm - 0.005, uEuropeSeaNorm + 0.015, rawCoastH + coastWarp);
-    if (coastAlpha < 0.02) discard;
+  float asEdgeW = 0.0;
+  vec2 asUv = vec2(0.0);
+  if (inAsBounds) {
+    asUv = clamp(vec2(
+      (vLonLatDeg.x - uAsiaBounds.x) / (uAsiaBounds.y - uAsiaBounds.x),
+      (uAsiaBounds.w - vLonLatDeg.y) / (uAsiaBounds.w - uAsiaBounds.z)
+    ), 0.0, 1.0);
+    float fx = smoothstep(uAsiaBounds.x, uAsiaBounds.x + 8.5, vLonLatDeg.x)
+             * smoothstep(uAsiaBounds.y, uAsiaBounds.y - 8.5, vLonLatDeg.x)
+             * smoothstep(0.0, 0.085, asUv.x)
+             * smoothstep(0.0, 0.085, 1.0 - asUv.x);
+    float fy = smoothstep(uAsiaBounds.z, uAsiaBounds.z + 7.5, vLonLatDeg.y)
+             * smoothstep(uAsiaBounds.w, uAsiaBounds.w - 7.5, vLonLatDeg.y)
+             * smoothstep(0.0, 0.085, asUv.y)
+             * smoothstep(0.0, 0.085, 1.0 - asUv.y);
+    asEdgeW = fx * fy;
+  }
 
-    vec4 td = sampleFastLandTerrain(uEuropeTerrainTex, uv, uEuropeSeaNorm);
-    float landElev = clamp((td.r - uEuropeSeaNorm) / max(0.001, 1.0 - uEuropeSeaNorm), 0.0, 1.0);
+  bool inEuLoc = euEdgeW >= asEdgeW && euEdgeW > 0.001;
+  bool inAsLoc = !inEuLoc && asEdgeW > 0.001;
+  float highResW = clamp(max(euEdgeW, asEdgeW), 0.0, 1.0);
+
+  if (inEuLoc || inAsLoc || inWorldLoc) {
+    vec2 uv = vec2(0.0);
+    float seaN = uWorldSeaNorm;
+    vec4 td = vec4(uWorldSeaNorm, 0.5, 0.5, 0.3);
+    float landElev = 0.0;
+    float roadCorridor = 0.0;
+
+    if (inWorldLoc) {
+      vec2 wuv = clamp(vec2(
+        (vLonLatDeg.x - uWorldBounds.x) / (uWorldBounds.y - uWorldBounds.x),
+        (uWorldBounds.w - vLonLatDeg.y) / (uWorldBounds.w - uWorldBounds.z)
+      ), 0.0, 1.0);
+      td = sampleMaskedTerrain(uWorldTerrainTex, wuv, uWorldSeaNorm, true);
+      landElev = clamp((td.r - uWorldSeaNorm) / max(0.001, 1.0 - uWorldSeaNorm), 0.0, 1.0);
+    }
+
+    float hiRawCoastH = 1.0;
+    float hiSeaN = uEuropeSeaNorm;
+    if (inAsBounds && asEdgeW > 0.001) {
+      float aRawH = texture(uAsiaTerrainTex, asUv).r;
+      // Only blend high-res Asia terrain where Asia actually contains DRY LAND!
+      // (Egypt, Sinai & western Nubia are ocean/masked in asia-terrain.bin — blending them paints a sharp olive band!)
+      float aLandPresent = inWorldLoc ? smoothstep(uAsiaSeaNorm - 0.001, uAsiaSeaNorm + 0.042, aRawH) : 1.0;
+      // Organic elliptical/radial feather around the Sinai / Port Said / Levant corner (~32.5E, 31N)
+      // Eliminates any straight rectangular seam between asia-terrain.bin and ETOPO 2022 world terrain!
+      float sinaiWarp = (vNoise(geoKm * 0.85 + vec2(3.7, 9.2)) - 0.5) * 1.1;
+      vec2 sinaiDelta = (vLonLatDeg - vec2(31.2 + sinaiWarp, 30.2 + sinaiWarp * 0.55)) / vec2(6.4, 5.4);
+      float sinaiCornerFade = smoothstep(0.55, 1.42, length(sinaiDelta));
+      float effAsW = asEdgeW * aLandPresent * sinaiCornerFade;
+      if (effAsW > 0.001) {
+        vec4 aTd = sampleFastLandTerrain(uAsiaTerrainTex, asUv, uAsiaSeaNorm);
+        float aElev = clamp((aTd.r - uAsiaSeaNorm) / max(0.001, 1.0 - uAsiaSeaNorm), 0.0, 1.0);
+        float aBlend = inWorldLoc ? effAsW : 1.0;
+        td = mix(td, aTd, aBlend);
+        landElev = mix(landElev, aElev, aBlend);
+        if (!inEuLoc) {
+          uv = asUv;
+          seaN = uAsiaSeaNorm;
+          hiRawCoastH = aRawH;
+          hiSeaN = uAsiaSeaNorm;
+        }
+      }
+      asEdgeW = effAsW;
+    }
+    if (inEuBounds && euEdgeW > 0.001) {
+      float eRawH = texture(uEuropeTerrainTex, euUv).r;
+      float eLandPresent = inWorldLoc ? smoothstep(uEuropeSeaNorm - 0.001, uEuropeSeaNorm + 0.018, eRawH) : 1.0;
+      float effEuW = euEdgeW * eLandPresent;
+      if (effEuW > 0.001) {
+        vec4 eTd = sampleFastLandTerrain(uEuropeTerrainTex, euUv, uEuropeSeaNorm);
+        float eElev = clamp((eTd.r - uEuropeSeaNorm) / max(0.001, 1.0 - uEuropeSeaNorm), 0.0, 1.0);
+        float eBlend = (inWorldLoc || asEdgeW > 0.001) ? effEuW : 1.0;
+        td = mix(td, eTd, eBlend);
+        landElev = mix(landElev, eElev, eBlend);
+        roadCorridor = texture(uRoadMaskTex, euUv).r * effEuW;
+        if (inEuLoc) {
+          uv = euUv;
+          seaN = uEuropeSeaNorm;
+          hiRawCoastH = eRawH;
+          hiSeaN = uEuropeSeaNorm;
+        }
+      }
+      euEdgeW = effEuW;
+    }
+    inEuLoc = euEdgeW >= asEdgeW && euEdgeW > 0.001;
+    inAsLoc = !inEuLoc && asEdgeW > 0.001;
+    highResW = clamp(max(euEdgeW, asEdgeW), 0.0, 1.0);
+
+    // Silky smooth organic coastline feathering inside high-res Europe/Asia packs; never punch holes in feathered border or world islands!
+    if (highResW > 0.15) {
+      float coastWarp = (vNoise(geoKm * 24.0) - 0.5) * 0.0048
+                      + (vNoise(geoKm * 68.0 + vec2(11.3, 4.7)) - 0.5) * 0.0022;
+      float hiCoast = smoothstep(hiSeaN - 0.005, hiSeaN + 0.015, hiRawCoastH + coastWarp);
+      coastAlpha = mix(1.0, hiCoast, smoothstep(0.15, 0.72, highResW));
+      if (coastAlpha < 0.02) discard;
+    }
+
     float bio = td.a;
     float latT = clamp((vLonLatDeg.y - 36.0) / 32.0, 0.0, 1.0);
-    float roadCorridor = texture(uRoadMaskTex, uv).r;
 
     // --- Stage 1 (Far): Sunlit Physical Relief Palette (Grounded Total War: Warhammer III Realism) ---
     vec3 geoAridMed = vec3(0.56, 0.50, 0.35);     // warm dry limestone-ochre Mediterranean hills
@@ -1379,26 +2008,72 @@ void main() {
     float tiltT = smoothstep(0.04, 0.48, uTiltRad);
 
     // Continuous 4-Season Cycle weights from uSeasonPhase (0=Jan 1 -> 0.29=Spring -> 0.54=Summer -> 0.79=Autumn -> 1.0=Dec 31)
-    float sTheta = (uSeasonPhase - 0.04) * 6.2831853;
+    // Properly inverted for Southern Hemisphere (Jun-Aug winter, Dec-Feb summer!)
+    float hemiSign = vLonLatDeg.y >= 0.0 ? 1.0 : -1.0;
+    float sTheta = (uSeasonPhase - 0.04) * 6.2831853 + (hemiSign < 0.0 ? 3.14159265 : 0.0);
     float winterW = pow(clamp(cos(sTheta), 0.0, 1.0), 1.35);
     float springW = pow(clamp(sin(sTheta), 0.0, 1.0), 1.35);
     float summerW = pow(clamp(-cos(sTheta), 0.0, 1.0), 1.35);
     float autumnW = pow(clamp(-sin(sTheta), 0.0, 1.0), 1.35);
     float seasonSnowShift = summerW * 0.06 - autumnW * 0.02 - winterW * 0.14 - springW * 0.04;
 
-    // Authentic Victoria 3 European Elongated Strip Fields & Estates (replaces stained-glass Voronoi turtle-shell!)
+    // Authentic Victoria 3 European/Asian Elongated Strip Fields & Estates (replaces stained-glass Voronoi turtle-shell!)
     float rawSlopeEst = length(vec2(td.g * 2.0 - 1.0, -(td.b * 2.0 - 1.0)));
     float farmBlendWeight = 0.0;
     vec2 furrowNormalDelta = vec2(0.0);
-    vec4 worldSdf = uHasParcelSdf > 0.5 ? texture(uWorldSdfTex, uv) : vec4(1.0);
-    if (uZoomRatio > 4.2 && landElev < 0.30) {
+    bool hasActiveSdf = (inEuLoc && euEdgeW > 0.25 && uHasParcelSdf > 0.5) || (inAsLoc && asEdgeW > 0.25 && uHasAsiaParcelSdf > 0.5);
+    vec2 activeSdfUv = inEuLoc ? euUv : asUv;
+    vec4 worldSdf = hasActiveSdf
+      ? (inEuLoc ? texture(uWorldSdfTex, activeSdfUv) : texture(uAsiaWorldSdfTex, activeSdfUv))
+      : vec4(1.0);
+    if (highResW < 0.999) {
+      vec3 spW = normalize(vWorldPos);
+      float wMacro = cpNoise3(spW * 14.0 + vec3(2.1, 7.3, 4.9));
+      float wMid = closeT > 0.01 ? cpNoise3(spW * 42.0 + vec3(9.4, 3.2, 11.7)) : 0.5;
+      float wMicro = wMacro * 0.62 + wMid * 0.38;
+      float absLatW = abs(vLonLatDeg.y);
+      vec3 wRain = mix(vec3(0.11, 0.27, 0.14), vec3(0.20, 0.39, 0.18), smoothstep(0.25, 0.78, wMicro));
+      vec3 wSav  = mix(vec3(0.51, 0.49, 0.25), vec3(0.62, 0.54, 0.29), smoothstep(0.20, 0.82, wMacro));
+      vec3 wSand = mix(vec3(0.74, 0.61, 0.40), vec3(0.69, 0.47, 0.32), smoothstep(0.32, 0.76, cpNoise3(spW * 9.5 + vec3(4.3, 1.8, 6.2))));
+      vec3 wGrass = vec3(0.38, 0.51, 0.28);
+      vec3 wForest = vec3(0.20, 0.34, 0.19);
+      vec3 wTaiga = vec3(0.19, 0.29, 0.21);
+      vec3 wTundra = vec3(0.42, 0.44, 0.36);
+      float tropW = 1.0 - smoothstep(10.0, 26.0, absLatW);
+      float subTropW = (1.0 - smoothstep(24.0, 42.0, absLatW)) * smoothstep(2.0, 12.0, absLatW);
+      float rainW = tropW * smoothstep(0.46, 0.82, bio);
+      float savW = (1.0 - smoothstep(12.0, 32.0, absLatW)) * smoothstep(0.08, 0.34, bio) * (1.0 - smoothstep(0.46, 0.70, bio));
+      float aridW = (1.0 - smoothstep(0.04, 0.28, bio)) * subTropW;
+      float gobiW = cpArcBlob(vLonLatDeg, vec2(103.0, 42.5), vec2(22.0, 8.0)) * (1.0 - smoothstep(0.10, 0.42, bio));
+      float outbackW = cpArcBlob(vLonLatDeg, vec2(133.0, -25.0), vec2(18.0, 9.5)) * (1.0 - smoothstep(0.08, 0.40, bio));
+      aridW = clamp(max(aridW, max(gobiW, outbackW)), 0.0, 1.0);
+      float taigaW = smoothstep(50.0, 62.0, vLonLatDeg.y) * smoothstep(0.28, 0.68, bio);
+      float tundraW = smoothstep(61.0, 72.0, absLatW);
+      vec3 wLow = mix(wSav, wGrass, smoothstep(0.22, 0.54, bio));
+      wLow = mix(wLow, wForest, smoothstep(0.50, 0.86, bio));
+      wLow = mix(wLow, wTaiga, taigaW * 0.78);
+      wLow = mix(wLow, wRain, rainW * 0.88);
+      wLow = mix(wLow, wSav, savW * 0.62);
+      wLow = mix(wLow, wTundra, tundraW * 0.70);
+      wLow = mix(wLow, wSand, aridW);
+      wLow *= 0.88 + 0.24 * wMicro;
+      vec3 wUp = mix(vec3(0.49, 0.42, 0.34), vec3(0.62, 0.53, 0.42), wMid);
+      vec3 wHi = mix(vec3(0.32, 0.31, 0.32), vec3(0.60, 0.56, 0.51), wMicro);
+      vec3 wBiome = mix(wLow, wUp, smoothstep(0.14, 0.42, landElev));
+      wBiome = mix(wBiome, wHi, smoothstep(0.42, 0.70, landElev));
+      biome = mix(wBiome, biome, highResW);
+    }
+    if (uZoomRatio > 4.2 && landElev < 0.30 && highResW > 0.02) {
       float agriT = smoothstep(4.2, 6.4, uZoomRatio);
-      if (uHasParcelSdf > 0.5) {
+      if (hasActiveSdf) {
         vec2 pWarp = vec2(
           vNoise(geoKm * 6.5 + vec2(2.3, 8.7)) - 0.5,
           vNoise(geoKm * 6.5 + vec2(17.1, 4.9)) - 0.5
         ) * 0.0022;
-        vec4 parcel = texture(uParcelMapTex, clamp(uv + pWarp, 0.001, 0.999));
+        vec2 pSampleUv = clamp(activeSdfUv + pWarp, 0.001, 0.999);
+        vec4 parcel = inEuLoc
+          ? texture(uParcelMapTex, pSampleUv)
+          : texture(uAsiaParcelMapTex, pSampleUv);
         // Wide feathered organic breakup so fields dissolve naturally into meadow instead of sharp oval blobs!
         float edgeBreak = (vNoise(geoKm * 10.5 + vec2(5.1, 3.7)) - 0.5) * 0.24
                         + (vNoise(geoKm * 28.0 + vec2(11.3, 2.1)) - 0.5) * 0.14;
@@ -1535,28 +2210,78 @@ void main() {
       biome = mix(biome, vec3(0.68, 0.60, 0.45), dikeLip * 0.42);
     }
 
-    // Seamless Land -> Littoral Meadow -> Sand Beach -> Wet Shore -> Shallow Teal -> Surf Foam -> Open Sea!
-    float shoreN = (vNoise(geoKm * 28.0 + vec2(4.1, 7.3)) - 0.5) * 0.0042
-                 + (vNoise(geoKm * 76.0 + vec2(15.2, 3.8)) - 0.5) * 0.0018;
-    float sdfCoastD = uHasParcelSdf > 0.5 ? worldSdf.a * 1.45 : 1.0;
+    // Seamless Land -> Littoral Meadow -> Multi-Band Biome Beach -> Animated Wet Tidal Swash -> Shallow Teal -> Dual Surf Lace!
+    // Outside SDF packs (Bahamas/Andros/Freeport/Cuba/Africa/Americas/Oceania), use smoothed 8-tap ocean adjacency
+    // and narrow-island detection so flat coral keys (R == 64..66) render silky coastlines with zero rim sparkle!
+    float lowCoralKey = (!hasActiveSdf && inWorldLoc) ? (1.0 - smoothstep(0.008, 0.036, landElev)) : 0.0;
+    float shoreNoiseAmp = mix(1.0, 0.28, lowCoralKey);
+    float shoreN = ((vNoise(geoKm * 12.0 + vec2(4.1, 7.3)) - 0.5) * 0.0030
+                  + (vNoise(geoKm * 22.0 + vec2(15.2, 3.8)) - 0.5) * 0.0009) * shoreNoiseAmp;
+    float sdfCoastD = hasActiveSdf ? worldSdf.a * 1.45 : 1.0;
+    float coastProximity = 1.0;
+    float narrowIslandMask = 0.0;
+    if (!hasActiveSdf && inWorldLoc) {
+      vec2 wuvC = clamp(vec2(
+        (vLonLatDeg.x - uWorldBounds.x) / (uWorldBounds.y - uWorldBounds.x),
+        (uWorldBounds.w - vLonLatDeg.y) / (uWorldBounds.w - uWorldBounds.z)
+      ), 0.0, 1.0);
+      vec2 oStep1 = vec2(0.00030, 0.00060);
+      vec2 oStep2 = vec2(0.00068, 0.00136);
+      float oE1 = 1.0 - smoothstep(uWorldSeaNorm - 0.014, uWorldSeaNorm - 0.0015, texture(uWorldTerrainTex, wuvC + vec2( oStep1.x, 0.0)).r);
+      float oW1 = 1.0 - smoothstep(uWorldSeaNorm - 0.014, uWorldSeaNorm - 0.0015, texture(uWorldTerrainTex, wuvC + vec2(-oStep1.x, 0.0)).r);
+      float oN1 = 1.0 - smoothstep(uWorldSeaNorm - 0.014, uWorldSeaNorm - 0.0015, texture(uWorldTerrainTex, wuvC + vec2(0.0, -oStep1.y)).r);
+      float oS1 = 1.0 - smoothstep(uWorldSeaNorm - 0.014, uWorldSeaNorm - 0.0015, texture(uWorldTerrainTex, wuvC + vec2(0.0,  oStep1.y)).r);
+      float oE2 = 1.0 - smoothstep(uWorldSeaNorm - 0.014, uWorldSeaNorm - 0.0015, texture(uWorldTerrainTex, wuvC + vec2( oStep2.x, 0.0)).r);
+      float oW2 = 1.0 - smoothstep(uWorldSeaNorm - 0.014, uWorldSeaNorm - 0.0015, texture(uWorldTerrainTex, wuvC + vec2(-oStep2.x, 0.0)).r);
+      float oN2 = 1.0 - smoothstep(uWorldSeaNorm - 0.014, uWorldSeaNorm - 0.0015, texture(uWorldTerrainTex, wuvC + vec2(0.0, -oStep2.y)).r);
+      float oS2 = 1.0 - smoothstep(uWorldSeaNorm - 0.014, uWorldSeaNorm - 0.0015, texture(uWorldTerrainTex, wuvC + vec2(0.0,  oStep2.y)).r);
+      float avg1 = (oE1 + oW1 + oN1 + oS1) * 0.25;
+      float avg2 = (oE2 + oW2 + oN2 + oS2) * 0.25;
+      float max1 = max(max(oE1, oW1), max(oN1, oS1));
+      float max2 = max(max(oE2, oW2), max(oN2, oS2));
+      coastProximity = clamp(mix(max1 * 0.72 + avg1 * 0.28, max2 * 0.36 + avg2 * 0.22, 0.35), 0.0, 1.0);
+      // Detect narrow 1-2 px coral bars (ocean on BOTH opposite sides) so rim/surf shimmer stays calm & painterly
+      narrowIslandMask = clamp(max(min(oE1, oW1), min(oN1, oS1)) * 0.9 + max(min(oE2, oW2), min(oN2, oS2)) * 0.5, 0.0, 1.0) * lowCoralKey;
+    }
     float shoreMetric = min(landElev * 2.1, sdfCoastD);
-    // 1. Soft desaturated coastal/lake beach apron (natural littoral blend, zero harsh yellow ring!)
-    float coastBevel = smoothstep(0.068, 0.006, shoreMetric + shoreN) * smoothstep(0.0, 0.0025, landElev + 0.0012);
-    vec3 beachSand = mix(vec3(0.70, 0.66, 0.53), vec3(0.57, 0.56, 0.50), smoothstep(54.0, 62.0, vLonLatDeg.y));
-    biome = mix(biome, beachSand, coastBevel * (0.24 + 0.16 * drawnT));
-    // 2. Smooth damp tidal shoreline darkening (natural wet sand/soil transition)
-    float coastWetRim = smoothstep(0.024, 0.002, shoreMetric + shoreN * 0.45) * smoothstep(0.0, 0.0014, landElev + 0.001);
-    biome = mix(biome, biome * vec3(0.74, 0.72, 0.66), coastWetRim * 0.36);
+    // 1. Latitude- & geology-aware coastal beach / volcanic basalt / glacial ice shelf palette (NO neon yellow ring!)
+    float iceCoastMask = 0.0;
+    float volcCoastMask = 0.0;
+    float sandVarN = vNoise(geoKm * 10.5 + vec2(2.7, 8.9));
+    float coastBevel = (1.0 - smoothstep(0.006, 0.072, shoreMetric + shoreN))
+                     * smoothstep(0.0, 0.0040, landElev + 0.0016)
+                     * coastProximity
+                     * mix(1.0, 0.58, narrowIslandMask);
+    vec3 beachSand = cpCoastalSandColor(vLonLatDeg.x, vLonLatDeg.y, sandVarN, iceCoastMask, volcCoastMask);
+    float beachBoost = mix(0.36 + 0.22 * drawnT, 0.64 + 0.16 * drawnT, max(volcCoastMask, (1.0 - highResW) * 0.52));
+    biome = mix(biome, beachSand, coastBevel * beachBoost);
+    // 2. Dynamic animated wet tidal swash zone advancing/receding gently with uAnimTime (darkens sand + boosts mirror gloss!)
+    float swashPhase = sin(uAnimTime * 1.15 + vNoise(geoKm * 14.0) * 6.28318);
+    float swashReach = 0.020 + 0.009 * swashPhase * mix(1.0, 0.35, narrowIslandMask);
+    float coastWetRim = (1.0 - smoothstep(0.0022, swashReach, shoreMetric + shoreN * 0.45))
+                      * smoothstep(0.0, 0.0020, landElev + 0.001)
+                      * coastProximity
+                      * (1.0 - iceCoastMask)
+                      * mix(1.0, 0.45, narrowIslandMask);
+    biome = mix(biome, biome * vec3(0.58, 0.55, 0.50), coastWetRim * 0.52);
     // 3. Seamless translucent waterline color-matched to SPHERE_BG_FS shallow coastal turquoise-cerulean
-    float waterKiss = smoothstep(0.015, 0.0008, landElev + shoreN * 0.35);
-    vec3 shallowSeaEdge = mix(vec3(0.165, 0.345, 0.408), vec3(0.245, 0.565, 0.635), smoothstep(2.4, 10.0, uZoomRatio) * 0.55);
-    biome = mix(biome, shallowSeaEdge, waterKiss * 0.62);
-    float surfKiss = smoothstep(0.0062, 0.0006, landElev + shoreN * 0.20) * smoothstep(0.38, 0.86, vNoise(geoKm * 84.0 + vec2(uAnimTime * 0.08, -uAnimTime * 0.06)));
-    biome = mix(biome, vec3(0.86, 0.92, 0.94), surfKiss * 0.26 * smoothstep(2.6, 8.0, uZoomRatio));
+    float waterKiss = (1.0 - smoothstep(0.0010, 0.016, landElev + shoreN * 0.35)) * coastProximity * (1.0 - iceCoastMask * 0.60);
+    vec3 shallowSeaEdge = mix(vec3(0.165, 0.345, 0.408), vec3(0.245, 0.585, 0.655), smoothstep(2.4, 10.0, uZoomRatio) * 0.58);
+    biome = mix(biome, shallowSeaEdge, waterKiss * mix(0.60, 0.40, narrowIslandMask));
+    // Smooth zoom-matched surf lace (dampened on narrow non-SDF coral islands -> zero high-freq sparkle!)
+    float laceDetailT = smoothstep(10.0, 26.0, uZoomRatio) * mix(1.0, 0.25, narrowIslandMask);
+    float surfLaceA = smoothstep(0.34, 0.84, vNoise(geoKm * 16.0 + vec2(uAnimTime * 0.07, -uAnimTime * 0.05)));
+    float surfLaceB = smoothstep(0.38, 0.86, vNoise(geoKm * 28.0 + vec2(-uAnimTime * 0.04, uAnimTime * 0.07)));
+    float surfEdgeMask = hasActiveSdf ? 1.0 : (coastProximity * coastProximity * (1.0 - narrowIslandMask * 0.72));
+    float surfKiss = (1.0 - smoothstep(0.0008, 0.0078, landElev + shoreN * 0.20))
+                   * surfEdgeMask
+                   * mix(0.54, max(surfLaceA, surfLaceB * (0.50 + 0.45 * swashPhase)), laceDetailT);
+    vec3 surfCol = mix(vec3(0.90, 0.94, 0.96), vec3(0.78, 0.91, 0.98), iceCoastMask * 0.72);
+    biome = mix(biome, surfCol, surfKiss * 0.28 * smoothstep(2.8, 10.0, uZoomRatio));
 
     // 4. Alluvial Riverbank Lush Meadow & Damp Darkened Soil Strip (uses uWorldSdfTex.r so Guadiana/Guadalquivir sit in green wet banks!)
     float riverWetRim = 0.0;
-    if (uHasParcelSdf > 0.5 && landElev < 0.36) {
+    if (hasActiveSdf && landElev < 0.36) {
       float rivD = worldSdf.r + shoreN * 0.85;
       float rivLush = (1.0 - smoothstep(0.012, 0.056, rivD)) * smoothstep(0.36, 0.14, landElev) * smoothstep(1.8, 4.8, uZoomRatio);
       vec3 alluvialGrass = mix(vec3(0.28, 0.49, 0.22), vec3(0.38, 0.56, 0.26), vNoise(geoKm * 48.0));
@@ -1654,7 +2379,7 @@ void main() {
         samplePbrLayer(1.0, pbrUvA, pbrUvB, antiTileMix, albBase, nrmBase);
       } else {
         samplePbrLayer(baseLayer, pbrUvA, pbrUvB, antiTileMix, albBase, nrmBase);
-        if (bio > 0.36 && landElev < 0.38 && uZoomRatio > 5.0) {
+        if (bio > 0.36 && landElev < 0.38 && uZoomRatio > 10.5) {
           vec4 albW, nrmW;
           samplePbrLayer(1.0, pbrUvA, pbrUvB, antiTileMix, albW, nrmW);
           float wBlend = heightBlendFactor(albBase.a, albW.a, smoothstep(0.36, 0.72, bio), 0.22);
@@ -1670,11 +2395,11 @@ void main() {
         albBase = mix(albBase, albF, fBlend);
       }
 
-      // Blend Smooth Coastal Sand & Pebbles (Layer 6) softly along sea shorelines
+      // Smooth Coastal Sand & Pebbles (Layer 6) softly along sea shorelines (dampened on narrow coral islands to prevent sparkle)
       if (coastBevel > 0.04) {
         vec4 albC, nrmC;
-        samplePbrLayer(6.0, pbrUvA * 0.95, pbrUvB, antiTileMix, albC, nrmC);
-        float cBlend = heightBlendFactor(albBase.a, albC.a, coastBevel * 0.72, 0.34);
+        samplePbrLayer(6.0, pbrUvA * 0.55, pbrUvB * 0.75, antiTileMix, albC, nrmC);
+        float cBlend = heightBlendFactor(albBase.a, albC.a, coastBevel * 0.44 * smoothstep(9.0, 22.0, uZoomRatio) * mix(1.0, 0.35, narrowIslandMask), 0.38);
         albBase = mix(albBase, albC, cBlend);
         nrmBase = mix(nrmBase, nrmC, cBlend);
       }
@@ -1716,7 +2441,7 @@ void main() {
         vec2 rockWarp = vec2(strataWarp - 0.5, geoPatch - 0.5) * 0.36;
         samplePbrLayer(4.0, (pbrUvA + rockWarp * 9.0) * 0.92, (pbrUvB - rockWarp * 5.0) * 1.12, antiTileMix, albRock, nrmRock);
         float altMix = clamp(screeBand * 0.48 + geoPatch * 0.32 + medMtnT * 0.22, 0.08, 0.58);
-        if (rockSampleW > 0.22 && altMix > 0.16 && uZoomRatio > 5.0) {
+        if (rockSampleW > 0.22 && altMix > 0.16 && uZoomRatio > 10.5) {
           vec4 albAlt, nrmAlt;
           float altLayer = (medMtnT > 0.35 || geoPatch > 0.58) ? 3.0 : 7.0;
           samplePbrLayer(altLayer, pbrUvA * 1.18, pbrUvB * 0.92, antiTileMix, albAlt, nrmAlt);
@@ -1786,7 +2511,7 @@ void main() {
     // Combine macro Float64 terrain normal + crisp PBR tangent-space normal map + ultra-close grain (sharp Victoria 3 diorama micro-relief!)
     vec2 pbrTanN = (nrmBase.rg * 2.0 - 1.0) * pbrT * mix(0.95, 1.82, clamp(rockWeight + snowMask * 0.45 + impassableMtn * 0.48, 0.0, 1.0));
     float pbrRough = mix(0.86, nrmBase.b, pbrT);
-    pbrRough = mix(pbrRough, 0.18, clamp(coastWetRim * 0.90 + riverWetRim * 0.65, 0.0, 0.92));
+    pbrRough = mix(pbrRough, 0.07, clamp(coastWetRim * 0.94 + riverWetRim * 0.65, 0.0, 0.96));
     float pbrAo = mix(1.0, nrmBase.a, pbrT * 0.92);
     float reliefGain = 1.42 + clamp((uZoomRatio - 2.0) * 0.14, 0.0, 0.48) + tiltT * 0.42 + impassableMtn * 0.72;
     float microAmp = closeMicroT * mix(0.24, 0.42, smoothstep(0.08, 0.42, landElev) + slopeMag * 0.5) + impassableMtn * 0.18;
@@ -1812,10 +2537,14 @@ void main() {
 
     // Unified shadowing: softer alpine valley shadow + REAL 2048x2048 PCF directional shadow map!
     float castShadow = 1.0;
-    if (uZoomRatio > 2.2 && landElev > 0.04) {
+    if (inEuLoc && euEdgeW > 0.05 && uZoomRatio > 2.2 && landElev > 0.14) {
       float shadowZoom = smoothstep(2.2, 4.4, uZoomRatio);
       float rawSh = sampleTerrainSelfShadow(uEuropeTerrainTex, uv, max(0.0, td.r - uEuropeSeaNorm), uEuropeSeaNorm);
-      castShadow = mix(1.0, rawSh, shadowZoom * (0.48 + 0.24 * tiltT));
+      castShadow = mix(1.0, rawSh, shadowZoom * euEdgeW * (0.48 + 0.24 * tiltT));
+    } else if (inAsLoc && asEdgeW > 0.05 && uZoomRatio > 2.2 && landElev > 0.14) {
+      float shadowZoom = smoothstep(2.2, 4.4, uZoomRatio);
+      float rawSh = sampleTerrainSelfShadow(uAsiaTerrainTex, uv, max(0.0, td.r - uAsiaSeaNorm), uAsiaSeaNorm);
+      castShadow = mix(1.0, rawSh, shadowZoom * asEdgeW * (0.48 + 0.24 * tiltT));
     }
     float objShadow = sampleDirectionalShadow(vWorldPos, rawDiff);
     float totalShadow = min(mix(0.62, 1.0, castShadow), mix(0.48, 1.0, objShadow));
@@ -1847,7 +2576,8 @@ void main() {
     float specPow = mix(96.0, 12.0, pbrRough);
     float specStrength = (1.0 - pbrRough) * (0.28 + 0.32 * snowMask + 0.24 * rockWeight) * pbrT * totalShadow;
     float pbrSpec = pow(max(dot(nrm, halfDir), 0.0), specPow) * specStrength * (1.0 - 0.55 * uDayNightPhase);
-    litBiome += vec3(1.00, 0.96, 0.88) * pbrSpec;
+    float wetSwashSpec = pow(max(dot(nrm, halfDir), 0.0), 42.0) * coastWetRim * (0.20 + 0.14 * volcCoastMask) * smoothstep(5.0, 16.0, uZoomRatio) * mix(1.0, 0.25, narrowIslandMask) * (1.0 - 0.55 * uDayNightPhase);
+    litBiome += vec3(1.00, 0.96, 0.88) * pbrSpec + vec3(0.90, 0.96, 1.00) * wetSwashSpec;
     if (uHasIblCube > 0.5 && pbrT > 0.05) {
       vec3 viewTerrain = normalize(vec3(0.0, -0.45, 0.89));
       vec3 envReflDir = reflect(-viewTerrain, nrm);
@@ -1968,6 +2698,31 @@ void main() {
         col = mix(col, snowLit * vec3(0.94, 0.97, 1.02), winterSnowCover * frostGlaze);
       }
 
+      // Subtle seasonal autumn harvest warmth & spring fresh emerald glaze on temperate plains (gentle so realm colors stay crisp!)
+      if (!isLens && (autumnW > 0.02 || springW > 0.02)) {
+        float tempPlain = (1.0 - smoothstep(0.18, 0.36, landElev))
+                        * smoothstep(26.0, 38.0, abs(vLonLatDeg.y))
+                        * (1.0 - smoothstep(56.0, 66.0, abs(vLonLatDeg.y)));
+        float sStrength = isPolitical ? 0.075 : 0.16;
+        col = mix(col, col * vec3(1.10, 1.00, 0.84), autumnW * tempPlain * sStrength);
+        col = mix(col, col * vec3(0.94, 1.08, 0.92), springW * tempPlain * sStrength * 0.85);
+      }
+
+      // Let Victoria 3 coastal beaches, coral sands, dark volcanic basalt & surf shine cleanly through political fill!
+      if (!isLens && (coastBevel > 0.01 || coastWetRim > 0.01 || surfKiss > 0.01)) {
+        float volcanicReveal = volcCoastMask * smoothstep(0.0, 0.20, landElev) * (1.0 - snowMask * 0.72);
+        float coralBand = coastBevel * (1.0 - iceCoastMask * 0.45) * mix(1.0, 0.48, narrowIslandMask);
+        float beachReveal = clamp(
+          coralBand * mix(0.62, 0.82, max(volcCoastMask, drawnT * 0.50))
+          + coastWetRim * 0.78
+          + surfKiss * 0.82
+          + volcanicReveal * 0.40,
+          0.0,
+          0.90
+        );
+        col = mix(col, litBiome, beachReveal);
+      }
+
       // Far-Zoom Antique Cartographic Watercolor Parchment Feel + Subtle Transparent Government-Law Territory Patterns!
       float paperLandT = 1.0 - smoothstep(2.4, 4.8, uZoomRatio);
       if (paperLandT > 0.01 && !isLens) {
@@ -2032,7 +2787,7 @@ void main() {
           patMask = max(ly, ld);
         }
         vec3 patCol = polLuma < 0.44 ? vec3(0.96, 0.92, 0.82) : vec3(0.18, 0.14, 0.10);
-        col = mix(col, patCol, patMask * patFade * mix(0.13, 0.21, paperLandT));
+        col = mix(col, patCol, patMask * patFade * mix(0.08, 0.17, paperLandT));
       }
 
       // Live War Occupation Diagonal Stripes (fwidth-antialiased crisp crimson-charcoal frontline capture bands!)
@@ -2093,6 +2848,43 @@ void main() {
       float borderAlpha = (isTerrain ? 0.58 : (isLens ? 0.82 : 0.78)) * mtnVisualFade;
       col = mix(col, vec3(0.10, 0.12, 0.16), perimeterRing * borderAlpha);
     }
+
+    // Antarctica serene alabaster polar relief: smooth multi-octave spherical shading + real ETOPO 2022 dome/shelf elevation
+    // (derived strictly from unit sphere normal so the South Pole -90° is seamlessly alabaster with ZERO whisper bend!)
+    vec3 spA = normalize(vWorldPos);
+    float poleLat = asin(clamp(spA.z, -1.0, 1.0)) * 57.2957795;
+    float antarcticaMask = 1.0 - smoothstep(-64.8, -60.8, poleLat);
+    if (antarcticaMask > 0.005) {
+      // Smooth 3-octave FBM (gentle undulating snowdrifts, never puffy cube bubbles!)
+      float f1 = cpNoise3(spA * 6.0  + vec3(1.7, 4.3, 2.9));
+      float f2 = cpNoise3(spA * 13.5 + vec3(5.1, 1.9, 7.4));
+      float f3 = cpNoise3(spA * 29.0 + vec3(9.3, 6.2, 3.1));
+      float snowDrift = f1 * 0.56 + f2 * 0.30 + f3 * 0.14;
+      // Smoothly converge both elevation & derivative normals well before -86° so no polar seam or whisper bend appears
+      float poleElevFade = smoothstep(-82.5, -70.0, poleLat);
+      float poleCenterFlat = smoothstep(-86.5, -76.0, poleLat);
+      float dSx = clamp(dFdx(snowDrift) * 4.5, -0.30, 0.30);
+      float dSy = clamp(-dFdy(snowDrift) * 4.5, -0.30, 0.30);
+      float dEx = clamp(dFdx(landElev) * 16.0, -0.58, 0.58) * poleElevFade;
+      float dEy = clamp(-dFdy(landElev) * 16.0, -0.58, 0.58) * poleElevFade;
+      vec3 aNrm = normalize(mix(vec3(0.0, 0.0, 1.0), vec3(dEx + dSx, dEy + dSy, 1.0), poleCenterFlat));
+      float realSlope = clamp(length(vec2(dEx, dEy)) * 1.4, 0.0, 1.0);
+      // Flat Ross/Filchner-Ronne ice shelves (very low landElev) get pale glacial cyan tint; high East Antarctic Dome is pure alabaster
+      float shelfTint = (1.0 - smoothstep(0.015, 0.14, landElev)) * poleElevFade;
+      float ridgeRock = smoothstep(0.32, 0.62, realSlope) * smoothstep(0.18, 0.42, landElev) * smoothstep(0.45, 0.78, f2) * poleElevFade;
+      vec3 domeSnow = mix(vec3(0.86, 0.90, 0.95), vec3(0.97, 0.98, 0.995), smoothstep(0.12, 0.65, landElev * 0.68 + snowDrift * 0.32));
+      vec3 shelfIce = mix(vec3(0.72, 0.84, 0.93), vec3(0.84, 0.91, 0.96), smoothstep(0.25, 0.80, snowDrift));
+      vec3 nunatak  = mix(vec3(0.34, 0.36, 0.42), vec3(0.56, 0.56, 0.55), f3);
+      vec3 aAlbedo  = mix(domeSnow, shelfIce, shelfTint * 0.68);
+      aAlbedo       = mix(aAlbedo, nunatak, ridgeRock * 0.65);
+      // Pure seamless alabaster convergence across the South Pole cap (-86.5..-78°)
+      aAlbedo       = mix(vec3(0.955, 0.972, 0.992), aAlbedo, poleCenterFlat);
+      float aDiff   = clamp(dot(aNrm, normalize(vec3(-0.38, 0.48, 0.79))) * 0.52 + 0.48, 0.0, 1.0);
+      vec3 aLit     = aAlbedo * mix(vec3(0.66, 0.76, 0.90), vec3(1.04, 1.04, 1.06), aDiff);
+      float aSpec   = pow(max(dot(aNrm, halfDir), 0.0), 48.0) * (shelfTint * 0.12 + 0.04) * poleCenterFlat * (1.0 - 0.55 * uDayNightPhase);
+      aLit += vec3(0.95, 0.98, 1.00) * aSpec;
+      col = mix(col, aLit, antarcticaMask);
+    }
   }
 
   float shade = 0.78 + 0.22 * pow(clamp(vCamZ, 0.0, 1.0), 0.52);
@@ -2100,25 +2892,24 @@ void main() {
   float sun = 1.04 - 0.09 * clamp(length(sunVec), 0.0, 1.2);
   col = col * shade * sun;
 
-  // Subtle drifting clouds — kept crisp & airy so close-up terrain, towns & farmland are NEVER washed out by white haze!
-  if (!isLens) {
+  // Ultra-subtle drifting clouds (alpha <= 0.14, skipped completely on Low-Tier PC!)
+  if (!isLens && uCloudStrength > 0.01) {
     vec2 cloudDrift = vec2(-uAnimTime * 0.011, uAnimTime * 0.0045);
     vec2 cPos = geoKm * 0.36 + cloudDrift;
     float cBase = vNoise(cPos) * 0.62 + vNoise(cPos * 2.15 + vec2(9.3, 4.7)) * 0.38;
     float cShadow = smoothstep(0.58, 0.86, cBase);
-    float cShFade = 1.0 - smoothstep(6.0, 13.0, uZoomRatio) * 0.65;
-    col = mix(col, col * vec3(0.78, 0.83, 0.91), cShadow * 0.22 * cShFade * (1.0 - 0.35 * uDayNightPhase));
+    float cShFade = (1.0 - smoothstep(5.5, 11.5, uZoomRatio) * 0.80) * uCloudStrength;
+    col = mix(col, col * vec3(0.80, 0.85, 0.92), cShadow * 0.14 * cShFade * (1.0 - 0.35 * uDayNightPhase));
 
-    // Parallax sunlit fluffy cumulus wisps fade completely out by close-up zoom so zero blurry patches obscure towns!
-    float wispZoomFade = (1.0 - smoothstep(5.5, 11.0, uZoomRatio)) * smoothstep(1.2, 2.8, uZoomRatio);
+    // Parallax sunlit gossamer wisps fade out cleanly at close diorama zoom (alpha <= 0.14!)
+    float wispZoomFade = (1.0 - smoothstep(4.5, 9.2, uZoomRatio)) * smoothstep(1.2, 2.6, uZoomRatio) * uCloudStrength;
     if (wispZoomFade > 0.01) {
       vec2 wPos = cPos + vec2(-0.11, 0.09);
-      float wBase = vNoise(wPos) * 0.56 + vNoise(wPos * 2.45 + vec2(3.1, 14.2)) * 0.30 + vNoise(wPos * 5.2 + vec2(8.7, 2.3)) * 0.14;
-      float wSun  = vNoise(wPos + vec2(-0.04, 0.04)) * 0.6 + vNoise(wPos * 2.45 + vec2(3.0, 14.3)) * 0.4;
-      float wisp = smoothstep(0.60, 0.85, wBase) * wispZoomFade;
-      vec3 cloudRim = mix(vec3(0.84, 0.88, 0.95), vec3(1.00, 0.99, 0.96), smoothstep(0.55, 0.82, wSun));
+      float wBase = vNoise(wPos) * 0.58 + vNoise(wPos * 2.45 + vec2(3.1, 14.2)) * 0.42;
+      float wisp = smoothstep(0.60, 0.86, wBase) * wispZoomFade;
+      vec3 cloudRim = mix(vec3(0.86, 0.90, 0.96), vec3(1.00, 0.99, 0.96), smoothstep(0.55, 0.82, wBase));
       vec3 cloudCol = mix(cloudRim, vec3(0.70, 0.78, 0.92), uDayNightPhase * 0.7);
-      col = mix(col, cloudCol, wisp * 0.42);
+      col = mix(col, cloudCol, min(0.14, wisp * 0.14));
     }
 
     // Gentle sunlit Alpine valley mist pooling in tilted mountain valleys for aerial depth
@@ -2171,7 +2962,7 @@ void main() {
     col = mix(col, isLens ? vec3(0.94, 0.76, 0.42) : vec3(0.99, 0.96, 0.88), (isLens ? 0.14 : 0.04) * playableMask);
   }
 
-  fragColor = vec4(col, coastAlpha);
+  fragColor = vec4(col, 1.0);
 }
 `;
 
@@ -2192,6 +2983,10 @@ uniform sampler2D uEuropeTerrainTex;
 uniform vec4 uEuropeBounds;
 uniform float uEuropeSeaNorm;
 uniform float uHasEuropeTerrain;
+uniform sampler2D uAsiaTerrainTex;
+uniform vec4 uAsiaBounds;
+uniform float uAsiaSeaNorm;
+uniform float uHasAsiaTerrain;
 
 out vec4 vRiverUv;
 out vec2 vLonLatDeg;
@@ -2208,14 +3003,26 @@ void main() {
   float lonDeg = atan(aPos.y, aPos.x) * 57.2957795;
   float latDeg = asin(clamp(aPos.z, -1.0, 1.0)) * 57.2957795;
 
-  if (uHasEuropeTerrain > 0.5) {
-    vec2 uv = clamp(vec2(
-      (lonDeg - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
-      (uEuropeBounds.w - latDeg) / (uEuropeBounds.w - uEuropeBounds.z)
-    ), 0.0, 1.0);
-    vec4 td = texture(uEuropeTerrainTex, uv);
-    float elev = max(0.0, td.r - uEuropeSeaNorm);
-    float landElev = clamp(elev / max(0.001, 1.0 - uEuropeSeaNorm), 0.0, 1.0);
+  bool rInEu = uHasEuropeTerrain > 0.5 &&
+    lonDeg >= uEuropeBounds.x && lonDeg <= uEuropeBounds.y &&
+    latDeg >= uEuropeBounds.z && latDeg <= uEuropeBounds.w;
+  bool rInAs = !rInEu && uHasAsiaTerrain > 0.5 &&
+    lonDeg >= uAsiaBounds.x && lonDeg <= uAsiaBounds.y &&
+    latDeg >= uAsiaBounds.z && latDeg <= uAsiaBounds.w;
+  if (rInEu || rInAs) {
+    vec2 uv = rInEu
+      ? clamp(vec2(
+          (lonDeg - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
+          (uEuropeBounds.w - latDeg) / (uEuropeBounds.w - uEuropeBounds.z)
+        ), 0.0, 1.0)
+      : clamp(vec2(
+          (lonDeg - uAsiaBounds.x) / (uAsiaBounds.y - uAsiaBounds.x),
+          (uAsiaBounds.w - latDeg) / (uAsiaBounds.w - uAsiaBounds.z)
+        ), 0.0, 1.0);
+    vec4 td = rInEu ? texture(uEuropeTerrainTex, uv) : texture(uAsiaTerrainTex, uv);
+    float seaNorm = rInEu ? uEuropeSeaNorm : uAsiaSeaNorm;
+    float elev = max(0.0, td.r - seaNorm);
+    float landElev = clamp(elev / max(0.001, 1.0 - seaNorm), 0.0, 1.0);
     float snowLine = mix(0.54, 0.24, smoothstep(37.0, 66.0, abs(latDeg)));
     snowT = smoothstep(snowLine - 0.10, snowLine + 0.10, landElev) * smoothstep(0.14, 0.26, landElev);
     float coastGate = smoothstep(0.02, 0.14, elev);
@@ -2260,6 +3067,10 @@ uniform sampler2D uEuropeTerrainTex;
 uniform vec4 uEuropeBounds;
 uniform float uEuropeSeaNorm;
 uniform float uHasEuropeTerrain;
+uniform sampler2D uAsiaTerrainTex;
+uniform vec4 uAsiaBounds;
+uniform float uAsiaSeaNorm;
+uniform float uHasAsiaTerrain;
 uniform samplerCube uIblCube;
 uniform float uHasIblCube;
 
@@ -2306,24 +3117,36 @@ void main() {
   float bankLandMask = 1.0;
   float coastMix = 0.0;
   float alpineRiverFade = 1.0;
-  if (uHasEuropeTerrain > 0.5) {
-    vec2 uv = clamp(vec2(
-      (vLonLatDeg.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
-      (uEuropeBounds.w - vLonLatDeg.y) / (uEuropeBounds.w - uEuropeBounds.z)
-    ), 0.0, 1.0);
-    float rawH = texture(uEuropeTerrainTex, uv).r;
+  bool rfInEu = uHasEuropeTerrain > 0.5 &&
+    vLonLatDeg.x >= uEuropeBounds.x && vLonLatDeg.x <= uEuropeBounds.y &&
+    vLonLatDeg.y >= uEuropeBounds.z && vLonLatDeg.y <= uEuropeBounds.w;
+  bool rfInAs = !rfInEu && uHasAsiaTerrain > 0.5 &&
+    vLonLatDeg.x >= uAsiaBounds.x && vLonLatDeg.x <= uAsiaBounds.y &&
+    vLonLatDeg.y >= uAsiaBounds.z && vLonLatDeg.y <= uAsiaBounds.w;
+  if (rfInEu || rfInAs) {
+    vec2 uv = rfInEu
+      ? clamp(vec2(
+          (vLonLatDeg.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
+          (uEuropeBounds.w - vLonLatDeg.y) / (uEuropeBounds.w - uEuropeBounds.z)
+        ), 0.0, 1.0)
+      : clamp(vec2(
+          (vLonLatDeg.x - uAsiaBounds.x) / (uAsiaBounds.y - uAsiaBounds.x),
+          (uAsiaBounds.w - vLonLatDeg.y) / (uAsiaBounds.w - uAsiaBounds.z)
+        ), 0.0, 1.0);
+    float rawH = rfInEu ? texture(uEuropeTerrainTex, uv).r : texture(uAsiaTerrainTex, uv).r;
+    float rSea = rfInEu ? uEuropeSeaNorm : uAsiaSeaNorm;
     float hEff = rawH;
-    if (rawH < uEuropeSeaNorm + 0.085) {
+    if (rawH < rSea + 0.085) {
       float coastWarp = (rNoise(geoKm * 34.0) - 0.5) * 0.011;
       hEff = rawH + coastWarp;
     }
-    landMask = smoothstep(uEuropeSeaNorm + 0.004, uEuropeSeaNorm + 0.022, hEff);
+    landMask = smoothstep(rSea + 0.004, rSea + 0.022, hEff);
     if (landMask < 0.01) discard;
-    float rLandElev = clamp((rawH - uEuropeSeaNorm) / max(0.001, 1.0 - uEuropeSeaNorm), 0.0, 1.0);
+    float rLandElev = clamp((rawH - rSea) / max(0.001, 1.0 - rSea), 0.0, 1.0);
     alpineRiverFade = smoothstep(0.46, 0.28, rLandElev) * (1.0 - smoothstep(0.35, 0.85, vSnowT) * 0.65);
     if (alpineRiverFade < 0.02) discard;
-    bankLandMask = smoothstep(uEuropeSeaNorm + 0.008, uEuropeSeaNorm + 0.032, hEff);
-    coastMix = 1.0 - smoothstep(uEuropeSeaNorm + 0.002, uEuropeSeaNorm + 0.038, hEff);
+    bankLandMask = smoothstep(rSea + 0.008, rSea + 0.032, hEff);
+    coastMix = 1.0 - smoothstep(rSea + 0.002, rSea + 0.038, hEff);
   }
 
   // Smooth feathered headwater spring & complete 0.0 dissolve before estuary tip (ZERO triangular shoreline spikes!)
@@ -2400,12 +3223,13 @@ void main() {
 }
 `;
 
-// Pass 2.5: True 3D World-Space Ground-Projected WebGL Roads & Railways (draped onto 3D hills, Von Thünen continuum!)
+// Pass 2.5: True 3D Crowned PBR Roads & Railways (TEXTURE_2D_ARRAY, snow/season/era/zoom continuum!)
 const ROAD_VS = `#version 300 es
 precision highp float;
-layout(location = 0) in vec3 aPos;    // unit sphere edge position (left or right road edge)
-layout(location = 1) in vec4 aRoadUv; // x = across (-1..1), y = alongKm, z = tier (0..3, +8 = bridge deck), w = urbanProx (0..1)
+layout(location = 0) in vec3 aPos;       // unit sphere position (5 verts across crowned cross-section)
+layout(location = 1) in vec4 aRoadUv;    // x = across (-1..1), y = alongKm, z = tier (0..4), w = urbanProx (0..1)
 layout(location = 2) in vec2 aRoadLight; // horizontal sun direction projected onto road (across, along) frame
+layout(location = 3) in vec2 aRoadMeta;  // x = crown offset (-1..1), y = mountain pass factor (0..1)
 
 uniform vec2 uResolution;
 uniform float uScale;
@@ -2421,6 +3245,7 @@ uniform float uHasEuropeTerrain;
 
 out vec4 vRoadUv;
 out vec2 vRoadLight;
+out vec2 vRoadMeta;
 out float vCamZ;
 out float vShade;
 out vec2 vElevSnow;
@@ -2430,7 +3255,7 @@ ${DIORAMA_PROJ_GLSL}
 
 void main() {
   vec3 pos = aPos;
-  float shade = 0.92;
+  float shade = 0.94;
   vec2 elevSnow = vec2(0.0, 0.0);
 
   if (uHasEuropeTerrain > 0.5) {
@@ -2443,16 +3268,20 @@ void main() {
     vec4 td = texture(uEuropeTerrainTex, uv);
     float elev = max(0.0, td.r - uEuropeSeaNorm);
     float landElev = clamp(elev / max(0.001, 1.0 - uEuropeSeaNorm), 0.0, 1.0);
-    float snowLine = mix(0.54, 0.24, smoothstep(37.0, 66.0, abs(latDeg)));
+    float snowLine = mix(0.56, 0.25, smoothstep(37.0, 66.0, abs(latDeg)));
     float snowM = smoothstep(snowLine - 0.10, snowLine + 0.10, landElev) * smoothstep(0.14, 0.26, landElev);
     elevSnow = vec2(landElev, snowM);
 
     float coastGate = smoothstep(0.02, 0.14, elev);
     float tiltT = smoothstep(0.04, 0.48, uTiltRad);
-    float reliefAmp = 0.0036 + tiltT * 0.0040;
+    float reliefAmp = ${TERRAIN_RELIEF_BASE.toFixed(4)} + tiltT * ${TERRAIN_RELIEF_TILT.toFixed(4)};
     float hElev = pow(min(elev, 0.88), 0.86) * coastGate;
-    // Exact terrain surface match + clean radial clearance above terrain, strictly below 3D buildings/trees
-    pos *= 1.0 + hElev * reliefAmp + 0.00022 + (aRoadUv.z > 7.5 ? 0.00020 : 0.0);
+    // Physical 3D camber/crown + recessed outer ditches sitting cleanly on terrain mesh
+    float crownDelta = aRoadMeta.x >= 0.0
+      ? aRoadMeta.x * ${ROAD_CROWN_LIFT.toFixed(6)}
+      : (-aRoadMeta.x) * ${ROAD_SHOULDER_DROP.toFixed(6)};
+    float tierLift = (aRoadUv.z > 2.5 && aRoadUv.z < 3.5) ? 0.00003 : 0.0;
+    pos *= 1.0 + hElev * reliefAmp + ${ROAD_SURFACE_LIFT.toFixed(6)} + crownDelta + tierLift;
 
     float nx = td.g * 2.0 - 1.0;
     float ny = -(td.b * 2.0 - 1.0);
@@ -2465,10 +3294,11 @@ void main() {
 
   float cz;
   float persp;
-  gl_Position = projectDiorama(pos, 0.00058, cz, persp);
+  gl_Position = projectDiorama(pos, 0.00050, cz, persp);
   vCamZ = cz;
   vRoadUv = aRoadUv;
   vRoadLight = aRoadLight;
+  vRoadMeta = aRoadMeta;
   vShade = shade;
   vElevSnow = elevSnow;
   vWorldPos = pos;
@@ -2479,6 +3309,7 @@ const ROAD_FS = `#version 300 es
 precision highp float;
 in vec4 vRoadUv;
 in vec2 vRoadLight;
+in vec2 vRoadMeta;
 in float vCamZ;
 in float vShade;
 in vec2 vElevSnow;
@@ -2488,8 +3319,10 @@ out vec4 fragColor;
 uniform float uZoomRatio;
 uniform int uMapStyle; // 0=political, 1=terrain, 2=data, 3=lens
 uniform float uDayNightPhase;
-uniform sampler2D uRoadAlbedoTex;
-uniform sampler2D uRoadNrmTex;
+uniform float uSeasonPhase;
+uniform float uRoadEraStage; // 0=1667 dirt/post, 1=1750s cobble, 2=1800s Macadam, 3=1840s rail, 4=1900+ asphalt
+uniform highp sampler2DArray uRoadAlbedoTex;
+uniform highp sampler2DArray uRoadNrmTex;
 
 ${ATMO_GRADE_GLSL}
 ${SHADOW_SAMPLE_GLSL}
@@ -2498,7 +3331,6 @@ float sq(float x) {
   return x * x;
 }
 
-// ALU-only hash (zero sin() SFU stall on Apple M3 / integrated GPUs)
 float hash21(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -2513,191 +3345,256 @@ float vnoise(vec2 p) {
              mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 
-// Finely scaled procedural relief height of the road cross-section:
-// r = |across| 0..1, al = along-road km. Subtle dressed cobbles, packed gravel, gentle biome-blended verges.
-float roadH(float r, float al, float tier, float sub, float bridge) {
+float roadH(float r, float al, float tier, float sub) {
   vec2 p = vec2(r * 3.0, al);
-  float h = 0.0;
-  if (bridge > 0.5) {
-    // Raised stone bridge parapets with rhythmic masonry pier buttresses & cast water shadow
-    float buttress = smoothstep(0.68, 0.92, sin(al * 18.0));
-    float parapet = smoothstep(0.56, 0.64, r) * (1.0 - smoothstep(0.78 + 0.06 * buttress, 0.86 + 0.06 * buttress, r));
-    float cob = 0.5 + 0.5 * sin(al * 36.0);
-    return 0.10 * cob + (0.95 + 0.25 * buttress) * parapet - 0.78 * smoothstep(0.84, 0.98, r);
-  }
   if (tier < 0.5) {
-    float rut = exp(-sq((r - 0.30) / 0.085));
-    float strip = 1.0 - smoothstep(0.08, 0.19, r);
-    float hRural = -0.34 * rut + 0.16 * strip + 0.10 * (vnoise(p * 11.0) - 0.5);
-    float hGravel = -0.10 * rut + 0.08 * (vnoise(p * 20.0) - 0.5);
-    h = mix(hRural, hGravel, sub * 0.75);
+    float rut = exp(-sq((r - 0.30) / 0.095));
+    float strip = 1.0 - smoothstep(0.08, 0.21, r);
+    return mix(-0.38 * rut + 0.18 * strip, -0.10 * rut, sub * 0.72) + 0.08 * (vnoise(p * 12.0) - 0.5);
   } else if (tier < 1.5) {
-    float crown = 0.16 * (1.0 - smoothstep(0.0, 0.62, r));
-    float rut = exp(-sq((r - 0.34) / 0.075));
-    h = crown - 0.14 * rut * (1.0 - sub * 0.6) + 0.10 * (vnoise(p * 18.0) - 0.5);
+    float crown = 0.20 * (1.0 - smoothstep(0.0, 0.65, r));
+    float rut = exp(-sq((r - 0.28) / 0.085));
+    return crown - 0.16 * rut * (1.0 - sub * 0.6) + 0.08 * (vnoise(p * 18.0) - 0.5);
   } else if (tier < 2.5) {
-    // Finely dressed European cobblestone highway with twin worn carriage tracks & carved stone kerbs
-    float row = floor(al * 12.2);
-    vec2 q = vec2(r * 10.6 + 0.5 * mod(row, 2.0), al * 12.2);
+    float row = floor(al * 12.0);
+    vec2 q = vec2(r * 10.0 + 0.5 * mod(row, 2.0), al * 12.0);
     vec2 f = abs(fract(q) - 0.5);
-    float dome = 1.0 - smoothstep(0.28, 0.49, max(f.x, f.y * 1.05));
-    float cobble = 0.16 * dome + 0.04 * hash21(floor(q));
-    float wheelWear = exp(-sq((r - 0.27) / 0.095)) * 0.11;
-    float inRoad = 1.0 - smoothstep(0.57, 0.63, r);
-    float kerb = smoothstep(0.61, 0.66, r) * (1.0 - smoothstep(0.72, 0.77, r));
-    h = (cobble - wheelWear) * inRoad + 0.52 * kerb;
+    float dome = 1.0 - smoothstep(0.24, 0.48, max(f.x, f.y * 1.06));
+    float wheelWear = exp(-sq((r - 0.27) / 0.095)) * 0.12;
+    float inRoad = 1.0 - smoothstep(0.60, 0.66, r);
+    float kerb = smoothstep(0.62, 0.67, r) * (1.0 - smoothstep(0.75, 0.80, r));
+    return (0.20 * dome - wheelWear) * inRoad + 0.56 * kerb;
+  } else if (tier < 3.5) {
+    float ballast = 0.40 * (1.0 - smoothstep(0.36, 0.68, r)) + 0.08 * (vnoise(p * 24.0) - 0.5);
+    float tiePhase = abs(fract(al * 5.6) - 0.5);
+    float tie = (1.0 - smoothstep(0.18, 0.27, tiePhase)) * (1.0 - smoothstep(0.46, 0.52, r));
+    float rail = 1.0 - smoothstep(0.028, 0.052, abs(r - 0.27));
+    return ballast + 0.22 * tie + 0.78 * rail;
   } else {
-    float ballast = 0.38 * (1.0 - smoothstep(0.34, 0.66, r)) + 0.08 * (vnoise(p * 22.0) - 0.5);
-    float tiePhase = abs(fract(al * 5.4) - 0.5);
-    float tie = (1.0 - smoothstep(0.20, 0.28, tiePhase)) * (1.0 - smoothstep(0.44, 0.50, r));
-    float rail = 1.0 - smoothstep(0.030, 0.055, abs(r - 0.27));
-    h = ballast + 0.20 * tie + 0.75 * rail;
+    float crown = 0.18 * (1.0 - smoothstep(0.0, 0.64, r));
+    float kerb = smoothstep(0.64, 0.68, r) * (1.0 - smoothstep(0.76, 0.80, r));
+    float wheelPolish = exp(-sq((r - 0.28) / 0.10)) * 0.06;
+    return crown - wheelPolish + 0.52 * kerb;
   }
-  float ditch = exp(-sq((r - 0.82) / 0.055));
-  float slope = smoothstep(0.76, 0.96, r);
-  h += (tier < 1.5 ? -0.20 : -0.12) * ditch - 0.22 * slope;
-  return h;
 }
 
 void main() {
+  if (vCamZ < 0.03) discard;
+
   float r = abs(vRoadUv.x);
   float sgn = vRoadUv.x < 0.0 ? -1.0 : 1.0;
   float al = vRoadUv.y;
-  float rawTier = vRoadUv.z;
-  float bridge = rawTier > 7.5 ? 1.0 : 0.0;
-  float tier = rawTier - bridge * 8.0;
-  float sub = smoothstep(0.68, 0.96, vRoadUv.w);   // approaching a town gate
-  float wildT = smoothstep(0.32, 0.04, vRoadUv.w); // deep countryside
+  float tier = vRoadUv.z; // 0=rural, 1=post, 2=imperial cobble, 3=rail, 4=asphalt
+  float sub = smoothstep(0.64, 0.96, vRoadUv.w);
   float elevN = vElevSnow.x;
   float snowT = vElevSnow.y;
+  float passT = clamp(vRoadMeta.y, 0.0, 1.0);
+  float fwR = max(0.010, fwidth(r) * 1.15);
 
-  // Screen-space AA width, evaluated before any divergent branching
-  float fwR = max(0.010, fwidth(r) * 1.2);
-
-  if (vCamZ < 0.03) discard;
-
+  // Full zoom continuum (2.2x-4.0x hairline trunk threads -> 4.0x-6.5x regional -> 6.5x+ full diorama!)
+  float isTrunk = (tier > 1.5) ? 1.0 : 0.0;
   float zoomFade;
-  if (tier > 1.5) {
-    zoomFade = smoothstep(3.6, 5.2, uZoomRatio);
+  if (tier > 3.5 || (tier > 1.5 && tier < 3.5)) {
+    zoomFade = smoothstep(2.2, 3.8, uZoomRatio);
   } else if (tier > 0.5) {
-    zoomFade = smoothstep(4.2, 5.8, uZoomRatio);
+    zoomFade = smoothstep(3.6, 5.2, uZoomRatio);
   } else {
     zoomFade = smoothstep(4.6, 6.4, uZoomRatio);
   }
   if (zoomFade < 0.01) discard;
 
-  float modeMult = (uMapStyle == 2 || uMapStyle == 3) ? (tier > 2.5 ? 0.55 : 0.28) : 1.0;
+  // Macro hairline mode (2.2x..4.2x) narrows silhouette slightly so overview stays calm and legible
+  float macroT = 1.0 - smoothstep(2.8, 4.9, uZoomRatio);
+  float modeMult = (uMapStyle == 2 || uMapStyle == 3)
+    ? (tier > 2.5 ? 0.55 : 0.28)
+    : mix(1.0, isTrunk > 0.5 ? 0.52 : 0.35, macroT);
 
-  vec2 p = vec2(r * 3.0, al);
-  float verge = vnoise(p * 8.0 + 3.1);
+  // Continuous 4-season cycle matching terrain shader
+  float sTheta = (uSeasonPhase - 0.04) * 6.2831853;
+  float winterW = pow(clamp(cos(sTheta), 0.0, 1.0), 1.35);
+  float springW = pow(clamp(sin(sTheta), 0.0, 1.0), 1.35);
+  float autumnW = pow(clamp(-sin(sTheta), 0.0, 1.0), 1.35);
 
-  // Sample dedicated 512x512 mipmapped PBR Road & Bridge Atlas (Strip 0=Rural, 1=Post, 2=Cobble, 3=Stone Bridge)
-  float stripIdx = bridge > 0.5 ? 3.0 : (tier < 0.5 ? 0.0 : (tier < 1.5 ? 1.0 : 2.0));
-  float atlasU = (stripIdx + clamp(vRoadUv.x * 0.5 + 0.5, 0.015, 0.985)) * 0.25;
-  float atlasV = al * (bridge > 0.5 ? 0.52 : 0.44);
-  vec4 roadAlbH = texture(uRoadAlbedoTex, vec2(atlasU, atlasV));
-  vec4 roadNrmR = texture(uRoadNrmTex, vec2(atlasU, atlasV));
+  float uCoord = clamp(vRoadUv.x * 0.5 + 0.5, 0.008, 0.992);
+  float vCoord = al * (tier > 2.5 && tier < 3.5 ? 0.55 : 0.44);
+  float layerIdx = clamp(floor(tier + 0.5), 0.0, 4.0);
+
+  vec4 roadAlbH = texture(uRoadAlbedoTex, vec3(uCoord, vCoord, layerIdx));
+  vec4 roadNrmR = texture(uRoadNrmTex, vec3(uCoord, vCoord, layerIdx));
   vec3 alb = roadAlbH.rgb;
   float roadHeight = roadAlbH.a;
   float roadRough = roadNrmR.b;
+  float roadAo = roadNrmR.a;
 
-  // Railways (tier > 2.5) render detailed iron rails + timber ties + gravel ballast on top of PBR bed
-  if (tier > 2.5) {
-    float tiePhase = abs(fract(al * 5.4) - 0.5);
-    float tie = (1.0 - smoothstep(0.20, 0.28, tiePhase)) * (1.0 - smoothstep(0.44, 0.50, r));
-    float rail = 1.0 - smoothstep(0.030, 0.055, abs(r - 0.27));
-    vec3 ballast = vec3(0.44, 0.41, 0.37) * (0.90 + 0.16 * vnoise(p * 26.0));
-    vec3 bed = mix(ballast, vec3(0.22, 0.17, 0.13), tie * 0.86);
-    bed = mix(bed, vec3(0.76, 0.80, 0.85), rail);
-    if (bridge > 0.5) {
-      float buttress = smoothstep(0.64, 0.90, sin(al * 18.0));
-      float parapet = smoothstep(0.56, 0.64, r) * (1.0 - smoothstep(0.80 + 0.05 * buttress, 0.88 + 0.05 * buttress, r));
-      alb = mix(bed, mix(vec3(0.20, 0.22, 0.24), vec3(0.36, 0.38, 0.40), buttress * 0.75), parapet);
-      alb = mix(alb, vec3(0.08, 0.11, 0.14), smoothstep(0.84, 0.97, r) * 0.85);
-    } else {
-      alb = mix(bed, alb, smoothstep(0.58, 0.82, r));
-    }
-  } else if (bridge < 0.5) {
-    // Rich handcrafted historical European carriage-highway surface shading (distinct Tier 0 / Tier 1 / Tier 2!)
-    float crown = 1.0 - smoothstep(0.0, 0.42, r);
-    float wheelRut = exp(-sq((r - 0.29) / 0.085));
-    float kerbBand = smoothstep(0.50, 0.56, r) * (1.0 - smoothstep(0.64, 0.70, r));
-    float loamEdge = smoothstep(0.58, 0.78, r) * (1.0 - smoothstep(0.84, 0.98, r));
-    float centerGrass = 1.0 - smoothstep(0.05, 0.19, r);
-
-    if (tier < 0.5) {
-      // Tier 0: Rustic Earthen Country Track (warm sandy-brown twin ruts + grassy central strip!)
-      vec3 dirtTrack = mix(vec3(0.60, 0.49, 0.33), alb * vec3(0.96, 0.88, 0.74), 0.45);
-      vec3 rutShade = dirtTrack * vec3(0.76, 0.72, 0.66);
-      vec3 grassStrip = vec3(0.38, 0.50, 0.24) * (0.90 + 0.16 * verge);
-      alb = mix(dirtTrack, rutShade, wheelRut * 0.65);
-      alb = mix(alb, grassStrip, centerGrass * (0.58 + 0.30 * wildT));
-      alb = mix(alb, vec3(0.44, 0.37, 0.25), loamEdge * 0.52);
-    } else if (tier < 1.5) {
-      // Tier 1: Provincial Stone-Gravel Post Road (warm golden-ochre packed gravel + crowned spine + twin ruts!)
-      vec3 gravelRoad = mix(vec3(0.72, 0.60, 0.41), alb * vec3(1.02, 0.95, 0.82), 0.52);
-      gravelRoad *= 0.95 + 0.12 * crown - 0.15 * wheelRut;
-      alb = mix(gravelRoad, vec3(0.45, 0.38, 0.26), loamEdge * 0.58);
-      if (sub > 0.05) {
-        vec4 cobAlbH = texture(uRoadAlbedoTex, vec2((2.0 + clamp(vRoadUv.x * 0.5 + 0.5, 0.015, 0.985)) * 0.25, atlasV));
-        alb = mix(alb, cobAlbH.rgb * vec3(0.98, 0.93, 0.82), sub * 0.55);
-      }
-    } else {
-      // Tier 2: Royal / Imperial Paved Carriage Highway (weathered limestone cobbles + sunlit camber + ruts + dressed stone kerbs!)
-      vec3 royalCobble = alb * vec3(0.98, 0.92, 0.80);
-      royalCobble *= 0.94 + 0.14 * crown - 0.16 * wheelRut;
-      vec3 stoneKerb = vec3(0.68, 0.63, 0.52) * (0.92 + 0.12 * sin(al * 24.0));
-      alb = mix(royalCobble, stoneKerb, kerbBand * 0.72);
-      alb = mix(alb, vec3(0.42, 0.36, 0.25), loamEdge * 0.64);
-    }
+  // Era-driven surface transitions (preserving historic cobbles inside old town approaches!)
+  float era1750 = smoothstep(0.6, 1.0, uRoadEraStage);
+  float eraMacadam = smoothstep(1.6, 2.0, uRoadEraStage);
+  if (tier > 0.5 && tier < 1.5 && sub > 0.06) {
+    vec4 cob = texture(uRoadAlbedoTex, vec3(uCoord, vCoord, 2.0));
+    alb = mix(alb, cob.rgb, sub * (0.35 + 0.35 * era1750));
+  } else if (tier > 1.5 && tier < 2.5) {
+    // 1800s Macadam turnpikes crown & smooth out slightly toward warm pale-grey crushed limestone
+    alb = mix(alb, alb * vec3(0.95, 0.96, 0.98) * 1.05, eraMacadam * 0.32 * (1.0 - sub * 0.65));
+  } else if (tier > 3.5 && sub > 0.08) {
+    // Preserve classic cobblestone plazas & historic town approaches even in the 1900+ asphalt era!
+    vec4 cob = texture(uRoadAlbedoTex, vec3(uCoord, vCoord, 2.0));
+    alb = mix(alb, cob.rgb, sub * 0.78);
+    roadRough = mix(roadRough, 0.74, sub * 0.78);
   }
 
-  // Soft tangent-space PBR normal lighting + procedural camber/rut relief (skip fine cobble roadH below 6.0x)
-  float hC = uZoomRatio >= 6.0 ? roadH(r, al, tier, sub, bridge) : 0.0;
-  vec2 tanXY = (roadNrmR.rg * 2.0 - 1.0) * mix(0.36, 0.74, smoothstep(4.5, 14.0, uZoomRatio));
-  tanXY.x += clamp((r - 0.28) * 0.42 * (1.0 - bridge), -0.35, 0.35);
+  // Railways: crisp weathered oak sleepers + twin brushed steel rails over array granite ballast
+  float isRail = (tier > 2.5 && tier < 3.5) ? 1.0 : 0.0;
+  float railMask = 0.0;
+  if (isRail > 0.5) {
+    float tiePhase = abs(fract(al * 5.6) - 0.5);
+    float tie = (1.0 - smoothstep(0.18, 0.27, tiePhase)) * (1.0 - smoothstep(0.45, 0.52, r));
+    railMask = 1.0 - smoothstep(0.028, 0.054, abs(r - 0.27));
+    alb = mix(alb, vec3(0.22, 0.16, 0.11), tie * 0.88);
+    alb = mix(alb, vec3(0.79, 0.83, 0.88), railMask);
+    roadRough = mix(roadRough, 0.24, railMask);
+  }
+
+  // Mountain pass engineered dry-stone retaining parapet & alpine scree shoulder
+  float wallSide = smoothstep(0.60, 0.70, r) * (1.0 - smoothstep(0.80, 0.88, r));
+  if (passT > 0.04 && isRail < 0.5) {
+    float stJoint = 0.86 + 0.14 * sin(al * 32.0);
+    vec3 retainStone = vec3(0.64, 0.61, 0.54) * stJoint;
+    alb = mix(alb, retainStone, wallSide * passT * 0.84);
+    float scree = smoothstep(0.74, 0.96, r) * passT;
+    alb = mix(alb, vec3(0.50, 0.48, 0.43), scree * 0.60);
+  }
+
+  // Seasonal moisture, mud, and winter snow/frost integration (fixing previously unused snowT!)
+  float wheelRut = exp(-sq((r - 0.28) / 0.10));
+  float wetSeason = clamp(springW * 0.34 + autumnW * 0.52, 0.0, 0.62);
+  if (wetSeason > 0.02 && isRail < 0.5) {
+    float rutMud = wheelRut * (tier < 1.5 ? 0.55 : 0.22) * wetSeason;
+    alb = mix(alb, alb * vec3(0.72, 0.66, 0.58), rutMud);
+    roadRough = mix(roadRough, 0.34, rutMud * 0.85);
+  }
+  float vergeNoise = vnoise(vec2(r * 3.0, al) * 7.5 + 3.1);
+  float trafficClear = tier > 3.5 ? 0.78 : (tier > 1.5 ? 0.64 : (tier > 0.5 ? 0.44 : 0.20));
+  float snowAmt = clamp(max(snowT, winterW * smoothstep(0.10, 0.32, elevN + (vergeNoise - 0.5) * 0.18)), 0.0, 1.0);
+  if (snowAmt > 0.01) {
+    float edgeSnow = smoothstep(0.42 - 0.16 * (1.0 - trafficClear), 0.86, r + (vergeNoise - 0.5) * 0.18);
+    float crownSnow = (tier < 0.5 ? (1.0 - smoothstep(0.04, 0.18, r)) : 0.0) * 0.85;
+    float cover = clamp((edgeSnow * 0.92 + crownSnow) * snowAmt * (1.0 - wheelRut * trafficClear * 0.88), 0.0, 0.92);
+    vec3 snowCol = vec3(0.86, 0.90, 0.94);
+    alb = mix(alb, snowCol, cover);
+    roadRough = mix(roadRough, 0.86, cover * 0.7);
+  }
+
+  // Tactile finite-difference micro-relief normal perturbation combined with layer Sobel normal!
+  vec2 tanXY = (roadNrmR.rg * 2.0 - 1.0) * mix(0.38, 0.86, smoothstep(4.2, 13.0, uZoomRatio));
+  if (uZoomRatio >= 5.5) {
+    float epsR = 0.035;
+    float epsA = 0.045;
+    float hC = roadH(r, al, tier, sub);
+    float hR = roadH(min(1.0, r + epsR), al, tier, sub);
+    float hA = roadH(r, al + epsA, tier, sub);
+    tanXY.x += clamp((hC - hR) * 2.6, -0.55, 0.55);
+    tanXY.y += clamp((hC - hA) * 1.8, -0.45, 0.45);
+  }
+  tanXY.x += clamp(r * 0.24, 0.0, 0.28); // subtle crowned camber shading
   vec3 nT = normalize(vec3(tanXY.x * sgn, tanXY.y, 1.0));
-  vec3 L = normalize(vec3(vRoadLight, 0.72));
+  vec3 L = normalize(vec3(vRoadLight, 0.74));
   float rawNdl = clamp(dot(nT, L), 0.0, 1.0);
   float shadow = sampleDirectionalShadow(vWorldPos, rawNdl);
-  float lit = clamp((dot(nT, L) / L.z) * mix(0.62, 1.0, shadow), 0.62, 1.24);
-  float ao = (0.86 + 0.18 * roadHeight) * (1.0 - 0.14 * clamp(-hC, 0.0, 1.0));
+  float lit = clamp((dot(nT, L) / L.z) * mix(0.64, 1.0, shadow), 0.60, 1.24);
 
-  // Ground-integrated warm European roadbed seated inside mossy loam verges (zero floating bright beige tape!)
-  vec3 col = alb * ao * vShade * lit * (bridge > 0.5 ? 1.04 : 0.92);
-  col *= mix(vec3(0.84, 0.88, 0.94), vec3(1.06, 1.00, 0.88), clamp(lit - 0.50, 0.0, 1.0));
-  if (bridge > 0.5) {
-    // Warm dressed sandstone-limestone bridge deck with dark masonry parapets & stone joints
-    float bJoint = 0.88 + 0.12 * sin(al * 42.0);
-    float bParapet = smoothstep(0.54, 0.64, r) * (1.0 - smoothstep(0.84, 0.94, r));
-    vec3 bStone = vec3(0.70, 0.63, 0.50) * bJoint * vShade * clamp(lit, 0.74, 1.14);
-    vec3 bWall = vec3(0.42, 0.37, 0.30) * vShade * clamp(lit, 0.68, 1.05);
-    col = mix(col, mix(bStone, bWall, bParapet * 0.72), 0.74);
-  }
-  float sandyVergeMask = smoothstep(0.54, 0.90, r) * (1.0 - bridge) * (1.0 - smoothstep(0.18, 0.36, elevN));
-  vec3 mossyVerge = mix(vec3(0.34, 0.36, 0.22), vec3(0.48, 0.44, 0.29), verge) * vShade * mix(0.80, 1.02, clamp(lit - 0.45, 0.0, 1.0));
-  col = mix(col, mossyVerge, sandyVergeMask * 0.72);
-  // Subtle dark-earth edge anchor on alpine/highland passes so playable roads pop unmistakably against rock!
-  float passVerge = smoothstep(0.58, 0.80, r) * (1.0 - bridge) * smoothstep(0.12, 0.34, elevN);
-  col = mix(col, col * vec3(0.62, 0.58, 0.50), passVerge * 0.42);
+  vec3 col = alb * roadAo * vShade * lit * (isRail > 0.5 ? 1.02 : 0.96);
+  // Warm golden sun / cool sky ambient balance matching terrain & 3D buildings
+  col *= mix(vec3(0.86, 0.90, 0.96), vec3(1.06, 1.00, 0.89), clamp(lit - 0.52, 0.0, 1.0));
 
-  float gloss = tier > 2.5 ? 0.52 * (1.0 - smoothstep(0.030, 0.060, abs(r - 0.27))) : (1.0 - roadRough) * 0.28 * shadow;
+  float gloss = isRail > 0.5
+    ? 0.58 * railMask
+    : (1.0 - roadRough) * (tier > 3.5 ? 0.36 : 0.24) * shadow;
   vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
-  col += gloss * pow(clamp(dot(nT, H), 0.0, 1.0), 32.0) * vec3(1.0, 0.97, 0.90);
+  col += gloss * pow(clamp(dot(nT, H), 0.0, 1.0), isRail > 0.5 ? 48.0 : 28.0) * vec3(1.0, 0.97, 0.90);
 
-  col *= 0.88 + 0.12 * pow(clamp(vCamZ, 0.0, 1.0), 0.5);
+  col *= 0.90 + 0.10 * pow(clamp(vCamZ, 0.0, 1.0), 0.5);
   col = applyAtmosphere(col, uDayNightPhase, 0.0);
   col = applyAcesGrade(col);
 
-  // Organic sandy-earth road verge blending seamlessly into grass (Victoria 3 painterly roads, ZERO stiff rail-like tape!)
-  float heightEdge = (roadHeight - 0.38) * 0.085 * (1.0 - bridge);
-  float edgeNoise = (vnoise(p * 6.5 + 11.7) - 0.5) * 0.125 * (1.0 - bridge);
-  float edgePos = (bridge > 0.5 ? 0.90 : 0.86) + edgeNoise + heightEdge;
-  float feather = bridge > 0.5 ? max(0.08, fwR * 1.4) : max(0.28, fwR * 2.0);
-  float body = 1.0 - smoothstep(edgePos - feather, min(1.0, edgePos + feather * 0.82), r);
+  // Crisp organic shoulder feathering keyed to layer height & noise (zero muddy double-verge tape!)
+  float edgeWidth = mix(0.90, 0.54, macroT * 0.7);
+  float edgeNoise = (vergeNoise - 0.5) * 0.10 * (1.0 - macroT * 0.6);
+  float heightEdge = (roadHeight - 0.40) * 0.065;
+  float edgePos = edgeWidth + edgeNoise + heightEdge;
+  float feather = max(0.11, fwR * 1.45);
+  float body = 1.0 - smoothstep(edgePos - feather, min(1.0, edgePos + feather * 0.65), r);
   float finalAlpha = body * zoomFade * modeMult;
   if (finalAlpha < 0.01) discard;
   fragColor = vec4(col, finalAlpha);
+}
+`;
+
+// Pass 2.6: Dusk / Night Warm Amber Carriage Lanterns & Town-Approach Glow Pools (1 additive draw call!)
+const LANTERN_VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aCorner;      // quad corner (-1..1)
+layout(location = 1) in vec3 aLanternPos;  // lonDeg, latDeg, elevFactor
+layout(location = 2) in vec2 aLanternMeta; // phase, intensity
+
+uniform vec2 uResolution;
+uniform float uScale;
+uniform vec3 uCamR;
+uniform vec3 uCamU;
+uniform vec3 uCamF;
+uniform float uTiltRad;
+uniform float uPerspFocalPx;
+uniform float uZoomRatio;
+uniform float uAnimTime;
+
+out vec2 vUv;
+out float vIntensity;
+out float vCamZ;
+
+${DIORAMA_PROJ_GLSL}
+
+void main() {
+  float lonR = aLanternPos.x * 0.0174532925;
+  float latR = aLanternPos.y * 0.0174532925;
+  float cLa = cos(latR);
+  vec3 upVec = vec3(cLa * cos(lonR), cLa * sin(lonR), sin(latR));
+  float tiltT = smoothstep(0.04, 0.48, uTiltRad);
+  float reliefAmp = ${TERRAIN_RELIEF_BASE.toFixed(4)} + tiltT * ${TERRAIN_RELIEF_TILT.toFixed(4)};
+  vec3 center = upVec * (1.0 + aLanternPos.z * reliefAmp + 0.00038);
+
+  float cz;
+  float persp;
+  vec4 clip = projectDiorama(center, 0.0, cz, persp);
+  float flicker = 0.88 + 0.12 * sin(uAnimTime * 2.6 + aLanternMeta.x);
+  float sizePx = clamp(uZoomRatio * 1.15, 4.0, 16.0) * (0.75 + 0.35 * aLanternMeta.y);
+  clip.xy += aCorner * (sizePx * 2.0 / uResolution) * clip.w;
+  gl_Position = clip;
+  vUv = aCorner;
+  vIntensity = aLanternMeta.y * flicker;
+  vCamZ = cz;
+}
+`;
+
+const LANTERN_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+in float vIntensity;
+in float vCamZ;
+out vec4 fragColor;
+
+uniform float uDayNightPhase;
+uniform float uZoomRatio;
+
+void main() {
+  if (vCamZ < 0.03) discard;
+  float night = smoothstep(0.14, 0.62, uDayNightPhase);
+  float zFade = smoothstep(3.4, 5.4, uZoomRatio);
+  float d = length(vUv);
+  if (d > 1.0) discard;
+  float core = exp(-d * d * 8.5);
+  float halo = exp(-d * d * 2.6) * 0.28;
+  vec3 amber = mix(vec3(1.0, 0.56, 0.18), vec3(1.0, 0.88, 0.54), core);
+  float alpha = (core + halo) * vIntensity * night * zFade * 0.58;
+  fragColor = vec4(amber * alpha, alpha);
 }
 `;
 
@@ -2728,6 +3625,10 @@ uniform sampler2D uEuropeTerrainTex;
 uniform vec4 uEuropeBounds;
 uniform float uEuropeSeaNorm;
 uniform float uHasEuropeTerrain;
+uniform sampler2D uAsiaTerrainTex;
+uniform vec4 uAsiaBounds;
+uniform float uAsiaSeaNorm;
+uniform float uHasAsiaTerrain;
 
 out vec3 vNormalEnu;
 out vec3 vWallRgb;
@@ -2784,10 +3685,11 @@ void main() {
     : clamp(0.94 - (uZoomRatio - 4.0) * 0.010, 0.62, 0.94) * (0.50 + 0.50 * stageFade);
   float roofMode = aInstOrient.y;
   bool isVerticalAccent = (uCityMeshKind == 3) && ((roofMode >= 0.5 && roofMode < 1.5) || (roofMode >= 2.5 && aInstScale.x < 0.00056));
-  bool isBridge = (uCityMeshKind == 9);
-  bool isCivicHall = (uCityMeshKind == 17 || uCityMeshKind == 18 || uCityMeshKind >= 19);
-  float horizK = uCityMeshKind == 8 ? 1.00 : (isBridge ? 1.18 : (uCityMeshKind == 2 ? 0.96 : (uCityMeshKind == 1 ? 1.04 : (isCivicHall ? 1.04 : (uCityMeshKind == 0 ? 0.94 : (uCityMeshKind >= 4 ? 1.00 : (isVerticalAccent ? 0.68 : 0.86)))))));
-  float vertK  = uCityMeshKind == 8 ? 0.84 : (isBridge ? 1.48 : (uCityMeshKind == 2 ? 0.56 : (uCityMeshKind == 1 ? 0.82 : (isCivicHall ? 0.72 : (uCityMeshKind == 0 ? 0.62 : (uCityMeshKind >= 4 ? 0.82 : (isVerticalAccent ? 0.84 : 0.54)))))));
+  bool isBridge = (uCityMeshKind == 9 || uCityMeshKind == 25 || uCityMeshKind == 26);
+  bool isRoadProp = (uCityMeshKind == 27 || uCityMeshKind == 28);
+  bool isCivicHall = (uCityMeshKind == 17 || uCityMeshKind == 18 || (uCityMeshKind >= 19 && uCityMeshKind <= 24));
+  float horizK = uCityMeshKind == 8 ? 1.00 : ((isBridge || isRoadProp) ? 1.00 : (uCityMeshKind == 2 ? 0.96 : (uCityMeshKind == 1 ? 1.04 : (isCivicHall ? 1.04 : (uCityMeshKind == 0 ? 0.94 : (uCityMeshKind >= 4 ? 1.00 : (isVerticalAccent ? 0.68 : 0.86)))))));
+  float vertK  = uCityMeshKind == 8 ? 0.84 : ((isBridge || isRoadProp) ? 1.00 : (uCityMeshKind == 2 ? 0.56 : (uCityMeshKind == 1 ? 0.82 : (isCivicHall ? 0.72 : (uCityMeshKind == 0 ? 0.62 : (uCityMeshKind >= 4 ? 0.82 : (isVerticalAccent ? 0.84 : 0.54)))))));
   vec3 sc = vec3(aInstScale.x * sizeBoost * horizK, aInstScale.y * sizeBoost * horizK, aInstScale.z * sizeBoost * vertK);
 
   // Clean vertical cut-stone masonry foundation terrace seated cleanly at hMax above roads & terrain
@@ -3007,10 +3909,11 @@ void main() {
     : clamp(0.94 - (uZoomRatio - 4.0) * 0.010, 0.62, 0.94) * (0.50 + 0.50 * stageFade);
   float roofMode = aInstOrient.y;
   bool isVerticalAccent = (uCityMeshKind == 3) && ((roofMode >= 0.5 && roofMode < 1.5) || (roofMode >= 2.5 && aInstScale.x < 0.00056));
-  bool isBridgeS = (uCityMeshKind == 9);
-  bool isCivicHallS = (uCityMeshKind == 17 || uCityMeshKind == 18 || uCityMeshKind >= 19);
-  float horizK = uCityMeshKind == 8 ? 1.00 : (isBridgeS ? 1.18 : (uCityMeshKind == 2 ? 0.96 : (uCityMeshKind == 1 ? 1.04 : (isCivicHallS ? 1.04 : (uCityMeshKind == 0 ? 0.94 : (uCityMeshKind >= 4 ? 1.00 : (isVerticalAccent ? 0.68 : 0.86)))))));
-  float vertK  = uCityMeshKind == 8 ? 0.84 : (isBridgeS ? 1.48 : (uCityMeshKind == 2 ? 0.56 : (uCityMeshKind == 1 ? 0.82 : (isCivicHallS ? 0.72 : (uCityMeshKind == 0 ? 0.62 : (uCityMeshKind >= 4 ? 0.82 : (isVerticalAccent ? 0.84 : 0.54)))))));
+  bool isBridgeS = (uCityMeshKind == 9 || uCityMeshKind == 25 || uCityMeshKind == 26);
+  bool isRoadPropS = (uCityMeshKind == 27 || uCityMeshKind == 28);
+  bool isCivicHallS = (uCityMeshKind == 17 || uCityMeshKind == 18 || (uCityMeshKind >= 19 && uCityMeshKind <= 24));
+  float horizK = uCityMeshKind == 8 ? 1.00 : ((isBridgeS || isRoadPropS) ? 1.00 : (uCityMeshKind == 2 ? 0.96 : (uCityMeshKind == 1 ? 1.04 : (isCivicHallS ? 1.04 : (uCityMeshKind == 0 ? 0.94 : (uCityMeshKind >= 4 ? 1.00 : (isVerticalAccent ? 0.68 : 0.86)))))));
+  float vertK  = uCityMeshKind == 8 ? 0.84 : ((isBridgeS || isRoadPropS) ? 1.00 : (uCityMeshKind == 2 ? 0.56 : (uCityMeshKind == 1 ? 0.82 : (isCivicHallS ? 0.72 : (uCityMeshKind == 0 ? 0.62 : (uCityMeshKind >= 4 ? 0.82 : (isVerticalAccent ? 0.84 : 0.54)))))));
   vec3 sc = vec3(aInstScale.x * sizeBoost * horizK, aInstScale.y * sizeBoost * horizK, aInstScale.z * sizeBoost * vertK);
 
   vec3 basePos = upVec;
@@ -3421,6 +4324,10 @@ uniform sampler2D uEuropeTerrainTex;
 uniform vec4 uEuropeBounds;
 uniform float uEuropeSeaNorm;
 uniform float uHasEuropeTerrain;
+uniform sampler2D uAsiaTerrainTex;
+uniform vec4 uAsiaBounds;
+uniform float uAsiaSeaNorm;
+uniform float uHasAsiaTerrain;
 
 out vec2 vAtlasUV;
 out float vIsShadow;
@@ -3465,13 +4372,25 @@ void main() {
   vec3 basePos = aTreePos;
   float hElev = 0.0;
   float reliefAmp = 0.0036 + smoothstep(0.04, 0.48, uTiltRad) * 0.0040;
-  if (uHasEuropeTerrain > 0.5) {
-    vec2 uv = clamp(vec2(
-      (aTreeLonLat.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
-      (uEuropeBounds.w - aTreeLonLat.y) / (uEuropeBounds.w - uEuropeBounds.z)
-    ), 0.0, 1.0);
-    float h = texture(uEuropeTerrainTex, uv).r;
-    float elev = max(0.0, h - uEuropeSeaNorm);
+  bool fInEu = uHasEuropeTerrain > 0.5 &&
+    aTreeLonLat.x >= uEuropeBounds.x && aTreeLonLat.x <= uEuropeBounds.y &&
+    aTreeLonLat.y >= uEuropeBounds.z && aTreeLonLat.y <= uEuropeBounds.w;
+  bool fInAs = !fInEu && uHasAsiaTerrain > 0.5 &&
+    aTreeLonLat.x >= uAsiaBounds.x && aTreeLonLat.x <= uAsiaBounds.y &&
+    aTreeLonLat.y >= uAsiaBounds.z && aTreeLonLat.y <= uAsiaBounds.w;
+  if (fInEu || fInAs) {
+    vec2 uv = fInEu
+      ? clamp(vec2(
+          (aTreeLonLat.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
+          (uEuropeBounds.w - aTreeLonLat.y) / (uEuropeBounds.w - uEuropeBounds.z)
+        ), 0.0, 1.0)
+      : clamp(vec2(
+          (aTreeLonLat.x - uAsiaBounds.x) / (uAsiaBounds.y - uAsiaBounds.x),
+          (uAsiaBounds.w - aTreeLonLat.y) / (uAsiaBounds.w - uAsiaBounds.z)
+        ), 0.0, 1.0);
+    float h = fInEu ? texture(uEuropeTerrainTex, uv).r : texture(uAsiaTerrainTex, uv).r;
+    float fSea = fInEu ? uEuropeSeaNorm : uAsiaSeaNorm;
+    float elev = max(0.0, h - fSea);
     float coastGate = smoothstep(0.02, 0.14, elev);
     hElev = pow(min(elev, 0.88), 0.86) * coastGate;
     basePos *= 1.0 + hElev * reliefAmp + 0.00018;
@@ -3688,7 +4607,7 @@ void main() {
   // Realistic restrained Winter foliage: rich deep boreal evergreens & warm olive-umber deciduous crowns (ZERO bleached cyan-white paper blobs!)
   float fFrostCrown = 0.0;
   if (fWinterW > 0.01) {
-    float fLatW = smoothstep(50.5, 61.0, vLonLat.y) + smoothstep(18.0, 34.0, vLonLat.x) * 0.34;
+    float fLatW = smoothstep(50.5, 61.0, vLonLat.y) + smoothstep(18.0, 34.0, vLonLat.x) * smoothstep(32.0, 44.0, vLonLat.y) * 0.34;
     float frostAmt = fWinterW * clamp(fLatW + (isConifer ? 0.14 : 0.0), 0.0, 1.0);
     if (isDeciduous) {
       vec3 winterUmber = mix(vec3(0.26, 0.29, 0.18), vec3(0.42, 0.35, 0.24), clamp(vSeed, 0.0, 1.0));
@@ -3821,6 +4740,10 @@ uniform sampler2D uEuropeTerrainTex;
 uniform vec4 uEuropeBounds;
 uniform float uEuropeSeaNorm;
 uniform float uHasEuropeTerrain;
+uniform sampler2D uAsiaTerrainTex;
+uniform vec4 uAsiaBounds;
+uniform float uAsiaSeaNorm;
+uniform float uHasAsiaTerrain;
 
 out float vCamZ;
 out float vEdge;
@@ -3832,15 +4755,27 @@ flat out vec3 vColorNeg;
 ${DIORAMA_PROJ_GLSL}
 
 vec3 displacePt(vec3 aPos) {
-  if (uHasEuropeTerrain <= 0.5) return aPos;
   float lonDeg = atan(aPos.y, aPos.x) * 57.2957795;
   float latDeg = asin(clamp(aPos.z, -1.0, 1.0)) * 57.2957795;
-  vec2 uv = clamp(vec2(
-    (lonDeg - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
-    (uEuropeBounds.w - latDeg) / (uEuropeBounds.w - uEuropeBounds.z)
-  ), 0.0, 1.0);
-  float h = texture(uEuropeTerrainTex, uv).r;
-  float elev = max(0.0, h - uEuropeSeaNorm);
+  bool inEu = uHasEuropeTerrain > 0.5 &&
+    lonDeg >= uEuropeBounds.x && lonDeg <= uEuropeBounds.y &&
+    latDeg >= uEuropeBounds.z && latDeg <= uEuropeBounds.w;
+  bool inAs = !inEu && uHasAsiaTerrain > 0.5 &&
+    lonDeg >= uAsiaBounds.x && lonDeg <= uAsiaBounds.y &&
+    latDeg >= uAsiaBounds.z && latDeg <= uAsiaBounds.w;
+  if (!inEu && !inAs) return aPos;
+  vec2 uv = inEu
+    ? clamp(vec2(
+        (lonDeg - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
+        (uEuropeBounds.w - latDeg) / (uEuropeBounds.w - uEuropeBounds.z)
+      ), 0.0, 1.0)
+    : clamp(vec2(
+        (lonDeg - uAsiaBounds.x) / (uAsiaBounds.y - uAsiaBounds.x),
+        (uAsiaBounds.w - latDeg) / (uAsiaBounds.w - uAsiaBounds.z)
+      ), 0.0, 1.0);
+  float h = inEu ? texture(uEuropeTerrainTex, uv).r : texture(uAsiaTerrainTex, uv).r;
+  float seaNorm = inEu ? uEuropeSeaNorm : uAsiaSeaNorm;
+  float elev = max(0.0, h - seaNorm);
   float coastGate = smoothstep(0.02, 0.14, elev);
   float tiltT = smoothstep(0.04, 0.48, uTiltRad);
   float reliefAmp = 0.0036 + tiltT * 0.0040;
@@ -3967,8 +4902,8 @@ void main() {
     float cyc = fract(vLocalPos.x / 6.5);
     float dashPulse = smoothstep(0.08, 0.20, cyc) * (1.0 - smoothstep(0.62, 0.74, cyc));
     float pattern = mix(0.36, 1.0, dashPulse * inBody);
-    // Avoid double-darkening knots at capsule endcaps
-    float capDamp = 1.0 - smoothstep(0.0, uHalfWidthPx * 0.75, capExtra) * 0.55;
+    // Avoid double-darkening knots at capsule endcaps while keeping corners seamlessly joined
+    float capDamp = 1.0 - smoothstep(0.0, uHalfWidthPx * 0.85, capExtra) * 0.25;
     fragColor = vec4(uColor.rgb, uColor.a * coreAlpha * pattern * capDamp);
   } else if (uUseRibbonColor > 0.5) {
     // Strictly select pure side color with ZERO cross-frontier mud blending
@@ -3980,27 +4915,28 @@ void main() {
     //   0.00..0.42 px: delicate antique-gold glint core (subtle at mid/far zoom)
     //   0.42..1.18 px: razor-sharp warm espresso-ink hairline frontier
     //   1.18..uHalfWidthPx (<= 4.8px max): disciplined, narrow translucent side color piping -> 0.0
-    //   ZERO overlapping semicircular paint clouds at tight corners (capExtra strictly trims color band!)
+    //   Rounded endcaps extend to uHalfWidthPx so polygon corners in Asia & Europe join seamlessly!
     float goldHalfPx = 0.42;
     float inkOuterPx = 1.18;
 
     vec3 espressoInk = vec3(0.12, 0.09, 0.065);
     vec3 antiqueGold = vec3(0.86, 0.73, 0.44);
 
-    // 1. Disciplined, narrow inward side-color ribbon (never swells into foggy caterpillars!)
+    // 1. Disciplined, narrow inward side-color ribbon with seamless rounded corner endcaps
     float pipeSpan = max(0.6, uHalfWidthPx - inkOuterPx);
     float pipeT = clamp((distPx - inkOuterPx) / pipeSpan, 0.0, 1.0);
-    float pipeCurve = pow(1.0 - pipeT, 1.75);
-    // Hard-trim capsule endcaps outside the ink core so tight bends in Germany/Italy NEVER stack alpha!
-    float capSuppress = 1.0 - smoothstep(0.0, 0.85, capExtra);
+    float pipeOneMinus = 1.0 - pipeT;
+    float pipeCurve = pipeOneMinus * pipeOneMinus;
+    // Keep rounded endcaps solid around vertices (zero floating-stick corner gaps!), tapering gently only at the outer tip
+    float capSuppress = 1.0 - smoothstep(uHalfWidthPx * 0.42, uHalfWidthPx, capExtra) * 0.32;
     float closeWashFade = 1.0 - smoothstep(8.0, 20.0, uZoomRatio) * 0.42;
     float sideAlpha = 0.72 * uColor.a * pipeCurve * capSuppress * closeWashFade;
 
     // 2. Sharp, crisp engraved espresso-ink frontier line (clean 0.62px AA, never smeared)
     float crispAa = max(aaPx, 0.62);
     float inkMask = 1.0 - smoothstep(inkOuterPx - crispAa, inkOuterPx + crispAa, distPx);
-    // Keep thin rounded joins only on the narrow ink hairline (avoid knot darkening)
-    float inkCapDamp = 1.0 - smoothstep(0.0, inkOuterPx * 1.1, capExtra) * 0.35;
+    // Keep thin rounded joins solid around corners without dark knots
+    float inkCapDamp = 1.0 - smoothstep(0.0, inkOuterPx * 1.1, capExtra) * 0.14;
     float effInk = inkMask * inkCapDamp;
 
     // 3. Subtle antique-gold inner thread inside the crisp espresso border
@@ -4024,7 +4960,7 @@ void main() {
   } else {
     // 100% solid continuous warm ink (Europe coastlines & data/lens borders) with crisp anti-aliased edge
     float coreAlpha = 1.0 - smoothstep(uHalfWidthPx * 0.48 - aaPx, uHalfWidthPx, distPx);
-    float capTrim = 1.0 - smoothstep(0.0, uHalfWidthPx * 0.9, capExtra) * 0.25;
+    float capTrim = 1.0 - smoothstep(0.0, uHalfWidthPx * 0.95, capExtra) * 0.15;
     fragColor = vec4(uColor.rgb, uColor.a * coreAlpha * capTrim);
   }
 }
@@ -4105,7 +5041,9 @@ uniform float uDayNightPhase;
 uniform int uMapStyle;
 
 float fxHash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
 }
 
 void main() {
@@ -4231,12 +5169,15 @@ uniform float uZoomRatio;
 uniform float uTiltRad;
 
 float ssaoHash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
 }
 
 void main() {
   float dCenter = texture(uDepthTex, vUv).r;
-  if (dCenter >= 0.9999) {
+  // Skip ocean/desk backdrop (SPHERE_BG sits at z=0.999 -> depth ~0.9997 inside [0.45, 1.0])
+  if (dCenter >= 0.9990) {
     fragColor = vec4(1.0);
     return;
   }
@@ -4254,8 +5195,9 @@ void main() {
     vec2( 0.58,  0.76), vec2(-0.62, -0.74)
   );
   float occ = 0.0;
-  float rangeBias = 0.00045;
-  float maxRange = 0.022;
+  // Thresholds scaled to match split depthRange bands ([0.45, 1.0] terrain, [0.0, 0.44] 3D props/cities)
+  float rangeBias = 0.00024;
+  float maxRange = 0.013;
   for (int i = 0; i < 8; i++) {
     vec2 uvS = clamp(vUv + (rot * kSamples[i]) * radPx * uTexelSize, vec2(0.0), vec2(1.0));
     float dS = texture(uDepthTex, uvS).r;
@@ -4288,7 +5230,7 @@ void main() {
   for (int i = 0; i < 4; i++) {
     vec2 uv = clamp(vUv + uDir * kOffsets[i], vec2(0.0), vec2(1.0));
     float d = texture(uDepthTex, uv).r;
-    float edgeW = exp(-abs(d - d0) * 280.0);
+    float edgeW = exp(-abs(d - d0) * 520.0);
     float w = kWeights[i] * edgeW;
     sum += texture(uSsaoTex, uv).r * w;
     wSum += w;
@@ -4326,6 +5268,10 @@ uniform sampler2D uEuropeTerrainTex;
 uniform vec4 uEuropeBounds;
 uniform float uEuropeSeaNorm;
 uniform float uHasEuropeTerrain;
+uniform sampler2D uAsiaTerrainTex;
+uniform vec4 uAsiaBounds;
+uniform float uAsiaSeaNorm;
+uniform float uHasAsiaTerrain;
 
 out vec3 vNormalEnu;
 out vec3 vLocalPos;
@@ -4381,13 +5327,25 @@ void main() {
 
   vec3 basePos = aTreePos;
   float reliefAmp = 0.0036 + smoothstep(0.04, 0.48, uTiltRad) * 0.0040;
-  if (uHasEuropeTerrain > 0.5) {
-    vec2 uv = clamp(vec2(
-      (aTreeLonLat.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
-      (uEuropeBounds.w - aTreeLonLat.y) / (uEuropeBounds.w - uEuropeBounds.z)
-    ), 0.0, 1.0);
-    float h = texture(uEuropeTerrainTex, uv).r;
-    float elev = max(0.0, h - uEuropeSeaNorm);
+  bool tInEu = uHasEuropeTerrain > 0.5 &&
+    aTreeLonLat.x >= uEuropeBounds.x && aTreeLonLat.x <= uEuropeBounds.y &&
+    aTreeLonLat.y >= uEuropeBounds.z && aTreeLonLat.y <= uEuropeBounds.w;
+  bool tInAs = !tInEu && uHasAsiaTerrain > 0.5 &&
+    aTreeLonLat.x >= uAsiaBounds.x && aTreeLonLat.x <= uAsiaBounds.y &&
+    aTreeLonLat.y >= uAsiaBounds.z && aTreeLonLat.y <= uAsiaBounds.w;
+  if (tInEu || tInAs) {
+    vec2 uv = tInEu
+      ? clamp(vec2(
+          (aTreeLonLat.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
+          (uEuropeBounds.w - aTreeLonLat.y) / (uEuropeBounds.w - uEuropeBounds.z)
+        ), 0.0, 1.0)
+      : clamp(vec2(
+          (aTreeLonLat.x - uAsiaBounds.x) / (uAsiaBounds.y - uAsiaBounds.x),
+          (uAsiaBounds.w - aTreeLonLat.y) / (uAsiaBounds.w - uAsiaBounds.z)
+        ), 0.0, 1.0);
+    float h = tInEu ? texture(uEuropeTerrainTex, uv).r : texture(uAsiaTerrainTex, uv).r;
+    float tSea = tInEu ? uEuropeSeaNorm : uAsiaSeaNorm;
+    float elev = max(0.0, h - tSea);
     float coastGate = smoothstep(0.02, 0.14, elev);
     float hElev = pow(min(elev, 0.88), 0.86) * coastGate;
     basePos *= 1.0 + hElev * reliefAmp + 0.00018;
@@ -4521,7 +5479,7 @@ void main() {
       baseCol = mix(baseCol, autCol, fAutumnW * (0.45 + 0.35 * smoothstep(0.35, 0.85, fine)));
     }
     if (fWinterW > 0.02 && uMapStyle < 2) {
-      float latW = smoothstep(50.5, 61.0, vLonLat.y) + smoothstep(18.0, 34.0, vLonLat.x) * 0.34;
+      float latW = smoothstep(50.5, 61.0, vLonLat.y) + smoothstep(18.0, 34.0, vLonLat.x) * smoothstep(32.0, 44.0, vLonLat.y) * 0.34;
       float crownSnow = fWinterW * clamp(latW, 0.0, 1.0) * smoothstep(0.35, 0.82, leafNrm.z) * smoothstep(0.42, 1.05, vHeightT) * smoothstep(0.35, 0.75, leafN);
       baseCol = mix(baseCol, vec3(0.86, 0.90, 0.95), crownSnow * (isPine ? 0.56 : 0.34));
     }
@@ -4567,6 +5525,10 @@ uniform sampler2D uEuropeTerrainTex;
 uniform vec4 uEuropeBounds;
 uniform float uEuropeSeaNorm;
 uniform float uHasEuropeTerrain;
+uniform sampler2D uAsiaTerrainTex;
+uniform vec4 uAsiaBounds;
+uniform float uAsiaSeaNorm;
+uniform float uHasAsiaTerrain;
 uniform vec3 uShadowOrigin;
 uniform vec3 uShadowR;
 uniform vec3 uShadowU;
@@ -4585,13 +5547,24 @@ void main() {
   }
   vec3 basePos = aTreePos;
   float reliefAmp = 0.0036 + smoothstep(0.04, 0.48, uTiltRad) * 0.0040;
-  if (uHasEuropeTerrain > 0.5) {
-    vec2 uv = clamp(vec2(
-      (aTreeLonLat.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
-      (uEuropeBounds.w - aTreeLonLat.y) / (uEuropeBounds.w - uEuropeBounds.z)
-    ), 0.0, 1.0);
-    float h = texture(uEuropeTerrainTex, uv).r;
-    float elev = max(0.0, h - uEuropeSeaNorm);
+  bool sInEu = uHasEuropeTerrain > 0.5 &&
+    aTreeLonLat.x >= uEuropeBounds.x && aTreeLonLat.x <= uEuropeBounds.y &&
+    aTreeLonLat.y >= uEuropeBounds.z && aTreeLonLat.y <= uEuropeBounds.w;
+  bool sInAs = !sInEu && uHasAsiaTerrain > 0.5 &&
+    aTreeLonLat.x >= uAsiaBounds.x && aTreeLonLat.x <= uAsiaBounds.y &&
+    aTreeLonLat.y >= uAsiaBounds.z && aTreeLonLat.y <= uAsiaBounds.w;
+  if (sInEu || sInAs) {
+    vec2 uv = sInEu
+      ? clamp(vec2(
+          (aTreeLonLat.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
+          (uEuropeBounds.w - aTreeLonLat.y) / (uEuropeBounds.w - uEuropeBounds.z)
+        ), 0.0, 1.0)
+      : clamp(vec2(
+          (aTreeLonLat.x - uAsiaBounds.x) / (uAsiaBounds.y - uAsiaBounds.x),
+          (uAsiaBounds.w - aTreeLonLat.y) / (uAsiaBounds.w - uAsiaBounds.z)
+        ), 0.0, 1.0);
+    float h = sInEu ? texture(uEuropeTerrainTex, uv).r : texture(uAsiaTerrainTex, uv).r;
+    float elev = max(0.0, h - (sInEu ? uEuropeSeaNorm : uAsiaSeaNorm));
     float coastGate = smoothstep(0.02, 0.14, elev);
     basePos *= 1.0 + pow(min(elev, 0.88), 0.86) * coastGate * reliefAmp + 0.00018;
   }
@@ -4632,6 +5605,10 @@ uniform sampler2D uEuropeTerrainTex;
 uniform vec4 uEuropeBounds;
 uniform float uEuropeSeaNorm;
 uniform float uHasEuropeTerrain;
+uniform sampler2D uAsiaTerrainTex;
+uniform vec4 uAsiaBounds;
+uniform float uAsiaSeaNorm;
+uniform float uHasAsiaTerrain;
 uniform vec3 uShadowOrigin;
 uniform vec3 uShadowR;
 uniform vec3 uShadowU;
@@ -4655,12 +5632,24 @@ void main() {
   vSkip = 0.0;
   vec3 basePos = aTreePos;
   float reliefAmp = 0.0036 + smoothstep(0.04, 0.48, uTiltRad) * 0.0040;
-  if (uHasEuropeTerrain > 0.5) {
-    vec2 uv = clamp(vec2(
-      (aTreeLonLat.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
-      (uEuropeBounds.w - aTreeLonLat.y) / (uEuropeBounds.w - uEuropeBounds.z)
-    ), 0.0, 1.0);
-    float elev = max(0.0, texture(uEuropeTerrainTex, uv).r - uEuropeSeaNorm);
+  bool fsInEu = uHasEuropeTerrain > 0.5 &&
+    aTreeLonLat.x >= uEuropeBounds.x && aTreeLonLat.x <= uEuropeBounds.y &&
+    aTreeLonLat.y >= uEuropeBounds.z && aTreeLonLat.y <= uEuropeBounds.w;
+  bool fsInAs = !fsInEu && uHasAsiaTerrain > 0.5 &&
+    aTreeLonLat.x >= uAsiaBounds.x && aTreeLonLat.x <= uAsiaBounds.y &&
+    aTreeLonLat.y >= uAsiaBounds.z && aTreeLonLat.y <= uAsiaBounds.w;
+  if (fsInEu || fsInAs) {
+    vec2 uv = fsInEu
+      ? clamp(vec2(
+          (aTreeLonLat.x - uEuropeBounds.x) / (uEuropeBounds.y - uEuropeBounds.x),
+          (uEuropeBounds.w - aTreeLonLat.y) / (uEuropeBounds.w - uEuropeBounds.z)
+        ), 0.0, 1.0)
+      : clamp(vec2(
+          (aTreeLonLat.x - uAsiaBounds.x) / (uAsiaBounds.y - uAsiaBounds.x),
+          (uAsiaBounds.w - aTreeLonLat.y) / (uAsiaBounds.w - uAsiaBounds.z)
+        ), 0.0, 1.0);
+    float h = fsInEu ? texture(uEuropeTerrainTex, uv).r : texture(uAsiaTerrainTex, uv).r;
+    float elev = max(0.0, h - (fsInEu ? uEuropeSeaNorm : uAsiaSeaNorm));
     float coastGate = smoothstep(0.02, 0.14, elev);
     basePos *= 1.0 + pow(min(elev, 0.88), 0.86) * coastGate * reliefAmp + 0.00018;
   }
@@ -4794,9 +5783,289 @@ void main() {
 }
 `;
 
+// Pass 3d: 3D Sculpted Tabular Antarctic Icebergs & Arctic Pack (1 instanced draw call inside [0.0, 0.44] band!)
+const ICEBERG_UNIT_FLOATS_PER_VERT = 7; // pos(3), normal(3), part(1)
+const ICEBERG_INST_FLOATS = 10;          // unitPos(3), scaleXY, scaleZ, yaw, seed, tintRgb(3)
+
+const ICEBERG_VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in float aPart;
+layout(location = 3) in vec3 aInstPos;
+layout(location = 4) in vec4 aInstMeta;  // x=scaleXY, y=scaleZ, z=yawRad, w=seed
+layout(location = 5) in vec3 aInstTint;
+
+uniform vec2 uResolution;
+uniform float uScale;
+uniform vec3 uCamR;
+uniform vec3 uCamU;
+uniform vec3 uCamF;
+uniform float uTiltRad;
+uniform float uPerspFocalPx;
+uniform float uAnimTime;
+uniform float uZoomRatio;
+
+out float vCamZ;
+out vec3 vNormal;
+out float vPart;
+out float vZLocal;
+out vec3 vTint;
+out vec3 vSpherePos;
+
+${DIORAMA_PROJ_GLSL}
+
+void main() {
+  vec3 up = normalize(aInstPos);
+  vec3 refAxis = abs(up.z) > 0.96 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
+  vec3 east = normalize(cross(refAxis, up));
+  vec3 north = cross(up, east);
+
+  float seed = aInstMeta.w;
+  float cy = cos(aInstMeta.z + sin(uAnimTime * 0.04 + seed * 6.28318) * 0.05);
+  float sy = sin(aInstMeta.z + sin(uAnimTime * 0.04 + seed * 6.28318) * 0.05);
+  vec3 tEast = east * cy + north * sy;
+  vec3 tNorth = -east * sy + north * cy;
+
+  // Keep bergs subtle and naturally proportioned across orbital and close-up zoom
+  float zoomScaleBoost = mix(1.15, 0.85, smoothstep(1.6, 12.0, uZoomRatio));
+  float sXY = aInstMeta.x * zoomScaleBoost;
+  float sZ = aInstMeta.y * mix(1.12, 0.90, smoothstep(1.6, 12.0, uZoomRatio));
+  float bob = sin(uAnimTime * (0.65 + 0.35 * seed) + seed * 19.7) * 0.00018;
+
+  // Subtle weathered tilt on smaller sea-ice floes while grand tabular bergs ride level
+  float floeTilt = (seed > 0.65 ? 0.09 : 0.025) * sin(uAnimTime * 0.45 + seed * 11.3);
+  vec3 lp = vec3(aPos.x * sXY, aPos.y * sXY, aPos.z * sZ + floeTilt * aPos.x * sXY);
+  vec3 worldPos = up * (1.0 + bob + lp.z) + tEast * lp.x + tNorth * lp.y;
+
+  float cz;
+  float persp;
+  gl_Position = projectDiorama(worldPos, 0.0012, cz, persp);
+  vCamZ = cz;
+  vec3 wn = normalize(aNormal.x * tEast + aNormal.y * tNorth + aNormal.z * up);
+  vNormal = wn;
+  vPart = aPart;
+  vZLocal = aPos.z;
+  vTint = aInstTint;
+  vSpherePos = up;
+}
+`;
+
+const ICEBERG_FS = `#version 300 es
+precision highp float;
+in float vCamZ;
+in vec3 vNormal;
+in float vPart;
+in float vZLocal;
+in vec3 vTint;
+in vec3 vSpherePos;
+out vec4 fragColor;
+
+uniform float uAnimTime;
+uniform float uDayNightPhase;
+uniform float uZoomRatio;
+
+${ATMO_GRADE_GLSL}
+${COAST_POLAR_GLSL}
+
+void main() {
+  if (vCamZ < 0.02) discard;
+
+  vec3 n = normalize(vNormal);
+  vec3 sunDir = normalize(vec3(-0.62, 0.56, 0.55));
+  float diff = clamp(dot(n, sunDir) * 0.58 + 0.42, 0.0, 1.0);
+
+  // Part 0: sunlit warm-snow plateau; Part 1: beveled lip; Part 2: subtle cool slate-blue vertical sides
+  vec3 snowTop = vec3(0.97, 0.96, 0.93) * vTint;
+  vec3 cliffWall = mix(vec3(0.58, 0.67, 0.77), vec3(0.84, 0.87, 0.90), smoothstep(0.04, 0.46, vZLocal));
+  vec3 waterlineBlue = vec3(0.38, 0.50, 0.62);
+
+  vec3 albedo = mix(snowTop, cliffWall, smoothstep(0.35, 1.15, vPart));
+  float sssBand = (1.0 - smoothstep(-0.12, 0.22, vZLocal)) * smoothstep(1.1, 1.9, vPart);
+  albedo = mix(albedo, waterlineBlue, sssBand * 0.52);
+
+  vec3 shadowCol = vec3(0.52, 0.60, 0.71);
+  vec3 sunCol = vec3(1.08, 1.05, 1.00);
+  vec3 col = albedo * mix(shadowCol, sunCol, diff);
+
+  // Gentle rim scatter & dusk/night aurora reflection
+  float rim = pow(1.0 - clamp(vCamZ, 0.0, 1.0), 2.4);
+  col += vec3(0.16, 0.26, 0.36) * rim * 0.14 * (1.0 - 0.5 * uDayNightPhase);
+  float latDeg = asin(clamp(vSpherePos.z, -1.0, 1.0)) * 57.2957795;
+  if (uDayNightPhase > 0.25 && abs(latDeg) > 56.0) {
+    col += cpPolarAurora(vSpherePos, latDeg, uAnimTime, uDayNightPhase) * 0.45;
+  }
+
+  col = applyAtmosphere(col, uDayNightPhase, 0.0);
+  col = applyAcesGrade(col);
+  // Smooth waterline & horizon fade so bergs melt gently into the Southern Ocean
+  float waterlineFade = smoothstep(-0.14, 0.08, vZLocal);
+  float visAlpha = smoothstep(0.02, 0.08, vCamZ) * waterlineFade;
+  if (visAlpha < 0.04) discard;
+  fragColor = vec4(col, visAlpha);
+}
+`;
+
+function buildTabularIcebergMesh(): Float32Array {
+  // Compact 7-sided asymmetric faceted tabular iceberg (35 triangles = 105 verts)
+  const radii = [0.92, 1.07, 0.84, 1.11, 0.94, 0.81, 1.03];
+  const n = radii.length;
+  const topZ = 0.56;
+  const lipZ = 0.44;
+  const baseZ = -0.14;
+  const topScale = 0.90;
+  const baseScale = 1.08;
+  const out: number[] = [];
+
+  const pushTri = (
+    ax: number, ay: number, az: number,
+    bx: number, by: number, bz: number,
+    cx: number, cy: number, cz: number,
+    part: number,
+  ) => {
+    const ux = bx - ax, uy = by - ay, uz = bz - az;
+    const vx = cx - ax, vy = cy - ay, vz = cz - az;
+    let nx = uy * vz - uz * vy;
+    let ny = uz * vx - ux * vz;
+    let nz = ux * vy - uy * vx;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    nx /= nl; ny /= nl; nz /= nl;
+    out.push(
+      ax, ay, az, nx, ny, nz, part,
+      bx, by, bz, nx, ny, nz, part,
+      cx, cy, cz, nx, ny, nz, part,
+    );
+  };
+
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const a0 = (i / n) * Math.PI * 2;
+    const a1 = (j / n) * Math.PI * 2;
+    const r0 = radii[i];
+    const r1 = radii[j];
+
+    const t0x = Math.cos(a0) * r0 * topScale, t0y = Math.sin(a0) * r0 * topScale;
+    const t1x = Math.cos(a1) * r1 * topScale, t1y = Math.sin(a1) * r1 * topScale;
+    const l0x = Math.cos(a0) * r0, l0y = Math.sin(a0) * r0;
+    const l1x = Math.cos(a1) * r1, l1y = Math.sin(a1) * r1;
+    const b0x = Math.cos(a0) * r0 * baseScale, b0y = Math.sin(a0) * r0 * baseScale;
+    const b1x = Math.cos(a1) * r1 * baseScale, b1y = Math.sin(a1) * r1 * baseScale;
+
+    // Flat wind-scoured snow plateau (part 0)
+    pushTri(0, 0, topZ + 0.03, t0x, t0y, topZ, t1x, t1y, topZ, 0);
+    // Beveled upper glacial lip (part 1)
+    pushTri(t0x, t0y, topZ, l0x, l0y, lipZ, l1x, l1y, lipZ, 1);
+    pushTri(t0x, t0y, topZ, l1x, l1y, lipZ, t1x, t1y, topZ, 1);
+    // Vertical cliff wall & blue-ice waterline skirt (part 2)
+    pushTri(l0x, l0y, lipZ, b0x, b0y, baseZ, b1x, b1y, baseZ, 2);
+    pushTri(l0x, l0y, lipZ, b1x, b1y, baseZ, l1x, l1y, lipZ, 2);
+  }
+  return new Float32Array(out);
+}
+
+function isWorldTerrainOceanOnly(
+  terrain: TerrainPackData,
+  lon: number,
+  lat: number,
+): boolean {
+  const lonSpan = terrain.maxLon - terrain.minLon;
+  const latSpan = terrain.maxLat - terrain.minLat;
+  if (lonSpan <= 0 || latSpan <= 0) return false;
+  const check = (lo: number, la: number): boolean => {
+    const wrappedLo = ((((lo + 180) % 360) + 360) % 360) - 180;
+    if (la < terrain.minLat || la > terrain.maxLat) return false;
+    const px = Math.min(terrain.width - 1, Math.max(0, Math.floor(((wrappedLo - terrain.minLon) / lonSpan) * terrain.width)));
+    const py = Math.min(terrain.height - 1, Math.max(0, Math.floor(((terrain.maxLat - la) / latSpan) * terrain.height)));
+    return terrain.rgba[(py * terrain.width + px) * 4] <= terrain.seaLevel;
+  };
+  if (!check(lon, lat)) return false;
+  // Halo clearance so tabular bergs never clip into Antarctic ice cliffs or islands
+  const dLat = 0.52;
+  const dLon = Math.min(4.0, 0.52 / Math.max(0.18, Math.cos(lat * DEG2RAD)));
+  return check(lon + dLon, lat) && check(lon - dLon, lat) && check(lon, lat + dLat) && check(lon, lat - dLat);
+}
+
+function buildPolarIcebergInstances(worldTerrain?: TerrainPackData | null): { data: Float32Array; count: number } {
+  if (!worldTerrain) return { data: new Float32Array(0), count: 0 };
+  let seed = 0x51c39a7d;
+  const rand = (): number => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  const targetSouth = 520;
+  const targetNorth = 80;
+  const buf = new Float32Array((targetSouth + targetNorth) * ICEBERG_INST_FLOATS);
+  let count = 0;
+
+  const pushBerg = (lon: number, lat: number, isSouth: boolean) => {
+    const latR = lat * DEG2RAD;
+    const lonR = lon * DEG2RAD;
+    const cl = Math.cos(latR);
+    const px = cl * Math.cos(lonR);
+    const py = cl * Math.sin(lonR);
+    const pz = Math.sin(latR);
+
+    const vSeed = rand();
+    // Subtle, realistic Antarctic tabular bergs (~4.5x smaller) & drifting pack floes
+    const nearShelf = isSouth ? Math.max(0, Math.min(1, (-lat - 64) / 10)) : Math.max(0, Math.min(1, (lat - 75) / 8));
+    const isTabular = rand() < (0.28 + 0.30 * nearShelf);
+    const scaleXY = isTabular
+      ? 0.00115 + rand() * 0.00185
+      : 0.00050 + rand() * 0.00105;
+    const scaleZ = isTabular
+      ? 0.00075 + rand() * 0.00105
+      : 0.00028 + rand() * 0.00050;
+    const yaw = rand() * Math.PI * 2;
+    const cool = rand();
+    const o = count * ICEBERG_INST_FLOATS;
+    buf[o] = px;
+    buf[o + 1] = py;
+    buf[o + 2] = pz;
+    buf[o + 3] = scaleXY;
+    buf[o + 4] = scaleZ;
+    buf[o + 5] = yaw;
+    buf[o + 6] = vSeed;
+    buf[o + 7] = 0.94 + cool * 0.06;
+    buf[o + 8] = 0.96 + cool * 0.04;
+    buf[o + 9] = 0.99;
+    count++;
+  };
+
+  // Southern Ocean belt: -75.5° .. -56.5° (higher density along Ross/Weddell/Peninsula/Wilkes)
+  let tries = 0;
+  let placedS = 0;
+  while (placedS < targetSouth && tries < targetSouth * 14) {
+    tries++;
+    const lon = -180 + rand() * 360;
+    const latBias = Math.pow(rand(), 0.72);
+    const lat = -56.5 - latBias * 19.0;
+    if (!isWorldTerrainOceanOnly(worldTerrain, lon, lat)) continue;
+    pushBerg(lon, lat, true);
+    placedS++;
+  }
+
+  // Sparse high-Arctic pack floes: +71.5° .. +84.0°
+  tries = 0;
+  let placedN = 0;
+  while (placedN < targetNorth && tries < targetNorth * 16) {
+    tries++;
+    const lon = -180 + rand() * 360;
+    const lat = 71.5 + rand() * 12.5;
+    if (!isWorldTerrainOceanOnly(worldTerrain, lon, lat)) continue;
+    pushBerg(lon, lat, false);
+    placedN++;
+  }
+
+  return { data: buf.subarray(0, count * ICEBERG_INST_FLOATS), count };
+}
+
 export interface GroundRoadPolyline {
   points: ReadonlyArray<readonly [number, number]>; // [lon, lat] in degrees
-  tier: 0 | 1 | 2 | 3; // 0=rural twin-rut grass track, 1=ochre post-road, 2=cobble highway, 3=railway
+  tier: RoadTier; // 0=rural dirt, 1=ochre post, 2=imperial cobble, 3=railway, 4=asphalt trunk
 }
 
 /**
@@ -4812,412 +6081,40 @@ interface CityEndpointSnap {
   readonly gateRad: number;
 }
 
-function buildRoadRibbonMesh(
-  roads: readonly GroundRoadPolyline[],
-  europeTerrain?: TerrainPackData | null,
-  isInsideLakeFn?: (lon: number, lat: number) => boolean,
-  riverSdf?: PolylineSdfGrid | null,
-  citySnaps?: readonly CityEndpointSnap[] | null,
-): { data: Float32Array; vertCount: number; smoothedInputs: SdfPolylineInput[]; resolvedRoads: GroundRoadPolyline[] } {
-  // Distinct Victoria 3 European hierarchy: subtle earthen track -> warm gravel post road -> Royal cobble highway -> railway
-  const halfWidths: readonly number[] = [0.000185, 0.000235, 0.000290, 0.000265];
-  const EARTH_KM = 6371;
-  const smoothedInputs: SdfPolylineInput[] = [];
-  const resolvedRoads: GroundRoadPolyline[] = [];
-
-  const snapCityEndpoint = (pt: readonly [number, number]): [number, number] | null => {
-    if (!citySnaps || citySnaps.length === 0) return null;
-    for (let ci = 0; ci < citySnaps.length; ci++) {
-      const c = citySnaps[ci];
-      const dRaw = Math.hypot(pt[0] - c.rawLon, pt[1] - c.rawLat);
-      if (dRaw <= 0.045) {
-        const shift = Math.hypot(c.placedLon - c.rawLon, c.placedLat - c.rawLat);
-        if (shift > 0.012 && shift <= 0.18) {
-          return [c.placedLon, c.placedLat];
-        }
-        return null;
-      }
-    }
-    return null;
-  };
-
-  const isWater = (lon: number, lat: number): boolean => {
-    if (isInsideLakeFn && isInsideLakeFn(lon, lat)) return true;
-    if (!europeTerrain) return false;
-    const { width, height, seaLevel, minLon, maxLon, minLat, maxLat, rgba } = europeTerrain;
-    if (lon < minLon || lon > maxLon || lat < minLat || lat > maxLat) return false;
-    const px = Math.min(width - 1, Math.max(0, Math.floor(((lon - minLon) / (maxLon - minLon)) * width)));
-    const py = Math.min(height - 1, Math.max(0, Math.floor(((maxLat - lat) / (maxLat - minLat)) * height)));
-    return rgba[(py * width + px) * 4] <= seaLevel;
-  };
-
-  const toSphere = (lonDeg: number, latDeg: number): [number, number, number] => {
-    const lr = lonDeg * DEG2RAD;
-    const pr = latDeg * DEG2RAD;
-    const cp = Math.cos(pr);
-    return [cp * Math.cos(lr), cp * Math.sin(lr), Math.sin(pr)];
-  };
-
-  // Emit lower tiers first (0 -> 1 -> 2 -> 3) so highways & railways layer cleanly over rural tracks
-  const ordered = [...roads].sort((a, b) => a.tier - b.tier);
-  const out: number[] = [];
-
-  for (let ri = 0; ri < ordered.length; ri++) {
-    const road = ordered[ri];
-    if (road.points.length < 2) continue;
-
-    // 0. If either endpoint matches a riverside city that was nudged across its river onto dry ground (e.g. Orléans/Loire),
-    //    extend smoothly to the placed town center so roads NEVER dead-end on the opposite bank!
-    const rawPts: Array<[number, number]> = road.points.map((p) => [p[0], p[1]]);
-    const snapStart = snapCityEndpoint(rawPts[0]);
-    if (snapStart) rawPts.unshift(snapStart);
-    const snapEnd = snapCityEndpoint(rawPts[rawPts.length - 1]);
-    if (snapEnd) rawPts.push(snapEnd);
-
-    // 1. Pre-fillet any sharp acute turn (> 55 deg) BEFORE Chaikin smoothing so junctions NEVER form jagged triangle spikes!
-    const filletedPts: Array<[number, number]> = [];
-    if (rawPts.length >= 3) {
-      filletedPts.push([rawPts[0][0], rawPts[0][1]]);
-      for (let i = 1; i < rawPts.length - 1; i++) {
-        const pPrev = rawPts[i - 1];
-        const pCur = rawPts[i];
-        const pNext = rawPts[i + 1];
-        const cosL = Math.max(0.25, Math.cos(pCur[1] * DEG2RAD));
-        const ax = (pCur[0] - pPrev[0]) * cosL, ay = pCur[1] - pPrev[1];
-        const bx = (pNext[0] - pCur[0]) * cosL, by = pNext[1] - pCur[1];
-        const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
-        const dotAB = la > 1e-6 && lb > 1e-6 ? (ax * bx + ay * by) / (la * lb) : 1;
-        if (dotAB < 0.55) {
-          // Smooth 2-point rounded bevel across sharp corner
-          const f = 0.28;
-          filletedPts.push([pCur[0] + (pPrev[0] - pCur[0]) * f, pCur[1] + (pPrev[1] - pCur[1]) * f]);
-          filletedPts.push([pCur[0] + (pNext[0] - pCur[0]) * f, pCur[1] + (pNext[1] - pCur[1]) * f]);
-        } else {
-          filletedPts.push([pCur[0], pCur[1]]);
-        }
-      }
-      const lastP = rawPts[rawPts.length - 1];
-      filletedPts.push([lastP[0], lastP[1]]);
-    } else {
-      for (let i = 0; i < rawPts.length; i++) filletedPts.push([rawPts[i][0], rawPts[i][1]]);
-    }
-
-    // Apply shared 3-pass Chaikin corner smoothing on the filleted corridor (100% smooth C1 silk curves — ZERO sawtooth folding!)
-    const smoothPts = smoothRoadPolyline(filletedPts, 3);
-
-    // Subdivide any segment > 0.028° so bridges capture EVERY river crossing cleanly with compact spans
-    const pts: Array<[number, number]> = [];
-    for (let i = 0; i < smoothPts.length; i++) {
-      const cur = smoothPts[i];
-      if (i > 0) {
-        const prev = smoothPts[i - 1];
-        const dLon = cur[0] - prev[0];
-        const dLat = cur[1] - prev[1];
-        const degLen = Math.hypot(dLon, dLat);
-        const subs = Math.max(1, Math.ceil(degLen / 0.028));
-        for (let s = 1; s < subs; s++) {
-          const t = s / subs;
-          pts.push([prev[0] + dLon * t, prev[1] + dLat * t]);
-        }
-      }
-      pts.push([cur[0], cur[1]]);
-    }
-
-    const n = pts.length;
-    if (n < 2) continue;
-
-    // 1b. Smoothly detour any inland lake-crossing run (e.g. Lake Neusiedl, Balaton, Geneva, Constance) around the dry lakeshore
-    //     so highways NEVER plunge underwater and dead-end inside lakes!
-    if (isInsideLakeFn) {
-      let li = 0;
-      while (li < n) {
-        if (!isInsideLakeFn(pts[li][0], pts[li][1])) {
-          li++;
-          continue;
-        }
-        let lj = li;
-        while (lj < n && isInsideLakeFn(pts[lj][0], pts[lj][1])) lj++;
-        if (li > 0 && lj < n) {
-          const wStart = Math.max(0, li - 4);
-          const wEnd = Math.min(n - 1, lj + 3);
-          const midLat = (pts[wStart][1] + pts[wEnd][1]) * 0.5;
-          const cosL = Math.max(0.28, Math.cos(midLat * DEG2RAD));
-          const dx = (pts[wEnd][0] - pts[wStart][0]) * cosL;
-          const dy = pts[wEnd][1] - pts[wStart][1];
-          const chLen = Math.hypot(dx, dy);
-          if (chLen > 1e-4) {
-            const px = -dy / chLen;
-            const py = dx / chLen;
-            const offsets = [0.05, 0.09, 0.14, 0.20, 0.27, 0.35, 0.44];
-            let solved = false;
-            for (let oi = 0; oi < offsets.length && !solved; oi++) {
-              const amp = offsets[oi];
-              for (const sign of [1, -1]) {
-                let allDry = true;
-                for (let k = wStart + 1; k < wEnd; k++) {
-                  const f = Math.sin((Math.PI * (k - wStart)) / (wEnd - wStart));
-                  const testLon = pts[k][0] + (px * sign * amp * f) / cosL;
-                  const testLat = pts[k][1] + py * sign * amp * f;
-                  if (isWater(testLon, testLat)) {
-                    allDry = false;
-                    break;
-                  }
-                }
-                if (allDry) {
-                  for (let k = wStart + 1; k < wEnd; k++) {
-                    const f = Math.sin((Math.PI * (k - wStart)) / (wEnd - wStart));
-                    pts[k] = [
-                      pts[k][0] + (px * sign * amp * f) / cosL,
-                      pts[k][1] + py * sign * amp * f,
-                    ];
-                  }
-                  solved = true;
-                  break;
-                }
-              }
-            }
-          }
-        }
-        li = lj;
-      }
-    }
-
-    // Store full-resolution smoothed polyline for exact bridge yaw alignment + downsampled copy for fast SDF!
-    const sdfPts: Array<[number, number]> = [];
-    const strideSdf = Math.max(1, Math.floor(n / 48));
-    for (let si = 0; si < n; si += strideSdf) sdfPts.push(pts[si]);
-    if (sdfPts[sdfPts.length - 1] !== pts[n - 1]) sdfPts.push(pts[n - 1]);
-    smoothedInputs.push({
-      points: sdfPts,
-      baseHalfWidthRad: halfWidths[road.tier] ?? 0.00044,
-    });
-    resolvedRoads.push({
-      tier: road.tier,
-      points: pts,
-    });
-
-    const sph: Array<[number, number, number]> = new Array(n);
-    const wet: Uint8Array = new Uint8Array(n);
-    const inLake: Uint8Array = new Uint8Array(n);
-    const overRiver: Uint8Array = new Uint8Array(n);
-    const rivSdArr = new Float32Array(n);
-    const cumKm = new Float64Array(n);
-    for (let i = 0; i < n; i++) {
-      sph[i] = toSphere(pts[i][0], pts[i][1]);
-      const lk = isInsideLakeFn ? isInsideLakeFn(pts[i][0], pts[i][1]) : false;
-      inLake[i] = lk ? 1 : 0;
-      wet[i] = lk || isWater(pts[i][0], pts[i][1]) ? 1 : 0;
-      // Strict water-channel interior check (<= -0.00003 rad -> genuinely INSIDE the river water, NOT on the bank!)
-      if (!lk && riverSdf) {
-        const sd = riverSdf.signedDistanceRad(pts[i][0], pts[i][1]);
-        rivSdArr[i] = sd;
-        overRiver[i] = sd <= -0.00003 ? 1 : 0;
-      } else {
-        rivSdArr[i] = 1.0;
-      }
-      if (i > 0) {
-        const a = sph[i - 1];
-        const b = sph[i];
-        const chord = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-        cumKm[i] = cumKm[i - 1] + chord * EARTH_KM;
-      }
-    }
-
-    // 2. Classify COMPACT architectural bridge spans ONLY at true water crossings (max 2 consecutive bridge samples -> NEVER 30km riverside viaducts!)
-    const isBridgePt = new Uint8Array(n);
-    const isCutPt = new Uint8Array(n);
-    {
-      // 2a. Compact river crossings: cap every bridge run to at most 2 samples centered on the deepest water point!
-      let riIdx = 0;
-      while (riIdx < n) {
-        if (overRiver[riIdx] === 0) {
-          riIdx++;
-          continue;
-        }
-        let rj = riIdx;
-        let bestIdx = riIdx;
-        let minSd = rivSdArr[riIdx];
-        while (rj < n && overRiver[rj] === 1) {
-          if (rivSdArr[rj] < minSd) {
-            minSd = rivSdArr[rj];
-            bestIdx = rj;
-          }
-          rj++;
-        }
-        const span = rj - riIdx;
-        if (span <= 3) {
-          for (let k = riIdx; k < rj; k++) isBridgePt[k] = 1;
-        } else {
-          // Grazing/diagonal crossing: keep strictly the 2..3 deepest-water samples as a crisp continuous bridge!
-          isBridgePt[bestIdx] = 1;
-          if (bestIdx > riIdx) isBridgePt[bestIdx - 1] = 1;
-          if (bestIdx + 1 < rj) isBridgePt[bestIdx + 1] = 1;
-        }
-        riIdx = rj;
-      }
-      // 2b. Short coastal/inlet wet runs (<= 3 samples bracketed by dry land, never lakes) turn into bridges;
-      //     terminal sea/lake stubs (entering open water at the end of a corridor) trim cleanly back onto dry land!
-      let i = 0;
-      while (i < n) {
-        if (wet[i] === 0) {
-          i++;
-          continue;
-        }
-        let j = i;
-        let touchesLake = false;
-        while (j < n && wet[j] === 1) {
-          if (inLake[j] === 1) touchesLake = true;
-          j++;
-        }
-        const runLen = j - i;
-        const bracketedByLand = i > 0 && j < n;
-        if (!touchesLake && bracketedByLand && runLen <= 3) {
-          for (let k = i; k < j; k++) isBridgePt[k] = 1;
-        } else {
-          for (let k = i; k < j; k++) {
-            isCutPt[k] = 1;
-            isBridgePt[k] = 0;
-          }
-          // Trim 1 dry beach sample where a road dead-ends directly into the ocean (eliminates stubs poking into The Wash / Aegean!)
-          if (i === 0 && j < n) {
-            isCutPt[j] = 1;
-          } else if (j === n && i > 0) {
-            isCutPt[i - 1] = 1;
-          }
-        }
-        i = j;
-      }
-
-      // 2c. Merge road ribbons cleanly INTO city plazas (gateRad * 0.42) instead of cutting early outside city walls!
-      if (citySnaps && citySnaps.length > 0) {
-        for (let k = 0; k < n; k++) {
-          if (isCutPt[k] === 1) continue;
-          const pLon = pts[k][0];
-          const pLat = pts[k][1];
-          const cosL = Math.max(0.28, Math.cos(pLat * DEG2RAD));
-          for (let ci = 0; ci < citySnaps.length; ci++) {
-            const cs = citySnaps[ci];
-            if (cs.gateRad <= 0) continue;
-            const dLat = pLat - cs.placedLat;
-            if (Math.abs(dLat) > 0.12) continue;
-            const dLon = (pLon - cs.placedLon) * cosL;
-            if (Math.abs(dLon) > 0.12) continue;
-            const distRad = Math.hypot(dLon, dLat) * DEG2RAD;
-            if (distRad < cs.gateRad * 0.42) {
-              isCutPt[k] = 1;
-              isBridgePt[k] = 0;
-              break;
-            }
-          }
-        }
-      }
-    }
-
-    // 3. Compute left (+side) and right (-side) sphere-tangent edge points with Von Thünen width tapering + bridge parapet flare!
-    const baseHalfW = halfWidths[road.tier] ?? 0.00072;
-    const totalKm = cumKm[n - 1];
-    const urbanProx = new Float32Array(n);
-    const lightAcross = new Float32Array(n);
-    const lightAlong = new Float32Array(n);
-    const leftEdge: Array<[number, number, number]> = new Array(n);
-    const rightEdge: Array<[number, number, number]> = new Array(n);
-
-    for (let i = 0; i < n; i++) {
-      const dEndKm = Math.min(cumKm[i], totalKm - cumKm[i]);
-      const prox = Math.max(0, Math.min(1, 1.0 - dEndKm / 64.0));
-      urbanProx[i] = prox;
-      // Gently round/taper junction end-caps (0.72 -> 1.0 over 2.4 km) so converging highways meet smoothly with zero sharp ribbon spears!
-      const endT = Math.min(1, dEndKm / 2.4);
-      const endSmooth = 0.72 + 0.28 * (endT * endT * (3 - 2 * endT));
-      const bridgeFlare = isBridgePt[i] === 1 ? 1.24 : 1.0;
-      const halfW = baseHalfW * bridgeFlare * endSmooth;
-
-      const p = sph[i];
-      const pPrev = sph[Math.max(0, i - 1)];
-      const pNext = sph[Math.min(n - 1, i + 1)];
-      // Average forward tangent projected onto the tangent plane at P
-      let tx = pNext[0] - pPrev[0];
-      let ty = pNext[1] - pPrev[1];
-      let tz = pNext[2] - pPrev[2];
-      const dotTP = tx * p[0] + ty * p[1] + tz * p[2];
-      tx -= dotTP * p[0];
-      ty -= dotTP * p[1];
-      tz -= dotTP * p[2];
-      const tLen = Math.hypot(tx, ty, tz);
-      if (tLen > 1e-8) {
-        tx /= tLen; ty /= tLen; tz /= tLen;
-      } else {
-        tx = 1; ty = 0; tz = 0;
-      }
-
-      // Ground-tangent perpendicular vector: side = normalize(P x T)
-      let sx = p[1] * tz - p[2] * ty;
-      let sy = p[2] * tx - p[0] * tz;
-      let sz = p[0] * ty - p[1] * tx;
-      const sLen = Math.hypot(sx, sy, sz) || 1;
-      sx /= sLen; sy /= sLen; sz /= sLen;
-
-      // Sun (NW, matches terrain/road shader) projected onto this vertex's road frame for tangent-space normal lighting
-      const lonR = Math.atan2(p[1], p[0]);
-      const latR = Math.asin(Math.max(-1, Math.min(1, p[2])));
-      const sLo = Math.sin(lonR), cLo = Math.cos(lonR), sLa = Math.sin(latR), cLa = Math.cos(latR);
-      const sunX = -0.62 * -sLo + 0.56 * (-sLa * cLo);
-      const sunY = -0.62 * cLo + 0.56 * (-sLa * sLo);
-      const sunZ = 0.56 * cLa;
-      lightAcross[i] = sunX * sx + sunY * sy + sunZ * sz;
-      lightAlong[i] = sunX * tx + sunY * ty + sunZ * tz;
-
-      // Left (+1) and right (-1) edge points normalized onto the unit sphere
-      let lx = p[0] + sx * halfW, ly = p[1] + sy * halfW, lz = p[2] + sz * halfW;
-      const lLen = Math.hypot(lx, ly, lz) || 1;
-      leftEdge[i] = [lx / lLen, ly / lLen, lz / lLen];
-
-      let rx = p[0] - sx * halfW, ry = p[1] - sy * halfW, rz = p[2] - sz * halfW;
-      const rLen = Math.hypot(rx, ry, rz) || 1;
-      rightEdge[i] = [rx / rLen, ry / rLen, rz / rLen];
-    }
-
-    // Emit triangle pairs for every continuous land or bridge segment
-    const tierF = road.tier;
-    for (let i = 0; i < n - 1; i++) {
-      if (isCutPt[i] === 1 || isCutPt[i + 1] === 1) continue;
-      const bridge = isBridgePt[i] === 1 || isBridgePt[i + 1] === 1;
-      const tierOut = bridge ? tierF + 8 : tierF;
-      const la0 = lightAcross[i], la1 = lightAcross[i + 1];
-      const lt0 = lightAlong[i], lt1 = lightAlong[i + 1];
-
-      const l0 = leftEdge[i], r0 = rightEdge[i];
-      const l1 = leftEdge[i + 1], r1 = rightEdge[i + 1];
-      const k0 = cumKm[i], k1 = cumKm[i + 1];
-      const u0 = urbanProx[i], u1 = urbanProx[i + 1];
-
-      // Tri 1: r0, r1, l1 | Tri 2: r0, l1, l0
-      out.push(
-        r0[0], r0[1], r0[2], -1, k0, tierOut, u0, la0, lt0,
-        r1[0], r1[1], r1[2], -1, k1, tierOut, u1, la1, lt1,
-        l1[0], l1[1], l1[2],  1, k1, tierOut, u1, la1, lt1,
-
-        r0[0], r0[1], r0[2], -1, k0, tierOut, u0, la0, lt0,
-        l1[0], l1[1], l1[2],  1, k1, tierOut, u1, la1, lt1,
-        l0[0], l0[1], l0[2],  1, k0, tierOut, u0, la0, lt0,
-      );
-    }
-  }
-
-  return {
-    data: new Float32Array(out),
-    vertCount: out.length / ROAD_FLOATS_PER_VERT,
-    smoothedInputs,
-    resolvedRoads,
-  };
-}
-
+// Road ribbon mesh generation moved to src/map/roadMeshBuilder.ts (buildCrownedRoadMesh).
 /**
  * Generates true 3D roadside suburbs (9..22 km from cities) and charming rural roadside villages
  * (28..48 km along corridors >= 85 km, spaced >= 0.45° from all cities & other villages) packed
  * directly into the single city instanced VBO (ZERO extra draw calls!).
  * Leaves deep wilderness (> 55 km from cities) completely untouched.
  */
+function pickTerrainPack(
+  lon: number,
+  lat: number,
+  europeTerrain?: TerrainPackData | null,
+  asiaTerrain?: TerrainPackData | null,
+): TerrainPackData | null {
+  if (
+    europeTerrain &&
+    lon >= europeTerrain.minLon &&
+    lon <= europeTerrain.maxLon &&
+    lat >= europeTerrain.minLat &&
+    lat <= europeTerrain.maxLat
+  ) {
+    return europeTerrain;
+  }
+  if (
+    asiaTerrain &&
+    lon >= asiaTerrain.minLon &&
+    lon <= asiaTerrain.maxLon &&
+    lat >= asiaTerrain.minLat &&
+    lat <= asiaTerrain.maxLat
+  ) {
+    return asiaTerrain;
+  }
+  return null;
+}
+
 function buildRoadsideInstances(
   roads: readonly GroundRoadPolyline[],
   citySeeds: readonly CityMeshSeed[],
@@ -5227,17 +6124,20 @@ function buildRoadsideInstances(
   occupancy?: SpatialOccupancyGrid | null,
   riverSdf?: PolylineSdfGrid | null,
   roadSdf?: PolylineSdfGrid | null,
+  asiaTerrain?: TerrainPackData | null,
 ): { data: Float32Array; count: number } {
   if (roads.length === 0 || maxInstances <= 0) {
     return { data: new Float32Array(0), count: 0 };
   }
 
   const EARTH_KM = 6371;
+  const hasAnyTerrain = Boolean(europeTerrain || asiaTerrain);
   const sampleIsDry = (lon: number, lat: number): boolean => {
     if (isInsideLakeFn && isInsideLakeFn(lon, lat)) return false;
-    if (!europeTerrain) return true;
-    const { width, height, seaLevel, minLon, maxLon, minLat, maxLat, rgba } = europeTerrain;
-    if (lon < minLon || lon > maxLon || lat < minLat || lat > maxLat) return true;
+    if (!hasAnyTerrain) return true;
+    const ter = pickTerrainPack(lon, lat, europeTerrain, asiaTerrain);
+    if (!ter) return false;
+    const { width, height, seaLevel, minLon, maxLon, minLat, maxLat, rgba } = ter;
     const px = Math.min(width - 1, Math.max(0, Math.floor(((lon - minLon) / (maxLon - minLon)) * width)));
     const py = Math.min(height - 1, Math.max(0, Math.floor(((maxLat - lat) / (maxLat - minLat)) * height)));
     const off = (py * width + px) * 4;
@@ -5821,6 +6721,7 @@ function buildCityInstances(
   occupancy?: SpatialOccupancyGrid | null,
   riverSdf?: PolylineSdfGrid | null,
   roadSdf?: PolylineSdfGrid | null,
+  asiaTerrain?: TerrainPackData | null,
 ): CityInstanceBuckets {
   const buckets: Record<CityBucketKey, number[]> = {
     townhouses: [],
@@ -5834,11 +6735,12 @@ function buildCityInstances(
   const rivSdf = riverSdf ?? new PolylineSdfGrid([]);
   const rdSdf = roadSdf ?? new PolylineSdfGrid([]);
 
-  // Strict per-building dry-land probe + normalized terrain elevation sampler against ETM1
+  // Strict per-building dry-land probe + normalized terrain elevation sampler against ETM1/ETZ1
+  const hasAnyTerrain = Boolean(europeTerrain || asiaTerrain);
   const sampleLandElevNorm = (lon: number, lat: number): number => {
-    if (!europeTerrain) return 0.08;
-    const { width, height, seaLevel, minLon, maxLon, minLat, maxLat, rgba } = europeTerrain;
-    if (lon < minLon || lon > maxLon || lat < minLat || lat > maxLat) return 0.08;
+    const ter = pickTerrainPack(lon, lat, europeTerrain, asiaTerrain);
+    if (!ter) return 0.08;
+    const { width, height, seaLevel, minLon, maxLon, minLat, maxLat, rgba } = ter;
     const px = Math.min(width - 1, Math.max(0, Math.floor(((lon - minLon) / (maxLon - minLon)) * width)));
     const py = Math.min(height - 1, Math.max(0, Math.floor(((maxLat - lat) / (maxLat - minLat)) * height)));
     const h = rgba[(py * width + px) * 4];
@@ -5847,9 +6749,10 @@ function buildCityInstances(
 
   const sampleIsDry = (lon: number, lat: number): boolean => {
     if (isInsideLakeFn && isInsideLakeFn(lon, lat)) return false;
-    if (!europeTerrain) return true;
-    const { width, height, seaLevel, minLon, maxLon, minLat, maxLat, rgba } = europeTerrain;
-    if (lon < minLon || lon > maxLon || lat < minLat || lat > maxLat) return true;
+    if (!hasAnyTerrain) return true;
+    const ter = pickTerrainPack(lon, lat, europeTerrain, asiaTerrain);
+    if (!ter) return false;
+    const { width, height, seaLevel, minLon, maxLon, minLat, maxLat, rgba } = ter;
     const px = Math.min(width - 1, Math.max(0, Math.floor(((lon - minLon) / (maxLon - minLon)) * width)));
     const py = Math.min(height - 1, Math.max(0, Math.floor(((maxLat - lat) / (maxLat - minLat)) * height)));
     return rgba[(py * width + px) * 4] > seaLevel + 1;
@@ -6722,6 +7625,8 @@ export interface WebGLRenderParams {
   animTimeSec?: number;    // elapsed animation time for swaying steppe grass & abyssal veil
   dayNightPhase?: number;  // 0 = crisp day, 0.5 = golden dusk, 1.0 = moonlit night (default 0)
   seasonPhase?: number;    // 0..1 continuous calendar year phase (0=Jan 1, 0.29=Spring, 0.54=Summer, 0.79=Autumn)
+  cloudStrength?: number;  // 0..1 subtle orbital cloud strength (0 on Low-Tier PC)
+  roadEraStage?: number;   // 0=1667 dirt/post, 1=1750s cobble, 2=1800s Macadam, 3=1840s rail, 4=1900+ asphalt
 }
 
 /**
@@ -6737,114 +7642,6 @@ const TREE_UNIT_FLOATS_PER_VERT = FOLIAGE_CARD_FLOATS;
  */
 function buildCityStreetPolylines(_seeds: readonly CityMeshSeed[]): GroundRoadPolyline[] {
   return [];
-}
-
-/**
- * Chains flat 3D unit-sphere border segments between pinned junctions (degree != 2) and runs
- * endpoint-preserving Chaikin smoothing so province borders lose angular facets with ZERO gaps!
- */
-function smoothBorderSegmentChains(flatCoords: ArrayLike<number>, passes = 1): number[] {
-  const segCount = Math.floor(flatCoords.length / 6);
-  if (segCount === 0 || passes <= 0) return Array.from(flatCoords);
-
-  const keyOf = (x: number, y: number, z: number): string =>
-    `${Math.round(x * 1e5)},${Math.round(y * 1e5)},${Math.round(z * 1e5)}`;
-
-  const pts: Array<[number, number, number]> = [];
-  const keyToId = new Map<string, number>();
-  const getId = (x: number, y: number, z: number): number => {
-    const k = keyOf(x, y, z);
-    let id = keyToId.get(k);
-    if (id === undefined) {
-      id = pts.length;
-      pts.push([x, y, z]);
-      keyToId.set(k, id);
-    }
-    return id;
-  };
-
-  const adj: Array<Array<{ to: number; edge: number }>> = [];
-  const edges: Array<[number, number]> = new Array(segCount);
-  for (let s = 0; s < segCount; s++) {
-    const b = s * 6;
-    const a = getId(flatCoords[b], flatCoords[b + 1], flatCoords[b + 2]);
-    const c = getId(flatCoords[b + 3], flatCoords[b + 4], flatCoords[b + 5]);
-    while (adj.length < pts.length) adj.push([]);
-    edges[s] = [a, c];
-    if (a !== c) {
-      adj[a].push({ to: c, edge: s });
-      adj[c].push({ to: a, edge: s });
-    }
-  }
-
-  const visited = new Uint8Array(segCount);
-  const out: number[] = [];
-
-  const emitChain = (chainIds: number[], isLoop: boolean) => {
-    let poly: Array<[number, number, number]> = chainIds.map((id) => pts[id]);
-    if (poly.length >= 3) {
-      for (let p = 0; p < passes; p++) {
-        const next: Array<[number, number, number]> = [];
-        if (!isLoop) next.push(poly[0]);
-        const lim = isLoop ? poly.length - 1 : poly.length - 1;
-        for (let i = 0; i < lim; i++) {
-          const a = poly[i];
-          const b = poly[i + 1];
-          let qx = a[0] * 0.75 + b[0] * 0.25, qy = a[1] * 0.75 + b[1] * 0.25, qz = a[2] * 0.75 + b[2] * 0.25;
-          let ql = Math.hypot(qx, qy, qz) || 1;
-          next.push([qx / ql, qy / ql, qz / ql]);
-          let rx = a[0] * 0.25 + b[0] * 0.75, ry = a[1] * 0.25 + b[1] * 0.75, rz = a[2] * 0.25 + b[2] * 0.75;
-          let rl = Math.hypot(rx, ry, rz) || 1;
-          next.push([rx / rl, ry / rl, rz / rl]);
-        }
-        if (isLoop) next.push(next[0]);
-        else next.push(poly[poly.length - 1]);
-        poly = next;
-      }
-    }
-    for (let i = 0; i < poly.length - 1; i++) {
-      const a = poly[i], b = poly[i + 1];
-      out.push(a[0], a[1], a[2], b[0], b[1], b[2]);
-    }
-  };
-
-  // First trace all chains starting at junction/endpoint vertices (degree != 2)
-  for (let v = 0; v < adj.length; v++) {
-    if (adj[v].length === 2) continue;
-    for (const step of adj[v]) {
-      if (visited[step.edge]) continue;
-      visited[step.edge] = 1;
-      const chain = [v, step.to];
-      let cur = step.to;
-      while (adj[cur].length === 2) {
-        const n0 = adj[cur][0], n1 = adj[cur][1];
-        const nxt = !visited[n0.edge] ? n0 : !visited[n1.edge] ? n1 : null;
-        if (!nxt) break;
-        visited[nxt.edge] = 1;
-        cur = nxt.to;
-        chain.push(cur);
-      }
-      emitChain(chain, false);
-    }
-  }
-  // Then trace any closed loops (all degree-2 vertices)
-  for (let s = 0; s < segCount; s++) {
-    if (visited[s]) continue;
-    visited[s] = 1;
-    const [start, second] = edges[s];
-    const chain = [start, second];
-    let cur = second;
-    while (cur !== start && adj[cur].length === 2) {
-      const n0 = adj[cur][0], n1 = adj[cur][1];
-      const nxt = !visited[n0.edge] ? n0 : !visited[n1.edge] ? n1 : null;
-      if (!nxt) break;
-      visited[nxt.edge] = 1;
-      cur = nxt.to;
-      chain.push(cur);
-    }
-    emitChain(chain, cur === start);
-  }
-  return out;
 }
 
 interface RoadTierSdfSet {
@@ -6865,6 +7662,7 @@ interface CityChunk {
 interface CityBatch {
   vao: WebGLVertexArrayObject;
   instVbo: WebGLBuffer;
+  instCapacityFloats: number;
   unitVertCount: number;
   indexCount: number;
   instanceCount: number;
@@ -6875,6 +7673,28 @@ interface CityBatch {
   lod2IndexCount?: number;
   chunks?: CityChunk[];
 }
+
+type GpuPassName =
+  | 'shadow' | 'world' | 'loc' | 'bg' | 'river' | 'road' | 'city'
+  | 'forest_skirt' | 'forest_canopy' | 'tree3d' | 'smoke' | 'border' | 'postfx' | 'total';
+
+interface GpuProfileSnapshot {
+  supported: boolean;
+  enabled: boolean;
+  samples: number;
+  gpuMs: Record<GpuPassName, number>;
+  cpuMs: Record<GpuPassName, number>;
+  drawCalls: number;
+  forestVerts: number;
+  borderVerts: number;
+  c2dMs?: number;
+  glRenderMs?: number;
+}
+
+const GPU_PASS_NAMES: readonly GpuPassName[] = [
+  'shadow', 'world', 'loc', 'bg', 'river', 'road', 'city',
+  'forest_skirt', 'forest_canopy', 'tree3d', 'smoke', 'border', 'postfx', 'total',
+];
 
 interface ForestChunk {
   offset: number;
@@ -6887,6 +7707,14 @@ interface ForestChunk {
   spCnt: [number, number, number];
 }
 
+/** Smooth mid-zoom forest thinning curve: scenic continuous woodland cover while locking 60 FPS at overview & mid_10x across all presets. */
+function computeForestMidThin(zoomRatio: number): number {
+  if (zoomRatio <= 4.0) return 0.20;
+  if (zoomRatio <= 10.0) return 0.20 + ((zoomRatio - 4.0) / 6.0) * 0.16; // 0.20 @ 4x -> 0.36 @ 10x
+  if (zoomRatio <= 17.5) return 0.36 + ((zoomRatio - 10.0) / 7.5) * 0.64; // 0.36 @ 10x -> 1.00 @ 17.5x
+  return 1.0;
+}
+
 function buildForestInstances(
   terrain: TerrainPackData,
   isInsideLakeFn?: (lon: number, lat: number) => boolean,
@@ -6897,10 +7725,15 @@ function buildForestInstances(
   lookupStateIdFn?: (lon: number, lat: number) => number,
   roadTierSdfs?: RoadTierSdfSet | null,
   parcelData?: { rgba: Uint8Array; width: number; height: number } | null,
+  avenuePoplars?: ReadonlyArray<{ lon: number; lat: number; isCypress: boolean }> | null,
+  asiaTerrain?: TerrainPackData | null,
 ): {
   data: Float32Array;
   count: number;
+  euCount: number;
+  asiaCount: number;
   chunks: ForestChunk[];
+  mixedData: Float32Array;
   overviewData: Float32Array;
   overviewTreeCount: number;
   overviewGrassCount: number;
@@ -7320,10 +8153,242 @@ function buildForestInstances(
     }
   }
 
-  // Bucket instances into 12x8 lon/lat spatial chunks for instant CPU frustum culling (10x-15x fewer GPU verts!)
+  // Europe-style double-row avenue Lombardy poplars / plane trees flanking flat lowland Imperial Highways (0 extra draw calls!)
+  if (avenuePoplars && avenuePoplars.length > 0) {
+    for (let ai = 0; ai < avenuePoplars.length && out.length < maxInstances * 8; ai++) {
+      const ap = avenuePoplars[ai];
+      const latR = ap.lat * DEG2RAD;
+      const lonR = ap.lon * DEG2RAD;
+      const cLat = Math.cos(latR);
+      const stateId = lookupStateIdFn ? lookupStateIdFn(ap.lon, ap.lat) : -1;
+      // Species 3 = slender cypress/poplar silhouette, Species 1 = broadleaf plane/oak avenue tree
+      out.push(cLat * Math.cos(lonR), cLat * Math.sin(lonR), Math.sin(latR), ap.lon, ap.lat, ap.isCypress ? 0.62 : 0.56, ap.isCypress ? 3.0 : 1.0, stateId);
+    }
+  }
+  const euCount = Math.floor(out.length / 8);
+
+  // Authentic regional 3D forests across Asia (packed into the SAME VBOs & shaders -> ZERO extra draw calls!)
+  // Strictly skips Europe overlap (lon <= 48 && lat >= 34), oceans, deserts, and high Tibetan Plateau.
+  let asiaCount = 0;
+  if (asiaTerrain) {
+    const aW = asiaTerrain.width;
+    const aH = asiaTerrain.height;
+    const aSea = asiaTerrain.seaLevel;
+    const aMinLon = asiaTerrain.minLon;
+    const aMaxLon = asiaTerrain.maxLon;
+    const aMinLat = asiaTerrain.minLat;
+    const aMaxLat = asiaTerrain.maxLat;
+    const aLonSpan = aMaxLon - aMinLon;
+    const aLatSpan = aMaxLat - aMinLat;
+    const aLandSpan = Math.max(1, 255 - aSea);
+    const aRgba = asiaTerrain.rgba;
+
+    const maxAsiaInstances = 28000;
+    const maxTotalInstances = euCount + maxAsiaInstances;
+    const asiaStepLat = 0.24; // Uniform continental scan so Siberia/Manchuria never get clipped by a hard cap
+
+    const isAsiaDesertOrPlateau = (lon: number, lat: number, landNorm: number): boolean => {
+      // High Tibetan Plateau & Himalayan alpine crest
+      if (lon >= 73.0 && lon <= 104.0 && lat >= 27.0 && lat <= 39.0 && landNorm >= 0.40) return true;
+      // Arabian Desert (keep small lush coastal margins in Yemen/Levant)
+      if (lon >= 34.5 && lon <= 59.5 && lat >= 14.5 && lat <= 32.5) return true;
+      // Central Iranian / Lut / Dasht-e Kavir desert
+      if (lon >= 51.0 && lon <= 64.0 && lat >= 27.0 && lat <= 35.5 && landNorm < 0.28) return true;
+      // Thar Desert (NW India / E Pakistan)
+      if (lon >= 68.5 && lon <= 74.2 && lat >= 24.0 && lat <= 29.8) return true;
+      // Taklamakan / Tarim Basin
+      if (lon >= 75.5 && lon <= 92.5 && lat >= 36.8 && lat <= 42.2) return true;
+      // Gobi Desert
+      if (lon >= 92.5 && lon <= 113.5 && lat >= 39.8 && lat <= 46.2) return true;
+      // Karakum, Kyzylkum & Aral arid desert/steppe (keeps Pamir/Tian Shan foothills forested)
+      if (lon >= 52.5 && lon <= 68.5 && lat >= 36.8 && lat <= 46.2 && landNorm < 0.24) return true;
+      return false;
+    };
+
+    const asiaForestCover = (lon: number, lat: number, landNorm: number): number => {
+      let cover = 0.24;
+      // Siberian & Manchurian taiga
+      const taiga = Math.max(
+        gaussRegion(lon, lat, 78.0, 56.5, 22.0, 5.2),
+        gaussRegion(lon, lat, 114.0, 55.5, 18.0, 5.5),
+        gaussRegion(lon, lat, 128.0, 47.0, 8.5, 5.2),
+        gaussRegion(lon, lat, 142.5, 43.2, 2.5, 2.5), // Hokkaido
+      );
+      // Monsoon India, Sri Lanka, Myanmar & SE Asia rainforests
+      const monsoon = Math.max(
+        gaussRegion(lon, lat, 74.8, 13.5, 2.6, 5.6),   // Western Ghats
+        gaussRegion(lon, lat, 80.7, 7.6, 1.8, 2.2),    // Sri Lanka
+        gaussRegion(lon, lat, 82.0, 20.5, 5.5, 3.8),   // Central/East India Sal forests
+        gaussRegion(lon, lat, 92.5, 24.2, 5.5, 4.2),   // Assam / Bengal / Arakan / NE India
+        gaussRegion(lon, lat, 99.5, 16.5, 6.5, 6.2),   // Myanmar / Thailand
+        gaussRegion(lon, lat, 106.5, 15.0, 4.8, 6.0),  // Indochina / Annamite range
+        gaussRegion(lon, lat, 101.8, 2.2, 4.5, 5.5),   // Malay Peninsula / Sumatra
+        gaussRegion(lon, lat, 114.8, 1.5, 5.5, 4.2),   // Borneo
+        gaussRegion(lon, lat, 110.5, -7.2, 5.5, 1.6),  // Java
+        gaussRegion(lon, lat, 122.0, 12.2, 4.2, 6.2),  // Philippines
+      );
+      // Temperate East Asia & Japan
+      const eastAsia = Math.max(
+        gaussRegion(lon, lat, 137.5, 36.2, 5.2, 5.5),  // Honshu / Kyushu / Shikoku
+        gaussRegion(lon, lat, 127.6, 37.5, 2.8, 4.0),  // Korea
+        gaussRegion(lon, lat, 115.5, 26.5, 7.5, 5.2),  // South & Southeast China hills
+        gaussRegion(lon, lat, 103.5, 27.5, 5.2, 4.5),  // Sichuan / Yunnan / Guizhou
+        gaussRegion(lon, lat, 121.0, 23.7, 1.3, 2.2),  // Taiwan
+      );
+      // Caucasus, Pontic Anatolia, Zagros & Levant foothills
+      const westAsia = Math.max(
+        gaussRegion(lon, lat, 43.8, 42.0, 4.2, 1.9),   // Caucasus (south of EU overlap)
+        gaussRegion(lon, lat, 35.5, 40.6, 6.5, 1.6),   // Pontic coast
+        gaussRegion(lon, lat, 35.8, 36.2, 4.0, 1.8),   // Taurus / Hatay / Levant
+        gaussRegion(lon, lat, 47.8, 34.0, 3.8, 2.8),   // Zagros foothills
+      );
+      cover += taiga * 0.72 + monsoon * 0.88 + eastAsia * 0.76 + westAsia * 0.50;
+      if (landNorm > 0.09 && landNorm < 0.30) {
+        cover += Math.sin(((landNorm - 0.09) / 0.21) * Math.PI) * 0.24;
+      }
+      // Cleared ancient agricultural heartlands (North China Plain, Indo-Gangetic Plain, Kazakh/Turkmen steppe)
+      const cleared = Math.max(
+        gaussRegion(lon, lat, 116.5, 35.8, 4.5, 3.0) * 0.58,
+        gaussRegion(lon, lat, 80.5, 26.2, 6.5, 2.2) * 0.55,
+        gaussRegion(lon, lat, 66.0, 48.0, 12.0, 4.2) * 0.78, // Kazakh steppe
+        gaussRegion(lon, lat, 60.5, 41.2, 9.0, 4.8) * 0.88,  // Aral/Karakum/Kyzylkum transition
+        gaussRegion(lon, lat, 104.0, 47.0, 9.5, 3.2) * 0.65, // Mongolian steppe
+      );
+      cover *= 1.0 - cleared;
+      return Math.max(0.0, Math.min(1.45, cover));
+    };
+
+    const pickAsiaSpecies = (lon: number, lat: number, landNorm: number, snowLine: number, ix: number, iy: number): number => {
+      if (landNorm >= snowLine - 0.17 || (lat >= 57.5 && forestHash01(ix, iy, 106) < 0.48)) return 4.0;
+      if (lat >= 49.5 || landNorm >= 0.28) {
+        return forestHash01(ix, iy, 109) < 0.72 ? 0.0 : 2.0; // Taiga / montane spruce & birch
+      }
+      if (lat < 25.5 && lon >= 66.0) {
+        // Monsoon India & SE Asia lush broadleaf canopies
+        const r = forestHash01(ix, iy, 111);
+        return r < 0.72 ? 1.0 : r < 0.90 ? 2.0 : 0.0;
+      }
+      if (lon < 56.0 && lat < 42.0) {
+        // Mediterranean / West Asia cypress, olive & oak
+        const r = forestHash01(ix, iy, 113);
+        return r < 0.46 ? 3.0 : r < 0.78 ? 1.0 : 0.0;
+      }
+      // Temperate East Asia & Japan mixed broadleaf / cedar / pine
+      const r = forestHash01(ix, iy, 115);
+      return r < 0.48 ? 1.0 : r < 0.76 ? 0.0 : 2.0;
+    };
+
+    const pushAsiaTree = (tLon: number, tLat: number, tScale: number, tSpecies: number): void => {
+      const latR = tLat * DEG2RAD;
+      const lonR = tLon * DEG2RAD;
+      const cLat = Math.cos(latR);
+      const stateId = lookupStateIdFn ? lookupStateIdFn(tLon, tLat) : -1;
+      out.push(cLat * Math.cos(lonR), cLat * Math.sin(lonR), Math.sin(latR), tLon, tLat, tScale, tSpecies, stateId);
+      asiaCount++;
+    };
+
+    let aIy = 0;
+    for (let baseLat = aMinLat + 0.18; baseLat < aMaxLat - 0.18; baseLat += asiaStepLat, aIy++) {
+      const cosLat = Math.max(0.32, Math.cos(baseLat * DEG2RAD));
+      const aStepLon = asiaStepLat / cosLat;
+      let aIx = 0;
+      for (let baseLon = aMinLon + 0.18; baseLon < aMaxLon - 0.18; baseLon += aStepLon, aIx++) {
+        if (out.length >= maxTotalInstances * 8) break;
+        const lon = baseLon + (forestHash01(aIx, aIy, 101) - 0.5) * aStepLon * 0.86;
+        const lat = baseLat + (forestHash01(aIx, aIy, 102) - 0.5) * asiaStepLat * 0.86;
+        if (lon <= aMinLon || lon >= aMaxLon || lat <= aMinLat || lat >= aMaxLat) continue;
+        // Skip Europe overlap so zero duplicate trees appear across the Ural/Anatolian seam
+        if (lon <= 48.0 && lat >= 34.0) continue;
+        if (inLake(lon, lat)) continue;
+
+        const px = Math.min(aW - 1, Math.max(0, Math.floor(((lon - aMinLon) / aLonSpan) * aW)));
+        const py = Math.min(aH - 1, Math.max(0, Math.floor(((aMaxLat - lat) / aLatSpan) * aH)));
+        const off = (py * aW + px) * 4;
+        const elev = aRgba[off];
+        const bio = aRgba[off + 3];
+        if (elev < aSea + 2 || bio < 72) continue;
+
+        const landNorm = (elev - aSea) / aLandSpan;
+        if (isAsiaDesertOrPlateau(lon, lat, landNorm)) continue;
+
+        const latSnowT = Math.max(0, Math.min(1, (Math.abs(lat) - 34.0) / 30.0));
+        const smoothSnowT = latSnowT * latSnowT * (3.0 - 2.0 * latSnowT);
+        const snowLine = 0.56 + (0.24 - 0.56) * smoothSnowT;
+        if (landNorm >= snowLine - 0.07) continue;
+
+        if (occupancy && occupancy.clearanceFromUrbanRad(lon, lat) < 0.00145) continue;
+        if (riverSdf && riverSdf.signedDistanceRad(lon, lat) < 0.00110) continue;
+        if (roadSdf && roadSdf.signedDistanceRad(lon, lat) < 0.00145) continue;
+
+        const bioNorm = Math.max(0, (bio - 72) / 183);
+        const regionCover = asiaForestCover(lon, lat, landNorm);
+        if (regionCover < 0.14) continue;
+
+        const warpX = (smoothNoise2D(lon * 0.55, lat * 0.55, 141) - 0.5) * 2.2;
+        const warpY = (smoothNoise2D(lon * 0.55 + 5.7, lat * 0.55 - 3.9, 143) - 0.5) * 2.2;
+        const clumpMacro =
+          smoothNoise2D((lon + warpX) * 0.65, (lat + warpY) * 0.65, 147) * 0.60 +
+          smoothNoise2D((lon + warpX) * 1.65, (lat + warpY) * 1.65, 153) * 0.40;
+        const clumpThresh = Math.max(0.20, Math.min(0.70, 0.55 - (regionCover - 0.55) * 0.34));
+        const clumpMargin = clumpMacro - clumpThresh;
+        if (clumpMargin < -0.10) continue;
+
+        const isCore = clumpMargin > 0.07;
+        const keepProb = isCore
+          ? Math.min(0.95, (0.56 + 0.38 * bioNorm) * Math.min(1.22, 0.55 + regionCover * 0.62))
+          : Math.min(0.78, (0.20 + 0.48 * ((clumpMargin + 0.10) / 0.17)) * Math.max(0.45, regionCover));
+        if (forestHash01(aIx, aIy, 105) > keepProb) continue;
+
+        const species = pickAsiaSpecies(lon, lat, landNorm, snowLine, aIx, aIy);
+        const treelineScale = Math.max(0.62, Math.min(1.0, (snowLine - 0.07 - landNorm) / 0.14));
+        const scale = (1.02 + bioNorm * 0.30 + forestHash01(aIx, aIy, 117) * 0.30) * treelineScale;
+        pushAsiaTree(lon, lat, scale, species);
+
+        // One tight companion tree in dense woodland cores to form rich natural groves
+        if (isCore && regionCover > 0.65 && out.length < maxTotalInstances * 8) {
+          const ang = forestHash01(aIx, aIy, 171) * Math.PI * 2.0;
+          const radDeg = 0.055 + forestHash01(aIx, aIy, 173) * 0.065;
+          const cLon = lon + (Math.cos(ang) * radDeg) / cosLat;
+          const cLat = lat + Math.sin(ang) * radDeg;
+          if (
+            cLon > aMinLon && cLon < aMaxLon && cLat > aMinLat && cLat < aMaxLat &&
+            !(cLon <= 48.0 && cLat >= 34.0) &&
+            !inLake(cLon, cLat)
+          ) {
+            const cpx = Math.min(aW - 1, Math.max(0, Math.floor(((cLon - aMinLon) / aLonSpan) * aW)));
+            const cpy = Math.min(aH - 1, Math.max(0, Math.floor(((aMaxLat - cLat) / aLatSpan) * aH)));
+            const cOff = (cpy * aW + cpx) * 4;
+            const cElev = aRgba[cOff];
+            const cBio = aRgba[cOff + 3];
+            const cLandNorm = (cElev - aSea) / aLandSpan;
+            if (
+              cElev >= aSea + 2 &&
+              cBio >= 72 &&
+              cLandNorm < snowLine - 0.07 &&
+              !isAsiaDesertOrPlateau(cLon, cLat, cLandNorm) &&
+              !(occupancy && occupancy.clearanceFromUrbanRad(cLon, cLat) < 0.00145) &&
+              !(riverSdf && riverSdf.signedDistanceRad(cLon, cLat) < 0.00110) &&
+              !(roadSdf && roadSdf.signedDistanceRad(cLon, cLat) < 0.00145)
+            ) {
+              const subScale = scale * (0.72 + forestHash01(aIx, aIy, 179) * 0.22);
+              pushAsiaTree(cLon, cLat, subScale, species);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Bucket instances into spatial chunks spanning Europe or full Eurasia (24x14 ~= 7.3°x5.9° for tight frustum culling!)
   const totalCount = Math.floor(out.length / 8);
-  const cols = 12;
-  const rows = 8;
+  const bMinLon = asiaTerrain ? Math.min(minLon, asiaTerrain.minLon) : minLon;
+  const bMaxLon = asiaTerrain ? Math.max(maxLon, asiaTerrain.maxLon) : maxLon;
+  const bMinLat = asiaTerrain ? Math.min(minLat, asiaTerrain.minLat) : minLat;
+  const bMaxLat = asiaTerrain ? Math.max(maxLat, asiaTerrain.maxLat) : maxLat;
+  const bLonSpan = bMaxLon - bMinLon;
+  const bLatSpan = bMaxLat - bMinLat;
+  const cols = asiaTerrain ? 24 : 12;
+  const rows = asiaTerrain ? 14 : 8;
   const bucketCount = cols * rows;
   const counts = new Int32Array(bucketCount);
   const instBucket = new Int32Array(totalCount);
@@ -7331,8 +8396,8 @@ function buildForestInstances(
   for (let i = 0; i < totalCount; i++) {
     const lon = out[i * 8 + 3];
     const lat = out[i * 8 + 4];
-    const bx = Math.min(cols - 1, Math.max(0, Math.floor(((lon - minLon) / lonSpan) * cols)));
-    const by = Math.min(rows - 1, Math.max(0, Math.floor(((lat - minLat) / latSpan) * rows)));
+    const bx = Math.min(cols - 1, Math.max(0, Math.floor(((lon - bMinLon) / bLonSpan) * cols)));
+    const by = Math.min(rows - 1, Math.max(0, Math.floor(((lat - bMinLat) / bLatSpan) * rows)));
     const bi = by * cols + bx;
     instBucket[i] = bi;
     counts[bi]++;
@@ -7540,7 +8605,33 @@ function buildForestInstances(
   if (overviewTreeCount > 0) rankFill(false, 0);
   if (overviewGrassCount > 0) rankFill(true, overviewTreeCount);
 
-  return { data: sorted, count: totalCount, chunks, overviewData, overviewTreeCount, overviewGrassCount };
+  // Build a species-mixed copy per chunk so mid-zoom forest & shadow passes draw ONE call per chunk
+  // with CPU instance-count slicing (ZERO discarded vertex waves AND 3x fewer draw calls than per-species slicing!).
+  // `sorted` (forestInstVbo) keeps exact per-species slices for sculpted 3D trees at close-up zoom.
+  const mixedData = new Float32Array(sorted);
+  for (let ci = 0; ci < chunks.length; ci++) {
+    const ch = chunks[ci];
+    const segLen = ch.spCnt[0] + ch.spCnt[1] + ch.spCnt[2];
+    if (segLen <= 1) continue;
+    const segStart = ch.spOff[0];
+    let rng = ((ci * 48611 + 97) ^ 0x9e3779b9) >>> 0;
+    for (let i = segLen - 1; i > 0; i--) {
+      rng ^= rng << 13;
+      rng ^= rng >>> 17;
+      rng ^= rng << 5;
+      const j = (rng >>> 0) % (i + 1);
+      if (i === j) continue;
+      const a = (segStart + i) * 8;
+      const bp = (segStart + j) * 8;
+      for (let k = 0; k < 8; k++) {
+        const t = mixedData[a + k];
+        mixedData[a + k] = mixedData[bp + k];
+        mixedData[bp + k] = t;
+      }
+    }
+  }
+
+  return { data: sorted, mixedData, count: totalCount, euCount, asiaCount, chunks, overviewData, overviewTreeCount, overviewGrassCount };
 }
 
 /**
@@ -7676,6 +8767,7 @@ export class WebGLGlobe {
   private readonly egm: EgmMeshData;
 
   private readonly europeTerrainData: TerrainPackData | null;
+  private readonly asiaTerrainData: TerrainPackData | null;
   private readonly isInsideLakeFn?: (lon: number, lat: number) => boolean;
   private readonly lookupStateIdFn?: (lon: number, lat: number) => number;
   private lastCitySeeds: readonly CityMeshSeed[] = [];
@@ -7703,6 +8795,15 @@ export class WebGLGlobe {
   private readonly locPickProg: CompiledProgram;
   private readonly riverProg: CompiledProgram;
   private readonly roadProg: CompiledProgram;
+  private readonly lanternProg: CompiledProgram;
+  private readonly lanternVao: WebGLVertexArrayObject;
+  private readonly lanternInstVbo: WebGLBuffer;
+  private lanternInstanceCount = 0;
+  private wagonTracks: WagonTrack3d[] = [];
+  private readonly wagonInstBuf = new Float32Array(240 * CITY_INST_FLOATS);
+  private lastCrossings: UnifiedRiverCrossing[] = [];
+  private lastJunctions: { lon: number; lat: number; maxTier: RoadTier; degree: number }[] = [];
+  private lastRoadEraStage = 0;
   private readonly cityProg: CompiledProgram;
   private readonly cityShadowProg: CompiledProgram;
   private readonly forestProg: CompiledProgram;
@@ -7720,6 +8821,12 @@ export class WebGLGlobe {
   private readonly smokeVao: WebGLVertexArrayObject;
   private readonly smokeInstVbo: WebGLBuffer;
   private smokeInstanceCount = 0;
+  private readonly icebergProg: CompiledProgram;
+  private readonly icebergVao: WebGLVertexArrayObject;
+  private readonly icebergInstVbo: WebGLBuffer;
+  private readonly icebergVertCount: number;
+  private icebergInstanceCount = 0;
+  private icebergInstCapacityFloats = 0;
 
   private readonly emptyVao: WebGLVertexArrayObject;
   private readonly worldLandVao: WebGLVertexArrayObject;
@@ -7747,6 +8854,10 @@ export class WebGLGlobe {
     abbey3d: CityBatch;
     alpineCrag3d: CityBatch;
     bridge3d: CityBatch;
+    railViaduct3d: CityBatch;
+    fordCauseway3d: CityBatch;
+    milepost3d: CityBatch;
+    wagon3d: CityBatch;
     wharf3d: CityBatch;
     mineCrane3d: CityBatch;
     monumentDome: CityBatch;
@@ -7754,10 +8865,15 @@ export class WebGLGlobe {
     monumentGothic: CityBatch;
     monumentCitadel: CityBatch;
     monumentGate: CityBatch;
+    monumentPagoda: CityBatch;
+    monumentTempleTower: CityBatch;
   };
   private readonly cityDrawOrder: ReadonlyArray<CityBatch>;
-  private readonly forestShadowVao: WebGLVertexArrayObject;
-  private readonly forestCanopyVao: WebGLVertexArrayObject;
+  private readonly forestMidCanopyVao: WebGLVertexArrayObject;
+  private readonly forestShadowVisVao: WebGLVertexArrayObject;
+  private readonly forestCanopyVisVao: WebGLVertexArrayObject;
+  private readonly forestMidCanopyVisVao: WebGLVertexArrayObject;
+  private readonly forestShadowPassMidVao: WebGLVertexArrayObject;
   private readonly coastBorderQuadVao: WebGLVertexArrayObject;
   private readonly stateInternalQuadVao: WebGLVertexArrayObject;
   private readonly countryBorderQuadVao: WebGLVertexArrayObject;
@@ -7773,23 +8889,86 @@ export class WebGLGlobe {
   private readonly roadVisSpans: { offset: number; count: number }[] = [];
   private readonly forestShadowVertCount: number;
   private readonly forestCanopyVertCount: number;
+  private readonly forestMidCanopyVertCount: number;
   private forestInstanceCount: number;
   private forestOverviewTreeCount: number;
   private forestOverviewGrassCount: number;
   private forestChunks: ForestChunk[] = [];
+  private forestSortedData: Float32Array = new Float32Array(0);
+  private forestMixedData: Float32Array = new Float32Array(0);
+  private forestDataVersion = 0;
   private lastForestVisibleInstances = 0;
   private readonly forestVisSpans: { offset: number; count: number }[] = [];
-  private forestVisSpanLen = 0;
+  private readonly forestVisChunks: ForestChunk[] = [];
+  private forestVisPacked: Float32Array = new Float32Array(0);
+  private forestVisCapFloats = 0;
+  private forestVisPackedTreeCount = 0;
+  private forestVisPackedGrassCount = 0;
+  private forestVisSig = '';
+  private forestShadowVisPacked: Float32Array = new Float32Array(0);
+  private forestShadowVisCapFloats = 0;
+  private forestShadowVisPackedCount = 0;
+  private forestShadowVisSig = '';
+  private tree3dVisPacked: Float32Array = new Float32Array(0);
+  private tree3dVisCapFloats = 0;
+  private readonly tree3dVisOff: [number, number, number] = [0, 0, 0];
+  private readonly tree3dVisCnt: [number, number, number] = [0, 0, 0];
+  private tree3dVisSig = '';
   private readonly coastBorderQuadVertCount: number;
+  private readonly coastBorderChunks: BorderChunk[];
   private stateInternalQuadVertCount = 0;
+  private stateInternalChunks: BorderChunk[] = [];
   private countryBorderQuadVertCount = 0;
+  private countryBorderChunks: BorderChunk[] = [];
+  private readonly borderVisSpans: { offset: number; count: number }[] = [];
 
   private readonly riverVbo: WebGLBuffer;
   private readonly roadVbo: WebGLBuffer;
   private readonly forestInstVbo: WebGLBuffer;
+  private readonly forestMixedVbo: WebGLBuffer;
   private readonly forestOverviewVbo: WebGLBuffer;
+  private readonly forestVisVbo: WebGLBuffer;
+  private readonly forestShadowVisVbo: WebGLBuffer;
+  private readonly tree3dVisVbo: WebGLBuffer;
   private readonly stateInternalQuadVbo: WebGLBuffer;
   private readonly countryQuadVbo: WebGLBuffer;
+
+  // Opt-in async EXT_disjoint_timer_query_webgl2 per-pass GPU profiler (zero overhead when disabled!)
+  private readonly gpuTimerExt: {
+    TIME_ELAPSED_EXT: number;
+    GPU_DISJOINT_EXT: number;
+  } | null;
+  private readonly gpuQueryPool: WebGLQuery[] = [];
+  private readonly gpuPendingFrames: Array<{
+    queries: Array<{ name: GpuPassName; q: WebGLQuery }>;
+    totalQ: WebGLQuery | null;
+    cpuMs: Partial<Record<GpuPassName, number>>;
+    drawCalls: number;
+    forestVerts: number;
+    borderVerts: number;
+  }> = [];
+  private gpuActiveFrame: {
+    queries: Array<{ name: GpuPassName; q: WebGLQuery }>;
+    totalQ: WebGLQuery | null;
+    cpuMs: Partial<Record<GpuPassName, number>>;
+    drawCalls: number;
+    forestVerts: number;
+    borderVerts: number;
+  } | null = null;
+  private gpuActivePassQ: WebGLQuery | null = null;
+  private gpuActivePassName: GpuPassName | null = null;
+  private gpuActivePassStartCpu = 0;
+  private lastForestVerts = 0;
+  private lastBorderVerts = 0;
+  private readonly gpuPassAvgMs: Record<GpuPassName, number> = {
+    shadow: 0, world: 0, loc: 0, bg: 0, river: 0, road: 0, city: 0,
+    forest_skirt: 0, forest_canopy: 0, tree3d: 0, smoke: 0, border: 0, postfx: 0, total: 0,
+  };
+  private readonly gpuPassAvgCpuMs: Record<GpuPassName, number> = {
+    shadow: 0, world: 0, loc: 0, bg: 0, river: 0, road: 0, city: 0,
+    forest_skirt: 0, forest_canopy: 0, tree3d: 0, smoke: 0, border: 0, postfx: 0, total: 0,
+  };
+  private gpuProfileSamples = 0;
   private readonly paletteTex: WebGLTexture;
   private readonly europeTerrainTex: WebGLTexture;
   private readonly worldTerrainTex: WebGLTexture;
@@ -7820,7 +8999,10 @@ export class WebGLGlobe {
   private readonly roadMaskTex: WebGLTexture;
   private readonly worldSdfTex: WebGLTexture;
   private readonly parcelMapTex: WebGLTexture;
+  private readonly asiaWorldSdfTex: WebGLTexture;
+  private readonly asiaParcelMapTex: WebGLTexture;
   private hasParcelSdf = false;
+  private hasAsiaParcelSdf = false;
   private parcelSdfBuiltSig = '';
   private lastParcelData: { rgba: Uint8Array; width: number; height: number } | null = null;
   private prebakedParcelSdf: { width: number; height: number; sdfRgba: Uint8Array; parcelRgba: Uint8Array } | null = null;
@@ -7886,6 +9068,11 @@ export class WebGLGlobe {
   private europeSeaNorm = 64 / 255;
   private hasEuropeTerrain = false;
 
+  private asiaTerrainTex: WebGLTexture | null = null;
+  private readonly asiaBounds = new Float32Array([26, 150, -11, 62]);
+  private asiaSeaNorm = 64 / 255;
+  private hasAsiaTerrain = false;
+
   private readonly worldBounds = new Float32Array([-180, 180, -85, 85]);
   private worldSeaNorm = 64 / 255;
   private hasWorldTerrain = false;
@@ -7915,10 +9102,12 @@ export class WebGLGlobe {
     isInsideLakeFn?: (lon: number, lat: number) => boolean,
     lookupStateIdFn?: (lon: number, lat: number) => number,
     initialQuality: GraphicsQuality = 'high',
+    asiaTerrain?: TerrainPackData | null,
   ) {
     this.canvas = canvas;
     this.egm = egm;
     this.europeTerrainData = europeTerrain ?? null;
+    this.asiaTerrainData = asiaTerrain ?? null;
     this.isInsideLakeFn = isInsideLakeFn;
     this.lookupStateIdFn = lookupStateIdFn;
     this.graphicsQuality = initialQuality;
@@ -7950,6 +9139,10 @@ export class WebGLGlobe {
       'uEuropeBounds',
       'uEuropeSeaNorm',
       'uHasEuropeTerrain',
+      'uAsiaTerrainTex',
+      'uAsiaBounds',
+      'uAsiaSeaNorm',
+      'uHasAsiaTerrain',
     ];
     const worldTerrainUniforms = [
       'uWorldTerrainTex',
@@ -7973,6 +9166,7 @@ export class WebGLGlobe {
       'uZoomRatio',
       'uAnimTime',
       'uDayNightPhase',
+      'uCloudStrength',
       'uIblCube',
       'uHasIblCube',
       ...europeTerrainUniforms,
@@ -7980,6 +9174,8 @@ export class WebGLGlobe {
     ]);
     this.worldProg = linkProgram(gl, WORLD_LAND_VS, WORLD_LAND_FS, [
       ...commonUniforms,
+      'uZoomRatio',
+      'uAnimTime',
       'uDayNightPhase',
       'uSeasonPhase',
       ...worldTerrainUniforms,
@@ -7998,15 +9194,20 @@ export class WebGLGlobe {
       'uAnimTime',
       'uDayNightPhase',
       'uSeasonPhase',
+      'uCloudStrength',
       'uTerrainAlbedoArr',
       'uTerrainNrmRoughArr',
       'uRoadMaskTex',
       'uWorldSdfTex',
       'uParcelMapTex',
       'uHasParcelSdf',
+      'uAsiaWorldSdfTex',
+      'uAsiaParcelMapTex',
+      'uHasAsiaParcelSdf',
       'uIblCube',
       'uHasIblCube',
       ...europeTerrainUniforms,
+      ...worldTerrainUniforms,
       ...shadowUniforms,
     ]);
     this.locPickProg = linkProgram(gl, LOCATIONS_VS, LOC_PICK_FS, [
@@ -8032,10 +9233,18 @@ export class WebGLGlobe {
       'uForestDensity',
       'uMapStyle',
       'uDayNightPhase',
+      'uSeasonPhase',
+      'uRoadEraStage',
       'uRoadAlbedoTex',
       'uRoadNrmTex',
       ...europeTerrainUniforms,
       ...shadowUniforms,
+    ]);
+    this.lanternProg = linkProgram(gl, LANTERN_VS, LANTERN_FS, [
+      ...commonUniforms,
+      'uZoomRatio',
+      'uAnimTime',
+      'uDayNightPhase',
     ]);
     this.cityProg = linkProgram(gl, CITY_VS, CITY_FS, [
       ...commonUniforms,
@@ -8052,6 +9261,7 @@ export class WebGLGlobe {
       'uIblCube',
       'uHasIblCube',
       ...europeTerrainUniforms,
+      ...worldTerrainUniforms,
       ...shadowUniforms,
     ]);
     this.cityShadowProg = linkProgram(gl, CITY_SHADOW_VS, SHADOW_FS, [
@@ -8177,6 +9387,12 @@ export class WebGLGlobe {
       'uMapStyle',
       ...europeTerrainUniforms,
     ]);
+    this.icebergProg = linkProgram(gl, ICEBERG_VS, ICEBERG_FS, [
+      ...commonUniforms,
+      'uZoomRatio',
+      'uAnimTime',
+      'uDayNightPhase',
+    ]);
 
     this.emptyVao = this.createVao();
 
@@ -8217,7 +9433,7 @@ export class WebGLGlobe {
     gl.enableVertexAttribArray(1);
     gl.vertexAttribPointer(1, 4, gl.FLOAT, false, rvStride, 12);
 
-    // True 3D World-Space Ground-Projected Roads & Railways (1 draw call, Pass 2.5!)
+    // True 3D Crowned Ground-Projected Roads & Railways (11 floats/vert, Pass 2.5!)
     this.roadVao = this.createVao();
     gl.bindVertexArray(this.roadVao);
     this.roadVbo = this.createBuffer(gl.ARRAY_BUFFER, new Float32Array(0), gl.DYNAMIC_DRAW);
@@ -8229,6 +9445,27 @@ export class WebGLGlobe {
     gl.vertexAttribPointer(1, 4, gl.FLOAT, false, rStride, 12);
     gl.enableVertexAttribArray(2);
     gl.vertexAttribPointer(2, 2, gl.FLOAT, false, rStride, 28);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 2, gl.FLOAT, false, rStride, 36);
+
+    // Dusk / Night Warm Amber Carriage Lanterns & Town-Approach Glows (Pass 2.6)
+    this.lanternVao = this.createVao();
+    gl.bindVertexArray(this.lanternVao);
+    const lanternQuad = new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]);
+    const lanternCornerVbo = this.createBuffer(gl.ARRAY_BUFFER, lanternQuad, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, lanternCornerVbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+    gl.vertexAttribDivisor(0, 0);
+    this.lanternInstVbo = this.createBuffer(gl.ARRAY_BUFFER, new Float32Array(0), gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.lanternInstVbo);
+    const lStride = LANTERN_FLOATS_PER_INST * 4;
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, lStride, 0);
+    gl.vertexAttribDivisor(1, 1);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 2, gl.FLOAT, false, lStride, 12);
+    gl.vertexAttribDivisor(2, 1);
 
     // Multi-Archetype 3D Sculpted Miniature Cities (Total War: Warhammer III Pattern — indexed uint16 + LOD0/1/2!)
     const makeCityBatch = (mesh: UnitMeshData | IndexedUnitMeshData, meshKind: number, existingInstVbo?: WebGLBuffer): CityBatch => {
@@ -8274,7 +9511,15 @@ export class WebGLGlobe {
       gl.vertexAttribPointer(7, 3, gl.FLOAT, false, ciStride, 44);
       gl.vertexAttribDivisor(7, 1);
 
-      return { vao, instVbo, unitVertCount: drawMesh.vertCount, indexCount, instanceCount: 0, meshKind };
+      return {
+        vao,
+        instVbo,
+        instCapacityFloats: 0,
+        unitVertCount: drawMesh.vertCount,
+        indexCount,
+        instanceCount: 0,
+        meshKind,
+      };
     };
 
     this.cityBatches = {
@@ -8297,6 +9542,10 @@ export class WebGLGlobe {
       abbey3d: makeCityBatch(buildRuinedAbbey3dMesh(), 7),
       alpineCrag3d: makeCityBatch(buildAlpineCrag3dMesh(), 8),
       bridge3d: makeCityBatch(buildArchedBridge3dMesh(), 9),
+      railViaduct3d: makeCityBatch(buildRailViaduct3dMesh(), 25),
+      fordCauseway3d: makeCityBatch(buildFordCauseway3dMesh(), 26),
+      milepost3d: makeCityBatch(buildMilepost3dMesh(), 27),
+      wagon3d: makeCityBatch(buildWagon3dMesh(), 28),
       wharf3d: makeCityBatch(buildRiverWharf3dMesh(), 10),
       mineCrane3d: makeCityBatch(buildMineCrane3dMesh(), 11),
       monumentDome: makeCityBatch(buildGrandDomeMonumentMesh(), 12),
@@ -8304,6 +9553,8 @@ export class WebGLGlobe {
       monumentGothic: makeCityBatch(buildGothicCathedralMonumentMesh(), 14),
       monumentCitadel: makeCityBatch(buildCitadelKremlinMonumentMesh(), 15),
       monumentGate: makeCityBatch(buildClassicalGateMonumentMesh(), 16),
+      monumentPagoda: makeCityBatch(buildPagodaMonumentMesh(), 29),
+      monumentTempleTower: makeCityBatch(buildTempleTowerMonumentMesh(), 30),
     };
     this.cityDrawOrder = [
       this.cityBatches.fortressFull,
@@ -8325,6 +9576,10 @@ export class WebGLGlobe {
       this.cityBatches.abbey3d,
       this.cityBatches.alpineCrag3d,
       this.cityBatches.bridge3d,
+      this.cityBatches.railViaduct3d,
+      this.cityBatches.fordCauseway3d,
+      this.cityBatches.milepost3d,
+      this.cityBatches.wagon3d,
       this.cityBatches.wharf3d,
       this.cityBatches.mineCrane3d,
       this.cityBatches.monumentDome,
@@ -8332,27 +9587,44 @@ export class WebGLGlobe {
       this.cityBatches.monumentGothic,
       this.cityBatches.monumentCitadel,
       this.cityBatches.monumentGate,
+      this.cityBatches.monumentPagoda,
+      this.cityBatches.monumentTempleTower,
     ];
     this.syncMonumentBatches(this.lastEraYear);
 
-    // Instanced Split Botanical Foliage (separate 6-vert shadow skirt VAO + 42-vert canopy VAO + 12x8 chunk culling!)
+    // Instanced Split Botanical Foliage (separate 6-vert shadow skirt VAO + 42-vert canopy VAO + Eurasia chunk culling!)
     const forestBuilt = europeTerrain
-      ? buildForestInstances(europeTerrain, isInsideLakeFn, undefined, undefined, undefined, undefined, lookupStateIdFn)
-      : { data: new Float32Array(0), count: 0, chunks: [], overviewData: new Float32Array(0), overviewTreeCount: 0, overviewGrassCount: 0 };
+      ? buildForestInstances(europeTerrain, isInsideLakeFn, undefined, undefined, undefined, undefined, lookupStateIdFn, undefined, undefined, undefined, this.asiaTerrainData)
+      : { data: new Float32Array(0), mixedData: new Float32Array(0), count: 0, euCount: 0, asiaCount: 0, chunks: [], overviewData: new Float32Array(0), overviewTreeCount: 0, overviewGrassCount: 0 };
     const splitTrees = buildSplitFoliageMeshes();
+    const midTreeCanopy = buildMidForestCanopyMesh();
     this.forestShadowVertCount = splitTrees.shadow.vertCount;
     this.forestCanopyVertCount = splitTrees.canopy.vertCount;
+    this.forestMidCanopyVertCount = midTreeCanopy.vertCount;
     this.forestInstanceCount = forestBuilt.count;
     this.forestOverviewTreeCount = forestBuilt.overviewTreeCount;
     this.forestOverviewGrassCount = forestBuilt.overviewGrassCount;
     this.forestChunks = forestBuilt.chunks;
+    this.forestSortedData = forestBuilt.data;
+    this.forestMixedData = forestBuilt.mixedData;
+    this.forestDataVersion = 1;
     this.forestInstVbo = this.createBuffer(gl.ARRAY_BUFFER, forestBuilt.data, gl.DYNAMIC_DRAW);
+    this.forestMixedVbo = this.createBuffer(gl.ARRAY_BUFFER, forestBuilt.mixedData, gl.DYNAMIC_DRAW);
     this.forestOverviewVbo = this.createBuffer(gl.ARRAY_BUFFER, forestBuilt.overviewData, gl.DYNAMIC_DRAW);
+    this.forestVisVbo = this.createBuffer(gl.ARRAY_BUFFER, new Float32Array(0), gl.DYNAMIC_DRAW);
+    this.forestShadowVisVbo = this.createBuffer(gl.ARRAY_BUFFER, new Float32Array(0), gl.DYNAMIC_DRAW);
+    this.tree3dVisVbo = this.createBuffer(gl.ARRAY_BUFFER, new Float32Array(0), gl.DYNAMIC_DRAW);
+    this.gpuTimerExt = gl.getExtension('EXT_disjoint_timer_query_webgl2') as {
+      TIME_ELAPSED_EXT: number;
+      GPU_DISJOINT_EXT: number;
+    } | null;
 
-    const makeForestVao = (unitData: Float32Array): WebGLVertexArrayObject => {
+    const makeForestUnitVbo = (unitData: Float32Array): WebGLBuffer =>
+      this.createBuffer(gl.ARRAY_BUFFER, unitData, gl.STATIC_DRAW);
+
+    const makeForestVaoFromBuffers = (unitVbo: WebGLBuffer, instVbo: WebGLBuffer): WebGLVertexArrayObject => {
       const vao = this.createVao();
       gl.bindVertexArray(vao);
-      const unitVbo = this.createBuffer(gl.ARRAY_BUFFER, unitData, gl.STATIC_DRAW);
       gl.bindBuffer(gl.ARRAY_BUFFER, unitVbo);
       const tmStride = TREE_UNIT_FLOATS_PER_VERT * 4;
       gl.enableVertexAttribArray(0);
@@ -8365,7 +9637,7 @@ export class WebGLGlobe {
       gl.vertexAttribPointer(2, 2, gl.FLOAT, false, tmStride, 24);
       gl.vertexAttribDivisor(2, 0);
 
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
+      gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
       const tStride = 8 * 4;
       gl.enableVertexAttribArray(3);
       gl.vertexAttribPointer(3, 3, gl.FLOAT, false, tStride, 0);
@@ -8381,8 +9653,14 @@ export class WebGLGlobe {
       gl.vertexAttribDivisor(6, 1);
       return vao;
     };
-    this.forestShadowVao = makeForestVao(splitTrees.shadow.data);
-    this.forestCanopyVao = makeForestVao(splitTrees.canopy.data);
+    const shadowUnitVbo = makeForestUnitVbo(splitTrees.shadow.data);
+    const canopyUnitVbo = makeForestUnitVbo(splitTrees.canopy.data);
+    const midCanopyUnitVbo = makeForestUnitVbo(midTreeCanopy.data);
+    this.forestMidCanopyVao = makeForestVaoFromBuffers(midCanopyUnitVbo, this.forestOverviewVbo);
+    this.forestShadowVisVao = makeForestVaoFromBuffers(shadowUnitVbo, this.forestVisVbo);
+    this.forestCanopyVisVao = makeForestVaoFromBuffers(canopyUnitVbo, this.forestVisVbo);
+    this.forestMidCanopyVisVao = makeForestVaoFromBuffers(midCanopyUnitVbo, this.forestVisVbo);
+    this.forestShadowPassMidVao = makeForestVaoFromBuffers(midCanopyUnitVbo, this.forestShadowVisVbo);
 
     // Real Sculpted 3D Tree VAOs (Pine/Spruce, Broadleaf Oak/Beech, Mediterranean Cypress) sharing forestInstVbo!
     // Indexed uint16 + lean LOD1 cut vertex invocations ~4x-6x at tabletop zoom!
@@ -8410,7 +9688,7 @@ export class WebGLGlobe {
         indexCount = indexed.indexCount;
       }
 
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.tree3dVisVbo);
       const tStride = 8 * 4;
       gl.enableVertexAttribArray(3);
       gl.vertexAttribPointer(3, 3, gl.FLOAT, false, tStride, 0);
@@ -8424,6 +9702,7 @@ export class WebGLGlobe {
       gl.enableVertexAttribArray(6);
       gl.vertexAttribPointer(6, 1, gl.FLOAT, false, tStride, 28);
       gl.vertexAttribDivisor(6, 1);
+      gl.disableVertexAttribArray(7);
       return { vao, unitVertCount: drawMesh.vertCount, indexCount };
     };
     const pine0 = makeTree3dVao(buildPine3dMesh());
@@ -8456,11 +9735,46 @@ export class WebGLGlobe {
     gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 20, 16);
     gl.vertexAttribDivisor(2, 1);
 
+    // 3D Sculpted Tabular Antarctic Icebergs & Arctic Pack VAO (1 instanced draw call, ocean-verified!)
+    const iceMesh = buildTabularIcebergMesh();
+    this.icebergVertCount = iceMesh.length / ICEBERG_UNIT_FLOATS_PER_VERT;
+    const icePack = buildPolarIcebergInstances(worldTerrain);
+    this.icebergInstCapacityFloats = icePack.data.length;
+    this.icebergInstanceCount = Math.min(icePack.count, Math.floor(this.icebergInstCapacityFloats / ICEBERG_INST_FLOATS));
+    this.icebergVao = this.createVao();
+    gl.bindVertexArray(this.icebergVao);
+    const iceUnitVbo = this.createBuffer(gl.ARRAY_BUFFER, iceMesh, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, iceUnitVbo);
+    const iceUnitStride = ICEBERG_UNIT_FLOATS_PER_VERT * 4;
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, iceUnitStride, 0);
+    gl.vertexAttribDivisor(0, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, iceUnitStride, 12);
+    gl.vertexAttribDivisor(1, 0);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 1, gl.FLOAT, false, iceUnitStride, 24);
+    gl.vertexAttribDivisor(2, 0);
+    this.icebergInstVbo = this.createBuffer(gl.ARRAY_BUFFER, icePack.data, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.icebergInstVbo);
+    const iceInstStride = ICEBERG_INST_FLOATS * 4;
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 3, gl.FLOAT, false, iceInstStride, 0);
+    gl.vertexAttribDivisor(3, 1);
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 4, gl.FLOAT, false, iceInstStride, 12);
+    gl.vertexAttribDivisor(4, 1);
+    gl.enableVertexAttribArray(5);
+    gl.vertexAttribPointer(5, 3, gl.FLOAT, false, iceInstStride, 28);
+    gl.vertexAttribDivisor(5, 1);
+
     // Populate initial TRUE 3D Regional Map Props (Windmills, Watchtowers, Alpine Boulders, Ruined Abbeys — ZERO 2D sprites!)
     if (europeTerrain) {
       const initProps = buildMapProp3dInstances(europeTerrain, null, null, null, isInsideLakeFn);
-      const initUpload = (b: { instVbo: WebGLBuffer; instanceCount: number }, d: Float32Array, c: number) => {
-        b.instanceCount = c;
+      const initUpload = (b: CityBatch, d: Float32Array, c: number) => {
+        b.chunks = undefined;
+        b.instCapacityFloats = d.length;
+        b.instanceCount = Math.min(c, Math.floor(d.length / CITY_INST_FLOATS));
         gl.bindBuffer(gl.ARRAY_BUFFER, b.instVbo);
         gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW);
       };
@@ -8471,12 +9785,12 @@ export class WebGLGlobe {
       initUpload(this.cityBatches.alpineCrag3d, initProps.alpineCrags, initProps.alpineCragCount);
     }
 
-    // Soft 2-pass Chaikin-smoothed Europe Coastlines (ZERO raw angular coastline corners!)
-    const smoothedCoast = smoothBorderSegmentChains(egm.coastBorders, 1);
-    const coastQuads = buildCapsuleQuadArray(smoothedCoast);
-    this.coastBorderQuadVertCount = coastQuads.length / CAPSULE_FLOATS_PER_VERT;
+    // Native capsule-rounded Eurasia Coastlines (0 Chaikin passes cuts vertex count 50% while capsule endcaps keep corners smooth!)
+    const coastBuilt = buildBorderChunks(buildCapsuleQuadArray(egm.coastBorders));
+    this.coastBorderQuadVertCount = coastBuilt.data.length / CAPSULE_FLOATS_PER_VERT;
+    this.coastBorderChunks = coastBuilt.chunks;
     this.coastBorderQuadVao = this.createCapsuleVao(
-      this.createBuffer(gl.ARRAY_BUFFER, coastQuads, gl.STATIC_DRAW),
+      this.createBuffer(gl.ARRAY_BUFFER, coastBuilt.data, gl.STATIC_DRAW),
     );
 
     // Dynamic soft feathered capsule-quad same-country State borders
@@ -8516,6 +9830,35 @@ export class WebGLGlobe {
         gl.RGBA,
         gl.UNSIGNED_BYTE,
         europeTerrain.rgba,
+      );
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([64, 128, 128, 128]));
+    }
+
+    // TEXTURE14: 2048x1280 RGBA8 ETZ1 Asia Terrain Pack (zero Europe regression; zero extra draw calls!)
+    this.asiaTerrainTex = this.createTexture(gl.TEXTURE14, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (asiaTerrain) {
+      this.asiaBounds[0] = asiaTerrain.minLon;
+      this.asiaBounds[1] = asiaTerrain.maxLon;
+      this.asiaBounds[2] = asiaTerrain.minLat;
+      this.asiaBounds[3] = asiaTerrain.maxLat;
+      this.asiaSeaNorm = asiaTerrain.seaLevel / 255;
+      this.hasAsiaTerrain = true;
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA8,
+        asiaTerrain.width,
+        asiaTerrain.height,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        asiaTerrain.rgba,
       );
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
@@ -8623,6 +9966,8 @@ export class WebGLGlobe {
         { key: 'factory', file: 'factory.glb' },
         { key: 'farmstead', file: 'farmstead.glb' },
         { key: 'huntingShack', file: 'hunting_shack.glb' },
+        { key: 'monumentPagoda', file: 'pagoda.glb' },
+        { key: 'monumentTempleTower', file: 'temple_tower.glb' },
       ];
       for (const t of glbTargets) {
         const stem = t.file.replace(/\.glb$/, '');
@@ -8635,6 +9980,7 @@ export class WebGLGlobe {
           batch.vao = replacement.vao;
           batch.unitVertCount = replacement.unitVertCount;
           batch.indexCount = replacement.indexCount;
+          gl.bindVertexArray(null);
           this.glbLoadedCount++;
           gl.deleteVertexArray(oldVao);
           if (this.lastRenderParams) this.render(this.lastRenderParams);
@@ -8642,17 +9988,23 @@ export class WebGLGlobe {
         void tryLoadGlbIndexedUnitMesh(`${normBase}lod/${stem}_lod1.glb`).then((mesh) => {
           if (!mesh || this.contextLost) return;
           const batch = batches[t.key];
+          const oldLod1Vao = batch.lod1Vao;
           const built = makeCityBatch(mesh, batch.meshKind, batch.instVbo);
           batch.lod1Vao = built.vao;
           batch.lod1IndexCount = built.indexCount;
+          gl.bindVertexArray(null);
+          if (oldLod1Vao) gl.deleteVertexArray(oldLod1Vao);
           if (this.lastRenderParams) this.render(this.lastRenderParams);
         });
         void tryLoadGlbIndexedUnitMesh(`${normBase}lod/${stem}_lod2.glb`).then((mesh) => {
           if (!mesh || this.contextLost) return;
           const batch = batches[t.key];
+          const oldLod2Vao = batch.lod2Vao;
           const built = makeCityBatch(mesh, batch.meshKind, batch.instVbo);
           batch.lod2Vao = built.vao;
           batch.lod2IndexCount = built.indexCount;
+          gl.bindVertexArray(null);
+          if (oldLod2Vao) gl.deleteVertexArray(oldLod2Vao);
           if (this.lastRenderParams) this.render(this.lastRenderParams);
         });
       }
@@ -8728,22 +10080,38 @@ export class WebGLGlobe {
     // Asynchronously hot-load studio-grade 512x512 Nano Banana 3 PBR terrain & trim-sheet textures (zero startup stall!)
     this.loadNanoBananaTextures();
 
-    // TEXTURE7 & TEXTURE8: 512x512 Seamless Mipmapped PBR Road & Bridge Atlas (Albedo+Height & Normal+Roughness)
-    const roadPbr = buildRoadPbrAtlas();
-    const uploadRoadTex = (unit: number, data: Uint8Array): WebGLTexture => {
-      const tex = this.createTexture(unit, gl.LINEAR);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, roadPbr.size, roadPbr.size, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
-      gl.generateMipmap(gl.TEXTURE_2D);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    // TEXTURE7 & TEXTURE8: 5-layer 256x256 Seamless Mipmapped TEXTURE_2D_ARRAY Road PBR (ZERO cross-strip mip bleed!)
+    const roadPbr = buildRoadPbrArray(256);
+    const uploadRoadTexArr = (unit: number, data: Uint8Array): WebGLTexture => {
+      const tex = gl.createTexture();
+      if (!tex) throw new Error('Failed to create road TEXTURE_2D_ARRAY');
+      gl.activeTexture(unit);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage3D(
+        gl.TEXTURE_2D_ARRAY,
+        0,
+        gl.RGBA8,
+        roadPbr.size,
+        roadPbr.size,
+        roadPbr.layers,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        data,
+      );
+      gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
       if (anisoExt && maxAniso > 1) {
-        gl.texParameterf(gl.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
+        gl.texParameterf(gl.TEXTURE_2D_ARRAY, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
       }
       return tex;
     };
-    this.roadAlbedoTex = uploadRoadTex(gl.TEXTURE7, roadPbr.albedoHeight);
-    this.roadNrmTex = uploadRoadTex(gl.TEXTURE8, roadPbr.normalRough);
+    this.roadAlbedoTex = uploadRoadTexArr(gl.TEXTURE7, roadPbr.albedoHeight);
+    this.roadNrmTex = uploadRoadTexArr(gl.TEXTURE8, roadPbr.normalRough);
 
     // TEXTURE11: GPU Road Corridor SDF Mask (clears alpine rock/snow cleanly along all road valley passes!)
     this.roadMaskTex = this.createTexture(gl.TEXTURE11, gl.LINEAR);
@@ -8754,6 +10122,15 @@ export class WebGLGlobe {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
     this.parcelMapTex = this.createTexture(gl.TEXTURE13, gl.LINEAR);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 0]));
+    // Asia SDF & ParcelMap (bound dynamically onto TEXTURE7/8 strictly during Pass 3 locProg; roadProg restores TEXTURE7/8 right after)
+    this.asiaWorldSdfTex = this.createTexture(gl.TEXTURE7, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+    this.asiaParcelMapTex = this.createTexture(gl.TEXTURE8, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 0]));
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.roadAlbedoTex);
+    gl.activeTexture(gl.TEXTURE8);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.roadNrmTex);
 
     // TEXTURE9: 2048x2048 Real-Time Directional Shadow Map FBO (DEPTH_COMPONENT24 + Hardware PCF!)
     const shFbo = gl.createFramebuffer();
@@ -8879,11 +10256,12 @@ export class WebGLGlobe {
       }
     }
 
-    const smoothedInternal = smoothBorderSegmentChains(internalCoords, 1);
-    const internalQuads = buildCapsuleQuadArray(smoothedInternal);
-    this.stateInternalQuadVertCount = internalQuads.length / CAPSULE_FLOATS_PER_VERT;
+    // Native capsule-rounded internal state borders (0 Chaikin passes cuts vertex count 50% with smooth rounded joins!)
+    const internalBuilt = buildBorderChunks(buildCapsuleQuadArray(internalCoords));
+    this.stateInternalQuadVertCount = internalBuilt.data.length / CAPSULE_FLOATS_PER_VERT;
+    this.stateInternalChunks = internalBuilt.chunks;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.stateInternalQuadVbo);
-    gl.bufferData(gl.ARRAY_BUFFER, internalQuads, gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, internalBuilt.data, gl.DYNAMIC_DRAW);
 
     // Smooth international border chains grouped by (ownerA, ownerB) pair while keeping all triple-junctions pinned!
     interface SmoothedCountrySeg {
@@ -8911,7 +10289,8 @@ export class WebGLGlobe {
     }
     const smoothedCountrySegs: SmoothedCountrySeg[] = [];
     for (const bucket of pairBuckets.values()) {
-      const sm = smoothBorderSegmentChains(bucket.coords, 1);
+      // Native capsule-rounded international borders (0 Chaikin passes cuts remaining border verts 50% while endcaps keep smooth joins!)
+      const sm = bucket.coords;
       for (let k = 0; k < sm.length; k += 6) {
         smoothedCountrySegs.push({
           x0: sm[k], y0: sm[k + 1], z0: sm[k + 2],
@@ -9026,9 +10405,11 @@ export class WebGLGlobe {
       emitVert(x0, y0, z0, x1, y1, z1, 0, 1, pr, pg, pb, nr, ng, nb);
     }
 
-    this.countryBorderQuadVertCount = smoothedCountrySegs.length * 6;
+    const countryBuilt = buildBorderChunks(quadArr);
+    this.countryBorderQuadVertCount = countryBuilt.data.length / CAPSULE_FLOATS_PER_VERT;
+    this.countryBorderChunks = countryBuilt.chunks;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.countryQuadVbo);
-    gl.bufferData(gl.ARRAY_BUFFER, quadArr, gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, countryBuilt.data, gl.DYNAMIC_DRAW);
   }
 
   private buildCurrentRiverSdf(): PolylineSdfGrid {
@@ -9105,9 +10486,9 @@ export class WebGLGlobe {
 
   private isDryTerrainLand(lon: number, lat: number, minElevAboveSea = 2): boolean {
     if (this.isInsideLakeFn && this.isInsideLakeFn(lon, lat)) return false;
-    const ter = this.europeTerrainData;
-    if (!ter) return true;
-    if (lon <= ter.minLon || lon >= ter.maxLon || lat <= ter.minLat || lat >= ter.maxLat) return false;
+    if (!this.europeTerrainData && !this.asiaTerrainData) return true;
+    const ter = pickTerrainPack(lon, lat, this.europeTerrainData, this.asiaTerrainData);
+    if (!ter) return false;
     const px = Math.min(ter.width - 1, Math.max(0, Math.floor(((lon - ter.minLon) / (ter.maxLon - ter.minLon)) * ter.width)));
     const py = Math.min(ter.height - 1, Math.max(0, Math.floor(((ter.maxLat - lat) / (ter.maxLat - ter.minLat)) * ter.height)));
     return ter.rgba[(py * ter.width + px) * 4] >= ter.seaLevel + minElevAboveSea;
@@ -9132,36 +10513,60 @@ export class WebGLGlobe {
     return snaps;
   }
 
+  private sampleTerrainElevFactor(lon: number, lat: number): number {
+    const ter = this.europeTerrainData;
+    if (!ter) return 0;
+    const { width, height, seaLevel, minLon, maxLon, minLat, maxLat, rgba } = ter;
+    if (lon < minLon || lon > maxLon || lat < minLat || lat > maxLat) return 0;
+    const px = Math.min(width - 1, Math.max(0, Math.floor(((lon - minLon) / (maxLon - minLon)) * width)));
+    const py = Math.min(height - 1, Math.max(0, Math.floor(((maxLat - lat) / (maxLat - minLat)) * height)));
+    const h = rgba[(py * width + px) * 4];
+    if (h <= seaLevel) return 0;
+    const elev = Math.max(0, (h - seaLevel) / 255);
+    const coastGate = Math.max(0, Math.min(1, (elev - 0.02) / 0.12));
+    const sm = coastGate * coastGate * (3 - 2 * coastGate);
+    return Math.pow(Math.min(elev, 0.88), 0.86) * sm;
+  }
+
   private rebuildRoadMesh(riverSdf?: PolylineSdfGrid | null): SdfPolylineInput[] {
     const cityStreets = buildCityStreetPolylines(this.lastCitySeeds);
     const allRoads = cityStreets.length > 0 ? [...this.lastRoads, ...cityStreets] : this.lastRoads;
     const rSdf = riverSdf ?? this.buildCurrentRiverSdf();
-    const citySnaps = this.computeCityEndpointSnaps(rSdf);
-    const built = buildRoadRibbonMesh(allRoads, this.europeTerrainData, this.isInsideLakeFn, rSdf, citySnaps);
+    const citySnaps: CityEndpointSnapLike[] = this.computeCityEndpointSnaps(rSdf);
+    const built = buildCrownedRoadMesh(
+      allRoads,
+      this.europeTerrainData,
+      this.isInsideLakeFn,
+      rSdf,
+      citySnaps,
+      this.lastRivers,
+    );
     this.roadVertCount = built.vertCount;
     this.lastResolvedRoads = built.resolvedRoads;
+    this.lastCrossings = built.crossings;
+    this.lastJunctions = built.junctions;
     const gl = this.gl;
-    // Spatial 8x6 quad-chunking so offscreen road geometry is frustum-culled (zero vertex stretching or edge clipping!)
-    const quadCount = Math.floor(built.vertCount / 6);
-    if (quadCount >= 64) {
+    // Triangle-safe 8x6 spatial chunking (never splits Y-junction fan triangles!)
+    const triCount = Math.floor(built.vertCount / 3);
+    if (triCount >= 96) {
       const strideV = ROAD_FLOATS_PER_VERT;
-      const qFloats = 6 * strideV;
+      const tFloats = 3 * strideV;
       const raw = built.data;
       const cols = 8;
       const rows = 6;
       const nB = cols * rows;
       let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
-      const qLon = new Float32Array(quadCount);
-      const qLat = new Float32Array(quadCount);
-      for (let q = 0; q < quadCount; q++) {
-        const o = q * qFloats;
-        const x = (raw[o] + raw[o + strideV * 3]) * 0.5;
-        const y = (raw[o + 1] + raw[o + strideV * 3 + 1]) * 0.5;
-        const z = (raw[o + 2] + raw[o + strideV * 3 + 2]) * 0.5;
+      const tLon = new Float32Array(triCount);
+      const tLat = new Float32Array(triCount);
+      for (let ti = 0; ti < triCount; ti++) {
+        const o = ti * tFloats;
+        const x = (raw[o] + raw[o + strideV] + raw[o + strideV * 2]) / 3;
+        const y = (raw[o + 1] + raw[o + strideV + 1] + raw[o + strideV * 2 + 1]) / 3;
+        const z = (raw[o + 2] + raw[o + strideV + 2] + raw[o + strideV * 2 + 2]) / 3;
         const invL = 1 / (Math.hypot(x, y, z) || 1);
         const lo = Math.atan2(y * invL, x * invL) * RAD2DEG;
         const la = Math.asin(Math.max(-1, Math.min(1, z * invL))) * RAD2DEG;
-        qLon[q] = lo; qLat[q] = la;
+        tLon[ti] = lo; tLat[ti] = la;
         if (lo < minLon) minLon = lo;
         if (lo > maxLon) maxLon = lo;
         if (la < minLat) minLat = la;
@@ -9170,12 +10575,12 @@ export class WebGLGlobe {
       const lonSpan = Math.max(0.1, maxLon - minLon);
       const latSpan = Math.max(0.1, maxLat - minLat);
       const counts = new Int32Array(nB);
-      const qBucket = new Int32Array(quadCount);
-      for (let q = 0; q < quadCount; q++) {
-        const bx = Math.min(cols - 1, Math.max(0, Math.floor(((qLon[q] - minLon) / lonSpan) * cols)));
-        const by = Math.min(rows - 1, Math.max(0, Math.floor(((qLat[q] - minLat) / latSpan) * rows)));
+      const tBucket = new Int32Array(triCount);
+      for (let ti = 0; ti < triCount; ti++) {
+        const bx = Math.min(cols - 1, Math.max(0, Math.floor(((tLon[ti] - minLon) / lonSpan) * cols)));
+        const by = Math.min(rows - 1, Math.max(0, Math.floor(((tLat[ti] - minLat) / latSpan) * rows)));
         const bi = by * cols + bx;
-        qBucket[q] = bi;
+        tBucket[ti] = bi;
         counts[bi]++;
       }
       const offsets = new Int32Array(nB);
@@ -9186,12 +10591,12 @@ export class WebGLGlobe {
       const sumX = new Float64Array(nB);
       const sumY = new Float64Array(nB);
       const sumZ = new Float64Array(nB);
-      for (let q = 0; q < quadCount; q++) {
-        const bi = qBucket[q];
-        const dstQ = cursors[bi]++;
-        const dst = dstQ * qFloats;
-        const src = q * qFloats;
-        sorted.set(raw.subarray(src, src + qFloats), dst);
+      for (let ti = 0; ti < triCount; ti++) {
+        const bi = tBucket[ti];
+        const dstT = cursors[bi]++;
+        const dst = dstT * tFloats;
+        const src = ti * tFloats;
+        sorted.set(raw.subarray(src, src + tFloats), dst);
         sumX[bi] += raw[src];
         sumY[bi] += raw[src + 1];
         sumZ[bi] += raw[src + 2];
@@ -9203,20 +10608,18 @@ export class WebGLGlobe {
         let cx = sumX[b] / c, cy = sumY[b] / c, cz = sumZ[b] / c;
         const cl = Math.hypot(cx, cy, cz) || 1;
         cx /= cl; cy /= cl; cz /= cl;
-        const startQ = offsets[b];
+        const startT = offsets[b];
         let maxD2 = 0;
         for (let j = 0; j < c; j++) {
-          const qo = (startQ + j) * qFloats;
-          const dx = sorted[qo] - cx, dy = sorted[qo + 1] - cy, dz = sorted[qo + 2] - cz;
-          const d2 = dx * dx + dy * dy + dz * dz;
-          if (d2 > maxD2) maxD2 = d2;
-          // Also include opposite corner so long segments never clip prematurely
-          const qo2 = qo + strideV * 3;
-          const dx2 = sorted[qo2] - cx, dy2 = sorted[qo2 + 1] - cy, dz2 = sorted[qo2 + 2] - cz;
-          const d2b = dx2 * dx2 + dy2 * dy2 + dz2 * dz2;
-          if (d2b > maxD2) maxD2 = d2b;
+          const to = (startT + j) * tFloats;
+          for (let v = 0; v < 3; v++) {
+            const vo = to + v * strideV;
+            const dx = sorted[vo] - cx, dy = sorted[vo + 1] - cy, dz = sorted[vo + 2] - cz;
+            const d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 > maxD2) maxD2 = d2;
+          }
         }
-        chunks.push({ offset: startQ * 6, count: c * 6, cx, cy, cz, radiusRad: Math.sqrt(maxD2) + 0.015 });
+        chunks.push({ offset: startT * 3, count: c * 3, cx, cy, cz, radiusRad: Math.sqrt(maxD2) + 0.015 });
       }
       this.roadChunks = chunks;
       gl.bindBuffer(gl.ARRAY_BUFFER, this.roadVbo);
@@ -9245,6 +10648,21 @@ export class WebGLGlobe {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, data.width, data.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data.parcelRgba);
     this.lastParcelData = { rgba: data.parcelRgba, width: data.width, height: data.height };
     this.hasParcelSdf = true;
+  }
+
+  /** Supplies offline-baked Asia WorldSDF & ParcelMap (reuses TEXTURE7/8 inside Pass 3 locProg). */
+  setPrebakedAsiaParcelSdf(data: { width: number; height: number; sdfRgba: Uint8Array; parcelRgba: Uint8Array }): void {
+    const gl = this.gl;
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D, this.asiaWorldSdfTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, data.width, data.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data.sdfRgba);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.roadAlbedoTex);
+    gl.activeTexture(gl.TEXTURE8);
+    gl.bindTexture(gl.TEXTURE_2D, this.asiaParcelMapTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, data.width, data.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data.parcelRgba);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.roadNrmTex);
+    this.hasAsiaParcelSdf = true;
   }
 
   setRiverNetwork(rivers: readonly GroundRiverPolyline[]): void {
@@ -9500,8 +10918,11 @@ export class WebGLGlobe {
     }
     const mineData = packMineCraneInstances(mines);
     const gl = this.gl;
-    this.cityBatches.mineCrane3d.instanceCount = mineData.length / BRIDGE_DOCK_INST_FLOATS;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.cityBatches.mineCrane3d.instVbo);
+    const mb = this.cityBatches.mineCrane3d;
+    mb.chunks = undefined;
+    mb.instCapacityFloats = mineData.length;
+    mb.instanceCount = Math.floor(mineData.length / BRIDGE_DOCK_INST_FLOATS);
+    gl.bindBuffer(gl.ARRAY_BUFFER, mb.instVbo);
     gl.bufferData(gl.ARRAY_BUFFER, mineData, gl.DYNAMIC_DRAW);
     this.shadowDirty = true;
   }
@@ -9565,11 +10986,13 @@ export class WebGLGlobe {
     this.lastMonumentActiveCount = packed.totalCount;
     const gl = this.gl;
     const upload = (
-      batch: { instVbo: WebGLBuffer; instanceCount: number },
+      batch: CityBatch,
       data: Float32Array,
       count: number,
     ) => {
-      batch.instanceCount = count;
+      batch.chunks = undefined;
+      batch.instCapacityFloats = data.length;
+      batch.instanceCount = Math.min(count, Math.floor(data.length / CITY_INST_FLOATS));
       gl.bindBuffer(gl.ARRAY_BUFFER, batch.instVbo);
       gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     };
@@ -9578,6 +11001,8 @@ export class WebGLGlobe {
     upload(this.cityBatches.monumentGothic, packed.gothicCathedral, packed.gothicCathedralCount);
     upload(this.cityBatches.monumentCitadel, packed.citadelKremlin, packed.citadelKremlinCount);
     upload(this.cityBatches.monumentGate, packed.classicalGate, packed.classicalGateCount);
+    upload(this.cityBatches.monumentPagoda, packed.pagoda, packed.pagodaCount);
+    upload(this.cityBatches.monumentTempleTower, packed.templeTower, packed.templeTowerCount);
     this.shadowDirty = true;
   }
 
@@ -9597,7 +11022,7 @@ export class WebGLGlobe {
   ): void {
     this.shadowDirty = true;
     const riverSdf = precomputedRiverSdf ?? this.buildCurrentRiverSdf();
-    const roadHalfWidths: readonly number[] = [0.00021, 0.00024, 0.00028, 0.00031];
+    const roadHalfWidths: readonly number[] = ROAD_HALF_WIDTHS_RAD;
     const roadInputs: SdfPolylineInput[] =
       precomputedSmoothedRoads ??
       this.lastRoads.map((rd) => ({
@@ -9661,6 +11086,7 @@ export class WebGLGlobe {
       occupancy,
       riverSdf,
       roadSdf,
+      this.asiaTerrainData,
     );
     const coreCityCount =
       cityBuilt.fortressFullCount +
@@ -9680,22 +11106,24 @@ export class WebGLGlobe {
       occupancy,
       riverSdf,
       roadSdf,
+      this.asiaTerrainData,
     );
 
     const gl = this.gl;
     const uploadBatch = (
-      batch: { instVbo: WebGLBuffer; instanceCount: number; chunks?: CityChunk[] },
+      batch: CityBatch,
       data: Float32Array,
       count: number,
     ) => {
-      batch.instanceCount = count;
+      const safeCount = Math.max(0, Math.min(count, Math.floor(data.length / CITY_INST_FLOATS)));
+      batch.instanceCount = safeCount;
       // Spatial 8x6 chunking for any non-trivial CITY_INST_FLOATS batch -> frustum culling cuts 90-98% of offscreen building verts!
-      if (count >= 48 && data.length === count * CITY_INST_FLOATS) {
+      if (safeCount >= 48 && data.length === safeCount * CITY_INST_FLOATS) {
         const cols = 8;
         const rows = 6;
         const nB = cols * rows;
         let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
-        for (let i = 0; i < count; i++) {
+        for (let i = 0; i < safeCount; i++) {
           const lo = data[i * CITY_INST_FLOATS];
           const la = data[i * CITY_INST_FLOATS + 1];
           if (lo < minLon) minLon = lo;
@@ -9706,8 +11134,8 @@ export class WebGLGlobe {
         const lonSpan = Math.max(0.1, maxLon - minLon);
         const latSpan = Math.max(0.1, maxLat - minLat);
         const counts = new Int32Array(nB);
-        const instB = new Int32Array(count);
-        for (let i = 0; i < count; i++) {
+        const instB = new Int32Array(safeCount);
+        for (let i = 0; i < safeCount; i++) {
           const lo = data[i * CITY_INST_FLOATS];
           const la = data[i * CITY_INST_FLOATS + 1];
           const bx = Math.min(cols - 1, Math.max(0, Math.floor(((lo - minLon) / lonSpan) * cols)));
@@ -9720,14 +11148,14 @@ export class WebGLGlobe {
         let run = 0;
         for (let b = 0; b < nB; b++) { offsets[b] = run; run += counts[b]; }
         const cursors = new Int32Array(offsets);
-        const sorted = new Float32Array(count * CITY_INST_FLOATS);
+        const sorted = new Float32Array(safeCount * CITY_INST_FLOATS);
         const sumX = new Float64Array(nB);
         const sumY = new Float64Array(nB);
         const sumZ = new Float64Array(nB);
-        const pX = new Float32Array(count);
-        const pY = new Float32Array(count);
-        const pZ = new Float32Array(count);
-        for (let i = 0; i < count; i++) {
+        const pX = new Float32Array(safeCount);
+        const pY = new Float32Array(safeCount);
+        const pZ = new Float32Array(safeCount);
+        for (let i = 0; i < safeCount; i++) {
           const bi = instB[i];
           const dstIdx = cursors[bi]++;
           const dst = dstIdx * CITY_INST_FLOATS;
@@ -9757,10 +11185,12 @@ export class WebGLGlobe {
           chunks.push({ offset: start, count: c, cx, cy, cz, radiusRad: Math.sqrt(maxD2) + 0.02 });
         }
         batch.chunks = chunks;
+        batch.instCapacityFloats = sorted.length;
         gl.bindBuffer(gl.ARRAY_BUFFER, batch.instVbo);
         gl.bufferData(gl.ARRAY_BUFFER, sorted, gl.DYNAMIC_DRAW);
       } else {
         batch.chunks = undefined;
+        batch.instCapacityFloats = data.length;
         gl.bindBuffer(gl.ARRAY_BUFFER, batch.instVbo);
         gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
       }
@@ -9855,16 +11285,45 @@ export class WebGLGlobe {
     // Keep towerQuay strictly for coastal stone piers, striped lighthouses & factory chimneys (zero stray rural boxes!)
     uploadBatch(this.cityBatches.towerQuay, cityBuilt.towerQuay, cityBuilt.towerQuayCount);
 
-    // True 3D Sculpted Arched Stone Bridges at exact perpendicular Road ∩ River intersections (1 draw call!)
-    // Uses full-resolution smoothed road curves & bridgeDockMeshes.ts's 32° / 0.0032 anti-graze defaults!
+    // Unified 3D River Crossings: stone arch bridges (Tier 0/1/2/4 on Tier 2-3 rivers),
+    // iron/stone railway viaducts (Tier 3 rails), and low stone ford causeways (minor Tier 1 streams)!
     if (!citiesOnly && this.lastRoads.length > 0 && this.lastRivers.length > 0) {
-      const bridgeRoads = this.lastResolvedRoads.length > 0 ? this.lastResolvedRoads : this.lastRoads;
-      const bridges = computeRiverCrossingBridges(bridgeRoads, this.lastRivers, this.isInsideLakeFn, {
-        smoothRoadPasses: this.lastResolvedRoads.length > 0 ? 0 : 3,
-        smoothRiverPasses: 2,
-      });
-      const bridgeData = packBridgeInstances(bridges);
-      uploadBatch(this.cityBatches.bridge3d, bridgeData, bridgeData.length / BRIDGE_DOCK_INST_FLOATS);
+      const stoneList = this.lastCrossings.filter((c) => c.kind === 'stone_bridge');
+      const viaductList = this.lastCrossings.filter((c) => c.kind === 'rail_viaduct');
+      const fordList = this.lastCrossings.filter((c) => c.kind === 'ford_causeway');
+
+      const stoneData = packBridgeInstances(stoneList);
+      uploadBatch(this.cityBatches.bridge3d, stoneData, stoneData.length / BRIDGE_DOCK_INST_FLOATS);
+      const viaductData = packRailViaductInstances(viaductList);
+      uploadBatch(this.cityBatches.railViaduct3d, viaductData, viaductData.length / BRIDGE_DOCK_INST_FLOATS);
+      const fordData = packFordCausewayInstances(fordList);
+      uploadBatch(this.cityBatches.fordCauseway3d, fordData, fordData.length / BRIDGE_DOCK_INST_FLOATS);
+    }
+
+    // Roadside Mileposts, Dusk Carriage Lanterns & Ground-Synced 3D Wagon Tracks!
+    if (!citiesOnly && this.lastResolvedRoads.length > 0) {
+      const elevProbe = (lo: number, la: number) => this.sampleTerrainElevFactor(lo, la);
+      const milepostData = buildMilepostInstances(
+        this.lastResolvedRoads,
+        this.lastRoadEraStage as 0 | 1 | 2 | 3 | 4,
+        this.europeTerrainData,
+        riverSdf,
+        occupancy,
+        this.isInsideLakeFn,
+      );
+      uploadBatch(this.cityBatches.milepost3d, milepostData, milepostData.length / BRIDGE_DOCK_INST_FLOATS);
+
+      const lanternData = buildDuskLanternInstances(this.lastJunctions, this.lastCrossings, elevProbe);
+      this.lanternInstanceCount = lanternData.length / LANTERN_FLOATS_PER_INST;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.lanternInstVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, lanternData, gl.DYNAMIC_DRAW);
+
+      this.wagonTracks = buildWagonTracks3d(
+        this.lastResolvedRoads,
+        this.europeTerrainData,
+        elevProbe,
+        this.isInsideLakeFn,
+      );
     }
 
     // Wooden Riverside/Coastal Wharves & Timber Hilltop Mine Cranes (1 instanced draw call each!)
@@ -9906,6 +11365,7 @@ export class WebGLGlobe {
         highway: tier1Inputs.length > 0 ? new PolylineSdfGrid(tier1Inputs, 0.34) : null,
         trunkRail: tier23Inputs.length > 0 ? new PolylineSdfGrid(tier23Inputs, 0.34) : null,
       };
+      const avenuePoplars = collectAvenuePoplarSpots(srcRoads, this.europeTerrainData, riverSdf, this.isInsideLakeFn);
       const forestBuilt = buildForestInstances(
         this.europeTerrainData,
         this.isInsideLakeFn,
@@ -9916,13 +11376,23 @@ export class WebGLGlobe {
         this.lookupStateIdFn,
         roadTierSdfs,
         this.lastParcelData,
+        avenuePoplars,
+        this.asiaTerrainData,
       );
       this.forestInstanceCount = forestBuilt.count;
       this.forestOverviewTreeCount = forestBuilt.overviewTreeCount;
       this.forestOverviewGrassCount = forestBuilt.overviewGrassCount;
       this.forestChunks = forestBuilt.chunks;
+      this.forestSortedData = forestBuilt.data;
+      this.forestMixedData = forestBuilt.mixedData;
+      this.forestDataVersion++;
+      this.forestVisSig = '';
+      this.forestShadowVisSig = '';
+      this.tree3dVisSig = '';
       gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
       gl.bufferData(gl.ARRAY_BUFFER, forestBuilt.data, gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.forestMixedVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, forestBuilt.mixedData, gl.DYNAMIC_DRAW);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.forestOverviewVbo);
       gl.bufferData(gl.ARRAY_BUFFER, forestBuilt.overviewData, gl.DYNAMIC_DRAW);
 
@@ -10033,7 +11503,7 @@ export class WebGLGlobe {
         nraoCanvas = document.createElement('canvas');
         nraoCanvas.width = size;
         nraoCanvas.height = size;
-        nraoCtx = nraoCanvas.getContext('2d');
+        nraoCtx = nraoCanvas.getContext('2d', { willReadFrequently: true });
       }
 
       for (let i = 0; i < layerCount; i++) {
@@ -10082,31 +11552,8 @@ export class WebGLGlobe {
       if (this.lastRenderParams) this.render(this.lastRenderParams);
     });
 
-    // Upgrade Road PBR Atlas Strip 2 (Cobble Highway & Suburban City Gate Approaches) with Nano Banana road_cobble.webp!
-    loadImg(`${baseUrl}textures/road_cobble.webp`, (img) => {
-      const stripW = 128;
-      const baked = bakeSeamlessPbrLayerFromImage(img, stripW, {
-        normalStrength: 3.0,
-        baseRough: 0.78,
-        roughSpread: 0.16,
-        lumaBoost: 1.06,
-      });
-      if (!baked) return;
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-      gl.activeTexture(gl.TEXTURE7);
-      gl.bindTexture(gl.TEXTURE_2D, this.roadAlbedoTex);
-      for (let tileY = 0; tileY < 512; tileY += stripW) {
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 256, tileY, stripW, stripW, gl.RGBA, gl.UNSIGNED_BYTE, baked.albedoHeight);
-      }
-      gl.generateMipmap(gl.TEXTURE_2D);
-
-      gl.activeTexture(gl.TEXTURE8);
-      gl.bindTexture(gl.TEXTURE_2D, this.roadNrmTex);
-      for (let tileY = 0; tileY < 512; tileY += stripW) {
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 256, tileY, stripW, stripW, gl.RGBA, gl.UNSIGNED_BYTE, baked.normalRoughAo);
-      }
-      gl.generateMipmap(gl.TEXTURE_2D);
-    });
+    // Road PBR textures are already authored into the 5-layer TEXTURE_2D_ARRAY in buildRoadPbrArray().
+    // Avoid legacy 2D texSubImage2D on TEXTURE_2D_ARRAY (caused WebGL INVALID_OPERATION spam).
 
     loadImg(`${baseUrl}textures/city_trim_sheet.webp`, (img) => {
       const trimSize = this.terrainMatSize;
@@ -10121,7 +11568,7 @@ export class WebGLGlobe {
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
     // Cap WebGL2 backing DPR to 1.5x (44% fewer fragments shaded every frame on Retina Macs while staying razor-sharp!)
-    const effDpr = Math.min(Math.max(1, dpr), 1.5);
+    const effDpr = Math.min(Math.max(0.7, dpr), 1.5);
     this.canvas.width = Math.max(1, Math.round(cssWidth * effDpr));
     this.canvas.height = Math.max(1, Math.round(cssHeight * effDpr));
     this.canvas.style.width = '100%';
@@ -10175,9 +11622,341 @@ export class WebGLGlobe {
     };
   }
 
+  private isGpuProfileEnabled(): boolean {
+    return (
+      typeof window !== 'undefined' &&
+      Boolean((window as unknown as { __SA_ENABLE_GPU_PROFILE__?: boolean }).__SA_ENABLE_GPU_PROFILE__)
+    );
+  }
+
+  private acquireGpuQuery(): WebGLQuery | null {
+    if (!this.gpuTimerExt) return null;
+    if (this.gpuQueryPool.length > 0) return this.gpuQueryPool.pop()!;
+    return this.gl.createQuery();
+  }
+
+  private pollGpuProfile(): void {
+    const ext = this.gpuTimerExt;
+    if (!ext || this.gpuPendingFrames.length === 0) return;
+    const gl = this.gl;
+    const disjoint = Boolean(gl.getParameter(ext.GPU_DISJOINT_EXT));
+    if (disjoint) {
+      while (this.gpuPendingFrames.length > 0) {
+        const f = this.gpuPendingFrames.shift()!;
+        for (let i = 0; i < f.queries.length; i++) this.gpuQueryPool.push(f.queries[i].q);
+        if (f.totalQ) this.gpuQueryPool.push(f.totalQ);
+      }
+      return;
+    }
+
+    while (this.gpuPendingFrames.length > 0) {
+      const oldest = this.gpuPendingFrames[0];
+      let allReady = true;
+      for (let i = 0; i < oldest.queries.length; i++) {
+        if (!gl.getQueryParameter(oldest.queries[i].q, gl.QUERY_RESULT_AVAILABLE)) {
+          allReady = false;
+          break;
+        }
+      }
+      if (!allReady) break;
+      this.gpuPendingFrames.shift();
+
+      const alpha = this.gpuProfileSamples < 4 ? 1.0 / (this.gpuProfileSamples + 1) : 0.14;
+      let totalGpu = 0;
+      let totalCpu = 0;
+      const seenGpu: Partial<Record<GpuPassName, number>> = {};
+      for (let i = 0; i < oldest.queries.length; i++) {
+        const item = oldest.queries[i];
+        const ns = Number(gl.getQueryParameter(item.q, gl.QUERY_RESULT)) || 0;
+        const ms = ns / 1e6;
+        seenGpu[item.name] = (seenGpu[item.name] ?? 0) + ms;
+        totalGpu += ms;
+        this.gpuQueryPool.push(item.q);
+      }
+      for (let i = 0; i < GPU_PASS_NAMES.length; i++) {
+        const name = GPU_PASS_NAMES[i];
+        if (name === 'total') continue;
+        const gVal = seenGpu[name] ?? 0;
+        const cVal = oldest.cpuMs[name] ?? 0;
+        totalCpu += cVal;
+        this.gpuPassAvgMs[name] = Number((this.gpuPassAvgMs[name] * (1 - alpha) + gVal * alpha).toFixed(3));
+        this.gpuPassAvgCpuMs[name] = Number((this.gpuPassAvgCpuMs[name] * (1 - alpha) + cVal * alpha).toFixed(3));
+      }
+      this.gpuPassAvgMs.total = Number((this.gpuPassAvgMs.total * (1 - alpha) + totalGpu * alpha).toFixed(3));
+      this.gpuPassAvgCpuMs.total = Number((this.gpuPassAvgCpuMs.total * (1 - alpha) + totalCpu * alpha).toFixed(3));
+      this.gpuProfileSamples++;
+
+      if (typeof window !== 'undefined') {
+        const w = window as unknown as { __SA_GPU_PROFILE__?: GpuProfileSnapshot };
+        const prev = w.__SA_GPU_PROFILE__;
+        w.__SA_GPU_PROFILE__ = {
+          supported: true,
+          enabled: true,
+          samples: this.gpuProfileSamples,
+          gpuMs: { ...this.gpuPassAvgMs },
+          cpuMs: { ...this.gpuPassAvgCpuMs },
+          drawCalls: oldest.drawCalls,
+          forestVerts: oldest.forestVerts,
+          borderVerts: oldest.borderVerts,
+          c2dMs: prev?.c2dMs,
+          glRenderMs: prev?.glRenderMs,
+        };
+      }
+    }
+  }
+
+  private beginGpuPass(name: GpuPassName): void {
+    const frame = this.gpuActiveFrame;
+    if (!frame) return;
+    this.gpuActivePassName = name;
+    this.gpuActivePassStartCpu = performance.now();
+    if (this.gpuTimerExt) {
+      const q = this.acquireGpuQuery();
+      if (q) {
+        this.gl.beginQuery(this.gpuTimerExt.TIME_ELAPSED_EXT, q);
+        this.gpuActivePassQ = q;
+      }
+    }
+  }
+
+  private endGpuPass(): void {
+    const frame = this.gpuActiveFrame;
+    if (!frame || !this.gpuActivePassName) return;
+    const elapsedCpu = performance.now() - this.gpuActivePassStartCpu;
+    frame.cpuMs[this.gpuActivePassName] = (frame.cpuMs[this.gpuActivePassName] ?? 0) + elapsedCpu;
+    if (this.gpuTimerExt && this.gpuActivePassQ) {
+      this.gl.endQuery(this.gpuTimerExt.TIME_ELAPSED_EXT);
+      frame.queries.push({ name: this.gpuActivePassName, q: this.gpuActivePassQ });
+      this.gpuActivePassQ = null;
+    }
+    this.gpuActivePassName = null;
+  }
+
+  private drawChunkedBorder(
+    chunks: readonly BorderChunk[],
+    totalVerts: number,
+    bHalfX: number,
+    bHalfY: number,
+  ): number {
+    const gl = this.gl;
+    if (chunks.length === 0) {
+      gl.drawArrays(gl.TRIANGLES, 0, totalVerts);
+      this.lastBorderVerts += totalVerts;
+      return 1;
+    }
+    const spans = this.borderVisSpans;
+    let spanLen = 0;
+    let drawnVerts = 0;
+    for (let ci = 0; ci < chunks.length; ci++) {
+      const ch = chunks[ci];
+      const fz = ch.cx * this.camF[0] + ch.cy * this.camF[1] + ch.cz * this.camF[2];
+      if (fz + ch.radiusRad < 0.02) continue;
+      const rx = ch.cx * this.camR[0] + ch.cy * this.camR[1] + ch.cz * this.camR[2];
+      const uy = ch.cx * this.camU[0] + ch.cy * this.camU[1] + ch.cz * this.camU[2];
+      if (Math.abs(rx) > bHalfX + ch.radiusRad || Math.abs(uy) > bHalfY + ch.radiusRad) continue;
+      if (spanLen > 0 && spans[spanLen - 1].offset + spans[spanLen - 1].count === ch.offset) {
+        spans[spanLen - 1].count += ch.count;
+      } else {
+        if (spanLen < spans.length) {
+          spans[spanLen].offset = ch.offset;
+          spans[spanLen].count = ch.count;
+        } else {
+          spans.push({ offset: ch.offset, count: ch.count });
+        }
+        spanLen++;
+      }
+      drawnVerts += ch.count;
+    }
+    for (let si = 0; si < spanLen; si++) {
+      gl.drawArrays(gl.TRIANGLES, spans[si].offset, spans[si].count);
+    }
+    this.lastBorderVerts += drawnVerts;
+    return spanLen;
+  }
+
+  private packForestVis(
+    visChunks: readonly ForestChunk[],
+    densityKeep: number,
+    wantGrass: boolean,
+    sigPrefix: string,
+  ): void {
+    const gl = this.gl;
+    const densBin = Math.round(densityKeep * 200);
+    let sigHash = 2166136261 >>> 0;
+    let totalTrees = 0;
+    let totalGrass = 0;
+    for (let i = 0; i < visChunks.length; i++) {
+      const ch = visChunks[i];
+      const rawTreeCnt = ch.spCnt[0] + ch.spCnt[1] + ch.spCnt[2];
+      totalTrees += Math.ceil(rawTreeCnt * densityKeep);
+      if (wantGrass) {
+        totalGrass += Math.ceil((ch.count - rawTreeCnt) * densityKeep);
+      }
+      sigHash = Math.imul(sigHash ^ ch.offset ^ ch.count, 16777619) >>> 0;
+    }
+    const totalInst = totalTrees + totalGrass;
+    const sig = `${sigPrefix}:${this.forestDataVersion}:${densBin}:${wantGrass ? 1 : 0}:${visChunks.length}:${totalInst}:${sigHash}`;
+    if (sig === this.forestVisSig) return;
+    this.forestVisSig = sig;
+
+    const needFloats = totalInst * 8;
+    if (this.forestVisPacked.length < needFloats) {
+      this.forestVisPacked = new Float32Array(Math.max(needFloats, Math.ceil(this.forestVisPacked.length * 1.35) + 4096));
+    }
+
+    const src = this.forestMixedData;
+    const dst = this.forestVisPacked;
+    let wFloats = 0;
+    for (let i = 0; i < visChunks.length; i++) {
+      const ch = visChunks[i];
+      const rawTreeCnt = ch.spCnt[0] + ch.spCnt[1] + ch.spCnt[2];
+      const tCnt = Math.ceil(rawTreeCnt * densityKeep);
+      if (tCnt > 0) {
+        const s0 = ch.spOff[0] * 8;
+        dst.set(src.subarray(s0, s0 + tCnt * 8), wFloats);
+        wFloats += tCnt * 8;
+      }
+    }
+    this.forestVisPackedTreeCount = wFloats >> 3;
+    if (wantGrass) {
+      for (let i = 0; i < visChunks.length; i++) {
+        const ch = visChunks[i];
+        const rawTreeCnt = ch.spCnt[0] + ch.spCnt[1] + ch.spCnt[2];
+        const gCnt = Math.ceil((ch.count - rawTreeCnt) * densityKeep);
+        if (gCnt > 0) {
+          const s0 = (ch.spOff[2] + ch.spCnt[2]) * 8;
+          dst.set(src.subarray(s0, s0 + gCnt * 8), wFloats);
+          wFloats += gCnt * 8;
+        }
+      }
+    }
+    this.forestVisPackedGrassCount = (wFloats >> 3) - this.forestVisPackedTreeCount;
+
+    if (needFloats > 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.forestVisVbo);
+      if (needFloats > this.forestVisCapFloats) {
+        this.forestVisCapFloats = this.forestVisPacked.length;
+        gl.bufferData(gl.ARRAY_BUFFER, this.forestVisPacked, gl.DYNAMIC_DRAW);
+      } else {
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.forestVisPacked.subarray(0, needFloats));
+      }
+    }
+  }
+
+  private packForestShadowVis(visChunks: readonly ForestChunk[], shKeep: number): void {
+    const gl = this.gl;
+    const densBin = Math.round(shKeep * 200);
+    let sigHash = 2166136261 >>> 0;
+    let totalTrees = 0;
+    for (let i = 0; i < visChunks.length; i++) {
+      const ch = visChunks[i];
+      totalTrees += Math.ceil((ch.spCnt[0] + ch.spCnt[1] + ch.spCnt[2]) * shKeep);
+      sigHash = Math.imul(sigHash ^ ch.offset ^ ch.count, 16777619) >>> 0;
+    }
+    const sig = `${this.forestDataVersion}:${densBin}:${visChunks.length}:${totalTrees}:${sigHash}`;
+    if (sig === this.forestShadowVisSig) return;
+    this.forestShadowVisSig = sig;
+
+    const needFloats = totalTrees * 8;
+    if (this.forestShadowVisPacked.length < needFloats) {
+      this.forestShadowVisPacked = new Float32Array(Math.max(needFloats, Math.ceil(this.forestShadowVisPacked.length * 1.35) + 4096));
+    }
+    const src = this.forestMixedData;
+    const dst = this.forestShadowVisPacked;
+    let wFloats = 0;
+    for (let i = 0; i < visChunks.length; i++) {
+      const ch = visChunks[i];
+      const tCnt = Math.ceil((ch.spCnt[0] + ch.spCnt[1] + ch.spCnt[2]) * shKeep);
+      if (tCnt > 0) {
+        const s0 = ch.spOff[0] * 8;
+        dst.set(src.subarray(s0, s0 + tCnt * 8), wFloats);
+        wFloats += tCnt * 8;
+      }
+    }
+    this.forestShadowVisPackedCount = wFloats >> 3;
+    if (needFloats > 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.forestShadowVisVbo);
+      if (needFloats > this.forestShadowVisCapFloats) {
+        this.forestShadowVisCapFloats = this.forestShadowVisPacked.length;
+        gl.bufferData(gl.ARRAY_BUFFER, this.forestShadowVisPacked, gl.DYNAMIC_DRAW);
+      } else {
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.forestShadowVisPacked.subarray(0, needFloats));
+      }
+    }
+  }
+
+  private packTree3dVis(visChunks: readonly ForestChunk[], densityKeep: number): void {
+    const gl = this.gl;
+    const densBin = Math.round(densityKeep * 200);
+    let sigHash = 2166136261 >>> 0;
+    let totalInst = 0;
+    for (let i = 0; i < visChunks.length; i++) {
+      const ch = visChunks[i];
+      const c0 = Math.ceil(ch.spCnt[0] * densityKeep);
+      const c1 = Math.ceil(ch.spCnt[1] * densityKeep);
+      const c2 = Math.ceil(ch.spCnt[2] * densityKeep);
+      totalInst += c0 + c1 + c2;
+      sigHash = Math.imul(sigHash ^ ch.offset ^ c0 ^ (c1 << 8) ^ (c2 << 16), 16777619) >>> 0;
+    }
+    const sig = `${this.forestDataVersion}:${densBin}:${visChunks.length}:${totalInst}:${sigHash}`;
+    if (sig === this.tree3dVisSig) return;
+    this.tree3dVisSig = sig;
+
+    const needFloats = totalInst * 8;
+    if (this.tree3dVisPacked.length < needFloats) {
+      this.tree3dVisPacked = new Float32Array(Math.max(needFloats, Math.ceil(this.tree3dVisPacked.length * 1.35) + 4096));
+    }
+    const src = this.forestSortedData;
+    const dst = this.tree3dVisPacked;
+    let wFloats = 0;
+    for (let sg = 0; sg < 3; sg++) {
+      this.tree3dVisOff[sg] = wFloats >> 3;
+      for (let i = 0; i < visChunks.length; i++) {
+        const ch = visChunks[i];
+        const cnt = Math.ceil(ch.spCnt[sg] * densityKeep);
+        if (cnt > 0) {
+          const s0 = ch.spOff[sg] * 8;
+          dst.set(src.subarray(s0, s0 + cnt * 8), wFloats);
+          wFloats += cnt * 8;
+        }
+      }
+      this.tree3dVisCnt[sg] = (wFloats >> 3) - this.tree3dVisOff[sg];
+    }
+    if (needFloats > 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.tree3dVisVbo);
+      if (needFloats > this.tree3dVisCapFloats) {
+        this.tree3dVisCapFloats = this.tree3dVisPacked.length;
+        gl.bufferData(gl.ARRAY_BUFFER, this.tree3dVisPacked, gl.DYNAMIC_DRAW);
+      } else {
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.tree3dVisPacked.subarray(0, needFloats));
+      }
+    }
+  }
+
   render(p: WebGLRenderParams): void {
     if (this.contextLost) return;
     const gl = this.gl;
+    const profOn = this.isGpuProfileEnabled();
+    if (profOn) {
+      this.pollGpuProfile();
+      if (this.gpuPendingFrames.length < 8) {
+        this.gpuActiveFrame = {
+          queries: [],
+          totalQ: null,
+          cpuMs: {},
+          drawCalls: 0,
+          forestVerts: 0,
+          borderVerts: 0,
+        };
+      } else {
+        this.gpuActiveFrame = null;
+      }
+    } else {
+      this.gpuActiveFrame = null;
+    }
+    this.lastForestVerts = 0;
+    this.lastBorderVerts = 0;
+
     if (!this.lastRenderParams) {
       this.lastRenderParams = { ...p };
     } else {
@@ -10244,17 +12023,27 @@ export class WebGLGlobe {
     gl.bindTexture(gl.TEXTURE_2D, this.europeTerrainTex);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.worldTerrainTex);
+    if (this.asiaTerrainTex) {
+      gl.activeTexture(gl.TEXTURE14);
+      gl.bindTexture(gl.TEXTURE_2D, this.asiaTerrainTex);
+    }
 
     const qMeta = GRAPHICS_QUALITY_META[this.graphicsQuality];
     const isLowQ = this.graphicsQuality === 'low';
 
     // Pass 0: Dirty-flagged 1024x1024 Texel-Snapped Directional Shadow Map FBO (skips completely in Low-Tier PC mode, stationary, or zoomed out!)
+    this.beginGpuPass('shadow');
     drawCalls += qMeta.shadows ? this.renderShadowPass(p) : ((this.hasShadowMap = false), 0);
+    this.endGpuPass();
 
     const fbW = gl.drawingBufferWidth;
     const fbH = gl.drawingBufferHeight;
-    // Bypass offscreen MSAA/post FBO completely in Low-Tier PC mode (renders directly to swapchain!)
-    const usePostFx = !isLowQ && this.ensurePostFbo(fbW, fbH);
+    const curDayNight = p.dayNightPhase ?? 0;
+    const needsPostFx =
+      !isLowQ &&
+      (p.zoomRatio >= 12.0 || (p.tiltRad ?? 0) >= 0.02 || curDayNight >= 0.15 || p.mapStyle === 1);
+    // Bypass offscreen MSAA/post FBO in Low-Tier PC mode AND flat daylight Political views < 12x (no SSAO/Bloom/DoF active!)
+    const usePostFx = needsPostFx && this.ensurePostFbo(fbW, fbH);
     if (usePostFx) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.postUseMsaa ? this.sceneMsaaFbo : this.sceneResolveFbo);
     } else {
@@ -10270,9 +12059,9 @@ export class WebGLGlobe {
     gl.activeTexture(gl.TEXTURE6);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.terrainNrmRoughArrTex);
     gl.activeTexture(gl.TEXTURE7);
-    gl.bindTexture(gl.TEXTURE_2D, this.roadAlbedoTex);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.roadAlbedoTex);
     gl.activeTexture(gl.TEXTURE8);
-    gl.bindTexture(gl.TEXTURE_2D, this.roadNrmTex);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.roadNrmTex);
     if (this.shadowDepthTex) {
       gl.activeTexture(gl.TEXTURE9);
       gl.bindTexture(gl.TEXTURE_2D, this.shadowDepthTex);
@@ -10283,8 +12072,11 @@ export class WebGLGlobe {
     gl.bindTexture(gl.TEXTURE_2D, this.worldSdfTex);
     gl.activeTexture(gl.TEXTURE13);
     gl.bindTexture(gl.TEXTURE_2D, this.parcelMapTex);
+    if (this.asiaTerrainTex) {
+      gl.activeTexture(gl.TEXTURE14);
+      gl.bindTexture(gl.TEXTURE_2D, this.asiaTerrainTex);
+    }
     // Keep procedural IBL cubemap in sync when Day/Dusk/Night phase moves noticeably
-    const curDayNight = p.dayNightPhase ?? 0;
     if (this.iblCubeTex && !this.iblFromHdri && Math.abs(curDayNight - this.lastIblPhase) > 0.04) {
       gl.activeTexture(gl.TEXTURE15);
       updateProceduralIblCubemap(gl, this.iblCubeTex, 64, curDayNight);
@@ -10295,38 +12087,22 @@ export class WebGLGlobe {
       gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.iblCubeTex);
     }
 
-    // Pass 1: Calm Silky Maritime Bathymetry Ocean
-    gl.depthMask(false);
-    gl.useProgram(this.bgProg.program);
-    this.bindCameraUniforms(this.bgProg, p);
-    this.bindEuropeTerrainUniforms(this.bgProg);
-    this.bindWorldTerrainUniforms(this.bgProg);
-    gl.uniform1f(this.bgProg.uniforms.uZoomRatio, p.zoomRatio);
-    gl.uniform1f(this.bgProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
-    gl.uniform1i(this.bgProg.uniforms.uIblCube, 15);
-    gl.uniform1f(this.bgProg.uniforms.uHasIblCube, this.iblCubeTex ? 1.0 : 0.0);
-    gl.bindVertexArray(this.emptyVao);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    drawCalls++;
+    // Strictly Ordered Non-Overlapping Depth Bands (zero mid-frame clear, zero Z-fighting, 100% Early-Z!):
+    //   [0.45, 0.85]: LOCATIONS (+ rivers/roads) — Eurasia always wins over WORLD_LAND!
+    //   [0.86, 0.98]: WORLD_LAND — never pokes through flat inland Asia plains!
+    //   [0.99, 1.00]: SPHERE_BG ocean/sky — Early-Z skipped on ALL land pixels!
+    gl.depthRange(0.45, 0.85);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
     gl.depthMask(true);
+    gl.disable(gl.BLEND);
 
-    // Pass 2: Global sunlit physical relief on non-Europe world continents (depthMask OFF -> zero Europe Z-clip)
-    gl.depthMask(false);
-    gl.useProgram(this.worldProg.program);
-    this.bindCameraUniforms(this.worldProg, p);
-    this.bindWorldTerrainUniforms(this.worldProg);
-    this.bindEuropeTerrainUniforms(this.worldProg);
-    gl.uniform1f(this.worldProg.uniforms.uSeasonPhase, p.seasonPhase ?? 0);
-    gl.bindVertexArray(this.worldLandVao);
-    gl.drawElements(gl.TRIANGLES, this.worldTriCount, gl.UNSIGNED_INT, 0);
-    drawCalls++;
-    gl.depthMask(true);
-    // Passes 1 & 2 both run with depthMask(false), so no mid-pass TBDR depth clear flush needed!
-
-    // Pass 3: Subdivided EU5 Locations w/ 8-Layer Warhammer III PBR Terrain Arrays + Real Shadow Map!
+    // Pass 3: Subdivided EU5/Asia Locations w/ 8-Layer Warhammer III PBR Terrain Arrays + Real Shadow Map!
+    this.beginGpuPass('loc');
     gl.useProgram(this.locProg.program);
     this.bindCameraUniforms(this.locProg, p);
     this.bindEuropeTerrainUniforms(this.locProg);
+    this.bindWorldTerrainUniforms(this.locProg);
     this.bindShadowUniforms(this.locProg);
     gl.uniform1i(this.locProg.uniforms.uPalette, 0);
     gl.uniform1i(this.locProg.uniforms.uTerrainAlbedoArr, 5);
@@ -10335,6 +12111,13 @@ export class WebGLGlobe {
     gl.uniform1i(this.locProg.uniforms.uWorldSdfTex, 12);
     gl.uniform1i(this.locProg.uniforms.uParcelMapTex, 13);
     gl.uniform1f(this.locProg.uniforms.uHasParcelSdf, this.hasParcelSdf ? 1.0 : 0.0);
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D, this.asiaWorldSdfTex);
+    gl.activeTexture(gl.TEXTURE8);
+    gl.bindTexture(gl.TEXTURE_2D, this.asiaParcelMapTex);
+    gl.uniform1i(this.locProg.uniforms.uAsiaWorldSdfTex, 7);
+    gl.uniform1i(this.locProg.uniforms.uAsiaParcelMapTex, 8);
+    gl.uniform1f(this.locProg.uniforms.uHasAsiaParcelSdf, this.hasAsiaParcelSdf ? 1.0 : 0.0);
     gl.uniform1i(this.locProg.uniforms.uIblCube, 15);
     gl.uniform1f(this.locProg.uniforms.uHasIblCube, this.iblCubeTex ? 1.0 : 0.0);
     gl.uniform1i(this.locProg.uniforms.uHoveredLocId, p.hoveredLocId ?? -1);
@@ -10345,12 +12128,53 @@ export class WebGLGlobe {
     gl.uniform1i(this.locProg.uniforms.uMapStyle, p.mapStyle);
     gl.uniform1f(this.locProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
     gl.uniform1f(this.locProg.uniforms.uSeasonPhase, p.seasonPhase ?? 0);
+    gl.uniform1f(this.locProg.uniforms.uCloudStrength, p.cloudStrength ?? 1.0);
     gl.bindVertexArray(this.locVao);
     gl.drawElements(gl.TRIANGLES, this.locTriCount, gl.UNSIGNED_INT, 0);
     drawCalls++;
+    this.endGpuPass();
+
+    // Pass 2: Global sunlit physical relief on non-Europe/Asia world continents (band [0.86, 0.98] strictly behind LOCATIONS [0.45, 0.85]!)
+    gl.depthRange(0.86, 0.98);
+    this.beginGpuPass('world');
+    gl.useProgram(this.worldProg.program);
+    this.bindCameraUniforms(this.worldProg, p);
+    this.bindWorldTerrainUniforms(this.worldProg);
+    this.bindEuropeTerrainUniforms(this.worldProg);
+    gl.uniform1f(this.worldProg.uniforms.uZoomRatio, p.zoomRatio);
+    gl.uniform1f(this.worldProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
+    gl.uniform1f(this.worldProg.uniforms.uSeasonPhase, p.seasonPhase ?? 0);
+    gl.bindVertexArray(this.worldLandVao);
+    gl.drawElements(gl.TRIANGLES, this.worldTriCount, gl.UNSIGNED_INT, 0);
+    drawCalls++;
+    this.endGpuPass();
+
+    // Pass 1: Calm Silky Maritime Bathymetry Ocean (band [0.99, 1.00], Early-Z rejected everywhere land was drawn!)
+    gl.depthRange(0.99, 1.0);
+    this.beginGpuPass('bg');
+    gl.depthMask(false);
+    gl.useProgram(this.bgProg.program);
+    this.bindCameraUniforms(this.bgProg, p);
+    this.bindEuropeTerrainUniforms(this.bgProg);
+    this.bindWorldTerrainUniforms(this.bgProg);
+    gl.uniform1f(this.bgProg.uniforms.uZoomRatio, p.zoomRatio);
+    gl.uniform1f(this.bgProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
+    gl.uniform1f(this.bgProg.uniforms.uCloudStrength, p.cloudStrength ?? 1.0);
+    gl.uniform1i(this.bgProg.uniforms.uIblCube, 15);
+    gl.uniform1f(this.bgProg.uniforms.uHasIblCube, this.iblCubeTex ? 1.0 : 0.0);
+    gl.bindVertexArray(this.emptyVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    drawCalls++;
+    this.endGpuPass();
+
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(true);
+    gl.depthRange(0.45, 0.85);
 
     // Pass 2.2: Native 3D Animated Flowing River Water Shader (carved banks + ripples + Fresnel glint, strictly UNDER roads & cities!)
     if (this.riverVertCount > 0 && p.zoomRatio >= 0.95) {
+      this.beginGpuPass('river');
       gl.disable(gl.DEPTH_TEST);
       gl.depthMask(false);
       gl.useProgram(this.riverProg.program);
@@ -10396,20 +12220,32 @@ export class WebGLGlobe {
         drawCalls++;
       }
       gl.enable(gl.DEPTH_TEST);
+      this.endGpuPass();
     }
 
-    // Pass 2.5: True 3D PBR Normal-Mapped Roads & Stone Arch Bridges (terrain-integrated verges + real shadows!)
-    if (this.roadVertCount > 0 && p.zoomRatio >= 4.1) {
-      gl.disable(gl.DEPTH_TEST);
+    // Pass 2.5: True 3D Crowned PBR Roads & Railways (TEXTURE_2D_ARRAY, zoom 2.2x+, snow/season/era, depth-tested!)
+    if (this.roadVertCount > 0 && p.zoomRatio >= 2.2) {
+      this.beginGpuPass('road');
+      const roadEra = p.roadEraStage ?? this.lastRoadEraStage;
+      this.lastRoadEraStage = roadEra;
+      gl.enable(gl.DEPTH_TEST);
       gl.depthMask(false);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(-2.0, -3.0);
       gl.useProgram(this.roadProg.program);
       this.bindCameraUniforms(this.roadProg, p);
       this.bindEuropeTerrainUniforms(this.roadProg);
       this.bindShadowUniforms(this.roadProg);
+      gl.activeTexture(gl.TEXTURE7);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.roadAlbedoTex);
+      gl.activeTexture(gl.TEXTURE8);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.roadNrmTex);
       gl.uniform1i(this.roadProg.uniforms.uRoadAlbedoTex, 7);
       gl.uniform1i(this.roadProg.uniforms.uRoadNrmTex, 8);
       gl.uniform1f(this.roadProg.uniforms.uZoomRatio, p.zoomRatio);
       gl.uniform1i(this.roadProg.uniforms.uMapStyle, p.mapStyle);
+      gl.uniform1f(this.roadProg.uniforms.uSeasonPhase, p.seasonPhase ?? 0);
+      gl.uniform1f(this.roadProg.uniforms.uRoadEraStage, roadEra);
       gl.bindVertexArray(this.roadVao);
       if (this.roadChunks.length > 0) {
         const rPad = (p.tiltRad ?? 0) > 0.02 ? 1.55 : 1.18;
@@ -10444,16 +12280,37 @@ export class WebGLGlobe {
         gl.drawArrays(gl.TRIANGLES, 0, this.roadVertCount);
         drawCalls++;
       }
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      this.endGpuPass();
+    }
+
+    // Pass 2.6: Dusk / Night Warm Amber Carriage Lanterns & Town-Approach Glows (1 additive draw call!)
+    if (this.lanternInstanceCount > 0 && (p.dayNightPhase ?? 0) > 0.14 && p.zoomRatio >= 3.4 && p.mapStyle < 2) {
+      gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(false);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      gl.useProgram(this.lanternProg.program);
+      this.bindCameraUniforms(this.lanternProg, p);
+      gl.uniform1f(this.lanternProg.uniforms.uZoomRatio, p.zoomRatio);
+      gl.uniform1f(this.lanternProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
+      gl.uniform1f(this.lanternProg.uniforms.uDayNightPhase, p.dayNightPhase ?? 0);
+      gl.bindVertexArray(this.lanternVao);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.lanternInstanceCount);
+      drawCalls++;
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.enable(gl.DEPTH_TEST);
     }
 
-    // Clear terrain depth right before 3D Cities, 3D Props & Forests so coarse Alpine EGM3 triangles NEVER bury valley towns,
-    // while ALL 3D buildings, roofs, spires, windmills & forest copses still full-depth-test cleanly against each other!
+    // Split depthRange instead of mid-frame gl.clear(gl.DEPTH_BUFFER_BIT) (zero Apple Silicon TBDR flush!):
+    // Terrain/world/ocean live in [0.45, 1.0]; ALL 3D cities, props, forests & smoke live in [0.0, 0.44]
+    // so they always beat coarse Alpine EGM3 triangles while still depth-testing cleanly against each other!
     gl.depthMask(true);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.depthRange(0.0, 0.44);
 
     // Pass 3a: 100% True 3D Miniature Cities + 3D Sculpted Alpine Crags + Windmills, Watchtowers, Boulders & Abbeys!
     if (p.zoomRatio >= 2.35) {
+      this.beginGpuPass('city');
       const solidCities = p.zoomRatio >= 4.0 && p.mapStyle <= 1;
       gl.depthMask(solidCities);
       gl.useProgram(this.cityProg.program);
@@ -10472,6 +12329,28 @@ export class WebGLGlobe {
       gl.uniform1f(this.cityProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
       gl.uniform1f(this.cityProg.uniforms.uSeasonPhase, p.seasonPhase ?? 0);
 
+      // Live ground-synced 3D wagons/mail coaches (zero floating height mismatch, <= 240 instanced carts)
+      if (this.wagonTracks.length > 0 && !isLowQ && p.zoomRatio >= 5.5 && p.mapStyle < 2) {
+        const wCount = fillWagonInstances3d(
+          this.wagonTracks,
+          p.animTimeSec ?? 0,
+          this.wagonInstBuf,
+          240,
+          (p.roadEraStage ?? this.lastRoadEraStage) as 0 | 1 | 2 | 3 | 4,
+        );
+        const wb = this.cityBatches.wagon3d;
+        wb.chunks = undefined;
+        wb.instanceCount = wCount;
+        if (wCount > 0) {
+          const wFloats = wCount * CITY_INST_FLOATS;
+          wb.instCapacityFloats = wFloats;
+          gl.bindBuffer(gl.ARRAY_BUFFER, wb.instVbo);
+          gl.bufferData(gl.ARRAY_BUFFER, this.wagonInstBuf.subarray(0, wFloats), gl.DYNAMIC_DRAW);
+        }
+      } else {
+        this.cityBatches.wagon3d.instanceCount = 0;
+      }
+
       const tiltC = p.tiltRad ?? 0;
       const cViewPad = tiltC > 0.02 ? 1.55 : 1.18;
       const cHalfX = ((p.width * 0.5) / Math.max(1, p.scale)) * cViewPad;
@@ -10486,10 +12365,10 @@ export class WebGLGlobe {
         if (mk !== 8) {
           const landmarkMin = isLowQ ? 4.4 : 3.45;
           if (p.zoomRatio < landmarkMin) continue;
-          const isMicroProp = mk === 4 || mk === 5 || mk === 6 || mk === 7 || mk === 10 || mk === 11 || mk === 23 || mk === 24;
-          if (isMicroProp && (isLowQ || p.zoomRatio < 6.8)) continue;
-          const isMedUrban = mk === 0 || mk === 3 || mk === 9 || mk === 17 || mk === 18 || mk === 21 || mk === 22;
-          if (isMedUrban && p.zoomRatio < (isLowQ ? 6.0 : 4.6)) continue;
+          const isMicroProp = mk === 4 || mk === 5 || mk === 6 || mk === 7 || mk === 10 || mk === 11 || mk === 23 || mk === 24 || mk === 27 || mk === 28;
+          if (isMicroProp && (isLowQ || p.zoomRatio < (mk === 28 ? 5.5 : 6.5))) continue;
+          const isMedUrban = mk === 0 || mk === 3 || mk === 9 || mk === 17 || mk === 18 || mk === 21 || mk === 22 || mk === 25 || mk === 26;
+          if (isMedUrban && p.zoomRatio < (isLowQ ? 5.8 : 4.2)) continue;
         }
         gl.uniform1i(this.cityProg.uniforms.uCityMeshKind, b.meshKind);
         // Distance-matched GLB LODs:
@@ -10503,6 +12382,8 @@ export class WebGLGlobe {
         const useLod1 = !useLod2 && p.zoomRatio < lod1Cut && !!(b.lod1Vao && b.lod1IndexCount);
         const targetVao = useLod2 ? b.lod2Vao! : useLod1 ? b.lod1Vao! : b.vao;
         const targetIdxCount = useLod2 ? b.lod2IndexCount! : useLod1 ? b.lod1IndexCount! : b.indexCount;
+        const maxInst = Math.floor(b.instCapacityFloats / CITY_INST_FLOATS);
+        if (maxInst <= 0) continue;
         gl.bindVertexArray(targetVao);
         if (b.chunks && b.chunks.length > 0) {
           const spans = this.cityVisSpans;
@@ -10530,27 +12411,40 @@ export class WebGLGlobe {
           gl.bindBuffer(gl.ARRAY_BUFFER, b.instVbo);
           for (let si = 0; si < spanLen; si++) {
             const sp = spans[si];
-            const byteOff = sp.offset * ciStride;
+            const start = Math.max(0, sp.offset);
+            const drawCount = Math.min(sp.count, maxInst - start);
+            if (drawCount <= 0) continue;
+            const byteOff = start * ciStride;
             gl.vertexAttribPointer(3, 2, gl.FLOAT, false, ciStride, byteOff);
             gl.vertexAttribPointer(4, 3, gl.FLOAT, false, ciStride, byteOff + 8);
             gl.vertexAttribPointer(5, 3, gl.FLOAT, false, ciStride, byteOff + 20);
             gl.vertexAttribPointer(6, 3, gl.FLOAT, false, ciStride, byteOff + 32);
             gl.vertexAttribPointer(7, 3, gl.FLOAT, false, ciStride, byteOff + 44);
             if (targetIdxCount > 0) {
-              gl.drawElementsInstanced(gl.TRIANGLES, targetIdxCount, gl.UNSIGNED_SHORT, 0, sp.count);
+              gl.drawElementsInstanced(gl.TRIANGLES, targetIdxCount, gl.UNSIGNED_SHORT, 0, drawCount);
             } else {
-              gl.drawArraysInstanced(gl.TRIANGLES, 0, b.unitVertCount, sp.count);
+              gl.drawArraysInstanced(gl.TRIANGLES, 0, b.unitVertCount, drawCount);
             }
             drawCalls++;
           }
-        } else if (targetIdxCount > 0) {
-          gl.drawElementsInstanced(gl.TRIANGLES, targetIdxCount, gl.UNSIGNED_SHORT, 0, b.instanceCount);
-          drawCalls++;
         } else {
-          gl.drawArraysInstanced(gl.TRIANGLES, 0, b.unitVertCount, b.instanceCount);
+          const drawCount = Math.min(b.instanceCount, maxInst);
+          if (drawCount <= 0) continue;
+          gl.bindBuffer(gl.ARRAY_BUFFER, b.instVbo);
+          gl.vertexAttribPointer(3, 2, gl.FLOAT, false, ciStride, 0);
+          gl.vertexAttribPointer(4, 3, gl.FLOAT, false, ciStride, 8);
+          gl.vertexAttribPointer(5, 3, gl.FLOAT, false, ciStride, 20);
+          gl.vertexAttribPointer(6, 3, gl.FLOAT, false, ciStride, 32);
+          gl.vertexAttribPointer(7, 3, gl.FLOAT, false, ciStride, 44);
+          if (targetIdxCount > 0) {
+            gl.drawElementsInstanced(gl.TRIANGLES, targetIdxCount, gl.UNSIGNED_SHORT, 0, drawCount);
+          } else {
+            gl.drawArraysInstanced(gl.TRIANGLES, 0, b.unitVertCount, drawCount);
+          }
           drawCalls++;
         }
       }
+      this.endGpuPass();
     }
 
     // Pass 3b: Frustum-Culled Split Crossed-Card Botanical Foliage (skipped below 3.9x Political overview where trees are sub-pixel -> 60 FPS overview!)
@@ -10560,17 +12454,21 @@ export class WebGLGlobe {
       const viewPad = tilt > 0.02 ? 1.55 : 1.15;
       const halfSpanX = ((p.width * 0.5) / Math.max(1, p.scale)) * viewPad;
       const halfSpanY = ((p.height * 0.5) / Math.max(1, p.scale)) * viewPad;
-      // Merge contiguous visible chunks into reusable scratch spans (zero per-frame GC allocations!)
+      // Merge contiguous visible chunks into reusable scratch spans & list (single frustum pass, zero per-frame GC!)
       const visSpans = this.forestVisSpans;
+      const visChunks = this.forestVisChunks;
+      visChunks.length = 0;
       let visSpanLen = 0;
       let visInst = 0;
       for (let ci = 0; ci < this.forestChunks.length; ci++) {
         const ch = this.forestChunks[ci];
+        if (ch.count <= 0) continue;
         const fz = ch.cx * this.camF[0] + ch.cy * this.camF[1] + ch.cz * this.camF[2];
         if (fz + ch.radiusRad < 0.02) continue;
         const rx = ch.cx * this.camR[0] + ch.cy * this.camR[1] + ch.cz * this.camR[2];
         const uy = ch.cx * this.camU[0] + ch.cy * this.camU[1] + ch.cz * this.camU[2];
         if (Math.abs(rx) > halfSpanX + ch.radiusRad || Math.abs(uy) > halfSpanY + ch.radiusRad) continue;
+        visChunks.push(ch);
         if (visSpanLen > 0) {
           const prev = visSpans[visSpanLen - 1];
           if (prev.offset + prev.count === ch.offset) {
@@ -10588,7 +12486,6 @@ export class WebGLGlobe {
         visSpanLen++;
         visInst += ch.count;
       }
-      this.forestVisSpanLen = visSpanLen;
       this.lastForestVisibleInstances = visInst;
 
       if (visSpanLen > 0) {
@@ -10596,10 +12493,10 @@ export class WebGLGlobe {
         this.bindCameraUniforms(this.forestProg, p);
         this.bindEuropeTerrainUniforms(this.forestProg);
         gl.uniform1f(this.forestProg.uniforms.uZoomRatio, p.zoomRatio);
-        // Smooth mid-zoom forest thinning (0.46 @ 4.0x -> 1.0 @ 12.0x) capped by active GraphicsQuality preset!
+        // Smooth mid-zoom forest thinning (0.26 @ 4x -> 0.50 @ 10x -> 1.0 @ 17.5x) capped by active GraphicsQuality preset!
         // Because species buckets inside every chunk are deterministically shuffled, we truncate CPU instance
         // counts directly (ZERO discarded vertex-shader waves on Apple M3 / integrated GPUs!).
-        const midThin = Math.min(1.0, Math.max(0.46, 0.46 + ((p.zoomRatio - 4.0) / 8.0) * 0.54));
+        const midThin = computeForestMidThin(p.zoomRatio);
         const effForestDensity = Math.min(midThin, qMeta.forestDensityCap);
         const densityKeep = effForestDensity < 0.999 ? effForestDensity : 1.0;
         // Pass 1.0 to shaders when CPU already trimmed each shuffled species bucket (avoids double-thinning!).
@@ -10621,120 +12518,87 @@ export class WebGLGlobe {
           gl.vertexAttribPointer(6, 1, gl.FLOAT, false, instStride, byteOff + 28);
         };
 
-        // Wide/overview fast path: draw rank-interleaved overview buffer in 1-2 instanced calls
-        // instead of 96x3 per-chunk-species calls while keeping exact CPU vertex truncation!
-        const useOverviewForest =
-          this.forestOverviewTreeCount > 0 &&
-          (p.zoomRatio < 8.5 || visInst >= this.forestInstanceCount * 0.45);
+        // Wide/overview fast path strictly below 6.8x zoom so mid_10x ALWAYS frustum-culls tightly to visible Eurasia chunks!
+        const useOverviewForest = this.forestOverviewTreeCount > 0 && p.zoomRatio < 6.8;
+        const useMidCanopy = p.zoomRatio < 16.5;
+        const activeCanopyVerts = useMidCanopy ? this.forestMidCanopyVertCount : this.forestCanopyVertCount;
+        const wantGrassCards = p.zoomRatio >= 11.5;
+        const grassOnlyCards = p.zoomRatio >= 16.5 && p.zoomRatio >= qMeta.tree3dMinZoom && this.tree3dBatches.length > 0;
+        gl.uniform1f(this.forestProg.uniforms.uForestDensity, 1.0);
 
-        const drawThinnedChunks = (vertsPerInst: number, includeGrass: boolean): void => {
-          if (useOverviewForest) {
-            gl.bindBuffer(gl.ARRAY_BUFFER, this.forestOverviewVbo);
-            const tCnt = Math.ceil(this.forestOverviewTreeCount * densityKeep);
-            if (tCnt > 0) {
-              setChunkAttribs(0);
-              gl.drawArraysInstanced(gl.TRIANGLES, 0, vertsPerInst, tCnt);
-              drawCalls++;
-            }
-            if (includeGrass && p.zoomRatio >= 5.5 && this.forestOverviewGrassCount > 0) {
-              const gCnt = Math.ceil(this.forestOverviewGrassCount * densityKeep);
-              if (gCnt > 0) {
-                setChunkAttribs(this.forestOverviewTreeCount);
-                gl.drawArraysInstanced(gl.TRIANGLES, 0, vertsPerInst, gCnt);
-                drawCalls++;
-              }
-            }
-            return;
-          }
-          gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
-          if (densityKeep >= 0.999 && includeGrass) {
-            for (let si = 0; si < this.forestVisSpanLen; si++) {
-              const sp = visSpans[si];
-              setChunkAttribs(sp.offset);
-              gl.drawArraysInstanced(gl.TRIANGLES, 0, vertsPerInst, sp.count);
-              drawCalls++;
-            }
-            return;
-          }
-          for (let ci = 0; ci < this.forestChunks.length; ci++) {
-            const ch = this.forestChunks[ci];
-            if (ch.count <= 0) continue;
-            const fz = ch.cx * this.camF[0] + ch.cy * this.camF[1] + ch.cz * this.camF[2];
-            if (fz + ch.radiusRad < 0.02) continue;
-            const rx = ch.cx * this.camR[0] + ch.cy * this.camR[1] + ch.cz * this.camR[2];
-            const uy = ch.cx * this.camU[0] + ch.cy * this.camU[1] + ch.cz * this.camU[2];
-            if (Math.abs(rx) > halfSpanX + ch.radiusRad || Math.abs(uy) > halfSpanY + ch.radiusRad) continue;
-            if (densityKeep >= 0.999) {
-              const treeCnt = ch.spCnt[0] + ch.spCnt[1] + ch.spCnt[2];
-              if (treeCnt > 0) {
-                setChunkAttribs(ch.spOff[0]);
-                gl.drawArraysInstanced(gl.TRIANGLES, 0, vertsPerInst, treeCnt);
-                drawCalls++;
-              }
-            } else {
-              for (let sg = 0; sg < 3; sg++) {
-                const cnt = Math.ceil(ch.spCnt[sg] * densityKeep);
-                if (cnt <= 0) continue;
-                setChunkAttribs(ch.spOff[sg]);
-                gl.drawArraysInstanced(gl.TRIANGLES, 0, vertsPerInst, cnt);
-                drawCalls++;
-              }
-            }
-            if (includeGrass && p.zoomRatio >= 5.5) {
-              const treeCnt = ch.spCnt[0] + ch.spCnt[1] + ch.spCnt[2];
-              const gCnt = Math.ceil((ch.count - treeCnt) * densityKeep);
-              if (gCnt > 0) {
-                setChunkAttribs(ch.spOff[2] + ch.spCnt[2]);
-                gl.drawArraysInstanced(gl.TRIANGLES, 0, vertsPerInst, gCnt);
-                drawCalls++;
-              }
-            }
-          }
-        };
+        if (!useOverviewForest) {
+          this.packForestVis(visChunks, densityKeep, wantGrassCards, grassOnlyCards ? 'g' : 't');
+        }
 
-        // Sub-pass 0: Smooth alpha-blended ground shadow skirts (6 verts/inst, skipped below 4.5x zoom!)
-        if (p.zoomRatio >= 4.5 && p.zoomRatio < 16.5) {
+        // Sub-pass 0: Smooth alpha-blended ground shadow skirts (ONLY close-up 12.5x..16.5x, 1 packed draw call!)
+        if (!useOverviewForest && p.zoomRatio >= 12.5 && p.zoomRatio < 16.5 && this.forestVisPackedTreeCount > 0) {
+          this.beginGpuPass('forest_skirt');
           gl.depthMask(false);
           gl.enable(gl.BLEND);
           gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
           gl.uniform1i(this.forestProg.uniforms.uForestPass, 0);
-          gl.bindVertexArray(this.forestShadowVao);
-          gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
-          drawThinnedChunks(this.forestShadowVertCount, false);
+          gl.bindVertexArray(this.forestShadowVisVao);
+          gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestShadowVertCount, this.forestVisPackedTreeCount);
+          this.lastForestVerts += this.forestShadowVertCount * this.forestVisPackedTreeCount;
+          drawCalls++;
+          this.endGpuPass();
         }
 
-        // Sub-pass 1: Crisp A2C 3D botanical foliage cards (visible chunk spans; grass-only tail past 16.5x when tree3d replaces trees!)
+        // Sub-pass 1: Crisp A2C 3D botanical foliage cards (1 draw call via packed forestVisVbo; 12-vert impostor < 16.5x!)
+        this.beginGpuPass('forest_canopy');
         gl.depthMask(true);
         gl.disable(gl.BLEND);
         gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
         gl.uniform1i(this.forestProg.uniforms.uForestPass, 1);
-        gl.bindVertexArray(this.forestCanopyVao);
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
-        const grassOnlyCards = p.zoomRatio >= 16.5 && p.zoomRatio >= qMeta.tree3dMinZoom && this.tree3dBatches.length > 0;
-        if (grassOnlyCards) {
-          for (let ci = 0; ci < this.forestChunks.length; ci++) {
-            const ch = this.forestChunks[ci];
-            const treeCnt = ch.spCnt[0] + ch.spCnt[1] + ch.spCnt[2];
-            const grassCnt = Math.ceil((ch.count - treeCnt) * densityKeep);
-            if (grassCnt <= 0) continue;
-            const fz = ch.cx * this.camF[0] + ch.cy * this.camF[1] + ch.cz * this.camF[2];
-            if (fz + ch.radiusRad < 0.02) continue;
-            const rx = ch.cx * this.camR[0] + ch.cy * this.camR[1] + ch.cz * this.camR[2];
-            const uy = ch.cx * this.camU[0] + ch.cy * this.camU[1] + ch.cz * this.camU[2];
-            if (Math.abs(rx) > halfSpanX + ch.radiusRad || Math.abs(uy) > halfSpanY + ch.radiusRad) continue;
-            setChunkAttribs(ch.spOff[2] + ch.spCnt[2]);
-            gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestCanopyVertCount, grassCnt);
+
+        if (useOverviewForest) {
+          gl.bindVertexArray(this.forestMidCanopyVao);
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.forestOverviewVbo);
+          const tCnt = Math.ceil(this.forestOverviewTreeCount * densityKeep);
+          if (tCnt > 0) {
+            setChunkAttribs(0);
+            gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestMidCanopyVertCount, tCnt);
+            this.lastForestVerts += this.forestMidCanopyVertCount * tCnt;
+            drawCalls++;
+          }
+          if (wantGrassCards && this.forestOverviewGrassCount > 0) {
+            const gCnt = Math.ceil(this.forestOverviewGrassCount * densityKeep);
+            if (gCnt > 0) {
+              setChunkAttribs(this.forestOverviewTreeCount);
+              gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestMidCanopyVertCount, gCnt);
+              this.lastForestVerts += this.forestMidCanopyVertCount * gCnt;
+              drawCalls++;
+            }
+          }
+        } else if (grassOnlyCards) {
+          if (this.forestVisPackedGrassCount > 0) {
+            gl.bindVertexArray(this.forestCanopyVisVao);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.forestVisVbo);
+            setChunkAttribs(this.forestVisPackedTreeCount);
+            gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestCanopyVertCount, this.forestVisPackedGrassCount);
+            this.lastForestVerts += this.forestCanopyVertCount * this.forestVisPackedGrassCount;
             drawCalls++;
           }
         } else {
-          drawThinnedChunks(this.forestCanopyVertCount, true);
+          const totalDraw = this.forestVisPackedTreeCount + (wantGrassCards ? this.forestVisPackedGrassCount : 0);
+          if (totalDraw > 0) {
+            gl.bindVertexArray(useMidCanopy ? this.forestMidCanopyVisVao : this.forestCanopyVisVao);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.forestVisVbo);
+            setChunkAttribs(0);
+            gl.drawArraysInstanced(gl.TRIANGLES, 0, activeCanopyVerts, totalDraw);
+            this.lastForestVerts += activeCanopyVerts * totalDraw;
+            drawCalls++;
+          }
         }
 
         gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
         gl.enable(gl.BLEND);
+        this.endGpuPass();
 
-        // Sub-pass 2: Real Sculpted 3D Branching Tree Meshes (indexed uint16 + LOD0/LOD1, CPU draw-count thinned!)
+        // Sub-pass 2: Real Sculpted 3D Branching Tree Meshes (packed per-species VBO = max 3 draw calls total!)
         if (p.zoomRatio >= qMeta.tree3dMinZoom && this.tree3dBatches.length > 0) {
+          this.beginGpuPass('tree3d');
+          this.packTree3dVis(visChunks, densityKeep);
           const useTreeLod1 = this.graphicsQuality === 'balanced' || p.zoomRatio < 34.0;
           gl.depthMask(true);
           gl.useProgram(this.tree3dProg.program);
@@ -10749,40 +12613,41 @@ export class WebGLGlobe {
           gl.uniform1i(this.tree3dProg.uniforms.uIblCube, 15);
           gl.uniform1f(this.tree3dProg.uniforms.uHasIblCube, this.iblCubeTex ? 1.0 : 0.0);
 
-          for (let ti = 0; ti < this.tree3dBatches.length; ti++) {
-            const tb = this.tree3dBatches[ti];
-            const sg = tb.speciesGroup;
-            if (sg < 0 || sg > 2) continue;
-            const targetVao = useTreeLod1 ? tb.lod1Vao : tb.vao;
-            const targetIdx = useTreeLod1 ? tb.lod1IndexCount : tb.indexCount;
-            const targetVerts = useTreeLod1 ? tb.lod1VertCount : tb.unitVertCount;
-            gl.uniform1i(this.tree3dProg.uniforms.uTreeMeshSpecies, sg);
-            gl.bindVertexArray(targetVao);
-            gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
-            for (let ci = 0; ci < this.forestChunks.length; ci++) {
-              const ch = this.forestChunks[ci];
-              const spCount = Math.ceil(ch.spCnt[sg] * densityKeep);
+          const maxTree3dInst = Math.floor(this.tree3dVisCapFloats / 8);
+          if (maxTree3dInst > 0) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.tree3dVisVbo);
+            for (let ti = 0; ti < this.tree3dBatches.length; ti++) {
+              const tb = this.tree3dBatches[ti];
+              const sg = tb.speciesGroup;
+              if (sg < 0 || sg > 2) continue;
+              const off = Math.max(0, this.tree3dVisOff[sg]);
+              const spCount = Math.min(this.tree3dVisCnt[sg], maxTree3dInst - off);
               if (spCount <= 0) continue;
-              const fz = ch.cx * this.camF[0] + ch.cy * this.camF[1] + ch.cz * this.camF[2];
-              if (fz + ch.radiusRad < 0.02) continue;
-              const rx = ch.cx * this.camR[0] + ch.cy * this.camR[1] + ch.cz * this.camR[2];
-              const uy = ch.cx * this.camU[0] + ch.cy * this.camU[1] + ch.cz * this.camU[2];
-              if (Math.abs(rx) > halfSpanX + ch.radiusRad || Math.abs(uy) > halfSpanY + ch.radiusRad) continue;
-              setChunkAttribs(ch.spOff[sg]);
+              const targetVao = useTreeLod1 ? tb.lod1Vao : tb.vao;
+              const targetIdx = useTreeLod1 ? tb.lod1IndexCount : tb.indexCount;
+              const targetVerts = useTreeLod1 ? tb.lod1VertCount : tb.unitVertCount;
+              gl.uniform1i(this.tree3dProg.uniforms.uTreeMeshSpecies, sg);
+              gl.bindVertexArray(targetVao);
+              gl.bindBuffer(gl.ARRAY_BUFFER, this.tree3dVisVbo);
+              setChunkAttribs(off);
               if (targetIdx > 0) {
                 gl.drawElementsInstanced(gl.TRIANGLES, targetIdx, gl.UNSIGNED_SHORT, 0, spCount);
+                this.lastForestVerts += targetIdx * spCount;
               } else {
                 gl.drawArraysInstanced(gl.TRIANGLES, 0, targetVerts, spCount);
+                this.lastForestVerts += targetVerts * spCount;
               }
               drawCalls++;
             }
           }
+          this.endGpuPass();
         }
       }
     }
 
     // Pass 3c: Living Rising Chimney Smoke & Foundry Plumes (1 draw call, skipped in Low-Tier PC!)
     if (qMeta.smoke && this.smokeInstanceCount > 0 && p.zoomRatio >= 4.5 && p.mapStyle < 2) {
+      this.beginGpuPass('smoke');
       gl.depthMask(false);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -10797,11 +12662,39 @@ export class WebGLGlobe {
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.smokeInstanceCount);
       drawCalls++;
       gl.depthMask(true);
+      this.endGpuPass();
+    }
+
+    // Pass 3d: 3D Sculpted Tabular Antarctic Icebergs & Arctic Pack (1 instanced draw call, polar frustum-culled!)
+    const iceMaxInst = Math.floor(this.icebergInstCapacityFloats / ICEBERG_INST_FLOATS);
+    const iceDrawCount = Math.min(this.icebergInstanceCount, iceMaxInst);
+    if (iceDrawCount > 0 && this.icebergVertCount > 0) {
+      const halfSpanRad =
+        Math.asin(Math.min(1, Math.hypot(p.width * 0.5, p.height * 0.5) / Math.max(1, p.scale))) +
+        (p.tiltRad ?? 0) * 0.45 +
+        0.14;
+      const southAng = Math.acos(Math.max(-1, Math.min(1, -this.camF[2])));
+      const northAng = Math.acos(Math.max(-1, Math.min(1, this.camF[2])));
+      if (southAng < halfSpanRad + 0.62 || northAng < halfSpanRad + 0.36) {
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthMask(true);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.useProgram(this.icebergProg.program);
+        this.bindCameraUniforms(this.icebergProg, p);
+        gl.uniform1f(this.icebergProg.uniforms.uZoomRatio, p.zoomRatio);
+        gl.uniform1f(this.icebergProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
+        gl.uniform1f(this.icebergProg.uniforms.uDayNightPhase, p.dayNightPhase ?? 0);
+        gl.bindVertexArray(this.icebergVao);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, this.icebergVertCount, iceDrawCount);
+        drawCalls++;
+      }
     }
 
     // Pass 4: Solid Continuous Borders & EU4 Gilded Dual-Color Country Piping (Окантовка)
     // Disable DEPTH_TEST so displaced mountain/hill terrain triangles NEVER Z-clip through border quads!
     // Front-hemisphere visibility is enforced cleanly via `vCamZ >= 0.025` in the fragment shaders.
+    this.beginGpuPass('border');
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);
     gl.useProgram(this.lineProg.program);
@@ -10815,9 +12708,6 @@ export class WebGLGlobe {
     gl.bindVertexArray(this.worldCoastVao);
     gl.drawArrays(gl.LINES, 0, this.worldCoastVertCount);
     drawCalls++;
-    this.lastDrawCalls = drawCalls + 3;
-
-    // (Raw jagged sub-province gl.LINES removed: sub-provinces reveal softly on hover/select via LOCATIONS_FS!)
 
     // Rounded-Capsule Shader for State Stitch Borders, Solid Coastlines & EU4 Gilded Country Piping!
     gl.useProgram(this.thickProg.program);
@@ -10826,7 +12716,11 @@ export class WebGLGlobe {
     gl.uniform1f(this.thickProg.uniforms.uDpr, Math.min(Math.max(1, p.dpr), 1.5));
     gl.uniform1f(this.thickProg.uniforms.uZoomRatio, p.zoomRatio);
 
-    // 4c. Soft Chaikin-smoothed engraved stitch for internal State borders (always visible cleanly through dense forests!)
+    const bPad = (p.tiltRad ?? 0) > 0.02 ? 1.55 : 1.18;
+    const bHalfX = ((p.width * 0.5) / Math.max(1, p.scale)) * bPad;
+    const bHalfY = ((p.height * 0.5) / Math.max(1, p.scale)) * bPad;
+
+    // 4c. Soft Chaikin-smoothed engraved stitch for internal State borders (chunk-culled!)
     const closeSoften = 1.0 - Math.max(0, Math.min(1, (p.zoomRatio - 10.0) / 22.0)) * 0.28;
     const stateAlpha =
       (p.mapStyle === 1
@@ -10847,11 +12741,10 @@ export class WebGLGlobe {
         p.mapStyle === 3 ? Math.max(0.34, stateAlpha) : stateAlpha,
       );
       gl.bindVertexArray(this.stateInternalQuadVao);
-      gl.drawArrays(gl.TRIANGLES, 0, this.stateInternalQuadVertCount);
+      drawCalls += this.drawChunkedBorder(this.stateInternalChunks, this.stateInternalQuadVertCount, bHalfX, bHalfY);
     }
 
-    // 4d. Cartographic Europe coastline stroke at Far/Regional zoom ONLY — fades completely to 0 past 5.0x
-    //     so close-up diorama beaches show organic ETM1 sand & turquoise shallows with ZERO detached wire lines in the sea!
+    // 4d. Cartographic Europe coastline stroke at Far/Regional zoom ONLY (chunk-culled!)
     const coastWireAlpha = 0.34 * (1.0 - Math.max(0, Math.min(1, (p.zoomRatio - 2.4) / 2.6)));
     if (coastWireAlpha > 0.01 && this.coastBorderQuadVertCount > 0) {
       const coastHalfW = Math.max(0.88, Math.min(1.12, 0.84 + p.zoomRatio * 0.04));
@@ -10860,17 +12753,14 @@ export class WebGLGlobe {
       gl.uniform1f(this.thickProg.uniforms.uHalfWidthPx, coastHalfW);
       gl.uniform4f(this.thickProg.uniforms.uColor, 0.16, 0.14, 0.11, coastWireAlpha);
       gl.bindVertexArray(this.coastBorderQuadVao);
-      gl.drawArrays(gl.TRIANGLES, 0, this.coastBorderQuadVertCount);
+      drawCalls += this.drawChunkedBorder(this.coastBorderChunks, this.coastBorderQuadVertCount, bHalfX, bHalfY);
     }
 
-    // 4e. 100% Solid Continuous EU4 Gilded Inlay + Dual-Color International Country Piping (Окантовка)
-    // Drawn AFTER forests with DEPTH_TEST disabled so country borders cut cleanly and unmistakably through dense woodlands!
+    // 4e. 100% Solid Continuous EU4 Gilded Inlay + Dual-Color International Country Piping (chunk-culled!)
     if (this.countryBorderQuadVertCount > 0) {
       gl.bindVertexArray(this.countryBorderQuadVao);
 
       if (p.mapStyle === 0 || p.mapStyle === 1) {
-        // Disciplined Paradox/Cartographic international frontier:
-        // crisp engraved espresso/gold line + restrained narrow side color band (2.6..5.4px half-width max!)
         const stageMidT = Math.max(0, Math.min(1, (p.zoomRatio - 1.6) / 2.6));
         const rawClose = Math.max(0, Math.min(1, (p.zoomRatio - 4.2) / 6.5));
         const stageCloseT = rawClose * rawClose * (3 - 2 * rawClose);
@@ -10881,30 +12771,33 @@ export class WebGLGlobe {
         gl.uniform1f(this.thickProg.uniforms.uDepthBias, 0.0025);
         gl.uniform1f(this.thickProg.uniforms.uHalfWidthPx, pipingHalfW);
         gl.uniform4f(this.thickProg.uniforms.uColor, 1.0, 1.0, 1.0, pipingAlpha);
-        gl.drawArrays(gl.TRIANGLES, 0, this.countryBorderQuadVertCount);
+        drawCalls += this.drawChunkedBorder(this.countryBorderChunks, this.countryBorderQuadVertCount, bHalfX, bHalfY);
       } else {
-        // Data choropleths & Action Lens: crisp solid warm sepia-espresso international frontier
         const halfW = Math.max(1.30, Math.min(2.25, 1.08 + p.zoomRatio * 0.16));
         gl.uniform1f(this.thickProg.uniforms.uUseRibbonColor, 0.0);
         gl.uniform1f(this.thickProg.uniforms.uDepthBias, 0.0025);
         gl.uniform1f(this.thickProg.uniforms.uHalfWidthPx, halfW);
         gl.uniform4f(this.thickProg.uniforms.uColor, 0.14, 0.10, 0.07, 0.94);
-        gl.drawArrays(gl.TRIANGLES, 0, this.countryBorderQuadVertCount);
+        drawCalls += this.drawChunkedBorder(this.countryBorderChunks, this.countryBorderQuadVertCount, bHalfX, bHalfY);
       }
     }
+    this.endGpuPass();
 
+    // Restore full depthRange before post-FX and subsequent shadow/pick passes!
+    gl.depthRange(0.0, 1.0);
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
     gl.bindVertexArray(null);
 
     if (usePostFx && this.sceneResolveFbo && this.sceneTex && this.bloomFboA && this.bloomTexA && this.bloomFboB && this.bloomTexB) {
+      this.beginGpuPass('postfx');
       gl.disable(gl.DEPTH_TEST);
       gl.disable(gl.BLEND);
       gl.depthMask(false);
 
       const wantsSsao =
         qMeta.ssao &&
-        p.zoomRatio >= 9.0 &&
+        p.zoomRatio >= 12.0 &&
         p.mapStyle < 2 &&
         Boolean(this.sceneDepthTex && this.ssaoFboA && this.ssaoTexA && this.ssaoFboB && this.ssaoTexB);
 
@@ -10962,8 +12855,8 @@ export class WebGLGlobe {
         ssaoReady = true;
       }
 
-      // Skip bloom passes in daylight matte Political overview (< 6.0x) where almost nothing exceeds threshold -> saves 3 render passes!
-      const wantsBloom = qMeta.bloom && (p.zoomRatio >= 6.0 || dayNight > 0.30 || p.mapStyle === 1);
+      // Skip bloom passes in daylight matte Political views (< 14.0x) where almost nothing exceeds threshold -> saves 3 render passes!
+      const wantsBloom = qMeta.bloom && (p.zoomRatio >= 14.0 || dayNight > 0.30 || p.mapStyle === 1);
       if (wantsBloom) {
         // 2. Quarter-res bright-pass highlight extraction
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomFboA);
@@ -11029,9 +12922,18 @@ export class WebGLGlobe {
       gl.enable(gl.DEPTH_TEST);
       gl.enable(gl.BLEND);
       gl.depthMask(true);
+      this.endGpuPass();
       this.lastDrawCalls = drawCalls;
     } else {
       this.lastDrawCalls = drawCalls;
+    }
+
+    if (this.gpuActiveFrame) {
+      this.gpuActiveFrame.drawCalls = drawCalls;
+      this.gpuActiveFrame.forestVerts = this.lastForestVerts;
+      this.gpuActiveFrame.borderVerts = this.lastBorderVerts;
+      this.gpuPendingFrames.push(this.gpuActiveFrame);
+      this.gpuActiveFrame = null;
     }
   }
 
@@ -11315,6 +13217,10 @@ export class WebGLGlobe {
     gl.bindTexture(gl.TEXTURE_2D, this.worldSdfTex);
     gl.activeTexture(gl.TEXTURE13);
     gl.bindTexture(gl.TEXTURE_2D, this.parcelMapTex);
+    if (this.asiaTerrainTex) {
+      gl.activeTexture(gl.TEXTURE14);
+      gl.bindTexture(gl.TEXTURE_2D, this.asiaTerrainTex);
+    }
 
     gl.useProgram(this.locPickProg.program);
     this.bindCameraUniforms(this.locPickProg, p);
@@ -11368,6 +13274,13 @@ export class WebGLGlobe {
     this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     for (const buf of this.ownedBuffers) gl.deleteBuffer(buf);
     for (const vao of this.ownedVaos) gl.deleteVertexArray(vao);
+    for (const q of this.gpuQueryPool) gl.deleteQuery(q);
+    this.gpuQueryPool.length = 0;
+    for (const f of this.gpuPendingFrames) {
+      for (const item of f.queries) gl.deleteQuery(item.q);
+      if (f.totalQ) gl.deleteQuery(f.totalQ);
+    }
+    this.gpuPendingFrames.length = 0;
     if (this.pickFbo) gl.deleteFramebuffer(this.pickFbo);
     if (this.pickTex) gl.deleteTexture(this.pickTex);
     if (this.pickDepthRbo) gl.deleteRenderbuffer(this.pickDepthRbo);
@@ -11386,6 +13299,8 @@ export class WebGLGlobe {
     gl.deleteTexture(this.roadMaskTex);
     gl.deleteTexture(this.worldSdfTex);
     gl.deleteTexture(this.parcelMapTex);
+    gl.deleteTexture(this.asiaWorldSdfTex);
+    gl.deleteTexture(this.asiaParcelMapTex);
     if (this.iblCubeTex) {
       gl.deleteTexture(this.iblCubeTex);
       this.iblCubeTex = null;
@@ -11397,6 +13312,7 @@ export class WebGLGlobe {
     gl.deleteProgram(this.locPickProg.program);
     gl.deleteProgram(this.riverProg.program);
     gl.deleteProgram(this.roadProg.program);
+    gl.deleteProgram(this.lanternProg.program);
     gl.deleteProgram(this.cityProg.program);
     gl.deleteProgram(this.cityShadowProg.program);
     gl.deleteProgram(this.forestProg.program);
@@ -11411,6 +13327,7 @@ export class WebGLGlobe {
     gl.deleteProgram(this.tree3dShadowProg.program);
     gl.deleteProgram(this.forestShadowProg.program);
     gl.deleteProgram(this.smokeProg.program);
+    gl.deleteProgram(this.icebergProg.program);
   }
 
   /**
@@ -11537,6 +13454,8 @@ export class WebGLGlobe {
         const useLod1 = !useLod2 && !!(b.lod1Vao && b.lod1IndexCount);
         const targetVao = useLod2 ? b.lod2Vao! : useLod1 ? b.lod1Vao! : b.vao;
         const targetIdxCount = useLod2 ? b.lod2IndexCount! : useLod1 ? b.lod1IndexCount! : b.indexCount;
+        const maxInst = Math.floor(b.instCapacityFloats / CITY_INST_FLOATS);
+        if (maxInst <= 0) continue;
         gl.bindVertexArray(targetVao);
         if (b.chunks && b.chunks.length > 0) {
           const spans = this.cityVisSpans;
@@ -11564,37 +13483,48 @@ export class WebGLGlobe {
           gl.bindBuffer(gl.ARRAY_BUFFER, b.instVbo);
           for (let si = 0; si < spanLen; si++) {
             const sp = spans[si];
-            const byteOff = sp.offset * ciStride;
+            const start = Math.max(0, sp.offset);
+            const drawCount = Math.min(sp.count, maxInst - start);
+            if (drawCount <= 0) continue;
+            const byteOff = start * ciStride;
             gl.vertexAttribPointer(3, 2, gl.FLOAT, false, ciStride, byteOff);
             gl.vertexAttribPointer(4, 3, gl.FLOAT, false, ciStride, byteOff + 8);
             gl.vertexAttribPointer(5, 3, gl.FLOAT, false, ciStride, byteOff + 20);
             gl.vertexAttribPointer(6, 3, gl.FLOAT, false, ciStride, byteOff + 32);
             gl.vertexAttribPointer(7, 3, gl.FLOAT, false, ciStride, byteOff + 44);
             if (targetIdxCount > 0) {
-              gl.drawElementsInstanced(gl.TRIANGLES, targetIdxCount, gl.UNSIGNED_SHORT, 0, sp.count);
+              gl.drawElementsInstanced(gl.TRIANGLES, targetIdxCount, gl.UNSIGNED_SHORT, 0, drawCount);
             } else {
-              gl.drawArraysInstanced(gl.TRIANGLES, 0, b.unitVertCount, sp.count);
+              gl.drawArraysInstanced(gl.TRIANGLES, 0, b.unitVertCount, drawCount);
             }
             calls++;
           }
-        } else if (targetIdxCount > 0) {
-          gl.drawElementsInstanced(gl.TRIANGLES, targetIdxCount, gl.UNSIGNED_SHORT, 0, b.instanceCount);
-          calls++;
         } else {
-          gl.drawArraysInstanced(gl.TRIANGLES, 0, b.unitVertCount, b.instanceCount);
+          const drawCount = Math.min(b.instanceCount, maxInst);
+          if (drawCount <= 0) continue;
+          gl.bindBuffer(gl.ARRAY_BUFFER, b.instVbo);
+          gl.vertexAttribPointer(3, 2, gl.FLOAT, false, ciStride, 0);
+          gl.vertexAttribPointer(4, 3, gl.FLOAT, false, ciStride, 8);
+          gl.vertexAttribPointer(5, 3, gl.FLOAT, false, ciStride, 20);
+          gl.vertexAttribPointer(6, 3, gl.FLOAT, false, ciStride, 32);
+          gl.vertexAttribPointer(7, 3, gl.FLOAT, false, ciStride, 44);
+          if (targetIdxCount > 0) {
+            gl.drawElementsInstanced(gl.TRIANGLES, targetIdxCount, gl.UNSIGNED_SHORT, 0, drawCount);
+          } else {
+            gl.drawArraysInstanced(gl.TRIANGLES, 0, b.unitVertCount, drawCount);
+          }
           calls++;
         }
       }
     }
 
-    // Real Directional Forest Canopy Shadows inside the 1024x1024 shadow map (merged spans, 42-vert cards ONLY — skips redundant 27M-vert tree3d_shadow!)
-    const forestShMinZoom = this.graphicsQuality === 'balanced' ? 5.5 : 4.8;
+    // Real Directional Forest Canopy Shadows inside the 1024x1024 shadow map (strictly chunk-culled, mid-zoom thinned!)
+    const forestShMinZoom = this.graphicsQuality === 'balanced' ? 9.5 : 8.0;
     if (this.forestChunks.length > 0 && p.zoomRatio >= forestShMinZoom && this.forestCanopyVertCount > 0) {
       const halfSpanX = (p.width * 0.52) / Math.max(100, p.scale) + 0.015;
       const halfSpanY = (p.height * 0.52) / Math.max(100, p.scale) + 0.015;
-      const visSpans = this.forestVisSpans;
-      let visSpanLen = 0;
-      let visShInst = 0;
+      const visChunks = this.forestVisChunks;
+      visChunks.length = 0;
       for (let ci = 0; ci < this.forestChunks.length; ci++) {
         const ch = this.forestChunks[ci];
         if (ch.count <= 0) continue;
@@ -11603,83 +13533,31 @@ export class WebGLGlobe {
         const rx = ch.cx * this.camR[0] + ch.cy * this.camR[1] + ch.cz * this.camR[2];
         const uy = ch.cx * this.camU[0] + ch.cy * this.camU[1] + ch.cz * this.camU[2];
         if (Math.abs(rx) > halfSpanX + ch.radiusRad || Math.abs(uy) > halfSpanY + ch.radiusRad) continue;
-        visShInst += ch.count;
-        if (visSpanLen > 0 && visSpans[visSpanLen - 1].offset + visSpans[visSpanLen - 1].count === ch.offset) {
-          visSpans[visSpanLen - 1].count += ch.count;
-        } else {
-          if (visSpanLen < visSpans.length) {
-            visSpans[visSpanLen].offset = ch.offset;
-            visSpans[visSpanLen].count = ch.count;
-          } else {
-            visSpans.push({ offset: ch.offset, count: ch.count });
-          }
-          visSpanLen++;
-        }
+        visChunks.push(ch);
       }
-      if (visSpanLen > 0) {
-        gl.useProgram(this.forestShadowProg.program);
-        gl.uniform3fv(this.forestShadowProg.uniforms.uCamF, this.camF);
-        gl.uniform1f(this.forestShadowProg.uniforms.uTiltRad, tilt);
-        gl.uniform1f(this.forestShadowProg.uniforms.uZoomRatio, p.zoomRatio);
-        const shMidThin = Math.min(1.0, Math.max(0.46, 0.46 + ((p.zoomRatio - 4.0) / 8.0) * 0.54));
+      if (visChunks.length > 0) {
+        const shMidThin = computeForestMidThin(p.zoomRatio) * (p.zoomRatio < 14.0 ? 0.70 : 1.0);
         const shKeep = Math.min(shMidThin, GRAPHICS_QUALITY_META[this.graphicsQuality].forestDensityCap);
-        gl.uniform1f(this.forestShadowProg.uniforms.uForestDensity, 1.0);
-        this.bindEuropeTerrainUniforms(this.forestShadowProg);
-        gl.uniform3fv(this.forestShadowProg.uniforms.uShadowOrigin, this.shadowOrigin);
-        gl.uniform3fv(this.forestShadowProg.uniforms.uShadowR, this.shadowR);
-        gl.uniform3fv(this.forestShadowProg.uniforms.uShadowU, this.shadowU);
-        gl.uniform3fv(this.forestShadowProg.uniforms.uShadowF, this.shadowF);
-        gl.uniform2fv(this.forestShadowProg.uniforms.uShadowInvRZ, this.shadowInvRZ);
-        gl.activeTexture(gl.TEXTURE4);
-        gl.bindTexture(gl.TEXTURE_2D, this.foliageAtlasTex);
-        gl.uniform1i(this.forestShadowProg.uniforms.uFoliageAtlas, 4);
-        gl.bindVertexArray(this.forestCanopyVao);
-        const tStride = 8 * 4;
-        const useOverviewSh =
-          this.forestOverviewTreeCount > 0 &&
-          (p.zoomRatio < 8.5 || visShInst >= this.forestInstanceCount * 0.45);
-        if (useOverviewSh) {
-          const shCnt = Math.ceil(this.forestOverviewTreeCount * shKeep);
-          if (shCnt > 0) {
-            gl.bindBuffer(gl.ARRAY_BUFFER, this.forestOverviewVbo);
-            gl.vertexAttribPointer(3, 3, gl.FLOAT, false, tStride, 0);
-            gl.vertexAttribPointer(4, 2, gl.FLOAT, false, tStride, 12);
-            gl.vertexAttribPointer(5, 2, gl.FLOAT, false, tStride, 20);
-            gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestCanopyVertCount, shCnt);
-            calls++;
-          }
-        } else {
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.forestInstVbo);
-        // Draw only the shuffled tree species slices (0..2) trimmed to shKeep -> skips ALL grass tufts & thinned trees!
-        for (let ci = 0; ci < this.forestChunks.length; ci++) {
-          const ch = this.forestChunks[ci];
-          const treeCnt = ch.spCnt[0] + ch.spCnt[1] + ch.spCnt[2];
-          if (treeCnt <= 0) continue;
-          const fz = ch.cx * this.camF[0] + ch.cy * this.camF[1] + ch.cz * this.camF[2];
-          if (fz + ch.radiusRad < 0.02) continue;
-          const rx = ch.cx * this.camR[0] + ch.cy * this.camR[1] + ch.cz * this.camR[2];
-          const uy = ch.cx * this.camU[0] + ch.cy * this.camU[1] + ch.cz * this.camU[2];
-          if (Math.abs(rx) > halfSpanX + ch.radiusRad || Math.abs(uy) > halfSpanY + ch.radiusRad) continue;
-          if (shKeep >= 0.999) {
-            const byteOff = ch.spOff[0] * tStride;
-            gl.vertexAttribPointer(3, 3, gl.FLOAT, false, tStride, byteOff);
-            gl.vertexAttribPointer(4, 2, gl.FLOAT, false, tStride, byteOff + 12);
-            gl.vertexAttribPointer(5, 2, gl.FLOAT, false, tStride, byteOff + 20);
-            gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestCanopyVertCount, treeCnt);
-            calls++;
-          } else {
-            for (let sg = 0; sg < 3; sg++) {
-              const cnt = Math.ceil(ch.spCnt[sg] * shKeep);
-              if (cnt <= 0) continue;
-              const byteOff = ch.spOff[sg] * tStride;
-              gl.vertexAttribPointer(3, 3, gl.FLOAT, false, tStride, byteOff);
-              gl.vertexAttribPointer(4, 2, gl.FLOAT, false, tStride, byteOff + 12);
-              gl.vertexAttribPointer(5, 2, gl.FLOAT, false, tStride, byteOff + 20);
-              gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestCanopyVertCount, cnt);
-              calls++;
-            }
-          }
-        }
+        this.packForestShadowVis(visChunks, shKeep);
+        if (this.forestShadowVisPackedCount > 0) {
+          gl.useProgram(this.forestShadowProg.program);
+          gl.uniform3fv(this.forestShadowProg.uniforms.uCamF, this.camF);
+          gl.uniform1f(this.forestShadowProg.uniforms.uTiltRad, tilt);
+          gl.uniform1f(this.forestShadowProg.uniforms.uZoomRatio, p.zoomRatio);
+          gl.uniform1f(this.forestShadowProg.uniforms.uForestDensity, 1.0);
+          this.bindEuropeTerrainUniforms(this.forestShadowProg);
+          gl.uniform3fv(this.forestShadowProg.uniforms.uShadowOrigin, this.shadowOrigin);
+          gl.uniform3fv(this.forestShadowProg.uniforms.uShadowR, this.shadowR);
+          gl.uniform3fv(this.forestShadowProg.uniforms.uShadowU, this.shadowU);
+          gl.uniform3fv(this.forestShadowProg.uniforms.uShadowF, this.shadowF);
+          gl.uniform2fv(this.forestShadowProg.uniforms.uShadowInvRZ, this.shadowInvRZ);
+          gl.activeTexture(gl.TEXTURE4);
+          gl.bindTexture(gl.TEXTURE_2D, this.foliageAtlasTex);
+          gl.uniform1i(this.forestShadowProg.uniforms.uFoliageAtlas, 4);
+          // 1 packed instanced draw using 12-vert mid-canopy impostor (-71% shadow verts & -35 draw calls!)
+          gl.bindVertexArray(this.forestShadowPassMidVao);
+          gl.drawArraysInstanced(gl.TRIANGLES, 0, this.forestMidCanopyVertCount, this.forestShadowVisPackedCount);
+          calls++;
         }
       }
     }
@@ -11765,6 +13643,10 @@ export class WebGLGlobe {
     gl.uniform4fv(prog.uniforms.uEuropeBounds, this.europeBounds);
     gl.uniform1f(prog.uniforms.uEuropeSeaNorm, this.europeSeaNorm);
     gl.uniform1f(prog.uniforms.uHasEuropeTerrain, this.hasEuropeTerrain ? 1.0 : 0.0);
+    if (prog.uniforms.uAsiaTerrainTex) gl.uniform1i(prog.uniforms.uAsiaTerrainTex, 14);
+    if (prog.uniforms.uAsiaBounds) gl.uniform4fv(prog.uniforms.uAsiaBounds, this.asiaBounds);
+    if (prog.uniforms.uAsiaSeaNorm) gl.uniform1f(prog.uniforms.uAsiaSeaNorm, this.asiaSeaNorm);
+    if (prog.uniforms.uHasAsiaTerrain) gl.uniform1f(prog.uniforms.uHasAsiaTerrain, this.hasAsiaTerrain ? 1.0 : 0.0);
   }
 
   private bindWorldTerrainUniforms(prog: CompiledProgram): void {

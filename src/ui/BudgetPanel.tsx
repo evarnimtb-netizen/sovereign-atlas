@@ -6,6 +6,7 @@ import {
   fmtCompact,
   fmtMoney,
   fmtPct,
+  fmtSignedMoney,
   openEntityRef,
   openGoodDetail,
   sendCommand,
@@ -16,6 +17,7 @@ import {
   useStoreSlice,
 } from '../store/gameStore.ts';
 import { GoodIcon, UiIcon } from './icons/index.tsx';
+import { NestedTooltip } from './NestedTooltip.tsx';
 import { EmptyActionState, ThresholdBar } from './primitives/index.ts';
 import {
   badMetricTone,
@@ -138,7 +140,7 @@ export const BudgetPanel = memo(function BudgetPanel({
               <span>Treasury &amp; Weekly Ledger</span>
             </span>
             <span className={`num ${toneTextClass(treasuryStatus.tone)}`}>
-              {treasuryStatus.effectiveNet < 0 ? '−' : '+'}£{fmtMoney(Math.abs(treasuryStatus.effectiveNet))}/wk
+              {fmtSignedMoney(treasuryStatus.effectiveNet, '£', '/wk')}
             </span>
           </div>
           <div className="stat-grid-3">
@@ -158,7 +160,7 @@ export const BudgetPanel = memo(function BudgetPanel({
                 </span>
                 <span>Expense</span>
               </div>
-              <div className="stat-box-val neg">-£{fmtMoney(country.weeklyExpense)}</div>
+              <div className="stat-box-val neg">−£{fmtMoney(country.weeklyExpense)}</div>
             </div>
             <div className="stat-box">
               <div className="stat-box-label econ-kpi-head">
@@ -170,25 +172,49 @@ export const BudgetPanel = memo(function BudgetPanel({
               <div className={`stat-box-val ${infToneCls}`}>{fmtPct(country.inflation, 1)}</div>
             </div>
           </div>
-          <div className="econ-section-mt">
-            <div className="row-between budget-credit-head">
-              <span className="muted u-row u-gap-1">
-                <span>Gold Reserve Cap</span>
-                {isReserveOverflow && (
-                  <span className="badge badge-ochre">Overflow (−75% surplus efficiency)</span>
-                )}
-              </span>
-              <span className={`num ${isReserveOverflow ? 'warn-txt' : ''}`}>
-                £{fmtMoney(country.treasury)} / £{fmtMoney(reserveCap)}
-              </span>
+          <NestedTooltip
+            className="nt-block"
+            content={{
+              title: 'Gold Reserve Soft Cap',
+              value: `£${fmtMoney(country.treasury)} / £${fmtMoney(reserveCap)}`,
+              category: 'economy',
+              description:
+                'Sovereign bullion reserves are capped at 20% of annual fiscal GDP. Above this cap, weekly surplus enters the treasury at only 25% efficiency (−75% hoarding loss) — lower taxes, subsidize goods, or expand construction!',
+              rows: [
+                {
+                  label: 'Reserve Fill',
+                  value: `${Math.round(reservePct)}%`,
+                  tone: isReserveOverflow ? 'warn' : 'pos',
+                },
+                {
+                  label: 'Status',
+                  value: isReserveOverflow ? 'Overflow (−75% surplus efficiency)' : 'Within Reserve Limit',
+                  tone: isReserveOverflow ? 'warn' : 'pos',
+                },
+              ],
+            }}
+          >
+            <div className="econ-debt-bar">
+              <div className="row-between econ-debt-head">
+                <span className="muted u-row u-gap-1">
+                  <UiIcon name="treasury" size={14} tone={isReserveOverflow ? 'warn' : 'brass'} />
+                  <span>Gold Reserve Cap</span>
+                  {isReserveOverflow && (
+                    <span className="badge badge-ochre">Overflow (−75% surplus efficiency)</span>
+                  )}
+                </span>
+                <span className={`num ${isReserveOverflow ? 'warn-txt' : ''}`}>
+                  £{fmtMoney(country.treasury)} / £{fmtMoney(reserveCap)}
+                </span>
+              </div>
+              <ThresholdBar
+                value={reservePct}
+                tone={isReserveOverflow ? 'warn' : 'brass'}
+                height={6}
+                ariaLabel="Gold reserves relative to soft cap"
+              />
             </div>
-            <ThresholdBar
-              value={reservePct}
-              tone={isReserveOverflow ? 'warn' : 'brass'}
-              height={6}
-              ariaLabel="Gold reserves relative to soft cap"
-            />
-          </div>
+          </NestedTooltip>
         </div>
       )}
 

@@ -13,7 +13,7 @@
     "tauri:build": "tauri build",
     "preview": "vite preview",
     "build:map": "tsx scripts/build-map.ts",
-    "build:wasm": "RUSTC_WRAPPER= RUSTC=\"$(rustup which --toolchain stable rustc)\" rustup run stable cargo build --manifest-path crates/sim-core/Cargo.toml --target wasm32-unknown-unknown --release && mkdir -p public/wasm && cp crates/sim-core/target/wasm32-unknown-unknown/release/sim_core.wasm public/wasm/sim_core.wasm",
+    "build:wasm": "RUSTC_WRAPPER= RUSTC=\"$(rustup which --toolchain stable rustc)\" rustup run stable cargo build --manifest-path crates/sim-core/Cargo.toml --target wasm32-unknown-unknown --release && mkdir -p public/wasm && cp crates/sim-core/target/wasm32-unknown-unknown/release/sim_core.wasm public/wasm/sim_core.wasm && (command -v wasm-opt >/dev/null 2>&1 && wasm-opt -O3 --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals public/wasm/sim_core.wasm -o public/wasm/sim_core.wasm || true)",
     "test:rust": "DEVELOPER_DIR=/Library/Developer/CommandLineTools RUSTC_WRAPPER= RUSTC=\"$(rustup which --toolchain stable rustc)\" rustup run stable cargo test --manifest-path crates/sim-core/Cargo.toml --release",
     "test": "vitest run"
   },

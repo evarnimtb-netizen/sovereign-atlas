@@ -68,12 +68,12 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 0, key: 'absolutism', name: 'Absolutist Monarchy',
         summary: 'Crown rules directly; high state control, slower literacy.',
-        effects: [{ label: '+8% Legitimacy', tone: 'pos' }, { label: '+5% Tax Reach', tone: 'pos' }, { label: '-5% Mobility', tone: 'neg' }],
+        effects: [{ label: '+8% Legitimacy', tone: 'pos' }, { label: '+5% Tax Reach', tone: 'pos' }, { label: '−5% Mobility', tone: 'neg' }],
       },
       {
         index: 1, key: 'feudal_monarchy', name: 'Estate Monarchy',
         summary: 'Nobles share power; calms elites, cuts tax reach.',
-        effects: [{ label: '+5% Legitimacy', tone: 'pos' }, { label: '-8% Tax Reach', tone: 'neg' }, { label: '-10% Mobility', tone: 'neg' }],
+        effects: [{ label: '+5% Legitimacy', tone: 'pos' }, { label: '−8% Tax Reach', tone: 'neg' }, { label: '−10% Mobility', tone: 'neg' }],
       },
       {
         index: 2, key: 'constitutional_monarchy', name: 'Constitutional Monarchy',
@@ -93,13 +93,13 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 5, key: 'noble_sejm', name: 'Noble Sejm & Liberum Veto',
         summary: 'Noble diet with single-vote veto; empowers landlords, slows laws.',
-        effects: [{ label: '+55% Landowner Clout', tone: 'neutral' }, { label: '+Noble Loyalty', tone: 'pos' }, { label: '-14% Law Pass Odds', tone: 'neg' }],
+        effects: [{ label: '+55% Landowner Clout', tone: 'neutral' }, { label: '+Noble Loyalty', tone: 'pos' }, { label: '−14% Law Pass Odds', tone: 'neg' }],
         esoteric: true,
       },
       {
         index: 6, key: 'serene_doge', name: 'Serene Doge & Council of Ten',
         summary: 'Secretive Venetian oligarchy; high stability, suppresses unrest.',
-        effects: [{ label: '+11% Legitimacy', tone: 'pos' }, { label: '-Unrest Drift', tone: 'pos' }, { label: '+7% Private Invest', tone: 'pos' }],
+        effects: [{ label: '+11% Legitimacy', tone: 'pos' }, { label: '−Unrest Drift', tone: 'pos' }, { label: '+7% Private Invest', tone: 'pos' }],
         esoteric: true,
       },
       {
@@ -129,7 +129,7 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 0, key: 'autocracy', name: 'No Voting',
         summary: 'Ruler appoints cabinet; zero election mandate.',
-        effects: [{ label: '+4% Base Legitimacy', tone: 'neutral' }, { label: '-6% Mobility', tone: 'neg' }],
+        effects: [{ label: '+4% Base Legitimacy', tone: 'neutral' }, { label: '−6% Mobility', tone: 'neg' }],
       },
       {
         index: 1, key: 'landed_voting', name: 'Landed Franchise',
@@ -156,7 +156,7 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 5, key: 'venetian_sortition', name: 'Venetian Sortition (Ballot by Lot)',
         summary: 'Multi-stage lottery bars parties; slashes faction clash.',
-        effects: [{ label: 'No Political Parties', tone: 'neutral' }, { label: '-50% Coalition Clash', tone: 'pos' }, { label: '+9% Legitimacy', tone: 'pos' }],
+        effects: [{ label: 'No Political Parties', tone: 'neutral' }, { label: '−50% Coalition Clash', tone: 'pos' }, { label: '+9% Legitimacy', tone: 'pos' }],
         esoteric: true,
       },
       {
@@ -178,12 +178,12 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 0, key: 'traditionalism', name: 'Traditionalism & Guilds',
         summary: 'Old guild rules; heavy drag on factories, taxes, and research.',
-        effects: [{ label: '-22% to -32% Factory Output', tone: 'neg' }, { label: '-18% Research Speed', tone: 'neg' }, { label: '-10% Tax Reach', tone: 'neg' }],
+        effects: [{ label: '−22% to −32% Factory Output', tone: 'neg' }, { label: '−18% Research Speed', tone: 'neg' }, { label: '−10% Tax Reach', tone: 'neg' }],
       },
       {
         index: 1, key: 'mercantilism', name: 'Mercantilism',
         summary: 'Trade charters; +10% tariffs, moderate private capital.',
-        effects: [{ label: '+10% Tariffs', tone: 'pos' }, { label: '18% Reinvestment', tone: 'neutral' }, { label: '-10% Heavy Industry', tone: 'neg' }],
+        effects: [{ label: '+10% Tariffs', tone: 'pos' }, { label: '18% Reinvestment', tone: 'neutral' }, { label: '−10% Heavy Industry', tone: 'neg' }],
       },
       {
         index: 2, key: 'interventionism', name: 'Interventionism',
@@ -210,13 +210,13 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 6, key: 'distributist_commons', name: 'Distributist Guild Commons',
         summary: 'Artisan cooperatives spread ownership and lift middle-class SoL.',
-        effects: [{ label: '+4% Craft Output', tone: 'pos' }, { label: '-10% Heavy Industry', tone: 'neg' }, { label: '+6% Legitimacy', tone: 'pos' }],
+        effects: [{ label: '+4% Craft Output', tone: 'pos' }, { label: '−10% Heavy Industry', tone: 'neg' }, { label: '+6% Legitimacy', tone: 'pos' }],
         esoteric: true,
       },
       {
         index: 7, key: 'agrarian_industry_ban', name: 'Agrarian Ban on Industry',
         summary: 'Bans factories and machines; resets economy back toward medieval farms.',
-        effects: [{ label: '-78% Heavy Industry', tone: 'neg' }, { label: '-52% Research Speed', tone: 'neg' }, { label: '+8% Farm Output', tone: 'pos' }],
+        effects: [{ label: '−78% Heavy Industry', tone: 'neg' }, { label: '−52% Research Speed', tone: 'neg' }, { label: '+8% Farm Output', tone: 'pos' }],
         esoteric: true,
       },
     ],
@@ -232,7 +232,7 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 0, key: 'isolationism', name: 'Isolationism',
         summary: 'Statutory port closure; only trace smuggling enters, slows tech.',
-        effects: [{ label: 'Closed Ports (-80% Flow)', tone: 'neutral' }, { label: '-5% Private Invest', tone: 'neg' }, { label: '-4% Literacy', tone: 'neg' }],
+        effects: [{ label: 'Closed Ports (−80% Flow)', tone: 'neutral' }, { label: '−5% Private Invest', tone: 'neg' }, { label: '−4% Literacy', tone: 'neg' }],
       },
       {
         index: 1, key: 'protectionism', name: 'Protectionism',
@@ -241,7 +241,7 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       },
       {
         index: 2, key: 'balanced_tariffs', name: 'Balanced Tariffs',
-        summary: 'Moderate 10–15% customs duties (Cobden-Chevalier style).',
+        summary: 'Moderate 10–15% customs duties (Zollverein style).',
         effects: [{ label: '10% Base Duty', tone: 'neutral' }, { label: '+2% Private Invest', tone: 'pos' }],
       },
       {
@@ -262,12 +262,12 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 0, key: 'consumption_poll', name: 'Consumption & Poll Tax',
         summary: 'Flat head tax; hits poor households, spares elites.',
-        effects: [{ label: '+5% Private Invest', tone: 'pos' }, { label: '-5% Tax Reach', tone: 'neg' }, { label: '+Poor Unrest', tone: 'neg' }],
+        effects: [{ label: '+5% Private Invest', tone: 'pos' }, { label: '−5% Tax Reach', tone: 'neg' }, { label: '+Poor Unrest', tone: 'neg' }],
       },
       {
         index: 1, key: 'land_tribute', name: 'Land & Tribute Tax',
         summary: 'Taxes farms and estates; fades as industry grows.',
-        effects: [{ label: '+2% Private Invest', tone: 'pos' }, { label: '-3% Mobility', tone: 'neg' }],
+        effects: [{ label: '+2% Private Invest', tone: 'pos' }, { label: '−3% Mobility', tone: 'neg' }],
       },
       {
         index: 2, key: 'per_capita', name: 'Per-Capita Tax',
@@ -282,7 +282,7 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 4, key: 'progressive', name: 'Progressive Tax',
         summary: 'Taxes rich most; peak tax yield, calms workers.',
-        effects: [{ label: '+22% Tax Yield', tone: 'pos' }, { label: '+6% Legitimacy', tone: 'pos' }, { label: '-6% Private Invest', tone: 'neg' }],
+        effects: [{ label: '+22% Tax Yield', tone: 'pos' }, { label: '+6% Legitimacy', tone: 'pos' }, { label: '−6% Private Invest', tone: 'neg' }],
         minTechEra: 3,
       },
       {
@@ -294,7 +294,7 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 6, key: 'physiocratic_land_tax', name: 'Physiocratic Single Land Tax',
         summary: 'Taxes only land rent; booms urban industry, angers landlords.',
-        effects: [{ label: '+11% Private Invest', tone: 'pos' }, { label: '+10% Mobility', tone: 'pos' }, { label: '-Landowner Approval', tone: 'neg' }],
+        effects: [{ label: '+11% Private Invest', tone: 'pos' }, { label: '+10% Mobility', tone: 'pos' }, { label: '−Landowner Approval', tone: 'neg' }],
         esoteric: true,
       },
     ],
@@ -310,12 +310,12 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 0, key: 'hereditary', name: 'Hereditary Offices',
         summary: 'Nobles hold posts; low upkeep, high tax waste.',
-        effects: [{ label: 'Low Salary Cost', tone: 'pos' }, { label: '-14% Tax Reach', tone: 'neg' }],
+        effects: [{ label: 'Low Salary Cost', tone: 'pos' }, { label: '−14% Tax Reach', tone: 'neg' }],
       },
       {
         index: 1, key: 'patronage', name: 'Patronage',
         summary: 'Court appoints clerks; moderate loyalty, some waste.',
-        effects: [{ label: '+4% Private Invest', tone: 'pos' }, { label: '-6% Tax Reach', tone: 'neg' }],
+        effects: [{ label: '+4% Private Invest', tone: 'pos' }, { label: '−6% Tax Reach', tone: 'neg' }],
       },
       {
         index: 2, key: 'appointed', name: 'Appointed Clerks',
@@ -330,7 +330,7 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 4, key: 'venality_of_offices', name: 'Venality of Offices (Paulette)',
         summary: 'Sells judicial posts for steady cash and noble loyalty.',
-        effects: [{ label: '+4% Office-Sale Cash', tone: 'pos' }, { label: '+Landowner Loyalty', tone: 'pos' }, { label: '-5% Tax Reach', tone: 'neg' }],
+        effects: [{ label: '+4% Office-Sale Cash', tone: 'pos' }, { label: '+Landowner Loyalty', tone: 'pos' }, { label: '−5% Tax Reach', tone: 'neg' }],
         esoteric: true,
       },
       {
@@ -352,17 +352,17 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 0, key: 'unregulated', name: 'Unregulated Labor',
         summary: 'No worker rules; cheap wages boost profit, slightly more unrest.',
-        effects: [{ label: '+5% Private Invest', tone: 'pos' }, { label: '+2% Mobility', tone: 'pos' }, { label: '-2% Literacy', tone: 'neg' }],
+        effects: [{ label: '+5% Private Invest', tone: 'pos' }, { label: '+2% Mobility', tone: 'pos' }, { label: '−2% Literacy', tone: 'neg' }],
       },
       {
         index: 1, key: 'poor_laws', name: 'Poor Laws',
         summary: 'Basic local relief curbs extreme starvation.',
-        effects: [{ label: '-Unrest in Famine', tone: 'pos' }, { label: '+1% Welfare Cost', tone: 'neg' }],
+        effects: [{ label: '−Unrest in Famine', tone: 'pos' }, { label: '+1% Welfare Cost', tone: 'neg' }],
       },
       {
         index: 2, key: 'factory_acts', name: 'Factory Regulations',
         summary: 'Limits hours & child labor; lifts worker SoL.',
-        effects: [{ label: '+3% Literacy', tone: 'pos' }, { label: '-Strikes', tone: 'pos' }, { label: '+3% Welfare Cost', tone: 'neg' }],
+        effects: [{ label: '+3% Literacy', tone: 'pos' }, { label: '−Strikes', tone: 'pos' }, { label: '+3% Welfare Cost', tone: 'neg' }],
       },
       {
         index: 3, key: 'social_insurance', name: 'Social Insurance',
@@ -389,7 +389,7 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 0, key: 'hereditary_estates', name: 'Hereditary Estates',
         summary: 'Nobles own rural land; lower farm output, strong aristocrat clout.',
-        effects: [{ label: '-10% Farm Output', tone: 'neg' }, { label: '+22% Landowner Clout', tone: 'neutral' }],
+        effects: [{ label: '−10% Farm Output', tone: 'neg' }, { label: '+22% Landowner Clout', tone: 'neutral' }],
       },
       {
         index: 1, key: 'commercial_estates', name: 'Commercialized Agriculture',
@@ -404,12 +404,12 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 3, key: 'homesteading', name: 'Homestead & Land Reform',
         summary: 'Free smallholdings raise farm yield and empower Rural Folk.',
-        effects: [{ label: '+12% Farm Output', tone: 'pos' }, { label: '+18% Rural Folk Clout', tone: 'neutral' }, { label: '-22% Landowner Clout', tone: 'neutral' }],
+        effects: [{ label: '+12% Farm Output', tone: 'pos' }, { label: '+18% Rural Folk Clout', tone: 'neutral' }, { label: '−22% Landowner Clout', tone: 'neutral' }],
       },
       {
         index: 4, key: 'mir_communes', name: 'Mir / Obshchina Peasant Communes',
         summary: 'Collective village land sharing; calms countryside, slows migration.',
-        effects: [{ label: '-6% Farm Output', tone: 'neg' }, { label: '-Rural Unrest', tone: 'pos' }, { label: '-18% Urban Migration', tone: 'neg' }],
+        effects: [{ label: '−6% Farm Output', tone: 'neg' }, { label: '−Rural Unrest', tone: 'pos' }, { label: '−18% Urban Migration', tone: 'neg' }],
         esoteric: true,
       },
     ],
@@ -425,12 +425,12 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 0, key: 'state_religion', name: 'State Religion',
         summary: 'Clergy back stability and crown rule; slower secular research.',
-        effects: [{ label: '+25% Clergy Clout', tone: 'neutral' }, { label: '-14% Research Speed', tone: 'neg' }],
+        effects: [{ label: '+25% Clergy Clout', tone: 'neutral' }, { label: '−14% Research Speed', tone: 'neg' }],
       },
       {
         index: 1, key: 'established_church', name: 'Established Church',
         summary: 'Official faith with tolerated minorities.',
-        effects: [{ label: '+2% Legitimacy', tone: 'pos' }, { label: '-5% Research Speed', tone: 'neg' }],
+        effects: [{ label: '+2% Legitimacy', tone: 'pos' }, { label: '−5% Research Speed', tone: 'neg' }],
       },
       {
         index: 2, key: 'freedom_conscience', name: 'Freedom of Conscience',
@@ -440,7 +440,7 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 3, key: 'total_separation', name: 'Total Separation',
         summary: 'Secular state maximizes research and curbs clerical clout.',
-        effects: [{ label: '+15% Research Speed', tone: 'pos' }, { label: '-28% Clergy Clout', tone: 'neutral' }],
+        effects: [{ label: '+15% Research Speed', tone: 'pos' }, { label: '−28% Clergy Clout', tone: 'neutral' }],
       },
     ],
   },
@@ -455,7 +455,7 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 0, key: 'noble_levies', name: 'Noble Levies',
         summary: 'Feudal troops; cheap upkeep, small fighting force.',
-        effects: [{ label: '-Army Upkeep', tone: 'pos' }, { label: '-Combat Quality', tone: 'neg' }],
+        effects: [{ label: '−Army Upkeep', tone: 'pos' }, { label: '−Combat Quality', tone: 'neg' }],
       },
       {
         index: 1, key: 'professional_army', name: 'Professional Standing Army',
@@ -465,7 +465,7 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 2, key: 'national_militia', name: 'National Militia',
         summary: 'Citizen defense forces; low peacetime treasury cost.',
-        effects: [{ label: '+Home Defense', tone: 'pos' }, { label: '-Peacetime Upkeep', tone: 'pos' }],
+        effects: [{ label: '+Home Defense', tone: 'pos' }, { label: '−Peacetime Upkeep', tone: 'pos' }],
       },
       {
         index: 3, key: 'mass_conscription', name: 'Mass Conscription',
@@ -485,7 +485,7 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 0, key: 'royal_censorship', name: 'Royal Censorship',
         summary: 'State censors press; curbs radicals, slows literacy.',
-        effects: [{ label: '-Radical Spread', tone: 'pos' }, { label: '-Literacy Growth', tone: 'neg' }],
+        effects: [{ label: '−Radical Spread', tone: 'pos' }, { label: '−Literacy Growth', tone: 'neg' }],
       },
       {
         index: 1, key: 'licensed_press', name: 'Licensed Press',
@@ -515,12 +515,12 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 0, key: 'bonded_serfdom', name: 'Bonded Serfdom',
         summary: 'Peasants bound to land; severely cuts factories and mobility.',
-        effects: [{ label: '-22% Factory Output', tone: 'neg' }, { label: '-25% Mobility', tone: 'neg' }, { label: '-5% Literacy', tone: 'neg' }],
+        effects: [{ label: '−22% Factory Output', tone: 'neg' }, { label: '−25% Mobility', tone: 'neg' }, { label: '−5% Literacy', tone: 'neg' }],
       },
       {
         index: 1, key: 'indentured_tenancy', name: 'Indentured Tenancies',
         summary: 'Customary dues slow factory output and urbanization.',
-        effects: [{ label: '-8% Factory Output', tone: 'neg' }, { label: '-8% Mobility', tone: 'neg' }],
+        effects: [{ label: '−8% Factory Output', tone: 'neg' }, { label: '−8% Mobility', tone: 'neg' }],
       },
       {
         index: 2, key: 'free_peasantry', name: 'Free Peasantry',
@@ -545,7 +545,7 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 0, key: 'no_schools', name: 'No Public Schools',
         summary: 'Private tutors only; zero upkeep, stagnant literacy.',
-        effects: [{ label: '£0 School Upkeep', tone: 'pos' }, { label: '-Literacy Growth', tone: 'neg' }],
+        effects: [{ label: '£0 School Upkeep', tone: 'pos' }, { label: '−Literacy Growth', tone: 'neg' }],
       },
       {
         index: 1, key: 'religious_schools', name: 'Parish Schools',
@@ -575,7 +575,7 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 0, key: 'no_colonial', name: 'Continental Focus',
         summary: 'Keeps budget and fleets focused on home defense.',
-        effects: [{ label: '-Naval Upkeep', tone: 'pos' }, { label: '+Home Focus', tone: 'neutral' }],
+        effects: [{ label: '−Naval Upkeep', tone: 'pos' }, { label: '+Home Focus', tone: 'neutral' }],
       },
       {
         index: 1, key: 'chartered_companies', name: 'Chartered Companies',
@@ -610,12 +610,12 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 1, key: 'parish_relief', name: 'Parish Relief',
         summary: 'Local alms cushion lean harvests slightly.',
-        effects: [{ label: '-Famine Shock', tone: 'pos' }, { label: 'Low Upkeep', tone: 'neutral' }],
+        effects: [{ label: '−Famine Shock', tone: 'pos' }, { label: 'Low Upkeep', tone: 'neutral' }],
       },
       {
         index: 2, key: 'municipal_clinics', name: 'Municipal Clinics',
         summary: 'Town hospitals boost pop growth and calm cities.',
-        effects: [{ label: '+Pop Growth', tone: 'pos' }, { label: '-Urban Unrest', tone: 'pos' }],
+        effects: [{ label: '+Pop Growth', tone: 'pos' }, { label: '−Urban Unrest', tone: 'pos' }],
       },
       {
         index: 3, key: 'public_health', name: 'Public Health System',
@@ -636,28 +636,28 @@ export const LAW_GROUPS_16: readonly LawGroupV9[] = [
       {
         index: 0, key: 'hard_money', name: 'Bullion Hard Money',
         summary: 'Gold/silver standard; tight credit limit and costlier loans.',
-        effects: [{ label: '-28% Credit Limit', tone: 'neg' }, { label: '+0.8% Loan APR', tone: 'neg' }],
+        effects: [{ label: '−28% Credit Limit', tone: 'neg' }, { label: '+0.8% Loan APR', tone: 'neg' }],
       },
       {
         index: 1, key: 'chartered_bank', name: 'Chartered National Bank',
         summary: 'National bank anchors standard credit and lower interest.',
-        effects: [{ label: '100% Credit Limit', tone: 'neutral' }, { label: '-0.4% Loan APR', tone: 'pos' }],
+        effects: [{ label: '100% Credit Limit', tone: 'neutral' }, { label: '−0.4% Loan APR', tone: 'pos' }],
       },
       {
         index: 2, key: 'joint_stock_banking', name: 'Joint-Stock Free Banking',
         summary: 'Private banks expand credit for rapid factory lending.',
-        effects: [{ label: '+20% Credit Limit', tone: 'pos' }, { label: '-0.9% Loan APR', tone: 'pos' }, { label: '+6% Investment', tone: 'pos' }],
+        effects: [{ label: '+20% Credit Limit', tone: 'pos' }, { label: '−0.9% Loan APR', tone: 'pos' }, { label: '+6% Investment', tone: 'pos' }],
       },
       {
         index: 3, key: 'central_reserve', name: 'Central Reserve Credit',
         summary: 'Modern central bank; peak credit limit and cheap loans.',
-        effects: [{ label: '+45% Credit Limit', tone: 'pos' }, { label: '-1.6% Loan APR', tone: 'pos' }],
+        effects: [{ label: '+45% Credit Limit', tone: 'pos' }, { label: '−1.6% Loan APR', tone: 'pos' }],
         minTechEra: 4,
       },
       {
         index: 4, key: 'public_giro_bank', name: 'Public Giro Bank & Monti di Pietà',
         summary: 'Civic clearing bank slashes loan interest and aids trade.',
-        effects: [{ label: '+18% Credit Limit', tone: 'pos' }, { label: '-1.8% Loan APR', tone: 'pos' }, { label: '-3% Trade Friction', tone: 'pos' }],
+        effects: [{ label: '+18% Credit Limit', tone: 'pos' }, { label: '−1.8% Loan APR', tone: 'pos' }, { label: '−3% Trade Friction', tone: 'pos' }],
         esoteric: true,
       },
       {

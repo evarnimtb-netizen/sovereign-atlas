@@ -1139,7 +1139,9 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
               const targBackers = pl.backersTargCount ?? 1;
               const totalBackers = Math.max(1, initBackers + targBackers);
               const playerIsGp =
-                playerCountryId < 32 && (((diplomacy?.greatPowerMask ?? 0) & (1 << playerCountryId)) !== 0);
+                (Array.isArray(diplomacy?.greatPowerIds)
+                  ? diplomacy!.greatPowerIds!.includes(playerCountryId)
+                  : playerCountryId < 32 && (((diplomacy?.greatPowerMask ?? 0) & (1 << playerCountryId)) !== 0));
               return (
                 <div key={pl.id} className="building-card congress-card">
                   <div className="pd-between">
@@ -1266,10 +1268,10 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
             <input
               type="text"
               className="atlas-input u-flex-1"
-              placeholder="Search any European realm…"
+              placeholder="Search any global realm…"
               value={rosterSearch}
               onChange={(e) => setRosterSearch(e.target.value)}
-              aria-label="Filter European powers"
+              aria-label="Filter global powers"
             />
             <button
               type="button"

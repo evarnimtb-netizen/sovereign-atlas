@@ -25,8 +25,8 @@ import {
   closeEntityRef,
   flyToState,
   fmtCompact,
-  fmtMoney,
   fmtPct,
+  fmtSignedMoney,
   openDiplomacyWith,
   openEntityRef,
   openGoodDetail,
@@ -88,6 +88,8 @@ const MONUMENT_ARCHETYPE_LABELS: Readonly<Record<MonumentArchetype, string>> = {
   2: 'Gothic Cathedral',
   3: 'Fortress Citadel & Keep',
   4: 'Classical & Collegiate Landmark',
+  5: 'East Asian Pagoda',
+  6: 'Stepped Temple Mountain',
 };
 
 interface ActiveMonumentDossier {
@@ -921,8 +923,8 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                     <span>
                       Things They Own{matchingState ? ` in ${matchingState.name}` : ''}
                     </span>
-                    <span className="num pos u-fs-sm">
-                      Est. Dividends +£{fmtMoney(totalWeeklyDiv)}/wk
+                    <span className={`num ${totalWeeklyDiv >= 0.5 ? 'pos' : 'muted'} u-fs-sm`}>
+                      Est. Dividends {totalWeeklyDiv >= 0.5 ? fmtSignedMoney(totalWeeklyDiv, '£', '/wk') : '£0/wk'}
                     </span>
                   </div>
                   {ownedHoldings.length > 0 ? (
@@ -956,8 +958,8 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
                             </td>
                             <td className="num">{h.level}</td>
                             <td className="num">{h.sharePct}%</td>
-                            <td className={`num ${h.estDividend > 0 ? 'pos' : 'muted'}`}>
-                              +£{fmtMoney(h.estDividend)}/wk
+                            <td className={`num ${h.estDividend >= 0.5 ? 'pos' : 'muted'}`}>
+                              {h.estDividend >= 0.5 ? fmtSignedMoney(h.estDividend, '£', '/wk') : '£0/wk'}
                             </td>
                           </tr>
                         ))}
@@ -1375,7 +1377,9 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
           <div className="stat-grid-3">
             <div className="stat-box">
               <div className="stat-box-label">Construction Cost</div>
-              <div className="stat-box-val">£{b.constructionCost}</div>
+              <div className="stat-box-val">
+                {b.constructionCost} pts <span className="muted u-fs-sm">(~£{fmtCompact(b.constructionCost * 20)})</span>
+              </div>
             </div>
             <div className="stat-box">
               <div className="stat-box-label">Materials</div>
@@ -1397,8 +1401,8 @@ const EntityInspectorModalInner = memo(function EntityInspectorModalInner({
             </div>
             <div className="stat-box">
               <div className="stat-box-label">Weekly Profit</div>
-              <div className={`stat-box-val ${slot && slot.profitWeekly >= 0 ? 'pos' : 'neg'}`}>
-                {slot && slot.level > 0 ? `${slot.profitWeekly >= 0 ? '+' : ''}£${fmtMoney(slot.profitWeekly)}` : 'Not built'}
+              <div className={`stat-box-val ${!slot || slot.level <= 0 ? 'muted' : slot.profitWeekly >= 0 ? 'pos' : 'neg'}`}>
+                {slot && slot.level > 0 ? fmtSignedMoney(slot.profitWeekly, '£', '/wk') : 'Not built'}
               </div>
             </div>
           </div>

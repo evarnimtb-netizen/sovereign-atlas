@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { SimWasmBridge } from './wasmBridge.ts';
-import type { MapMode, ParadoxMapMode, SimSpeed } from '../types/sim.ts';
+import type { BookmarkId, LensKind, MapMode, ParadoxMapMode, SimSpeed } from '../types/sim.ts';
 import type { MapModeBuffers, WorkerInboundMessage, WorkerOutboundMessage } from '../types/worker.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -26,9 +26,45 @@ let lastDiplomacyPair: { actor: number; target: number } | null = null;
 let lastGoodDetail: { countryId: number; goodId: number } | null = null;
 let lastBuildLens: { countryId: number; buildingId: number } | null = null;
 let lastTradeLens: { countryId: number; goodId: number } | null = null;
+let lastActiveLens: { lensKind: LensKind; buildingId?: number; goodId?: number } | null = null;
 let hasRequestedMarket = false;
 let hasRequestedPolitics = false;
+let hasRequestedLeaders = false;
 let hasRequestedWarRoom = false;
+let hasRequestedTechTree = false;
+let hasRequestedJournal = false;
+let hasRequestedLedger = false;
+let hasRequestedAutomation = false;
+let hasRequestedColonization = false;
+let hasRequestedDaughters = false;
+let hasRequestedGovMechanics = false;
+let hasRequestedCamps = false;
+let hasRequestedWorldNews = false;
+
+function resetViewGuards(preserveLens = false): void {
+  lastInspectedStateId = null;
+  lastInspectedCountryId = null;
+  lastDiplomacyPair = null;
+  lastGoodDetail = null;
+  lastBuildLens = null;
+  lastTradeLens = null;
+  if (!preserveLens) {
+    lastActiveLens = null;
+  }
+  hasRequestedMarket = false;
+  hasRequestedPolitics = false;
+  hasRequestedLeaders = false;
+  hasRequestedWarRoom = false;
+  hasRequestedTechTree = false;
+  hasRequestedJournal = false;
+  hasRequestedLedger = false;
+  hasRequestedAutomation = false;
+  hasRequestedColonization = false;
+  hasRequestedDaughters = false;
+  hasRequestedGovMechanics = false;
+  hasRequestedCamps = false;
+  hasRequestedWorldNews = false;
+}
 
 /** Synchronously refreshes open panel views immediately after a player command so UI updates in <10ms with zero setTimeout. */
 function pushActiveViewsAfterCommand(hintStateId?: number): void {
@@ -41,11 +77,47 @@ function pushActiveViewsAfterCommand(hintStateId?: number): void {
   if (hasRequestedPolitics) {
     post({ type: 'politics_view', data: bridge.getPolitics(pc) });
   }
+  if (hasRequestedLeaders) {
+    const res = bridge.getLeaders(pc);
+    post({
+      type: 'leaders_view',
+      countryId: res.countryId,
+      cabinet: res.cabinet,
+      pool: res.pool,
+    });
+  }
   if (hasRequestedMarket) {
     post({ type: 'market_view', data: bridge.getMarket(pc) });
   }
   if (hasRequestedWarRoom) {
     post({ type: 'war_room_view', data: bridge.getWarRoom() });
+  }
+  if (hasRequestedTechTree) {
+    post({ type: 'techTreeView', data: bridge.getTechTree(pc) });
+  }
+  if (hasRequestedJournal) {
+    post({ type: 'journalView', data: bridge.getJournal(pc) });
+  }
+  if (hasRequestedLedger) {
+    post({ type: 'ledgerView', data: bridge.getLedger(pc) });
+  }
+  if (hasRequestedAutomation) {
+    post({ type: 'automationView', data: bridge.getAutomationJson(pc) });
+  }
+  if (hasRequestedColonization) {
+    post({ type: 'colonizationView', data: bridge.getColonizationJson(pc) });
+  }
+  if (hasRequestedDaughters) {
+    post({ type: 'daughtersView', data: bridge.getDaughtersJson(pc) });
+  }
+  if (hasRequestedGovMechanics) {
+    post({ type: 'govMechanicsView', data: bridge.getGovMechanics(pc) });
+  }
+  if (hasRequestedCamps) {
+    post({ type: 'campsView', data: bridge.getCamps() });
+  }
+  if (hasRequestedWorldNews) {
+    post({ type: 'worldNewsView', data: bridge.getWorldNews(0) });
   }
   if (lastDiplomacyPair) {
     post({
@@ -81,15 +153,20 @@ function post(msg: WorkerOutboundMessage, transfer: Transferable[] = []): void {
 }
 
 function collectTransfers(bufs: MapModeBuffers): Transferable[] {
-  const list: Transferable[] = [
-    bufs.stateOwners.buffer,
-    bufs.stateMetric.buffer,
-    bufs.activeArcs.buffer,
-  ];
-  if (bufs.railEdges) {
+  const list: Transferable[] = [];
+  if (bufs.stateOwners.byteLength > 0) {
+    list.push(bufs.stateOwners.buffer);
+  }
+  if (bufs.stateMetric.byteLength > 0) {
+    list.push(bufs.stateMetric.buffer);
+  }
+  if (bufs.activeArcs.byteLength > 0) {
+    list.push(bufs.activeArcs.buffer);
+  }
+  if (bufs.railEdges && bufs.railEdges.byteLength > 0) {
     list.push(bufs.railEdges.buffer);
   }
-  if (bufs.stateDevelopment) {
+  if (bufs.stateDevelopment && bufs.stateDevelopment.byteLength > 0) {
     list.push(bufs.stateDevelopment.buffer);
   }
   return list;
@@ -103,7 +180,10 @@ function pushTick(force = false): void {
   }
   lastPushTime = now;
   const snapshot = bridge.getSnapshot(speed, paused);
-  const mapBuffers = bridge.buildMapModeBuffers(currentMode);
+  const mapBuffers = bridge.buildMapModeBuffers(
+    currentMode,
+    force ? undefined : { skipUnchanged: true, year: snapshot.clock.year },
+  );
   const payload = {
     type: 'tick',
     clock: snapshot.clock,
@@ -154,13 +234,7 @@ self.onmessage = async (ev: MessageEvent<WorkerInboundMessage>) => {
         paused = true;
         speed = 1;
         rollingMsPerWeek = 0;
-        lastInspectedStateId = null;
-        lastInspectedCountryId = null;
-        lastDiplomacyPair = null;
-        lastGoodDetail = null;
-        hasRequestedMarket = false;
-        hasRequestedPolitics = false;
-        hasRequestedWarRoom = false;
+        resetViewGuards(false);
         lastPushTime = performance.now();
         const snapshot = bridge.getSnapshot(speed, paused);
         const mapBuffers = bridge.buildMapModeBuffers(currentMode);
@@ -282,6 +356,10 @@ self.onmessage = async (ev: MessageEvent<WorkerInboundMessage>) => {
       case 'setLens': {
         if (!bridge) return;
         const pc = bridge.getPlayerCountryId();
+        lastActiveLens =
+          msg.lensKind === 'none'
+            ? null
+            : { lensKind: msg.lensKind, buildingId: msg.buildingId, goodId: msg.goodId };
         if (msg.lensKind === 'build') {
           const bid = msg.buildingId ?? 0;
           lastBuildLens = { countryId: pc, buildingId: bid };
@@ -340,6 +418,9 @@ self.onmessage = async (ev: MessageEvent<WorkerInboundMessage>) => {
       }
       case 'request_leaders': {
         if (!bridge) return;
+        if (msg.countryId === bridge.getPlayerCountryId()) {
+          hasRequestedLeaders = true;
+        }
         const res = bridge.getLeaders(msg.countryId);
         post({
           type: 'leaders_view',
@@ -366,11 +447,13 @@ self.onmessage = async (ev: MessageEvent<WorkerInboundMessage>) => {
       }
       case 'requestTechTree': {
         if (!bridge) return;
+        hasRequestedTechTree = true;
         post({ type: 'techTreeView', data: bridge.getTechTree(msg.countryId) });
         break;
       }
       case 'requestJournal': {
         if (!bridge) return;
+        hasRequestedJournal = true;
         post({ type: 'journalView', data: bridge.getJournal(msg.countryId) });
         break;
       }
@@ -412,17 +495,75 @@ self.onmessage = async (ev: MessageEvent<WorkerInboundMessage>) => {
       }
       case 'requestLedger': {
         if (!bridge) return;
+        hasRequestedLedger = true;
         post({ type: 'ledgerView', data: bridge.getLedger(bridge.getPlayerCountryId()) });
         break;
       }
       case 'requestAutomation': {
         if (!bridge) return;
+        hasRequestedAutomation = true;
         post({ type: 'automationView', data: bridge.getAutomationJson(bridge.getPlayerCountryId()) });
         break;
       }
       case 'requestColonization': {
         if (!bridge) return;
+        hasRequestedColonization = true;
         post({ type: 'colonizationView', data: bridge.getColonizationJson(bridge.getPlayerCountryId()) });
+        break;
+      }
+      case 'requestDaughters': {
+        if (!bridge) return;
+        hasRequestedDaughters = true;
+        post({ type: 'daughtersView', data: bridge.getDaughtersJson(bridge.getPlayerCountryId()) });
+        break;
+      }
+      case 'requestGovMechanics': {
+        if (!bridge) return;
+        hasRequestedGovMechanics = true;
+        post({ type: 'govMechanicsView', data: bridge.getGovMechanics(msg.countryId) });
+        break;
+      }
+      case 'requestCamps': {
+        if (!bridge) return;
+        hasRequestedCamps = true;
+        post({ type: 'campsView', data: bridge.getCamps() });
+        break;
+      }
+      case 'setCampName': {
+        if (!bridge) return;
+        bridge.setCampName(msg.countryId, msg.name);
+        hasRequestedCamps = true;
+        post({ type: 'campsView', data: bridge.getCamps() });
+        break;
+      }
+      case 'requestWorldNews': {
+        if (!bridge) return;
+        hasRequestedWorldNews = true;
+        const since = msg.sinceId ?? 0;
+        post({ type: 'worldNewsView', data: bridge.getWorldNews(since), append: since > 0 });
+        break;
+      }
+      case 'spawnDaughter': {
+        if (!bridge) return;
+        const childId = bridge.spawnDaughterCountry(
+          msg.parentId,
+          msg.tier,
+          msg.stateIds,
+          msg.customName,
+        );
+        if (childId < 0) {
+          post({ type: 'error', message: 'Unable to charter daughter country with the selected states.' });
+          return;
+        }
+        hasRequestedDaughters = true;
+        const snapshot = bridge.getSnapshot(speed, paused);
+        const mapBuffers = bridge.buildMapModeBuffers(currentMode);
+        post(
+          { type: 'tick', clock: snapshot.clock, snapshot, mapBuffers, railEdges: mapBuffers.railEdges },
+          collectTransfers(mapBuffers),
+        );
+        post({ type: 'daughtersView', data: bridge.getDaughtersJson(bridge.getPlayerCountryId()) });
+        pushActiveViewsAfterCommand();
         break;
       }
       case 'save': {
@@ -438,12 +579,53 @@ self.onmessage = async (ev: MessageEvent<WorkerInboundMessage>) => {
           post({ type: 'error', message: 'Failed to load save buffer.' });
           return;
         }
+        const activeLensSnapshot = lastActiveLens;
+        resetViewGuards(false);
         const snapshot = bridge.getSnapshot(speed, paused);
         const mapBuffers = bridge.buildMapModeBuffers(currentMode);
-        post(
-          { type: 'loaded', clock: snapshot.clock, snapshot, mapBuffers },
-          collectTransfers(mapBuffers),
-        );
+        const loadedMsg = {
+          type: 'loaded',
+          clock: snapshot.clock,
+          snapshot,
+          mapBuffers,
+          bookmark: bridge.getBookmark(),
+          railEdges: mapBuffers.railEdges,
+        } as WorkerOutboundMessage & { bookmark: BookmarkId; railEdges?: Float32Array };
+        post(loadedMsg, collectTransfers(mapBuffers));
+        pushActiveViewsAfterCommand();
+        if (activeLensSnapshot && activeLensSnapshot.lensKind !== 'none') {
+          lastActiveLens = activeLensSnapshot;
+          const pc = bridge.getPlayerCountryId();
+          if (activeLensSnapshot.lensKind === 'build') {
+            const bid = activeLensSnapshot.buildingId ?? 0;
+            lastBuildLens = { countryId: pc, buildingId: bid };
+            post({ type: 'buildLensDetailsView', data: bridge.getBuildLensDetails(pc, bid) });
+          } else if (activeLensSnapshot.lensKind === 'trade') {
+            const gid = activeLensSnapshot.goodId ?? -1;
+            lastTradeLens = { countryId: pc, goodId: gid };
+            hasRequestedMarket = true;
+            post({ type: 'market_view', data: bridge.getMarket(pc) });
+            post({ type: 'tradeLensDetailsView', data: bridge.getTradeLensDetails(pc, gid) });
+          }
+          const lens = bridge.buildLensData(
+            activeLensSnapshot.lensKind,
+            activeLensSnapshot.buildingId,
+            activeLensSnapshot.goodId,
+          );
+          post(
+            {
+              type: 'lensData',
+              lensKind: lens.lensKind,
+              buildingId: lens.buildingId,
+              goodId: lens.goodId,
+              scores: lens.scores,
+              eligible: lens.eligible,
+              min: lens.min,
+              max: lens.max,
+            },
+            [lens.scores.buffer, lens.eligible.buffer],
+          );
+        }
         break;
       }
     }

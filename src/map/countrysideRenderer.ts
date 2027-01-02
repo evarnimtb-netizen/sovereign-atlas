@@ -1,5 +1,6 @@
 import type { LocationNode, StateNode } from '../types/map.ts';
 import type { GlobeCamera } from './globeCamera.ts';
+import { computeReliefAmp } from './roadConfig.ts';
 
 const DEG2RAD = Math.PI / 180;
 const EARTH_RADIUS_KM = 6371;
@@ -58,11 +59,6 @@ function haversineKm(lon1: number, lat1: number, lon2: number, lat2: number): nu
 
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
-}
-
-function smoothstep(e0: number, e1: number, x: number): number {
-  const t = clamp((x - e0) / (e1 - e0), 0, 1);
-  return t * t * (3 - 2 * t);
 }
 
 function samplePolylineAtKm(
@@ -282,6 +278,7 @@ export class CountrysideRenderer {
     animTimeSec: number,
     elevationBoostFn?: (lon: number, lat: number) => number,
     fastSpin = false,
+    skipWagons = false,
   ): void {
     const zoomRatio = camera.getZoomRatio();
     if (zoomRatio < 3.8 || fastSpin) return;
@@ -296,8 +293,7 @@ export class CountrysideRenderer {
     const cosCone = camera.getCosCone();
     const scaleFactor = clamp((zoomRatio - 3.2) / 6.8, 0.52, 1.35);
 
-    const tiltT = smoothstep(0.04, 0.48, camera.getTiltRad());
-    const reliefAmp = 0.0055 + tiltT * 0.0060;
+    const reliefAmp = computeReliefAmp(camera.getTiltRad());
 
     if (this.roadsideNeedsElevBake) {
       if (this.elevFactorProbe) {
@@ -313,8 +309,8 @@ export class CountrysideRenderer {
     ctx.save();
     ctx.globalAlpha = alpha;
 
-    // 1. Living Farm Wagons & Merchant Carts gliding along winding road corridors
-    if (this.roadWagons.length > 0 && zoomRatio >= 5.2) {
+    // 1. Living Farm Wagons & Merchant Carts (skipped when WebGL2 renders ground-synced 3D wagons!)
+    if (!skipWagons && this.roadWagons.length > 0 && zoomRatio >= 5.2) {
       ctx.globalAlpha = alpha * clamp((zoomRatio - 5.2) / 1.0, 0, 1);
       for (let i = 0; i < this.roadWagons.length; i++) {
         const w = this.roadWagons[i];
@@ -422,9 +418,6 @@ export class CountrysideRenderer {
     isMerchant: boolean,
     t: number,
   ): void {
-    ctx.save();
-    ctx.translate(x, y);
-
     const wakeLen = (isMerchant ? 6.5 : 4.8) * s;
     const dx = -Math.cos(heading);
     const dy = -Math.sin(heading);
@@ -433,22 +426,20 @@ export class CountrysideRenderer {
     ctx.strokeStyle = 'rgba(210, 238, 246, 0.42)';
     ctx.lineWidth = Math.max(0.55, 0.7 * s);
     ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(dx * wakeLen + px * 1.9 * s, dy * wakeLen + py * 1.9 * s);
-    ctx.moveTo(0, 0);
-    ctx.lineTo(dx * wakeLen - px * 1.9 * s, dy * wakeLen - py * 1.9 * s);
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + dx * wakeLen + px * 1.9 * s, y + dy * wakeLen + py * 1.9 * s);
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + dx * wakeLen - px * 1.9 * s, y + dy * wakeLen - py * 1.9 * s);
     ctx.stroke();
 
-    const bob = Math.sin(t * 2.1) * 0.45 * s;
-    ctx.translate(0, bob);
-
+    const by = y + Math.sin(t * 2.1) * 0.45 * s;
     const hullHalf = (isMerchant ? 3.2 : 2.3) * s;
     ctx.fillStyle = '#4e3320';
     ctx.beginPath();
-    ctx.moveTo(-hullHalf, 0);
-    ctx.lineTo(hullHalf, 0);
-    ctx.lineTo(hullHalf * 0.68, 1.6 * s);
-    ctx.lineTo(-hullHalf * 0.68, 1.6 * s);
+    ctx.moveTo(x - hullHalf, by);
+    ctx.lineTo(x + hullHalf, by);
+    ctx.lineTo(x + hullHalf * 0.68, by + 1.6 * s);
+    ctx.lineTo(x - hullHalf * 0.68, by + 1.6 * s);
     ctx.closePath();
     ctx.fill();
 
@@ -457,13 +448,11 @@ export class CountrysideRenderer {
     ctx.strokeStyle = 'rgba(72, 58, 42, 0.55)';
     ctx.lineWidth = 0.55;
     ctx.beginPath();
-    ctx.moveTo(0, -sailH);
-    ctx.quadraticCurveTo(2.6 * s, -sailH * 0.45, 0.5 * s, -0.3 * s);
-    ctx.lineTo(-1.2 * s, -0.3 * s);
+    ctx.moveTo(x, by - sailH);
+    ctx.quadraticCurveTo(x + 2.6 * s, by - sailH * 0.45, x + 0.5 * s, by - 0.3 * s);
+    ctx.lineTo(x - 1.2 * s, by - 0.3 * s);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-
-    ctx.restore();
   }
 }

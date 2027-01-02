@@ -31,10 +31,12 @@ import {
   setSpeed,
   toggleDebugOverlay,
   togglePause,
+  toggleWorldNewsDrawer,
   useStoreSlice,
   type AtmosphereMode,
   type DrawerTab,
 } from './store/gameStore.ts';
+import { updateAmbientEnv } from './audio/ambientAudio.ts';
 import { AlertBar } from './ui/AlertBar.tsx';
 import { ChronicleToastStack } from './ui/ChronicleToastStack.tsx';
 import { BuildLensSidebar } from './ui/BuildLensSidebar.tsx';
@@ -46,6 +48,7 @@ import { MapHoverTooltip } from './ui/MapHoverTooltip.tsx';
 import { Outliner } from './ui/Outliner.tsx';
 import { TopBar } from './ui/TopBar.tsx';
 import { TradeLensSidebar } from './ui/TradeLensSidebar.tsx';
+import { WorldChronicleDrawer } from './ui/WorldChronicleDrawer.tsx';
 import { UiIcon } from './ui/icons/index.tsx';
 import { UI_ATLAS_CARDS, UI_ATLAS_RAIL, uiAtlasStyle } from './ui/icons/uiAtlas.ts';
 import { resolveAtlasSkin, resolveFlagForm } from './ui/skinResolver.ts';
@@ -66,6 +69,7 @@ const StateInspector = lazy(() => import('./ui/StateInspector.tsx').then((m) => 
 const TechTreePanel = lazy(() => import('./ui/TechTreePanel.tsx').then((m) => ({ default: m.TechTreePanel })));
 const ColoniesPanel = lazy(() => import('./ui/ColoniesPanel.tsx').then((m) => ({ default: m.ColoniesPanel })));
 const WarRoomPanel = lazy(() => import('./ui/WarRoomPanel.tsx').then((m) => ({ default: m.WarRoomPanel })));
+const CampPanel = lazy(() => import('./ui/CampPanel.tsx').then((m) => ({ default: m.CampPanel })));
 
 const GlobeCanvasLayer = memo(function GlobeCanvasLayer({
   canvasRef,
@@ -100,7 +104,7 @@ const CornerExpandPip = () => (
   </span>
 );
 
-type SideTab = 'state' | 'war' | 'journal' | 'diplomacy';
+type SideTab = 'state' | 'war' | 'journal' | 'diplomacy' | 'camp';
 type RealmTab = 'market' | 'trade' | 'politics' | 'tech' | 'colonies' | 'ledger';
 type RailTab = SideTab | RealmTab;
 
@@ -191,11 +195,20 @@ const DRAWER_META: Record<
     tier: 'folio',
     iconKey: 'icons/icon-ledger',
   },
+  camp: {
+    label: 'Landless Camp & Expeditions',
+    folioTab: 'Camp',
+    short: 'Camp',
+    hotkey: 'F11',
+    tier: 'side',
+    iconKey: 'laws/law_compass',
+    iconSheet: 'cards',
+  },
 };
 
-const SIDE_POD_ORDER: readonly SideTab[] = ['state', 'war', 'journal', 'diplomacy'];
+const SIDE_POD_ORDER: readonly SideTab[] = ['state', 'war', 'journal', 'diplomacy', 'camp'];
 const REALM_POD_ORDER: readonly RealmTab[] = ['market', 'trade', 'politics', 'tech', 'ledger', 'colonies'];
-const FKEY_ORDER: readonly RailTab[] = [...SIDE_POD_ORDER, ...REALM_POD_ORDER];
+const FKEY_ORDER: readonly RailTab[] = ['state', 'war', 'journal', 'diplomacy', ...REALM_POD_ORDER, 'camp'];
 
 const HOTKEY_MAP_MODES: Readonly<Record<string, ParadoxMapMode>> = {
   q: 'political',
@@ -223,6 +236,14 @@ const GlobeWarRoomSync = memo(function GlobeWarRoomSync({
   const occupiedStateIds = useStoreSlice((s) => s.snapshot?.occupiedStateIds ?? null);
   const playerCountryId = useStoreSlice((s) => s.snapshot?.country.countryId ?? -1);
   const playerGovLaw = useStoreSlice((s) => s.snapshot?.country.laws?.[0] ?? -1);
+  const camps = useStoreSlice((s) => s.camps);
+  const simYear = useStoreSlice((s) => s.clock.year);
+  const simMonth = useStoreSlice((s) => s.clock.month);
+  const simDay = useStoreSlice((s) => s.clock.day);
+  const zoomRatio = useStoreSlice((s) => s.globeZoomRatio);
+  const hoveredStateId = useStoreSlice((s) => s.hoveredStateId);
+  const selectedStateId = useStoreSlice((s) => s.selectedStateId);
+  const graph = useStoreSlice((s) => s.graph);
   useEffect(() => {
     if (!mapReady) return;
     globeRef.current?.setWarRoom(warRoomView, countriesCompact);
@@ -239,6 +260,32 @@ const GlobeWarRoomSync = memo(function GlobeWarRoomSync({
       globeRef.current?.setCountryGovernance(playerCountryId, playerGovLaw);
     }
   }, [globeRef, mapReady, playerCountryId, playerGovLaw]);
+  useEffect(() => {
+    if (!mapReady) return;
+    globeRef.current?.setCamps?.(camps);
+  }, [globeRef, mapReady, camps]);
+  useEffect(() => {
+    if (!mapReady) return;
+    globeRef.current?.setSimDate?.(simYear, simMonth, simDay);
+  }, [globeRef, mapReady, simYear, simMonth, simDay]);
+  // Low-cadence (~3 Hz) environment hint feed to Web Audio bed (wind / surf / polar shimmer)
+  useEffect(() => {
+    const refId = hoveredStateId ?? selectedStateId;
+    const st = refId !== null ? graph?.states[refId] : null;
+    const timer = window.setInterval(() => {
+      const env = globeRef.current?.getAudioBiomeHint?.();
+      if (env) {
+        updateAmbientEnv(env);
+      } else {
+        updateAmbientEnv({
+          zoomRatio,
+          lat: st?.lat ?? 42,
+          overWater: refId === null,
+        });
+      }
+    }, 340);
+    return () => window.clearInterval(timer);
+  }, [globeRef, zoomRatio, hoveredStateId, selectedStateId, graph]);
   return null;
 });
 
@@ -287,6 +334,9 @@ const ActiveDrawerContainer = memo(function ActiveDrawerContainer() {
       break;
     case 'ledger':
       content = <LedgerPanel />;
+      break;
+    case 'camp':
+      content = <CampPanel />;
       break;
   }
 
@@ -397,7 +447,7 @@ const LeftRail = memo(function LeftRail() {
     const badge = badgeFor(tab);
     const isActive =
       activeDrawer === tab || (tab === 'market' && activeDrawer === 'budget');
-    const tierHint = meta.tier === 'folio' ? 'Full Screen' : 'Side Panel';
+    const tierHint = meta.tier === 'folio' ? 'Full Screen' : 'Map Drawer';
     return (
       <button
         key={tab}
@@ -422,9 +472,9 @@ const LeftRail = memo(function LeftRail() {
 
   return (
     <nav className="left-rail-stack" aria-label="Primary navigation">
-      {/* Pod 1: MAP (Side Panels alongside live globe) */}
-      <div className="rail-pod" aria-label="Map side panels">
-        <div className="rail-pod-head" title="Side Panels — globe stays visible">
+      {/* Pod 1: MAP (Map Drawers alongside live globe) */}
+      <div className="rail-pod" aria-label="Map drawers">
+        <div className="rail-pod-head" title="Map Drawers — globe stays visible">
           <SidePanelPodIcon />
           <span>MAP</span>
         </div>
@@ -485,7 +535,7 @@ const LoadingOverlay = memo(function LoadingOverlay() {
         <>
           <div className="atlas-spinner" />
           <div className="atlas-loading-sub">
-            {ready && loadingMap ? 'Building 3D European Atlas & Terrain…' : status}
+            {ready && loadingMap ? 'Building 3D Eurasian Atlas & Terrain…' : status}
           </div>
         </>
       )}
@@ -756,6 +806,8 @@ export function App() {
           return;
         } else if (snap.activeGoodModalId !== null) {
           closeGoodDetail();
+        } else if (snap.worldNewsOpen) {
+          toggleWorldNewsDrawer(false);
         } else if (snap.entityRefStack.length > 0) {
           popEntityRef();
         } else if (snap.activeLens !== 'none') {
@@ -800,7 +852,7 @@ export function App() {
         setSpeed(3, false);
       } else if (e.key === '4' || e.key === '5') {
         setSpeed(5, false);
-      } else if (/^F([1-9]|10)$/.test(e.key)) {
+      } else if (/^F([1-9]|10|11)$/.test(e.key)) {
         const idx = Number(e.key.slice(1)) - 1;
         if (idx >= 0 && idx < FKEY_ORDER.length) {
           e.preventDefault();
@@ -851,9 +903,22 @@ export function App() {
           </div>
           <ToastStack />
           <ChronicleToastStack />
+          <WorldChronicleDrawer />
           <LensBar
             onFocusEurope={handleFocusEurope}
             onFocusGlobe={handleFocusGlobe}
+            onFocusRegion={(lon, lat, scale) => {
+              const ctrl = globeRef.current as
+                | (GlobeController & {
+                    flyToZoomRatio?: (lon: number, lat: number, zoomRatio?: number) => void;
+                  })
+                | null;
+              if (ctrl?.flyToZoomRatio) {
+                ctrl.flyToZoomRatio(lon, lat, scale ?? 2);
+              } else {
+                ctrl?.flyTo(lon, lat);
+              }
+            }}
           />
           <Suspense fallback={null}>
             <EventModal />

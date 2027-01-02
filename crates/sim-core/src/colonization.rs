@@ -152,7 +152,7 @@ pub const FRONTIERS: [FrontierDef; COLONIAL_FRONTIER_COUNT] = [
     FrontierDef {
         id: 6,
         key: "east_indies_spices",
-        name: "East Indies & Spice Archipelago",
+        name: "Outer Maluku & Spice Factory Concessions",
         goods: [
             (GOOD_SPICES as u8, 4.8),
             (GOOD_RUBBER as u8, 4.6),
@@ -168,7 +168,7 @@ pub const FRONTIERS: [FrontierDef; COLONIAL_FRONTIER_COUNT] = [
     FrontierDef {
         id: 7,
         key: "east_asian_silk_tea",
-        name: "East Asian Silk & Tea Littoral",
+        name: "Canton & Manila Treaty Port Factories",
         goods: [
             (GOOD_TEA as u8, 4.8),
             (GOOD_SILK as u8, 3.8),
@@ -675,7 +675,7 @@ pub fn inject_colonial_supply(state: &mut SimState) {
         return;
     }
     let nc = state.n_countries;
-    let mut blockade_cache = [0.0f32; 256];
+    let mut blockade_cache = [0.0f32; 512];
     let has_wars = !state.wars.is_empty();
     if has_wars {
         for w in &state.wars {
@@ -689,11 +689,11 @@ pub fn inject_colonial_supply(state: &mut SimState) {
             }
             let pa = state.country_military_power[a].max(1.0);
             let pb = state.country_military_power[b].max(1.0);
-            if a < 256 {
+            if a < 512 {
                 let p = ((pb / (pa + pb) - 0.25) * 0.85).clamp(0.0, 0.55);
                 if p > blockade_cache[a] { blockade_cache[a] = p; }
             }
-            if b < 256 {
+            if b < 512 {
                 let p = ((pa / (pa + pb) - 0.25) * 0.85).clamp(0.0, 0.55);
                 if p > blockade_cache[b] { blockade_cache[b] = p; }
             }
@@ -719,7 +719,7 @@ pub fn inject_colonial_supply(state: &mut SimState) {
         let avg_acc = state.country_avg_access[c].clamp(0.45, 1.0);
         let blockade = if !has_wars {
             0.0
-        } else if c < 256 {
+        } else if c < 512 {
             blockade_cache[c]
         } else {
             country_blockade_penalty(state, c)
@@ -761,8 +761,8 @@ pub fn tick_colonization_week(state: &mut SimState) {
     }
 
     // Accumulate weekly raw upkeep & charter count directly in a single O(colonies) pass.
-    let mut raw_upk = [0.0f32; 256];
-    let mut col_cnt = [0u8; 256];
+    let mut raw_upk = [0.0f32; 512];
+    let mut col_cnt = [0u8; 512];
     let mut overflow_owners = false;
     for i in 0..state.colonies.len() {
         let col_copy = state.colonies[i];
@@ -774,7 +774,7 @@ pub fn tick_colonization_week(state: &mut SimState) {
             state.colonies[i].active = false;
             continue;
         }
-        if c < 256 {
+        if c < 512 {
             let pol_mult = match col_copy.policy {
                 COLONY_POLICY_EXTRACTION => 0.92,
                 COLONY_POLICY_SETTLER => 1.18,
@@ -931,7 +931,7 @@ pub fn tick_colonization_week(state: &mut SimState) {
     }
 
     // Apply weekly upkeep per country owning at least 1 charter in O(owners) with zero inner scan.
-    let lim = nc.min(256);
+    let lim = nc.min(512);
     for c in 0..lim {
         let cnt = col_cnt[c] as usize;
         if cnt == 0 {
@@ -957,7 +957,7 @@ pub fn tick_colonization_week(state: &mut SimState) {
         }
     }
     if overflow_owners {
-        for c in 256..nc {
+        for c in 512..nc {
             let upk = country_weekly_upkeep(state, c);
             if upk > 0.0 {
                 state.country_expense[c] += upk;

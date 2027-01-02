@@ -613,6 +613,19 @@ export const CountryFlag = memo(function CountryFlag({
             <g transform="translate(2, 1)">
               {isVanguard ? (
                 renderVanguardOverlay(spec.identityStripe)
+              ) : spec.cantonSpec ? (
+                <>
+                  {renderPattern(spec, 4, 4, 52, 32)}
+                  {renderEmblem(spec.emblem, spec.emblemColor, 42, 20, 0.72, false)}
+                  <g>
+                    <rect x={4} y={4} width={25} height={16} fill="#1d140c" />
+                    <g transform="translate(4.5, 4.5) scale(0.4615, 0.4687)">
+                      {renderPattern(spec.cantonSpec, 0, 0, 52, 32)}
+                      {renderEmblem(spec.cantonSpec.emblem, spec.cantonSpec.emblemColor, 26, 16, 0.92, false)}
+                    </g>
+                    <rect x={4} y={4} width={25} height={16} fill="none" stroke={spec.trimAccent ?? '#e6bd4e'} strokeWidth="0.9" />
+                  </g>
+                </>
               ) : (
                 <>
                   {renderPattern(spec, 4, 4, 52, 32)}
@@ -770,8 +783,25 @@ export const CountryFlag = memo(function CountryFlag({
 
         {/* Banner Cloth & Crisp Heraldry */}
         <g clipPath={`url(#bc-${uid})`}>
-          {renderPattern(spec, 6, 10, 36, 56)}
-          {renderEmblem(spec.emblem, spec.emblemColor, 24, 34, 1.08, true)}
+          {spec.cantonSpec ? (
+            <>
+              {renderPattern(spec, 6, 10, 36, 56)}
+              {renderEmblem(spec.emblem, spec.emblemColor, 24, 44, 0.78, true)}
+              <g>
+                <rect x={6} y={10} width={20} height={14} fill="#1d140c" />
+                <g transform="translate(6.5, 10.5) scale(0.365, 0.406)">
+                  {renderPattern(spec.cantonSpec, 0, 0, 52, 32)}
+                  {renderEmblem(spec.cantonSpec.emblem, spec.cantonSpec.emblemColor, 26, 16, 0.92, false)}
+                </g>
+                <rect x={6} y={10} width={20} height={14} fill="none" stroke={spec.trimAccent ?? '#e6bd4e'} strokeWidth="0.85" />
+              </g>
+            </>
+          ) : (
+            <>
+              {renderPattern(spec, 6, 10, 36, 56)}
+              {renderEmblem(spec.emblem, spec.emblemColor, 24, 34, 1.08, true)}
+            </>
+          )}
           <rect x="6" y="10" width="36" height="56" fill={`url(#bw-${uid})`} />
           <rect x="6" y="10" width="36" height="56" fill={`url(#bd-${uid})`} />
           <rect x="6" y="10" width="36" height="56" fill={`url(#bt-${uid})`} />

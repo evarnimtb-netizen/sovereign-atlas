@@ -1,15 +1,16 @@
 //! Interest Groups, political clout, legitimacy, 3-stage Law Enactment,
-//! interactive Dilemma Events, and 8 Universal Systemic Journal Entries / Situations.
+//! interactive Dilemma Events, and Universal Systemic Journal Entries / Situations.
 //! Zero per-tick heap allocations in weekly hot loops; fixed `n_states * 12` pops.
 
 use std::cell::RefCell;
 
 use crate::catalog::{
     aggregate_law_effects, esoteric_ig_law_stance, personal_ideology_law_stance, BLD_BANK_EXCHANGE,
-    BLD_COAL_MINE, BLD_PORT_DOCK, BLD_PRESS_HOSPITAL, BLD_RAIL_DEPOT, BLD_STEEL_FOUNDRY,
-    BLD_TOOL_WORKS, BLD_UNIVERSITY, BUILDING_COUNT, GOODS, GOOD_GRAIN, IDEOLOGIES, IDEOLOGY_COUNT,
-    IG_COUNT, LAW_CATEGORY_COUNT, LAW_OPTION_COUNTS, LAW_TO_VARN_AXIS, LawEffects,
-    PERSONAL_IDEOLOGY_COUNT, PROFESSIONS, PROFESSION_COUNT,
+    BLD_BARRACKS, BLD_COAL_MINE, BLD_GRAIN_FARM, BLD_PORT_DOCK, BLD_PRESS_HOSPITAL,
+    BLD_RAIL_DEPOT, BLD_STEEL_FOUNDRY, BLD_TOOL_WORKS, BLD_UNIVERSITY, BLD_URBAN_MARKET,
+    BUILDING_COUNT, GOODS, GOOD_GRAIN, IDEOLOGIES, IDEOLOGY_COUNT, IG_COUNT, LAW_CATEGORY_COUNT,
+    LAW_OPTION_COUNTS, LAW_TO_VARN_AXIS, LawEffects, PERSONAL_IDEOLOGY_COUNT, PROFESSIONS,
+    PROFESSION_COUNT,
 };
 use crate::economy::FISCAL_SCALE;
 use crate::state::{
@@ -449,15 +450,27 @@ struct PoliticsScratch {
     at_war: Vec<u8>,
     // Weekly politics buffers
     law_fx: Vec<LawEffects>,
+    prev_laws: Vec<[u8; LAW_CATEGORY_COUNT]>,
+    laws_valid: Vec<u8>,
+    ig_law_score: Vec<f32>,
+    ig_law_score_key: Vec<(u8, i8)>,
     ig_weights: Vec<f32>,
     ig_unrest_acc: Vec<f32>,
     ig_weight_sum: Vec<f32>,
     angry_drag: Vec<f32>,
     ig_leader_pidg: Vec<i8>,
+    st_unrest_const: Vec<f32>,
+    st_lit_bonus: Vec<f32>,
+    vote_w: Vec<[f32; 3]>,
     // Monthly journal buffers
     ports: Vec<f32>,
     banks: Vec<f32>,
     ind_blds: Vec<f32>,
+    markets: Vec<f32>,
+    farms: Vec<f32>,
+    barracks: Vec<f32>,
+    coastal_states: Vec<u16>,
+    state_cnt: Vec<u16>,
     rail_states: Vec<u16>,
     trade_vol: Vec<f32>,
     ind_pop: Vec<f32>,
@@ -479,14 +492,26 @@ impl PoliticsScratch {
             st_cnt: Vec::new(),
             at_war: Vec::new(),
             law_fx: Vec::new(),
+            prev_laws: Vec::new(),
+            laws_valid: Vec::new(),
+            ig_law_score: Vec::new(),
+            ig_law_score_key: Vec::new(),
             ig_weights: Vec::new(),
             ig_unrest_acc: Vec::new(),
             ig_weight_sum: Vec::new(),
             angry_drag: Vec::new(),
             ig_leader_pidg: Vec::new(),
+            st_unrest_const: Vec::new(),
+            st_lit_bonus: Vec::new(),
+            vote_w: Vec::new(),
             ports: Vec::new(),
             banks: Vec::new(),
             ind_blds: Vec::new(),
+            markets: Vec::new(),
+            farms: Vec::new(),
+            barracks: Vec::new(),
+            coastal_states: Vec::new(),
+            state_cnt: Vec::new(),
             rail_states: Vec::new(),
             trade_vol: Vec::new(),
             ind_pop: Vec::new(),
@@ -508,14 +533,30 @@ impl PoliticsScratch {
             self.st_cnt.resize(nc, 0.0);
             self.at_war.resize(nc, 0);
             self.law_fx.resize(nc, zero_fx);
+            self.prev_laws.clear();
+            self.prev_laws.resize(nc, [0u8; LAW_CATEGORY_COUNT]);
+            self.laws_valid.clear();
+            self.laws_valid.resize(nc, 0);
+            self.ig_law_score.clear();
+            self.ig_law_score.resize(nc * IG_COUNT, 0.0);
+            self.ig_law_score_key.clear();
+            self.ig_law_score_key.resize(nc * IG_COUNT, (255, -2));
             self.ig_weights.resize(nc * IG_COUNT, 0.0);
             self.ig_unrest_acc.resize(nc * IG_COUNT, 0.0);
             self.ig_weight_sum.resize(nc, 0.0);
             self.angry_drag.resize(nc, 0.0);
             self.ig_leader_pidg.resize(nc * IG_COUNT, -1);
+            self.st_unrest_const.resize(nc, 0.0);
+            self.st_lit_bonus.resize(nc, 0.0);
+            self.vote_w.resize(nc, [1.0; 3]);
             self.ports.resize(nc, 0.0);
             self.banks.resize(nc, 0.0);
             self.ind_blds.resize(nc, 0.0);
+            self.markets.resize(nc, 0.0);
+            self.farms.resize(nc, 0.0);
+            self.barracks.resize(nc, 0.0);
+            self.coastal_states.resize(nc, 0);
+            self.state_cnt.resize(nc, 0);
             self.rail_states.resize(nc, 0);
             self.trade_vol.resize(nc, 0.0);
             self.ind_pop.resize(nc, 0.0);
@@ -530,6 +571,15 @@ thread_local! {
     static POLITICS_SCRATCH: RefCell<PoliticsScratch> = const { RefCell::new(PoliticsScratch::new()) };
 }
 
+/// Invalidates cached per-country law/IG scores in thread-local politics scratch on save load.
+pub fn invalidate_scratch() {
+    POLITICS_SCRATCH.with(|cell| {
+        let mut sc = cell.borrow_mut();
+        sc.laws_valid.fill(0);
+        sc.ig_law_score_key.fill((255, -2));
+    });
+}
+
 // Event kinds (universal, zero country IDs)
 pub const EVENT_LAW_DEBATE: u8 = 0;
 pub const EVENT_TAX_REVOLT: u8 = 1;
@@ -537,9 +587,9 @@ pub const EVENT_MERCHANT_PETITION: u8 = 2;
 pub const EVENT_LABOR_STRIKE: u8 = 3;
 pub const EVENT_REFORM_WAVE: u8 = 4;
 
-pub const JOURNAL_TEMPLATE_COUNT: usize = 8;
+pub const JOURNAL_TEMPLATE_COUNT: usize = 11;
 
-/// Returns universal `(title, description, decision_label)` for each of the 8 systemic Journal templates.
+/// Returns universal `(title, description, decision_label)` for each systemic Journal template.
 pub fn journal_template_meta(template_id: u8) -> (&'static str, &'static str, &'static str) {
     match template_id {
         0 => (
@@ -577,10 +627,25 @@ pub fn journal_template_meta(template_id: u8) -> (&'static str, &'static str, &'
             "Spiking staple grain prices strain households across the provinces.",
             "Open Emergency Granaries",
         ),
-        _ => (
+        7 => (
             "Great Power Ascendancy",
-            "Rising GDP and prestige draw European courts into our diplomatic orbit.",
+            "Rising GDP and prestige draw sovereign courts into our diplomatic orbit.",
             "Convene Continental Congress",
+        ),
+        8 => (
+            "Silk & Caravan Exchange",
+            "Urban markets and overland corridors bind our provinces into bustling regional trade.",
+            "Charter Caravan Stations",
+        ),
+        9 => (
+            "Agrarian & Granary Reform",
+            "Vast rural heartlands demand coordinated irrigation, road access, and reserve granaries.",
+            "Expand Provincial Granaries",
+        ),
+        _ => (
+            "Frontier & Garrison Consolidation",
+            "Maintaining disciplined border garrisons and clear provincial authority anchors realm security.",
+            "Fortify Border Garrisons",
         ),
     }
 }
@@ -622,21 +687,53 @@ fn voting_law_weight(voting_law: u8, stratum: u8) -> f32 {
     }
 }
 
-/// Resolves the live IG leader's `personal_ideology` (`0..11`) for `(country_id, ig)` if present.
+/// Resolves the live IG leader's `personal_ideology` (`0..11`) for `(country_id, ig)` in O(1)
+/// via a verified index hint into `state.leaders` (100% exact, zero stale reads).
 #[inline]
 pub fn ig_leader_personal_ideology(state: &SimState, country_id: usize, ig: usize) -> Option<u8> {
     if country_id >= state.n_countries || ig >= IG_COUNT {
         return None;
     }
-    let lid = state.ig_leader_id[SimState::ig_idx(country_id, ig)];
+    let idx = SimState::ig_idx(country_id, ig);
+    let lid = state.ig_leader_id[idx];
     if lid < 0 {
         return None;
     }
-    state
-        .leaders
-        .iter()
-        .find(|l| l.id == lid as u32 && l.alive)
-        .map(|l| l.personal_ideology.min((PERSONAL_IDEOLOGY_COUNT - 1) as u8))
+    let lid_u = lid as u32;
+    thread_local! {
+        static LEADER_HINT: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    }
+    LEADER_HINT.with(|cell| {
+        let mut hints = cell.borrow_mut();
+        if idx < hints.len() {
+            let pos = hints[idx] as usize;
+            if pos < state.leaders.len() {
+                let l = &state.leaders[pos];
+                if l.id == lid_u {
+                    return if l.alive {
+                        Some(l.personal_ideology.min((PERSONAL_IDEOLOGY_COUNT - 1) as u8))
+                    } else {
+                        None
+                    };
+                }
+            }
+        }
+        let found = state.leaders.iter().position(|l| l.id == lid_u);
+        if let Some(pos) = found {
+            if hints.len() <= idx {
+                hints.resize(idx + 1, u32::MAX);
+            }
+            hints[idx] = pos as u32;
+            let l = &state.leaders[pos];
+            if l.alive {
+                Some(l.personal_ideology.min((PERSONAL_IDEOLOGY_COUNT - 1) as u8))
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    })
 }
 
 /// Blends an IG's base ideology stance with its current leader's personal ideology (`0..11`).
@@ -1611,12 +1708,44 @@ pub fn tick_politics_week(state: &mut SimState) {
             }
         }
 
-        // Precompute per-country law effects ONCE (nc times instead of ns + nc times).
+        // Precompute per-country law effects, voting weights, and drift constants ONCE (invalidated when laws change).
         for c in 0..n_c {
             let off = c * LAW_CATEGORY_COUNT;
             let mut laws = [0u8; LAW_CATEGORY_COUNT];
             laws.copy_from_slice(&state.country_laws[off..off + LAW_CATEGORY_COUNT]);
-            sc.law_fx[c] = aggregate_law_effects(&laws);
+            let eff = if sc.laws_valid[c] != 0 && sc.prev_laws[c] == laws {
+                sc.law_fx[c]
+            } else {
+                let fx = aggregate_law_effects(&laws);
+                sc.law_fx[c] = fx;
+                sc.prev_laws[c] = laws;
+                sc.laws_valid[c] = 1;
+                let ig_base = c * IG_COUNT;
+                for ig in 0..IG_COUNT {
+                    sc.ig_law_score_key[ig_base + ig] = (255, -2);
+                }
+                fx
+            };
+            let voting_law = laws[1];
+            sc.vote_w[c] = [
+                voting_law_weight(voting_law, 0),
+                voting_law_weight(voting_law, 1),
+                voting_law_weight(voting_law, 2),
+            ];
+            let tax_pain = (state.country_tax_rate[c] - 0.26).max(0.0) * 0.45;
+            let gov_law = laws[0];
+            let tax_law = laws[4];
+            let land_law = laws[7];
+            let bank_law = laws[15];
+            let edu_law = laws[12] as f32;
+            let inst = state.country_institutions[c];
+            let inst_police_unrest = -(inst[2] as f32) * 0.012;
+            let esoteric_unrest = (if gov_law == 6 { -0.018 } else { 0.0 })
+                + (if tax_law == 5 { 0.015 } else { 0.0 })
+                + (if land_law == 4 { -0.016 } else { 0.0 })
+                + (if bank_law == 5 { 0.012 } else { 0.0 });
+            sc.st_unrest_const[c] = tax_pain - eff.welfare_cost * 0.15 + esoteric_unrest + inst_police_unrest;
+            sc.st_lit_bonus[c] = eff.literacy_mod * 0.9 + edu_law * 0.035 + inst[0] as f32 * 0.03;
         }
 
         // Single O(n_states) pass: update pop unrest/literacy AND accumulate IG weights/unrest.
@@ -1626,41 +1755,22 @@ pub fn tick_politics_week(state: &mut SimState) {
                 continue;
             }
             let c = owner as usize;
-            let eff = sc.law_fx[c];
-            let tax_rate = state.country_tax_rate[c];
-            let voting_law = state.country_laws[SimState::law_idx(c, 1)];
-            let uni_lvl = state.bld_level[SimState::bld_idx(s, BLD_UNIVERSITY)];
-            let press_lvl = state.bld_level[SimState::bld_idx(s, BLD_PRESS_HOSPITAL)];
+            let vw = sc.vote_w[c];
+            let b_base = s * BUILDING_COUNT;
+            let uni_lvl = state.bld_level[b_base + BLD_UNIVERSITY];
+            let press_lvl = state.bld_level[b_base + BLD_PRESS_HOSPITAL];
             let dev = state.state_devastation[s];
-
-            let tax_pain = (tax_rate - 0.26).max(0.0) * 0.45;
-            let gov_law = state.country_laws[SimState::law_idx(c, 0)];
-            let tax_law = state.country_laws[SimState::law_idx(c, 4)];
-            let land_law = state.country_laws[SimState::law_idx(c, 7)];
-            let bank_law = state.country_laws[SimState::law_idx(c, 15)];
-            let edu_law = state.country_laws[SimState::law_idx(c, 12)] as f32;
-            let inst = state.country_institutions[c];
             let decree = state.state_decree[s];
             let decree_unrest_delta = match decree {
-                3 => -0.025, // Martial Law (-25% unrest pressure)
-                5 => -0.015, // Tax Relief (-15% unrest pressure)
+                3 => -0.025,
+                5 => -0.015,
                 _ => 0.0,
             };
-            let inst_police_unrest = -(inst[2] as f32) * 0.012;
-            let esoteric_unrest = (if gov_law == 6 { -0.018 } else { 0.0 }) // Serene Doge & Council of Ten
-                + (if tax_law == 5 { 0.015 } else { 0.0 })                 // Tax Farming (Ferme Generale)
-                + (if land_law == 4 { -0.016 } else { 0.0 })               // Mir Peasant Communes
-                + (if bank_law == 5 { 0.012 } else { 0.0 });               // Land-Backed Assignats
-            let base_drift_const = tax_pain + dev * 0.04 - eff.welfare_cost * 0.15
-                + esoteric_unrest
-                + decree_unrest_delta
-                + inst_police_unrest;
+            let base_drift_const = sc.st_unrest_const[c] + dev * 0.04 + decree_unrest_delta;
             let decree_lit_bonus = if decree == 4 { 0.10 } else { 0.0 };
-            let lit_rate_mult = if decree == 4 { 1.20 } else { 1.0 };
+            let lit_rate = if decree == 4 { 0.0024 } else { 0.002 };
             let lit_bld_bonus = (uni_lvl * 0.04 + press_lvl * 0.03).min(0.28)
-                + eff.literacy_mod * 0.9
-                + edu_law * 0.035
-                + inst[0] as f32 * 0.03
+                + sc.st_lit_bonus[c]
                 + decree_lit_bonus;
 
             let mut st_unrest_num = 0.0f32;
@@ -1681,14 +1791,13 @@ pub fn tick_politics_week(state: &mut SimState) {
                 let drift = (base_drift_const + sol_pain) * 0.15;
                 let u = (state.pop_unrest[pidx] + drift).clamp(0.01, 0.98);
                 let lit_target = (pdef.literacy_drift * 0.65 + lit_bld_bonus).clamp(0.05, 0.99);
-                state.pop_literacy[pidx] += (lit_target - state.pop_literacy[pidx]) * (0.002 * lit_rate_mult);
+                state.pop_literacy[pidx] += (lit_target - state.pop_literacy[pidx]) * lit_rate;
                 state.pop_unrest[pidx] = u;
 
                 st_unrest_num += u * cnt;
                 st_pop_sum += cnt;
 
-                let pw = state.pop_wealth[pidx].max(cnt * 0.002)
-                    * voting_law_weight(voting_law, pdef.stratum);
+                let pw = state.pop_wealth[pidx].max(cnt * 0.002) * vw[pdef.stratum as usize];
                 let pri = ig_base + pdef.primary_ig as usize;
                 let sec = ig_base + pdef.secondary_ig as usize;
                 let sec_w = pw * pdef.secondary_share;
@@ -1810,13 +1919,22 @@ pub fn tick_politics_week(state: &mut SimState) {
                 state.ig_clout[idx] = new_clout;
                 state.ig_marginalized[idx] = if new_clout < 0.05 { 1 } else { 0 };
 
-                let idg = state.ig_ideology[idx] as usize;
+                let idg_u8 = state.ig_ideology[idx];
                 let pidg_raw = sc.ig_leader_pidg[idx];
-                let pidg = if pidg_raw >= 0 { Some(pidg_raw as u8) } else { None };
-                let mut law_score = 0.0f32;
-                for cat in 0..LAW_CATEGORY_COUNT {
-                    law_score += effective_ig_law_stance_for_ig(ig, idg, pidg, cat, laws_slice[cat]);
-                }
+                let key = (idg_u8, pidg_raw);
+                let law_score = if sc.ig_law_score_key[idx] == key {
+                    sc.ig_law_score[idx]
+                } else {
+                    let idg = idg_u8 as usize;
+                    let pidg = if pidg_raw >= 0 { Some(pidg_raw as u8) } else { None };
+                    let mut ls = 0.0f32;
+                    for cat in 0..LAW_CATEGORY_COUNT {
+                        ls += effective_ig_law_stance_for_ig(ig, idg, pidg, cat, laws_slice[cat]);
+                    }
+                    sc.ig_law_score[idx] = ls;
+                    sc.ig_law_score_key[idx] = key;
+                    ls
+                };
                 let avg_u = if w_ig > 0.0 {
                     sc.ig_unrest_acc[idx] / w_ig
                 } else {
@@ -1985,7 +2103,7 @@ pub fn tick_politics_week(state: &mut SimState) {
     });
 }
 
-/// Evaluates all 8 universal systemic Journal Entries / Situations monthly.
+/// Evaluates all universal systemic Journal Entries / Situations monthly.
 /// Zero hardcoded country tags, zero per-tick allocations, O(1) journal lookup.
 pub fn tick_journal_month(state: &mut SimState) {
     let nc = state.n_countries;
@@ -2000,6 +2118,11 @@ pub fn tick_journal_month(state: &mut SimState) {
         sc.ports.fill(0.0);
         sc.banks.fill(0.0);
         sc.ind_blds.fill(0.0);
+        sc.markets.fill(0.0);
+        sc.farms.fill(0.0);
+        sc.barracks.fill(0.0);
+        sc.coastal_states.fill(0);
+        sc.state_cnt.fill(0);
         sc.rail_states.fill(0);
         sc.trade_vol.fill(0.0);
         sc.ind_pop.fill(0.0);
@@ -2023,8 +2146,15 @@ pub fn tick_journal_month(state: &mut SimState) {
                 continue;
             }
             let c = owner as usize;
+            sc.state_cnt[c] = sc.state_cnt[c].saturating_add(1);
+            if state.state_coastal[s] != 0 {
+                sc.coastal_states[c] = sc.coastal_states[c].saturating_add(1);
+            }
             sc.ports[c] += state.bld_level[SimState::bld_idx(s, BLD_PORT_DOCK)];
             sc.banks[c] += state.bld_level[SimState::bld_idx(s, BLD_BANK_EXCHANGE)];
+            sc.markets[c] += state.bld_level[SimState::bld_idx(s, BLD_URBAN_MARKET)];
+            sc.farms[c] += state.bld_level[SimState::bld_idx(s, BLD_GRAIN_FARM)];
+            sc.barracks[c] += state.bld_level[SimState::bld_idx(s, BLD_BARRACKS)];
             sc.ind_blds[c] += state.bld_level[SimState::bld_idx(s, BLD_COAL_MINE)]
                 + state.bld_level[SimState::bld_idx(s, BLD_STEEL_FOUNDRY)]
                 + state.bld_level[SimState::bld_idx(s, BLD_TOOL_WORKS)];
@@ -2037,13 +2167,14 @@ pub fn tick_journal_month(state: &mut SimState) {
             sc.tot_pop[c] += state.state_pop_total[s];
         }
 
-        let mut top5_thresh = 0.0f32;
+        let mut top_thresh = 0.0f32;
         if nc >= 5 {
+            let top_k = (nc / 8).clamp(4, 12).min(nc) - 1;
             sc.gdp_scratch[..nc].copy_from_slice(&state.country_gdp[..nc]);
-            let (_, nth, _) = sc.gdp_scratch[..nc].select_nth_unstable_by(4, |a, b| {
+            let (_, nth, _) = sc.gdp_scratch[..nc].select_nth_unstable_by(top_k, |a, b| {
                 b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal)
             });
-            top5_thresh = *nth;
+            top_thresh = *nth;
         }
 
         let now = state.total_weeks;
@@ -2059,7 +2190,7 @@ pub fn tick_journal_month(state: &mut SimState) {
 
             let triggers: [(bool, f32); JOURNAL_TEMPLATE_COUNT] = [
                 (
-                    sc.ports[c] >= 2.0 && (sc.trade_vol[c] >= 18.0 || sc.banks[c] >= 2.0),
+                    sc.ports[c] >= 2.0 && (sc.trade_vol[c] >= 10.0 || sc.banks[c] >= 1.0 || sc.coastal_states[c] >= 2),
                     4.5 + (sc.trade_vol[c] * 0.08).min(8.0),
                 ),
                 (
@@ -2087,8 +2218,21 @@ pub fn tick_journal_month(state: &mut SimState) {
                     if grain_p <= grain_base * 1.15 { 20.0 } else { 4.0 },
                 ),
                 (
-                    state.country_gdp[c] >= top5_thresh && state.country_prestige[c] >= 25.0,
+                    state.country_gdp[c] >= top_thresh
+                        && (state.country_prestige[c] >= 18.0 || (now == 0 && state.country_prestige[c] >= 10.0)),
                     5.0 + (state.country_prestige[c] * 0.05).min(7.0),
+                ),
+                (
+                    sc.markets[c] >= 2.0 || (sc.trade_vol[c] >= 6.0 && sc.state_cnt[c] >= 2),
+                    4.0 + (sc.markets[c] * 0.9 + sc.trade_vol[c] * 0.06).min(7.0),
+                ),
+                (
+                    sc.farms[c] >= 4.0 || sc.tot_pop[c] >= 1_500_000.0,
+                    4.0 + (sc.farms[c] * 0.35).min(6.0),
+                ),
+                (
+                    sc.barracks[c] >= 2.0 || sc.state_cnt[c] >= 4 || state.country_military_power[c] >= 35.0,
+                    4.0 + (sc.barracks[c] * 0.6).min(6.0),
                 ),
             ];
 
@@ -2161,11 +2305,32 @@ fn apply_journal_completion_reward(state: &mut SimState, c: usize, template_id: 
         6 => {
             state.mkt_stockpile[SimState::mkt_idx(c, GOOD_GRAIN)] += 35.0;
         }
-        _ => {
+        7 => {
             state.country_prestige[c] += 25.0;
             for other in 0..state.n_countries {
                 if other != c {
                     modify_relation(state, c, other, 4.0);
+                }
+            }
+        }
+        8 => {
+            state.country_investment_pool[c] += 4_500.0;
+            state.country_prestige[c] += 10.0;
+        }
+        9 => {
+            state.country_investment_pool[c] += 3_500.0;
+            state.country_prestige[c] += 8.0;
+            for s in 0..state.n_states {
+                if state.state_owner[s] == c as i32 {
+                    state.state_unrest[s] = (state.state_unrest[s] - 0.04).max(0.01);
+                }
+            }
+        }
+        _ => {
+            state.country_prestige[c] += 10.0;
+            for s in 0..state.n_states {
+                if state.state_owner[s] == c as i32 {
+                    state.state_control[s] = (state.state_control[s] + 0.04).min(1.0);
                 }
             }
         }
@@ -2257,11 +2422,39 @@ pub fn trigger_journal_decision(
             state.journal_entries[pos].progress =
                 (state.journal_entries[pos].progress + 45.0).min(100.0);
         }
-        _ => {
+        7 => {
             state.country_treasury[country_id] -= 2_800.0;
             state.country_prestige[country_id] += 15.0;
             state.journal_entries[pos].progress =
                 (state.journal_entries[pos].progress + 40.0).min(100.0);
+        }
+        8 => {
+            state.country_treasury[country_id] -= 2_200.0;
+            state.country_investment_pool[country_id] += 3_400.0;
+            state.journal_entries[pos].progress =
+                (state.journal_entries[pos].progress + 35.0).min(100.0);
+        }
+        9 => {
+            state.country_treasury[country_id] -= 2_400.0;
+            state.mkt_stockpile[SimState::mkt_idx(country_id, GOOD_GRAIN)] += 25.0;
+            for s in 0..state.n_states {
+                if state.state_owner[s] == country_id as i32 {
+                    state.state_unrest[s] = (state.state_unrest[s] - 0.03).max(0.01);
+                }
+            }
+            state.journal_entries[pos].progress =
+                (state.journal_entries[pos].progress + 35.0).min(100.0);
+        }
+        _ => {
+            state.country_treasury[country_id] -= 2_200.0;
+            state.country_prestige[country_id] += 8.0;
+            for s in 0..state.n_states {
+                if state.state_owner[s] == country_id as i32 {
+                    state.state_control[s] = (state.state_control[s] + 0.04).min(1.0);
+                }
+            }
+            state.journal_entries[pos].progress =
+                (state.journal_entries[pos].progress + 35.0).min(100.0);
         }
     }
 
@@ -2417,16 +2610,23 @@ pub fn tick_enactments_month(state: &mut SimState) {
                 expires_week: now + 28,
                 resolved: false,
             });
+            state.last_player_event_week = now;
         }
     }
 
     for c in 0..state.n_countries {
-        let mut en = state.country_enactments[c];
-        if !en.active {
-            if (c as u16) == state.player_country_id
-                && !state.pending_events.iter().any(|e| e.country_id == c as u16)
-                && state.rng.next_f32() < 0.068
-            {
+        // Decouple random catalog events from `!en.active` so players enacting a law still
+        // receive lively era & systemic dilemmas (with serialized quiet-streak pity boost).
+        if (c as u16) == state.player_country_id
+            && !state.pending_events.iter().any(|e| e.country_id == c as u16)
+        {
+            let quiet_months = now.saturating_sub(state.last_player_event_week) / 4;
+            let event_chance = if quiet_months >= 4 {
+                (0.18 + ((quiet_months - 3) as f32) * 0.20).min(0.98)
+            } else {
+                0.18
+            };
+            if state.rng.next_f32() < event_chance {
                 let (year, _, _) = state.calendar_ymd();
                 let mut worst_ig = 0usize;
                 let mut worst_app = 1.0f32;
@@ -2437,7 +2637,7 @@ pub fn tick_enactments_month(state: &mut SimState) {
                         worst_ig = ig;
                     }
                 }
-                let use_catalog = state.rng.next_f32() < 0.78;
+                let use_catalog = state.rng.next_f32() < 0.82;
                 let (kind, ig_pick) = if use_catalog {
                     let tpl = crate::events::pick_era_event(state, year);
                     let ig = if tpl.preferred_ig < IG_COUNT as u8 {
@@ -2463,7 +2663,12 @@ pub fn tick_enactments_month(state: &mut SimState) {
                     expires_week: now + 24,
                     resolved: false,
                 });
+                state.last_player_event_week = now;
             }
+        }
+
+        let mut en = state.country_enactments[c];
+        if !en.active {
             continue;
         }
 
@@ -2495,6 +2700,7 @@ pub fn tick_enactments_month(state: &mut SimState) {
                     expires_week: now + 20,
                     resolved: false,
                 });
+                state.last_player_event_week = now;
             }
         } else if roll > 0.86 {
             // Setback / Committee Stall
@@ -2518,7 +2724,9 @@ pub fn tick_enactments_month(state: &mut SimState) {
                 state.law_change_cooldown[cd_idx] = 16;
             }
             en = LawEnactment::default();
-            state.logistics_dirty = true;
+            if matches!(cat, 0 | 3 | 5 | 7 | 9) {
+                state.logistics_dirty = true;
+            }
             push_chronicle(state, CHRON_LAW_ENACTED, c as i16, -1, cat as i32);
             let nid = state.alloc_id();
             state.notifications.push(crate::state::Notification {
@@ -2999,7 +3207,7 @@ pub fn resolve_event(
                 state.country_legitimacy[country_id] =
                     (state.country_legitimacy[country_id] + 0.05).clamp(0.12, 0.98);
             }
-        } else {
+        } else if ev.kind < crate::events::EVENT_GLOBAL_FIRST_KIND {
             // Stage III climax weathered -> grant major Comeback Momentum (~9 mo).
             if country_id < state.country_comeback_weeks.len() {
                 state.country_comeback_weeks[country_id] =

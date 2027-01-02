@@ -1,4 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { ASIA_POLITY_BY_KEY } from '../data/asiaPolities.ts';
+import { WORLD_POLITY_BY_KEY } from '../data/worldPolities.ts';
 import { getRegimeFlagSpec, type FlagSpec } from '../data/flags.ts';
 import { GOODS } from '../data/goods.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
@@ -7,6 +9,7 @@ import {
   fmtCompact,
   fmtMoney,
   fmtPct,
+  fmtSignedMoney,
   openEntityRef,
   openGoodDetail,
   pushToast,
@@ -109,8 +112,8 @@ const TARIFF_STANCES: readonly TariffStanceDef[] = [
     id: 'sub_high',
     lvl: -0.25,
     icon: 'treasury',
-    short: 'Sub -25%',
-    title: 'Heavy Subsidy / Bounty (-25%)',
+    short: 'Sub −25%',
+    title: 'Heavy Subsidy / Bounty (−25%)',
     impact: 'State subsidy/bounty · Lowers price & boosts flow · Costs Treasury',
     cls: 'tariff-subsidy-high',
     isSubsidy: true,
@@ -119,8 +122,8 @@ const TARIFF_STANCES: readonly TariffStanceDef[] = [
     id: 'sub_low',
     lvl: -0.1,
     icon: 'wage',
-    short: 'Sub -10%',
-    title: 'Light Subsidy / Bounty (-10%)',
+    short: 'Sub −10%',
+    title: 'Light Subsidy / Bounty (−10%)',
     impact: 'Mild state support · Eases shortages or promotes exports',
     cls: 'tariff-subsidy-low',
     isSubsidy: true,
@@ -222,7 +225,7 @@ const GOOD_CATEGORIES: readonly { id: number; label: string; icon: UiIconName }[
   { id: 4, label: 'Military', icon: 'war' },
 ];
 
-/** Category mapping backed by the 54-good catalog (with row override when present). */
+/** Category mapping backed by the 68-good catalog (with row override when present). */
 function goodCategoryOf(goodId: number, rowCat?: number): number {
   if (typeof rowCat === 'number') return rowCat;
   return GOODS[goodId]?.category ?? 3;
@@ -262,6 +265,14 @@ export const TradePanel = memo(function TradePanel() {
 
   const [partnerId, setPartnerId] = useState<number>(playerCountryId === 2 ? 4 : 2);
   const [goodId, setGoodId] = useState<number>(0);
+  const [goodPickerOpen, setGoodPickerOpen] = useState(false);
+  const [goodPickerSearch, setGoodPickerSearch] = useState('');
+  const [goodPickerCat, setGoodPickerCat] = useState<number>(255);
+  const [partnerPickerOpen, setPartnerPickerOpen] = useState(false);
+  const [partnerPickerSearch, setPartnerPickerSearch] = useState('');
+  const [partnerPickerScope, setPartnerPickerScope] = useState<'all' | 'neighbors' | 'europe' | 'asia' | 'africa' | 'americas' | 'oceania'>('all');
+  const goodPickerRef = useRef<HTMLDivElement | null>(null);
+  const partnerPickerRef = useRef<HTMLDivElement | null>(null);
   const [direction, setDirection] = useState<'import' | 'export' | 'reexport'>('import');
   const [volume, setVolume] = useState<number>(20);
   const [activeCategory, setActiveCategory] = useState<number>(255);
@@ -287,6 +298,27 @@ export const TradePanel = memo(function TradePanel() {
       forgeRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
   }, [forgeOpen]);
+
+  useEffect(() => {
+    if (partnerId === playerCountryId) {
+      const fallback = countries.find((c) => c.id !== playerCountryId)?.id ?? 0;
+      setPartnerId(fallback);
+    }
+  }, [playerCountryId, partnerId, countries]);
+
+  useEffect(() => {
+    if (!goodPickerOpen && !partnerPickerOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (goodPickerOpen && goodPickerRef.current && !goodPickerRef.current.contains(e.target as Node)) {
+        setGoodPickerOpen(false);
+      }
+      if (partnerPickerOpen && partnerPickerRef.current && !partnerPickerRef.current.contains(e.target as Node)) {
+        setPartnerPickerOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [goodPickerOpen, partnerPickerOpen]);
 
   useEffect(() => {
     if (tariffOpenGoodId === null) return;
@@ -404,6 +436,39 @@ export const TradePanel = memo(function TradePanel() {
     ? goodId
     : (activeTradeGoods[0]?.id ?? 0);
 
+  const selectedGoodDef = GOODS[effectiveGoodId] ?? activeTradeGoods[0];
+  const selectedPartner = countries[partnerId] ?? countries.find((c) => c.id !== playerCountryId) ?? countries[0];
+
+  const filteredTradeGoods = useMemo(() => {
+    const q = goodPickerSearch.trim().toLowerCase();
+    return activeTradeGoods.filter((g) => {
+      if (goodPickerCat !== 255 && goodCategoryOf(g.id) !== goodPickerCat) return false;
+      if (!q) return true;
+      return g.name.toLowerCase().includes(q);
+    });
+  }, [activeTradeGoods, goodPickerCat, goodPickerSearch]);
+
+  const filteredPartnerCountries = useMemo(() => {
+    const q = partnerPickerSearch.trim().toLowerCase();
+    return countries.filter((c) => {
+      if (c.id === playerCountryId) return false;
+      const isAsia = ASIA_POLITY_BY_KEY.has(c.key);
+      const wm = WORLD_POLITY_BY_KEY.get(c.key);
+      if (partnerPickerScope === 'neighbors' && !neighborIds.has(c.id)) return false;
+      if (partnerPickerScope === 'europe' && (isAsia || wm)) return false;
+      if (partnerPickerScope === 'asia' && !isAsia) return false;
+      if (partnerPickerScope === 'africa' && wm?.continent !== 'africa') return false;
+      if (partnerPickerScope === 'americas' && wm?.continent !== 'namerica' && wm?.continent !== 'samerica') return false;
+      if (partnerPickerScope === 'oceania' && wm?.continent !== 'oceania') return false;
+      if (!q) return true;
+      return (
+        c.shortName.toLowerCase().includes(q) ||
+        c.name.toLowerCase().includes(q) ||
+        c.capitalHubName.toLowerCase().includes(q)
+      );
+    });
+  }, [countries, playerCountryId, neighborIds, partnerPickerScope, partnerPickerSearch]);
+
   if (!market) {
     return (
       <EmptyActionState
@@ -448,25 +513,26 @@ export const TradePanel = memo(function TradePanel() {
       {/* COL 1: Icon-First National Market with 5-Stance Subsidy & Tariff Popover */}
       <div className="folio-col">
         {isCmdEcon && (
-          <div className="card cmd-econ-banner" style={{ marginBottom: 0 }}>
+          <div className="card cmd-econ-banner">
             <div className="card-title">
               <span className="econ-card-heading">
                 <UiIcon name={isAutarky ? 'lock' : 'trade'} size={18} />
-                <span>{isAutarky ? 'Closed Autarky (Foreign Trade Halted)' : 'State-Directed Economy — Foreign Exchange Bridge'}</span>
+                <span>{isAutarky ? 'Closed Autarky' : 'Command Economy · FX Bridge'}</span>
               </span>
               <span className="num badge badge-sage">
-                {isAutarky ? 'Domestic Only' : `₠${fmtMoney(fxRes)} (${fxNet >= 0 ? '+' : ''}${fmtMoney(fxNet)}/w)`}
+                {isAutarky ? 'No Foreign Trade' : `₠${fmtMoney(fxRes)} (${fmtSignedMoney(fxNet, '₠', '/wk')})`}
               </span>
             </div>
-            <div className="muted" style={{ fontSize: '0.78rem', lineHeight: 1.4 }}>
+            <div className="muted u-fs-sm">
               {isAutarky
-                ? 'Under Command Economy + Isolationism, all foreign routes are halted. Supply scarce goods via domestic extraction, stockpiles, and synthetic chemistry techs.'
-                : 'Domestic production runs without money. Exports earn hard-currency FX credits (₠) to pay for imports from market economies; Trade Pacts, Customs Unions, and other Command Economies clear via direct barter.'}
+                ? 'Foreign routes halted — rely on domestic stock & synthetics.'
+                : 'Exports earn FX (₠) for market imports; pacts clear via barter.'}
             </div>
           </div>
         )}
         <div className="stat-grid">
           <NestedTooltip
+            className="nt-block"
             content={{
               title: 'Average Market Access',
               value: fmtPct(market.avgMarketAccess),
@@ -497,6 +563,7 @@ export const TradePanel = memo(function TradePanel() {
             </div>
           </NestedTooltip>
           <NestedTooltip
+            className="nt-block"
             content={{
               title: 'Average Freight Cost',
               value: `£${market.avgShipCost.toFixed(2)}/u`,
@@ -863,33 +930,164 @@ export const TradePanel = memo(function TradePanel() {
                     <option value="export">Export</option>
                     <option value="reexport">Re-Export</option>
                   </select>
-                  <select
-                    className="atlas-select market-select-good"
-                    value={effectiveGoodId}
-                    onChange={(e) => setGoodId(Number(e.target.value))}
-                  >
-                    {activeTradeGoods.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.name}
-                      </option>
-                    ))}
-                  </select>
+                  <div ref={goodPickerRef} className="market-select-good war-picker-anchor">
+                    <button
+                      type="button"
+                      className="atlas-select atlas-picker-trigger u-full-w"
+                      aria-label="Select trade good"
+                      aria-expanded={goodPickerOpen}
+                      onClick={() => {
+                        setGoodPickerOpen((v) => !v);
+                        setPartnerPickerOpen(false);
+                      }}
+                    >
+                      <GoodIcon goodId={effectiveGoodId} size={18} />
+                      <span className="u-trunc">{selectedGoodDef?.name ?? 'Select Good'}</span>
+                      <UiIcon name="chevron-down" size={12} />
+                    </button>
+                    {goodPickerOpen && (
+                      <div className="card atlas-picker-popover" role="listbox" aria-label="Trade goods">
+                        <input
+                          type="text"
+                          className="atlas-input atlas-picker-search"
+                          placeholder="Search commodity…"
+                          value={goodPickerSearch}
+                          onChange={(e) => setGoodPickerSearch(e.target.value)}
+                          autoFocus
+                        />
+                        <div className="atlas-picker-tabs">
+                          {GOOD_CATEGORIES.map((cat) => (
+                            <button
+                              key={cat.id}
+                              type="button"
+                              className={`btn btn-xs ${goodPickerCat === cat.id ? 'btn-active' : ''}`}
+                              onClick={() => setGoodPickerCat(cat.id)}
+                            >
+                              {cat.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="atlas-picker-list">
+                          {filteredTradeGoods.length === 0 ? (
+                            <div className="muted u-fs-xs atlas-picker-empty">No matching goods</div>
+                          ) : (
+                            filteredTradeGoods.map((g) => {
+                              const row = market.goods.find((m) => m.goodId === g.id);
+                              const pct =
+                                row && row.basePrice > 0
+                                  ? Math.round(((row.price - row.basePrice) / row.basePrice) * 100)
+                                  : 0;
+                              return (
+                                <button
+                                  key={g.id}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={g.id === effectiveGoodId}
+                                  className={`atlas-picker-item ${g.id === effectiveGoodId ? 'is-selected' : ''}`}
+                                  onClick={() => {
+                                    setGoodId(g.id);
+                                    setGoodPickerOpen(false);
+                                  }}
+                                >
+                                  <GoodIcon goodId={g.id} size={18} />
+                                  <span className="u-trunc">{g.name}</span>
+                                  <span className={`num u-fs-xs ${pct > 15 ? 'neg' : pct < -15 ? 'pos' : 'muted'}`}>
+                                    {pct >= 0 ? `+${pct}%` : `${pct}%`}
+                                  </span>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div className="row-between market-route-form-row">
-                  <select
-                    className="atlas-select market-select-partner"
-                    value={partnerId}
-                    onChange={(e) => setPartnerId(Number(e.target.value))}
-                  >
-                    {countries
-                      .filter((c) => c.id !== playerCountryId)
-                      .map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.shortName}
-                        </option>
-                      ))}
-                  </select>
+                  <div ref={partnerPickerRef} className="market-select-partner war-picker-anchor">
+                    <button
+                      type="button"
+                      className="atlas-select atlas-picker-trigger u-full-w"
+                      aria-label="Select trade partner"
+                      aria-expanded={partnerPickerOpen}
+                      onClick={() => {
+                        setPartnerPickerOpen((v) => !v);
+                        setGoodPickerOpen(false);
+                      }}
+                    >
+                      {selectedPartner && (
+                        <MiniPartnerFlag
+                          spec={getRegimeFlagSpec(selectedPartner.key, selectedPartner.laws[0], bookmark, selectedPartner.laws[2])}
+                          width={18}
+                          height={12}
+                        />
+                      )}
+                      <span className="u-trunc">{selectedPartner?.shortName ?? 'Select Partner'}</span>
+                      <UiIcon name="chevron-down" size={12} />
+                    </button>
+                    {partnerPickerOpen && (
+                      <div className="card atlas-picker-popover" role="listbox" aria-label="Trade partners">
+                        <input
+                          type="text"
+                          className="atlas-input atlas-picker-search"
+                          placeholder="Search partner or capital…"
+                          value={partnerPickerSearch}
+                          onChange={(e) => setPartnerPickerSearch(e.target.value)}
+                          autoFocus
+                        />
+                        <div className="atlas-picker-tabs">
+                          {(
+                            [
+                              ['all', 'All'],
+                              ['neighbors', 'Neighbors'],
+                              ['europe', 'Europe'],
+                              ['asia', 'Asia'],
+                              ['africa', 'Africa'],
+                              ['americas', 'Americas'],
+                              ['oceania', 'Oceania'],
+                            ] as const
+                          ).map(([id, label]) => (
+                            <button
+                              key={id}
+                              type="button"
+                              className={`btn btn-xs ${partnerPickerScope === id ? 'btn-active' : ''}`}
+                              onClick={() => setPartnerPickerScope(id)}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="atlas-picker-list">
+                          {filteredPartnerCountries.length === 0 ? (
+                            <div className="muted u-fs-xs atlas-picker-empty">No matching partners</div>
+                          ) : (
+                            filteredPartnerCountries.map((c) => (
+                              <button
+                                key={c.id}
+                                type="button"
+                                role="option"
+                                aria-selected={c.id === partnerId}
+                                className={`atlas-picker-item ${c.id === partnerId ? 'is-selected' : ''}`}
+                                onClick={() => {
+                                  setPartnerId(c.id);
+                                  setPartnerPickerOpen(false);
+                                }}
+                              >
+                                <MiniPartnerFlag
+                                  spec={getRegimeFlagSpec(c.key, c.laws[0], bookmark, c.laws[2])}
+                                  width={18}
+                                  height={12}
+                                />
+                                <span className="u-trunc">{c.shortName}</span>
+                                <span className="muted u-fs-xs u-trunc">{c.capitalHubName}</span>
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                   <label className="row-center muted market-qty-label">
                     <span>Qty</span>
                     <input
@@ -1014,7 +1212,7 @@ export const TradePanel = memo(function TradePanel() {
                         <div className="row-between muted num market-route-meta">
                           <span>Vol {r.volume.toFixed(1)} u/wk</span>
                           <span className={r.profit >= 0 ? 'pos' : 'neg'}>
-                            Profit {r.profit >= 0 ? '+' : ''}£{fmtMoney(r.profit)}/wk
+                            Profit {fmtSignedMoney(r.profit, '£', '/wk')}
                           </span>
                           <span>
                             {r.tariffPaid < -0.05

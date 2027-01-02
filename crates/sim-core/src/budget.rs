@@ -229,7 +229,7 @@ pub fn tax_breakdown(state: &SimState, country_id: usize) -> (f32, f32, f32, f32
     };
     let base_tax = base_tax_pool * tax_rate;
     let venality_rev = if laws[5] == 4 { gdp_fiscal * 0.04 } else { 0.0 }; // Venality of Offices (Paulette)
-    let effective_tax = base_tax * tax_eff + venality_rev;
+    let effective_tax = (base_tax * tax_eff + venality_rev) * TAX_REBALANCE_MULT;
 
     // Real collected customs duties from active trade routes (no flat double-count!)
     let tariff_income = state
@@ -238,8 +238,9 @@ pub fn tax_breakdown(state: &SimState, country_id: usize) -> (f32, f32, f32, f32
         .copied()
         .unwrap_or(0.0)
         .max(0.0);
-    let interest_cost =
-        state.country_debt[country_id].max(0.0) * (state.country_interest_rate[country_id] / 52.0);
+    let clim = state.country_credit_limit[country_id].max(10_000.0);
+    let capped_d = state.country_debt[country_id].max(0.0).min(clim * 1.5);
+    let interest_cost = capped_d * (state.country_interest_rate[country_id] / 52.0);
     (base_tax, tax_waste, tax_eff, effective_tax, tariff_income, interest_cost)
 }
 
@@ -351,7 +352,7 @@ pub struct FiscalDetail {
     pub can_declare_bankruptcy: bool,
 }
 
-/// Victoria 3 Gold Reserves Soft Cap: `20%` of Annual Fiscal GDP (`gdp_fiscal * 52 * 0.20`).
+/// Victoria 3 Gold Reserves Soft Cap: `10%` of Annual Fiscal GDP (`gdp_fiscal * 52 * 0.10`).
 /// Above this cap, surplus treasury inflows suffer `-75%` diminishing returns.
 #[inline]
 pub fn gold_reserve_cap(state: &SimState, country_id: usize) -> f32 {
@@ -359,7 +360,7 @@ pub fn gold_reserve_cap(state: &SimState, country_id: usize) -> f32 {
         return 5_000.0;
     }
     let gdp_fiscal = state.country_gdp[country_id].max(100.0) * FISCAL_SCALE;
-    let cap = gdp_fiscal * 52.0 * 0.20;
+    let cap = gdp_fiscal * 52.0 * 0.10;
     if cap.is_finite() {
         cap.max(5_000.0)
     } else {
@@ -405,6 +406,15 @@ pub fn army_law_upkeep_mult(army_law: u8) -> f32 {
         _ => 1.25, // Mass Conscription
     }
 }
+
+/// Shared fiscal tuning multipliers so `tax_breakdown()`, `fiscal_detail()`,
+/// and `tick_budget_week()` ALWAYS agree to the penny.
+const TAX_REBALANCE_MULT: f32 = 0.56;
+const INST_EXPENSE_MULT: f32 = 5.35;
+const ADMIN_EXPENSE_MULT: f32 = 2.65;
+const MIL_BASE_COST: f32 = 14.0;
+const MIL_TECH_COST: f32 = 4.5;
+const MIL_EXPENSE_MULT: f32 = 8.2;
 
 /// Computes transparent fiscal line items & wage effects on demand for `country_id`.
 pub fn fiscal_detail(state: &SimState, country_id: usize) -> FiscalDetail {
@@ -495,15 +505,15 @@ pub fn fiscal_detail(state: &SimState, country_id: usize) -> FiscalDetail {
         + admin_inst_lvl * 0.65)
         * (pop_sum / 100_000.0).max(0.5)
         * (0.6 + 0.4 * admin_scale)
-        * 3.20
+        * INST_EXPENSE_MULT
         + crate::politics::political_stance_expense(state, country_id)
         + country_decree_expense(state, country_id);
-    let admin_expense = civic_log_upkeep * FISCAL_SCALE * 1.65 * admin_scale;
+    let admin_expense = civic_log_upkeep * FISCAL_SCALE * ADMIN_EXPENSE_MULT * admin_scale;
     let mob_upkeep = 1.0 + 0.45 * state.country_mob_progress.get(country_id).copied().unwrap_or(0.0).clamp(0.0, 1.0);
     let military_expense = barracks_lvl
-        * (10.0 + tech as f32 * 2.5)
+        * (MIL_BASE_COST + tech as f32 * MIL_TECH_COST)
         * FISCAL_SCALE
-        * 5.5
+        * MIL_EXPENSE_MULT
         * mil_scale
         * mil_factor_cost
         * mob_upkeep
@@ -538,6 +548,29 @@ pub fn fiscal_detail(state: &SimState, country_id: usize) -> FiscalDetail {
     }
 }
 
+fn declare_bankruptcy_unchecked(state: &mut SimState, country_id: usize) {
+    let cleared = state.country_debt[country_id];
+    state.country_debt[country_id] = 0.0;
+    state.country_bankrupt_week[country_id] = state.total_weeks.max(1);
+    state.country_prestige[country_id] = (state.country_prestige[country_id] * 0.65).max(1.0);
+    state.country_credit_limit[country_id] *= 0.45;
+
+    let cid = country_id as i32;
+    for s in 0..state.n_states {
+        if state.state_owner[s] == cid {
+            state.state_unrest[s] = (state.state_unrest[s] + 0.18).clamp(0.0, 1.0);
+        }
+    }
+    push_notification(state, 2, 301, country_id as i16, -1);
+    push_chronicle(
+        state,
+        8,
+        country_id as i16,
+        -1,
+        cleared.min(i32::MAX as f32).round() as i32,
+    );
+}
+
 /// Declares sovereign bankruptcy (`CommandOpcode::DeclareBankruptcy = 34`).
 /// Clears national debt, enforces a 10-year (`BANKRUPTCY_COOLDOWN_WEEKS`) credit penalty,
 /// lowers prestige (-35%), and raises unrest (+0.18) across owned states.
@@ -552,20 +585,7 @@ pub fn declare_bankruptcy(state: &mut SimState, country_id: usize) -> bool {
     if last_bw > 0 && state.total_weeks.saturating_sub(last_bw) < BANKRUPTCY_COOLDOWN_WEEKS {
         return false;
     }
-    let cleared = state.country_debt[country_id];
-    state.country_debt[country_id] = 0.0;
-    state.country_bankrupt_week[country_id] = state.total_weeks.max(1);
-    state.country_prestige[country_id] = (state.country_prestige[country_id] * 0.65).max(1.0);
-    state.country_credit_limit[country_id] *= 0.45;
-
-    let cid = country_id as i32;
-    for s in 0..state.n_states {
-        if state.state_owner[s] == cid {
-            state.state_unrest[s] = (state.state_unrest[s] + 0.18).clamp(0.0, 1.0);
-        }
-    }
-    push_notification(state, 2, 301, country_id as i16, -1);
-    push_chronicle(state, 8, country_id as i16, -1, cleared.round() as i32);
+    declare_bankruptcy_unchecked(state, country_id);
     true
 }
 
@@ -703,7 +723,7 @@ pub fn tick_budget_week(state: &mut SimState) {
                 _ => gdp_fiscal * 1.14,
             };
             let venality_rev = if laws[5] == 4 { gdp_fiscal * 0.04 } else { 0.0 };
-            let tax_income = (base_tax_pool * tax_rate * tax_eff + venality_rev) * 0.56;
+            let tax_income = (base_tax_pool * tax_rate * tax_eff + venality_rev) * TAX_REBALANCE_MULT;
             let consumption_income = state.country_consumption_income[c].max(0.0);
 
             // Real collected customs duties from active trade routes (already deposited in treasury by trade.rs)
@@ -739,13 +759,13 @@ pub fn tick_budget_week(state: &mut SimState) {
                 + admin_inst_lvl * 0.65)
                 * (pop_sum / 100_000.0).max(0.5)
                 * (0.6 + 0.4 * state.country_admin_scale[c].clamp(0.4, 1.8))
-                * 5.35
+                * INST_EXPENSE_MULT
                 + crate::politics::political_stance_expense(state, c)
                 + sc.decree_expense[c];
 
             let admin_expense = sc.civic_log_upkeep[c]
                 * FISCAL_SCALE
-                * 2.65
+                * ADMIN_EXPENSE_MULT
                 * state.country_admin_scale[c].clamp(0.4, 1.8);
             let mil_factor_cost = (0.35 * state.country_mil_manpower[c]
                 + 0.35 * state.country_mil_quality[c]
@@ -753,9 +773,9 @@ pub fn tick_budget_week(state: &mut SimState) {
                 .clamp(0.35, 1.85);
             let mob_upkeep = 1.0 + 0.45 * state.country_mob_progress.get(c).copied().unwrap_or(0.0).clamp(0.0, 1.0);
             let military_expense = barracks_lvl
-                * (14.0 + tech as f32 * 4.5)
+                * (MIL_BASE_COST + tech as f32 * MIL_TECH_COST)
                 * FISCAL_SCALE
-                * 8.2
+                * MIL_EXPENSE_MULT
                 * state.country_military_scale[c].clamp(0.4, 1.8)
                 * mil_factor_cost
                 * army_law_upkeep_mult(laws[9])
@@ -799,7 +819,14 @@ pub fn tick_budget_week(state: &mut SimState) {
                 .clamp(0.015, 0.24);
             state.country_interest_rate[c] = interest_rate;
 
-            let interest_payment = state.country_debt[c].max(0.0) * (interest_rate / 52.0);
+            // Cap interest-bearing principal at 1.5x credit_limit so debt can never compound exponentially.
+            let debt_principal = state.country_debt[c].max(0.0);
+            let capped_principal = if debt_principal.is_finite() {
+                debt_principal.min(credit_limit * 1.5)
+            } else {
+                credit_limit * 1.5
+            };
+            let interest_payment = capped_principal * (interest_rate / 52.0);
             let expense =
                 (admin_expense + military_expense + inst_cost + welfare_expense + interest_payment)
                     .max(0.0);
@@ -833,7 +860,7 @@ pub fn tick_budget_week(state: &mut SimState) {
                 // Victoria 3 Gold Reserve Soft Cap (20% of Annual Fiscal GDP): surplus above cap enters at 25% efficiency,
                 // hard-ceiled at 2× soft cap (40% of Annual Fiscal GDP) so realms cannot hoard absurd billions.
                 let reserve_cap = gold_reserve_cap(state, c);
-                let hard_cap = reserve_cap * 2.0;
+                let hard_cap = reserve_cap * 1.50;
                 let cur_t = state.country_treasury[c];
                 let next_t = if cur_t >= reserve_cap {
                     cur_t + surplus * 0.25
@@ -843,14 +870,33 @@ pub fn tick_budget_week(state: &mut SimState) {
                 } else {
                     cur_t + surplus
                 };
-                state.country_treasury[c] = next_t.min(hard_cap.max(cur_t));
+                if next_t > hard_cap {
+                    // Recycle 20%/wk of excess above hard_cap (including tariff/dividend inflows) into investment pool.
+                    let excess = next_t - hard_cap;
+                    let drained = excess * 0.20;
+                    state.country_treasury[c] = hard_cap + (excess - drained);
+                    state.country_investment_pool[c] += drained * 0.50;
+                } else {
+                    state.country_treasury[c] = next_t;
+                }
             } else {
                 state.country_treasury[c] += net_treasury_delta;
                 if state.country_treasury[c] < 0.0 {
                     let borrow = -state.country_treasury[c];
                     state.country_treasury[c] = 0.0;
-                    state.country_debt[c] += borrow;
-                    if state.country_debt[c] > credit_limit && state.total_weeks % 12 == 0 {
+                    let raw_debt = state.country_debt[c] + borrow;
+                    state.country_debt[c] = if raw_debt.is_finite() {
+                        raw_debt.min(credit_limit * 2.5)
+                    } else {
+                        credit_limit * 2.5
+                    };
+                    let last_bw = state.country_bankrupt_week[c];
+                    let cd_done = last_bw == 0
+                        || state.total_weeks.saturating_sub(last_bw) >= BANKRUPTCY_COOLDOWN_WEEKS;
+                    let force_default = state.country_debt[c] >= credit_limit * 2.0;
+                    if state.country_debt[c] >= credit_limit * 1.5 && (cd_done || force_default) {
+                        declare_bankruptcy_unchecked(state, c);
+                    } else if state.country_debt[c] > credit_limit && state.total_weeks % 12 == 0 {
                         push_notification(state, 2, 300, c as i16, -1);
                     }
                 }
@@ -890,7 +936,9 @@ pub fn tick_budget_week(state: &mut SimState) {
             }
 
             let lit = state.country_literacy[c].clamp(0.02, 0.99);
-            let univ_intensity = (univ_score / (1.0 + pop_sum / 400_000.0)).ln_1p() * 1.6;
+            // Sub-linear population scaling so large empires (Russia, Ottoman, Qing, France)
+            // do not stall permanently at tech 0-1 relative to 5-state republics.
+            let univ_intensity = (univ_score / (1.0 + (pop_sum / 500_000.0).sqrt())).ln_1p() * 1.6;
             let mon_res = if state.has_any_monument {
                 1.0 + state.country_monument_research_pct[c]
             } else {
@@ -898,8 +946,9 @@ pub fn tick_budget_week(state: &mut SimState) {
             };
             let law_res_mult = law_research_speed_mult(&laws, inst[2]);
             let innov =
-                (0.35 + 0.90 * univ_intensity + 0.20 * edu_lvl + 0.02 * health_press)
-                    * (0.35 + 1.35 * lit)
+                (0.45 + 0.90 * univ_intensity + 0.25 * edu_lvl + 0.02 * health_press)
+                    * (0.40 + 1.35 * lit)
+                    * (1.0 + tech as f32 * 0.07)
                     * mon_res
                     * law_res_mult;
             state.country_innovation[c] = if innov.is_finite() {
@@ -930,6 +979,265 @@ pub fn tick_budget_week(state: &mut SimState) {
                 (0.95 * state.country_prestige[c] + 0.05 * prestige_target).clamp(1.0, pres_cap);
             let base_auth = (100.0 + law_fx.authority_mod).clamp(10.0, 300.0);
             state.country_authority[c] = (base_auth * mon_auth).clamp(10.0, 450.0);
+        }
+    });
+}
+
+/// Read-only recomputation of fiscal & KPI aggregates (`country_income`, `country_expense`,
+/// `country_credit_limit`, `country_interest_rate`, `country_bureaucracy`, `country_innovation`,
+/// `country_prestige`, `country_authority`, `country_inflation`, `country_military_power`) without
+/// mutating `country_treasury`, `country_debt`, `country_investment_pool`, notifications, or RNG.
+/// Used only as a fallback when loading legacy saves lacking the `V9R1` sub-trailer.
+pub fn recompute_fiscal_aggregates_readonly(state: &mut SimState) {
+    let nc = state.n_countries;
+    let ns = state.n_states;
+    if nc == 0 || ns == 0 {
+        return;
+    }
+
+    BUDGET_SCRATCH.with(|cell| {
+        let mut sc = cell.borrow_mut();
+        sc.prepare(nc);
+        leaders::compute_all_cabinet_bonuses(state, &mut sc.cab_bonuses);
+
+        for s in 0..ns {
+            let owner = state.state_owner[s];
+            if owner < 0 || owner as usize >= nc {
+                continue;
+            }
+            let c = owner as usize;
+            let spop = state.state_pop_total[s].max(0.0);
+            sc.pop_sum[c] += spop;
+            sc.unrest_weighted[c] += state.state_unrest[s].clamp(0.0, 1.0) * spop;
+            sc.control_weighted[c] += state.state_control[s].clamp(0.0, 1.0) * spop;
+            let dec = state.state_decree[s];
+            if dec != 0 {
+                sc.decree_expense[c] += decree_weekly_cost(dec);
+            }
+
+            let b_base = s * BUILDINGS.len();
+            let b_lvls = &state.bld_level[b_base..b_base + BUILDINGS.len()];
+            let mut lvl_acc = 0.0f32;
+            for &lvl in &b_lvls[..15] {
+                if lvl > 0.001 {
+                    lvl_acc += lvl;
+                }
+            }
+            for b in 15..BUILDINGS.len() {
+                let lvl = b_lvls[b];
+                if lvl <= 0.001 {
+                    continue;
+                }
+                lvl_acc += lvl;
+                let bi = b_base + b;
+                let occ = 0.25 + 0.75 * state.bld_occupancy[bi].clamp(0.0, 1.0);
+                if b <= 18 || b >= 23 {
+                    sc.civic_log_upkeep[c] += lvl * occ * BUILDINGS[b].base_upkeep;
+                }
+                match b {
+                    BLD_ADMIN_CENTER => {
+                        let pm = (state.bld_pm[bi] as usize).min(2);
+                        sc.admin_cap[c] += lvl * BUILDINGS[b].pms[pm].effect_value * occ;
+                    }
+                    BLD_BANK_EXCHANGE => {
+                        let pm = (state.bld_pm[bi] as usize).min(2);
+                        sc.bank_liq[c] += lvl * BUILDINGS[b].pms[pm].effect_value * occ;
+                    }
+                    BLD_UNIVERSITY => {
+                        let pm = (state.bld_pm[bi] as usize).min(2);
+                        sc.univ_score[c] += lvl * BUILDINGS[b].pms[pm].effect_value * occ;
+                    }
+                    BLD_PRESS_HOSPITAL => {
+                        let pm = (state.bld_pm[bi] as usize).min(2);
+                        sc.health_press[c] += lvl * BUILDINGS[b].pms[pm].effect_value * occ;
+                    }
+                    BLD_BARRACKS => sc.barracks_lvl[c] += lvl * occ,
+                    _ => {}
+                }
+            }
+            sc.total_bld_lvl[c] += lvl_acc;
+        }
+
+        for c in 0..nc {
+            let laws = country_laws_arr(state, c);
+            let law_fx = aggregate_law_effects(&laws);
+            let cab = sc.cab_bonuses[c];
+            let admin_skill = cab[0].clamp(0.6, 1.6);
+            let econ_skill = cab[1].clamp(0.6, 1.6);
+            let mil_skill = cab[3].clamp(0.6, 1.6);
+            let tech = state.country_tech_level[c];
+
+            let pop_sum = sc.pop_sum[c];
+            let avg_unrest = if pop_sum > 0.0 {
+                (sc.unrest_weighted[c] / pop_sum).clamp(0.0, 1.0)
+            } else {
+                0.1
+            };
+            let avg_control = if pop_sum > 0.0 {
+                (sc.control_weighted[c] / pop_sum).clamp(0.20, 1.0)
+            } else {
+                0.85
+            };
+            let admin_cap = sc.admin_cap[c];
+            let bank_liq = sc.bank_liq[c];
+            let univ_score = sc.univ_score[c];
+            let health_press = sc.health_press[c];
+            let barracks_lvl = sc.barracks_lvl[c];
+
+            let needed_bureauc = 12.0 + (pop_sum / 95_000.0) + sc.total_bld_lvl[c] * 0.30;
+            let effective_admin = admin_cap
+                * (0.6 + 0.4 * state.country_admin_scale[c].clamp(0.4, 1.8))
+                * admin_skill;
+            state.country_bureaucracy[c] = effective_admin - needed_bureauc;
+
+            let bank_pen = if state.country_bankrupt_week[c] > 0
+                && state.total_weeks.saturating_sub(state.country_bankrupt_week[c])
+                    < BANKRUPTCY_COOLDOWN_WEEKS
+            {
+                0.45
+            } else {
+                1.0
+            };
+            let gdp_fiscal = state.country_gdp[c].max(100.0) * FISCAL_SCALE;
+            let (bank_credit_mult, bank_apr_delta) = law_banking_credit_and_apr(laws[15]);
+            let credit_limit = (gdp_fiscal * 28.0)
+                * (1.0 + 0.025 * bank_liq)
+                * (0.75 + 0.25 * econ_skill)
+                * (1.0 - 0.35 * avg_unrest)
+                * bank_pen
+                * bank_credit_mult;
+            let credit_limit = if credit_limit.is_finite() {
+                credit_limit.max(10_000.0)
+            } else {
+                10_000.0
+            };
+            state.country_credit_limit[c] = credit_limit;
+
+            let fd = fiscal_detail(state, c);
+            let income = (fd.tax_income + fd.consumption_income + fd.tariff_income).max(0.0);
+            let pre_int_exp = fd.admin_expense + fd.military_expense + fd.inst_expense + fd.welfare_expense;
+            let debt_ratio = (state.country_debt[c].max(0.0) / credit_limit).clamp(0.0, 2.5);
+            let deficit_penalty = if income < pre_int_exp { 0.015 } else { 0.0 };
+            let bank_discount = 0.018 * (bank_liq / 30.0).min(1.0) + (-bank_apr_delta).max(0.0);
+            let bank_prem = bank_apr_delta.max(0.0);
+            let skill_adj = 0.008 * (econ_skill - 1.0).clamp(-0.3, 0.5);
+
+            let is_cmd = crate::catalog::is_command_economy(laws[2]);
+            let interest_rate = if is_cmd {
+                0.0
+            } else {
+                (0.03 + 0.08 * debt_ratio + 0.04 * avg_unrest + deficit_penalty
+                    + bank_prem
+                    - bank_discount
+                    - skill_adj)
+                    .clamp(0.015, 0.24)
+            };
+            state.country_interest_rate[c] = interest_rate;
+
+            let debt_principal = state.country_debt[c].max(0.0);
+            let capped_principal = if debt_principal.is_finite() {
+                debt_principal.min(credit_limit * 1.5)
+            } else {
+                credit_limit * 1.5
+            };
+            let interest_payment = capped_principal * (interest_rate / 52.0);
+            let expense = (pre_int_exp + interest_payment).max(0.0);
+
+            state.country_income[c] = if income.is_finite() { income } else { 0.0 };
+            state.country_expense[c] = if expense.is_finite() { expense } else { 0.0 };
+
+            let lit = state.country_literacy[c].clamp(0.02, 0.99);
+            let inst = state.country_institutions[c];
+            let edu_lvl = ((univ_score / 12.0)
+                + tech as f32 * 0.25
+                + laws[12] as f32 * 0.65
+                + inst[0] as f32 * 0.75)
+                .clamp(0.0, 5.0);
+            let univ_intensity = (univ_score / (1.0 + (pop_sum / 500_000.0).sqrt())).ln_1p() * 1.6;
+            let mon_res = if state.has_any_monument {
+                1.0 + state.country_monument_research_pct[c]
+            } else {
+                1.0
+            };
+            let law_res_mult = law_research_speed_mult(&laws, inst[2]);
+            let innov =
+                (0.45 + 0.90 * univ_intensity + 0.25 * edu_lvl + 0.02 * health_press)
+                    * (0.40 + 1.35 * lit)
+                    * (1.0 + tech as f32 * 0.07)
+                    * mon_res
+                    * law_res_mult;
+            state.country_innovation[c] = if innov.is_finite() { innov.max(0.1) } else { 0.5 };
+
+            // Recompute military power cleanly without mutating mobilization
+            let (army_mp_mult, army_qual_mult) = match laws[9] {
+                0 => (0.85, 1.05),
+                1 => (1.05, 1.25),
+                2 => (1.20, 0.95),
+                _ => (1.45, 0.90),
+            };
+            let mob_mult = 1.0 + 0.65 * state.country_mob_progress.get(c).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+            let mp_scale = state.country_mil_manpower[c].clamp(0.4, 2.0);
+            let qual_scale = state.country_mil_quality[c].clamp(0.4, 2.0);
+            let mil_scale = state.country_military_scale[c].clamp(0.3, 1.8);
+            let pop_term = (pop_sum / 450_000.0).sqrt().clamp(0.5, 14.0);
+            let manpower_size = ((10.0 + barracks_lvl * 8.0 + pop_term * 5.0) * mp_scale * army_mp_mult * mob_mult).max(4.0);
+            let tech_q = 1.0 + tech as f32 * 0.22;
+            let pay_mult = (0.55 + 0.45 * qual_scale) * (0.78 + 0.22 * mil_scale.clamp(0.5, 1.5));
+            let mon_q = if state.has_any_monument {
+                1.0 + state.country_monument_mil_quality_pct[c]
+            } else {
+                1.0
+            };
+            let troop_quality = (tech_q * (0.72 + 0.38 * lit + 0.08) * mil_skill * pay_mult * army_qual_mult * mon_q)
+                .clamp(0.35, 4.5);
+            state.country_military_power[c] = (manpower_size * troop_quality).max(5.0);
+
+            let mon_pres = if state.has_any_monument {
+                1.0 + state.country_monument_prestige_pct[c]
+            } else {
+                1.0
+            };
+            let mon_auth = if state.has_any_monument {
+                1.0 + state.country_monument_authority_pct[c]
+            } else {
+                1.0
+            };
+            let overseas_pres_mult = [1.0f32, 1.05, 1.10, 1.15][laws[13].min(3) as usize];
+            let prestige_target = (5.0
+                + (state.country_gdp[c] / 1200.0).min(80.0)
+                + tech as f32 * 8.0
+                + state.country_military_power[c] * 0.25)
+                * mon_pres
+                * overseas_pres_mult;
+            let pres_cap = if state.has_any_monument { 350.0 } else { 200.0 };
+            state.country_prestige[c] = prestige_target.clamp(1.0, pres_cap);
+
+            let base_auth = (100.0 + law_fx.authority_mod).clamp(10.0, 300.0);
+            state.country_authority[c] = (base_auth * mon_auth).clamp(10.0, 450.0);
+
+            if is_cmd {
+                state.country_inflation[c] = 0.0;
+            } else {
+                let net = state.country_income[c] - state.country_expense[c];
+                let deficit_ratio = if gdp_fiscal > 0.1 {
+                    ((-net) / gdp_fiscal).clamp(-0.5, 1.0)
+                } else {
+                    0.0
+                };
+                let assignat_inf = if laws[15] == 5 { 0.035 } else { 0.0 };
+                let grain_ratio = (state.mkt_price[SimState::mkt_idx(c, GOOD_GRAIN)]
+                    / GOODS[GOOD_GRAIN].base_price)
+                    .clamp(0.5, 2.5);
+                let grain_inf = (grain_ratio - 1.0).clamp(0.0, 0.8) * 0.025;
+                let inf_target = (0.014
+                    + 0.048 * debt_ratio
+                    + 0.032 * deficit_ratio.max(0.0)
+                    + grain_inf
+                    + assignat_inf)
+                    .clamp(-0.01, 0.25);
+                state.country_inflation[c] = inf_target;
+            }
+            let _ = avg_control;
         }
     });
 }
@@ -1140,15 +1448,17 @@ pub fn tick_research_month(state: &mut SimState) {
             let press_law = state.country_laws[SimState::law_idx(c, 10)].min(3) as usize;
             let press_spread = [1.08f32, 1.15, 1.22, 1.30][press_law];
             let press_base = [0.94f32, 0.99, 1.03, 1.06][press_law];
+            let nb_max_era = highest_era_in_mask(sc.neighbor_tech_mask[c]);
+            let era_lag = nb_max_era.saturating_sub(state.country_tech_level[c]) as f32;
             let spread_mult = if active >= 0
                 && (sc.neighbor_tech_mask[c] & (1u32 << (active as usize))) != 0
             {
-                press_spread
+                press_spread + era_lag * 0.06
             } else {
-                press_base
+                press_base + era_lag * 0.04
             };
 
-            let gain = state.country_innovation[c].max(0.1) * 1.05 * spread_mult;
+            let gain = state.country_innovation[c].max(0.1) * 0.95 * spread_mult;
             state.country_tech_progress[c] += gain;
 
             if active >= 0 {
@@ -1271,8 +1581,8 @@ mod tests {
         let gained_low = st.country_treasury[0] - t_before_low;
         assert!((gained_low - net).abs() < 1e-2, "below cap should keep 100% surplus: {gained_low} vs {net}");
 
-        // Above cap: only 25% of net surplus enters treasury
-        st.country_treasury[0] = cap + 5_000.0;
+        // Above soft cap (below 1.4x hard cap): only 25% of net surplus enters treasury
+        st.country_treasury[0] = cap * 1.15;
         let t_before_high = st.country_treasury[0];
         tick_budget_week(&mut st);
         let net2 = st.country_income[0] - st.country_expense[0];
@@ -1282,5 +1592,46 @@ mod tests {
             "above cap should keep 25% surplus: {gained_high} vs {}",
             net2 * 0.25
         );
+    }
+
+    #[test]
+    fn tax_breakdown_and_fiscal_detail_match_weekly_tick() {
+        let mut st = make_budget_state();
+        st.country_debt = vec![2500.0, 1200.0];
+        tick_budget_week(&mut st);
+
+        for c in 0..st.n_countries {
+            let (_, _, _, eff_tax, tariff_inc, interest_cost) = tax_breakdown(&st, c);
+            let fd = fiscal_detail(&st, c);
+            let sum_inc = fd.tax_income + fd.consumption_income + fd.tariff_income;
+            let sum_exp = fd.admin_expense
+                + fd.military_expense
+                + fd.inst_expense
+                + fd.welfare_expense
+                + fd.interest_expense;
+            assert!(
+                (eff_tax - fd.tax_income).abs() < 1e-3,
+                "tax_breakdown ({eff_tax}) must match fiscal_detail ({})",
+                fd.tax_income
+            );
+            assert!(
+                (tariff_inc - fd.tariff_income).abs() < 1e-3,
+                "tariff_inc mismatch"
+            );
+            assert!(
+                (interest_cost - fd.interest_expense).abs() < 1e-3,
+                "interest_cost mismatch"
+            );
+            assert!(
+                (sum_inc - st.country_income[c]).abs() < 1.0,
+                "country {c}: sum_inc ({sum_inc}) must match country_income ({})",
+                st.country_income[c]
+            );
+            assert!(
+                (sum_exp - st.country_expense[c]).abs() < 1.0,
+                "country {c}: sum_exp ({sum_exp}) must match country_expense ({})",
+                st.country_expense[c]
+            );
+        }
     }
 }

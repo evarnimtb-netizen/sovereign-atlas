@@ -25,10 +25,11 @@ pub const TRAIT_AMBITIOUS: u32 = 1 << 5;
 pub const TRAIT_SCHOLAR: u32 = 1 << 6;
 pub const TRAIT_LOGISTICIAN: u32 = 1 << 7;
 
-pub const NAME_CULTURE_COUNT: usize = 9;
+pub const NAME_CULTURE_COUNT: usize = 18;
 
-/// 9 regional cultural first-name pools:
+/// 18 regional cultural first-name pools:
 /// 0=French, 1=Iberian, 2=British, 3=Italian, 4=Germanic, 5=Nordic, 6=Polish/Slavic, 7=Russian, 8=Ottoman/Balkan
+/// 9=Persian, 10=Arab, 11=Indic, 12=Steppe/Central Asian, 13=Han, 14=Korean, 15=Japanese, 16=Mainland SE Asian, 17=Maritime Malay
 const FIRST_NAMES_BY_CULTURE: [[&str; 16]; NAME_CULTURE_COUNT] = [
     // 0: French
     [
@@ -74,6 +75,51 @@ const FIRST_NAMES_BY_CULTURE: [[&str; 16]; NAME_CULTURE_COUNT] = [
     [
         "Mehmed", "Ahmed", "Mustafa", "Ibrahim", "Selim", "Suleyman", "Osman", "Murad",
         "Halil", "Hasan", "Yusuf", "Mahmud", "Sinan", "Kemal", "Mihail", "Radu",
+    ],
+    // 9: Persian
+    [
+        "Abbas", "Suleiman", "Tahmasp", "Ismail", "Rostam", "Darius", "Mirza", "Karim",
+        "Nader", "Reza", "Hossein", "Jafar", "Sadeq", "Bahram", "Khosrow", "Farhad",
+    ],
+    // 10: Arab
+    [
+        "Sultan", "Saif", "Faisal", "Tariq", "Zayd", "Omar", "Khalid", "Nasir",
+        "Salim", "Rashid", "Mansur", "Hassan", "Ali", "Hamad", "Ghalib", "Barakat",
+    ],
+    // 11: Indic
+    [
+        "Akbar", "Aurangzeb", "Shivaji", "Ranjit", "Raghunath", "Krishnaraja", "Pratap", "Jai",
+        "Jaswant", "Madhav", "Baji", "Vikram", "Arjun", "Raja", "Harsha", "Devendra",
+    ],
+    // 12: Steppe / Central Asian
+    [
+        "Galdan", "Tsewang", "Tauke", "Batur", "Subhan", "Anusha", "Timur", "Altan",
+        "Chakhundorj", "Umar", "Bogenbay", "Kenesary", "Tenzin", "Sonam", "Amursana", "Oraz",
+    ],
+    // 13: Han Chinese
+    [
+        "Kangxi", "Yongzheng", "Qianlong", "Zeng", "Li", "Zhang", "Wang", "Chen",
+        "Lin", "Shen", "Shi", "Wu", "Shang", "Liu", "Mingzhu", "Oboi",
+    ],
+    // 14: Korean
+    [
+        "Yi", "Kim", "Park", "Song", "Heo", "Yun", "Choi", "Jeong",
+        "Hyeon", "Suk", "Seon", "Gyeong", "Tae", "Dae", "Min", "Jae",
+    ],
+    // 15: Japanese
+    [
+        "Ietsuna", "Yoshimune", "Ienari", "Masayuki", "Tadakiyo", "Nobutsuna", "Mitsukuni", "Sadanobu",
+        "Tadatomo", "Muneharu", "Haruhiko", "Katsuyori", "Hideaki", "Takahiro", "Naosuke", "Shingen",
+    ],
+    // 16: Mainland SE Asian
+    [
+        "Narai", "Phetracha", "Suriyenthrathibodi", "Taksin", "Bayinnaung", "Alaungpaya", "Anouvong", "Sourigna",
+        "Minh", "Nguyen", "Trinh", "Le", "Phan", "Ang", "Chey", "Kawila",
+    ],
+    // 17: Maritime Malay
+    [
+        "Hasanuddin", "Ageng", "Iskandar", "Abdul", "Raja", "Sultan", "Bendahara", "Laksamana",
+        "Tun", "Pengiran", "Mandar", "Nuku", "Pangeran", "Diponegoro", "Pakubuwono", "Patimura",
     ],
 ];
 
@@ -131,6 +177,60 @@ const LAST_NAMES_BY_CULTURE: [[&str; 16]; NAME_CULTURE_COUNT] = [
         "Koprulu", "Pasha", "Kara", "Candarli", "Sokollu", "Fazil",
         "Reis", "Bey", "Effendi", "Bayraktar", "Alemdar", "Brancoveanu",
         "Cantemir", "Mavrocordat", "Ghica", "Tepedelenli",
+    ],
+    // 9: Persian
+    [
+        "Khan", "Qajar", "Safavi", "Zand", "Afshar", "Shirazi",
+        "Isfahani", "Tabrizi", "Mirza", "Bakhtiari", "Qizilbash", "Ardalan",
+        "Heravi", "Kermani", "Hedayat", "Farahani",
+    ],
+    // 10: Arab
+    [
+        "al-Saud", "bin Sultan", "al-Qasimi", "al-Yarubi", "al-Hasani", "al-Mutawakkil",
+        "al-Khalidi", "al-Basri", "al-Tamimi", "al-Makrami", "al-Adani", "al-Nuaimi",
+        "al-Bahrani", "ibn Awn", "al-Sharif", "al-Hadi",
+    ],
+    // 11: Indic
+    [
+        "Bhonsle", "Singh", "Rathore", "Peshwa", "Pandit", "Nayak",
+        "Wodeyar", "Varma", "Holkar", "Scindia", "Gaekwad", "Qutb",
+        "Adil", "Nizam", "Nawab", "Seth",
+    ],
+    // 12: Steppe / Central Asian
+    [
+        "Khan", "Bahadur", "Bi", "Batyr", "Noyan", "Khoja",
+        "Quli", "Beg", "Ataliq", "Mingbashi", "Serdar", "Gyatso",
+        "Erdeni", "Dondub", "Rabtan", "Tore",
+    ],
+    // 13: Han Chinese
+    [
+        "Guofan", "Hongzhang", "Zexu", "Lang", "Sangui", "Kexi",
+        "Jingzhong", "Yonghua", "Guoxuan", "Tingzhen", "Huacheng", "Ru",
+        "Zhi", "Wen", "Biao", "Xuan",
+    ],
+    // 14: Korean
+    [
+        "Si-yeol", "Jeok", "Yuk", "Hyu", "Sun-sin", "Hwang",
+        "Seong-ryong", "Yak-yong", "Gyu", "Jong", "Hyun", "Won",
+        "Myeong", "Cheol", "Beom", "Seok",
+    ],
+    // 15: Japanese
+    [
+        "Tokugawa", "Matsudaira", "Sakai", "Hoshina", "Inaba", "Mizuno",
+        "Ii", "Shimazu", "Mori", "Date", "Kuroda", "Maeda",
+        "Takeda", "Oda", "Hosokawa", "Asano",
+    ],
+    // 16: Mainland SE Asian
+    [
+        "Chakri", "Bandula", "Borphukan", "Pan", "Lek", "Dala",
+        "Thudhamma", "Vongsa", "Phuc", "Cong", "Duy", "Chettha",
+        "Saopha", "Ratsavong", "Kyaw", "Maha",
+    ],
+    // 17: Maritime Malay
+    [
+        "Syah", "Tirtayasa", "Pattingalloang", "Palakka", "Lanang", "Jamil",
+        "Antasari", "Saifuddin", "Mubin", "Polem", "Umar", "Mataram",
+        "Gowa", "Banten", "Brunei", "Johor",
     ],
 ];
 

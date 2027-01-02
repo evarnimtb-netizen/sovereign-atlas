@@ -100,6 +100,26 @@
   width: 468px;
 }
 
+@media (max-width: 1240px) {
+  .drawer-panel.side-war,
+  .drawer-panel.side-journal,
+  .drawer-panel.side-diplo {
+    width: min(410px, calc(100vw - 380px));
+    max-width: calc(100vw - 380px);
+  }
+
+  .alert-bar-root {
+    left: min(var(--ab-left, 92px), calc(100vw - 440px));
+    right: 260px;
+    max-width: calc(100vw - min(var(--ab-left, 92px), calc(100vw - 440px)) - 260px);
+  }
+
+  .alert-popover {
+    width: min(390px, calc(100vw - min(var(--ab-left, 92px), calc(100vw - 440px)) - 16px));
+    max-width: calc(100vw - min(var(--ab-left, 92px), calc(100vw - 440px)) - 16px);
+  }
+}
+
 .drawer-title {
   font-size: 17px;
 }
@@ -187,15 +207,17 @@
 
 .topbar-hint {
   position: fixed;
-  top: calc(var(--topbar-h) + 8px);
+  top: calc(var(--topbar-h) + 72px);
   right: 300px;
   left: auto;
   transform: none;
-  z-index: 45;
+  z-index: 23;
   padding: 4px 12px;
   width: max-content;
-  max-width: calc(100vw - 392px);
+  max-width: calc(100vw - 780px);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .realm-title-main {
@@ -448,6 +470,7 @@
   .realm-title-btn {
     max-width: 108px;
     padding: 2px 5px;
+    flex-shrink: 1;
   }
 
   .realm-title-sub {
@@ -455,24 +478,45 @@
   }
 
   .atlas-shell .topbar-stat-deck {
-    flex: 1 1 280px;
-    min-width: 210px;
-    padding: 2px 6px;
-    align-items: flex-start;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 100%;
+    padding: 2px 5px;
+    align-items: stretch;
   }
 
-  .topbar-tier-primary,
+  .topbar-tier-primary {
+    gap: 5px;
+    justify-content: flex-start;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .topbar-tier-primary::-webkit-scrollbar {
+    display: none;
+  }
+
   .topbar-tier-secondary {
-    gap: 4px;
+    gap: 6px;
     justify-content: flex-start;
     max-width: 100%;
     font-size: 11px;
+    white-space: nowrap;
   }
 
   .topbar-stat-deck .topbar-tier-primary > *,
   .topbar-stat-deck .topbar-tier-secondary > * {
-    flex-shrink: 1;
-    min-width: 0;
+    flex-shrink: 0;
+    min-width: max-content;
+  }
+
+  .topbar-hint {
+    display: none;
   }
 
   .topbar-right-cluster {
@@ -754,10 +798,10 @@
 
 .alert-pennant-badge {
   position: absolute;
-  right: -3px;
-  bottom: 6px;
-  min-width: 20px;
-  height: 20px;
+  right: 0;
+  bottom: 4px;
+  min-width: 18px;
+  height: 18px;
   padding: 0 4px;
   border-radius: 10px;
   background: #241a12;
@@ -2483,7 +2527,7 @@
 }
 
 .lens-dir-tag {
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 800;
   padding: 1px 4px;
   border-radius: 3px;

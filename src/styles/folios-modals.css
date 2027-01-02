@@ -761,8 +761,33 @@
 }
 
 @media (max-width: 900px) {
+  .lobby-columns {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .lobby-polity-col,
+  .lobby-dossier-col {
+    flex: 0 0 auto;
+    max-height: none;
+    height: auto;
+    overflow: visible;
+  }
+
+  .lobby-polity-col .lobby-country-list {
+    max-height: 220px;
+    overflow-y: auto;
+  }
+
   .lobby-country-row .lobby-regime-badge {
     display: none;
+  }
+
+  .lobby-bookmark-label {
+    font-size: 12px;
   }
 }
 
@@ -2043,7 +2068,7 @@
 
 .entity-taxed-pill {
   padding: 0 4px;
-  font-size: 8.5px;
+  font-size: 10px;
 }
 
 .entity-dot-sm {
@@ -2178,4 +2203,27 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+/* ---------- Lobby Brand Header & Outliner Objective Hook ---------- */
+
+.lobby-brand-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+
+.lobby-brand-emblem {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.5));
+}
+
+.outliner-objective-card {
+  background: rgba(157, 119, 56, 0.12);
+  border-left: 3px solid var(--brass);
+  padding: 5px 6px;
+  border-radius: var(--radius-xs);
 }

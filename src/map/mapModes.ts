@@ -368,12 +368,49 @@ export function getActiveBookmark(): BookmarkId {
   return activeBookmark;
 }
 
+const dynamicCountryMeta = new Map<number, { seed: CountrySeed; rgb: Rgb }>();
+
+/** Registers a dynamic daughter country's name & derived color for map rendering and UI lookups. */
+export function registerDynamicCountryMeta(
+  childId: number,
+  parentId: number,
+  name: string,
+  colorRgb: readonly [number, number, number],
+): void {
+  const parent = getCountryById(parentId);
+  const [r, g, b] = colorRgb;
+  const hex = rgbToHex({ r, g, b });
+  dynamicCountryMeta.set(childId, {
+    rgb: { r, g, b },
+    seed: {
+      ...(parent ?? COUNTRIES_1667[0]),
+      id: childId,
+      key: `daughter_${childId}`,
+      name,
+      shortName: name.length > 18 ? name.slice(0, 17).trimEnd() + '…' : name,
+      color: hex,
+    },
+  });
+}
+
+export function clearDynamicCountryMeta(): void {
+  dynamicCountryMeta.clear();
+}
+
 export function getCountryById(countryId: number): CountrySeed | undefined {
+  if (countryId < 0) return undefined;
+  const dyn = dynamicCountryMeta.get(countryId);
+  if (dyn) return dyn.seed;
   return activeCountries[countryId] ?? COUNTRIES_1667[countryId];
 }
 
 export function getCountryIdByKey(key: string): number {
-  return COUNTRY_ID_BY_KEY.get(key) ?? 0;
+  const norm = (key ?? '').trim().toLowerCase();
+  if (!norm || norm === 'antarctica_unclaimed' || norm === 'unclaimed' || norm === 'unowned' || norm === 'none') {
+    return -1;
+  }
+  const id = COUNTRY_ID_BY_KEY.get(key);
+  return id !== undefined ? id : -1;
 }
 
 /** Resolves a state's owner country ID for the given bookmark (`1667` / `1836`). */
@@ -391,6 +428,9 @@ export function getCountryColor(countryId: number): string {
 }
 
 export function getCountryRgbTuple(countryId: number): [number, number, number] {
+  if (countryId < 0) return [202, 214, 224];
+  const dyn = dynamicCountryMeta.get(countryId);
+  if (dyn) return [dyn.rgb.r, dyn.rgb.g, dyn.rgb.b];
   const c = activeCountryRgbs[countryId];
   return c ? [c.r, c.g, c.b] : [108, 116, 122];
 }
@@ -548,6 +588,16 @@ export function getStateFillColor(ctx: ColorContext): string {
   switch (mode) {
     case 'political':
     case 'terrain': {
+      if (ownerId < 0) {
+        // Unclaimed / Antarctic ice-shelf territory: crisp pale glacial slate
+        const hash = ((stateId * 2654435761) >>> 0) % 7;
+        const delta = (hash - 3) * 1.5;
+        return rgbToHex({
+          r: Math.round(202 + delta),
+          g: Math.round(214 + delta),
+          b: Math.round(224 + delta),
+        });
+      }
       const base = activeCountryRgbs[ownerId] ?? { r: 108, g: 116, b: 122 };
       const hash = ((stateId * 2654435761) >>> 0) % 11;
       const delta = (hash - 5) * 1.8;

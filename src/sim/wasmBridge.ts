@@ -1,3 +1,4 @@
+import { ASIA_POLITY_BY_KEY } from '../data/asiaPolities.ts';
 import { assignMonumentsToStates } from '../data/monuments.ts';
 import {
   getBookmarkCountries,
@@ -32,6 +33,8 @@ import type {
 } from '../types/sim.ts';
 import type { AutomationView, FiscalView, MilitaryView, VarnView } from '../types/simV9.ts';
 import type { ColonizationView } from '../types/colonization.ts';
+import type { DaughtersView } from '../types/daughters.ts';
+import type { CampView, GovMechanicsView, WorldNewsItem } from '../types/worldLife.ts';
 import type { MapModeBuffers } from '../types/worker.ts';
 
 interface WasmExports {
@@ -94,6 +97,8 @@ interface WasmExports {
   sim_save(): number;
   sim_last_save_ptr(): number;
   sim_load(ptr: number, len: number): number;
+  sim_get_player_country_id?: () => number;
+  sim_get_start_year?: () => number;
   sim_last_json_ptr(): number;
   sim_get_snapshot_json(countryId: number): number;
   sim_get_country_profile_json(countryId: number): number;
@@ -119,8 +124,22 @@ interface WasmExports {
   sim_get_fiscal_json(countryId: number): number;
   sim_get_automation_json(countryId: number): number;
   sim_get_colonization_json(countryId: number): number;
+  sim_get_daughters_json?(countryId: number): number;
+  sim_spawn_daughter_country?(
+    parentId: number,
+    tier: number,
+    statesPtr: number,
+    statesLen: number,
+    namePtr: number,
+    nameLen: number,
+  ): number;
   sim_get_military_json(countryId: number): number;
   sim_get_varn_json(countryId: number): number;
+  sim_get_gov_mechanics_json?: (countryId: number) => number;
+  sim_get_camps_json?: () => number;
+  sim_set_camp_name?: (countryId: number, namePtr: number, nameLen: number) => number;
+  sim_get_world_news_json?: (sinceId: number) => number;
+  sim_get_country_nickname?: (countryId: number) => number;
 }
 
 const TERRAIN_MAP: Record<TerrainKind, number> = {
@@ -235,8 +254,10 @@ function nameCultureCodeForCountry(key: string): number {
     case 'algiers':
     case 'tunis':
       return 8;
-    default:
-      return 0;
+    default: {
+      const asia = ASIA_POLITY_BY_KEY.get(key);
+      return asia ? asia.cultureCode : 0;
+    }
   }
 }
 
@@ -258,8 +279,13 @@ function culturePackCodeForCountry(key: string): number {
     case 'moldavia':
     case 'bulgaria':
       return 1;
-    default:
+    default: {
+      const asia = ASIA_POLITY_BY_KEY.get(key);
+      if (!asia) return 0;
+      if (asia.key === 'kartli' || asia.key === 'erevan') return 1;
+      if (asia.region === 'middle_east' || asia.region === 'central_asia' || asia.region === 'se_asia_maritime') return 2;
       return 0;
+    }
   }
 }
 
@@ -393,21 +419,57 @@ export function encodeScenarioInitBuffer(
   // States (48 bytes each)
   for (const s of graph.states) {
     const resolvedOwnerKey = resolveStateOwnerKey(s.name, s.initialCountryId, bookmark);
-    const ownerSeed = countryByKey.get(resolvedOwnerKey) ?? countries[0];
+    const isUnowned =
+      resolvedOwnerKey === 'antarctica_unclaimed' ||
+      resolvedOwnerKey === 'unowned' ||
+      resolvedOwnerKey === 'none';
+    const ownerSeed = isUnowned ? undefined : (countryByKey.get(resolvedOwnerKey) ?? countries[0]);
+    const ownerId = isUnowned ? -1 : ownerSeed!.id;
     const end = endowments[s.name];
     const popMult = end?.popMult ?? 1.0;
-    const basePop =
-      140_000 *
-      ownerSeed.popScale *
-      popMult *
-      (0.75 + Math.sqrt(Math.max(s.areaKm2, 5000) / 30_000) * 0.45);
-    const lit = end?.literacy ?? ownerSeed.baseLiteracy;
+    const basePop = isUnowned
+      ? 10_000
+      : 140_000 *
+        ownerSeed!.popScale *
+        popMult *
+        (0.75 + Math.sqrt(Math.max(s.areaKm2, 5000) / 30_000) * 0.45);
+    const lit = isUnowned ? 0.25 : (end?.literacy ?? ownerSeed!.baseLiteracy);
 
-    view.setInt32(off, ownerSeed.id, true); off += 4;
+    view.setInt32(off, ownerId, true); off += 4;
     view.setUint8(off++, TERRAIN_MAP[s.terrain] ?? 0);
     view.setUint8(off++, s.coastal ? 1 : 0);
     view.setUint8(off++, s.riverId ? (RIVER_MAP[s.riverId] ?? 0) : 0);
-    view.setUint8(off++, 0);
+    // Byte +7: geographic climate zone (0=temperate, 1=arid/steppe, 2=subtropical/monsoon, 3=tropical/equatorial, 4=boreal/polar)
+    const absLat = Math.abs(s.lat);
+    let climateZone = 0;
+    if (s.lat <= -54 || s.lat >= 57 || (s.lat >= 55 && s.lon >= 45)) {
+      climateZone = 4; // Boreal taiga, Arctic, Greenland, Antarctica
+    } else if (absLat <= 19) {
+      // Equatorial / tropical belt (Amazon, Congo, SE Asia, Caribbean, Central America, PNG, Pacific)
+      climateZone =
+        (s.lon >= 36 && s.lon <= 60 && s.lat >= 12) || // Arabia / Horn desert edge
+        (s.lon <= -68 && s.lat <= -12) // Atacama edge
+          ? 1
+          : 3;
+    } else if (absLat <= 34) {
+      // Subtropical belt: major deserts (Sahara, Arabia, Namibia, Outback, Sonoran, Atacama) vs monsoon/humid subtropical
+      const inSahara = s.lon >= -18 && s.lon <= 36 && s.lat >= 16 && s.lat <= 33;
+      const inArabia = s.lon >= 34 && s.lon <= 62 && s.lat >= 16 && s.lat <= 34;
+      const inOutback = s.lon >= 114 && s.lon <= 142 && s.lat <= -19 && s.lat >= -32;
+      const inNamib = s.lon >= 12 && s.lon <= 25 && s.lat <= -19 && s.lat >= -33;
+      const inSwUs = s.lon >= -120 && s.lon <= -100 && s.lat >= 22 && s.lat <= 36;
+      const inAtacama = s.lon >= -76 && s.lon <= -65 && s.lat <= -18 && s.lat >= -29;
+      if (inSahara || inArabia || inOutback || inNamib || inSwUs || inAtacama || s.terrain === 'mountains' || s.terrain === 'steppe') {
+        climateZone = 1;
+      } else {
+        climateZone = 2; // Warm humid subtropical / monsoon (India, China, Japan, SE US, S Brazil, SE Africa)
+      }
+    } else if (s.lat <= 41 && s.lon >= 115) {
+      climateZone = 2; // Warm East Asian coastal belt (North China, Korea, Honshu)
+    } else if (s.lat <= 46 && s.lon >= 26 && s.lon < 96) {
+      climateZone = 1; // Arid / Mediterranean / Silk Road steppe
+    }
+    view.setUint8(off++, climateZone);
     view.setFloat32(off, s.harborQuality, true); off += 4;
     view.setFloat32(off, s.areaKm2, true); off += 4;
     view.setFloat32(off, s.resources.grainCap, true); off += 4;
@@ -490,6 +552,23 @@ export function encodeScenarioInitBuffer(
   return new Uint8Array(buf);
 }
 
+function hashInt32(arr: Int32Array): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < arr.length; i++) {
+    h = Math.imul(h ^ (arr[i] | 0), 16777619) >>> 0;
+  }
+  return h;
+}
+
+function hashFloat32View(arr: Float32Array): number {
+  const u32 = new Uint32Array(arr.buffer, arr.byteOffset, arr.length);
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < u32.length; i++) {
+    h = Math.imul(h ^ u32[i], 16777619) >>> 0;
+  }
+  return h;
+}
+
 /**
  * Clean reusable wrapper around the zero-dependency Rust/WASM simulation kernel.
  * Works identically in browser Web Workers and Node/Vitest integration tests.
@@ -500,6 +579,23 @@ export class SimWasmBridge {
   private playerCountryId = 0;
   private bookmark: BookmarkId = '1667';
   private scenarioLeaderNames = new Map<number, string>();
+  private lastOwnersHash = 0;
+  private lastOwnersLen = -1;
+  private lastRailHash = 0;
+  private lastRailLen = -1;
+  private lastArcsHash = 0;
+  private lastArcsLen = -1;
+  private lastDevYear = -1;
+
+  private resetBufferCaches(): void {
+    this.lastOwnersHash = 0;
+    this.lastOwnersLen = -1;
+    this.lastRailHash = 0;
+    this.lastRailLen = -1;
+    this.lastArcsHash = 0;
+    this.lastArcsLen = -1;
+    this.lastDevYear = -1;
+  }
 
   static async loadFromUrl(wasmUrl: string): Promise<SimWasmBridge> {
     const resp = await fetch(wasmUrl);
@@ -540,6 +636,7 @@ export class SimWasmBridge {
     this.graph = graph;
     this.playerCountryId = playerCountryId;
     this.bookmark = bookmark;
+    this.resetBufferCaches();
     this.rebuildLeaderNameTable(bookmark);
 
     const initBuf = encodeScenarioInitBuffer(graph, playerCountryId, seed, bookmark);
@@ -989,6 +1086,49 @@ export class SimWasmBridge {
         arg1 = (cmd.countryId & 0xffff) | ((cmd.action & 0xff) << 16);
         arg2 = cmd.playId;
         break;
+      case CommandOpcode.CreateDaughter:
+        arg1 =
+          (cmd.countryId & 0xffff) |
+          ((cmd.tier & 0xff) << 16) |
+          (cmd.autoCluster ? 1 << 24 : 0);
+        arg2 = cmd.stateId;
+        break;
+      case CommandOpcode.SetDaughterTier:
+        arg1 = (cmd.countryId & 0xffff) | ((cmd.childId & 0xffff) << 16);
+        val = cmd.tier;
+        break;
+      case CommandOpcode.AnnexDaughter:
+        arg1 = (cmd.countryId & 0xffff) | ((cmd.childId & 0xffff) << 16);
+        break;
+      case CommandOpcode.GovAction:
+        arg1 = (cmd.countryId & 0xffff) | ((cmd.actionKind & 0xff) << 16);
+        arg2 = cmd.param;
+        val = cmd.value ?? 0;
+        break;
+      case CommandOpcode.CampFound:
+        arg1 =
+          (cmd.countryId & 0xffff) |
+          ((cmd.archetype & 0xff) << 16) |
+          (((cmd.mode ?? 0) & 0xff) << 24);
+        arg2 = cmd.hostStateId;
+        break;
+      case CommandOpcode.CampMove:
+        arg1 = (cmd.countryId & 0xffff) | ((cmd.travelMode & 0xff) << 16);
+        arg2 = cmd.targetStateId;
+        break;
+      case CommandOpcode.CampUpgrade:
+        arg1 = (cmd.countryId & 0xffff) | ((cmd.moduleId & 0xff) << 16);
+        val = cmd.delta ?? 1;
+        break;
+      case CommandOpcode.CampAction:
+        arg1 = (cmd.countryId & 0xffff) | ((cmd.actionCode & 0xff) << 16);
+        arg2 = cmd.targetId;
+        val = cmd.extra ?? 0;
+        break;
+      case CommandOpcode.CampSettle:
+        arg1 = (cmd.countryId & 0xffff) | ((cmd.conquest ? 1 : 0) << 16);
+        arg2 = cmd.targetStateId;
+        break;
     }
     this.exports.sim_apply_command(cmd.op, arg1, arg2, val);
   }
@@ -1190,12 +1330,149 @@ export class SimWasmBridge {
     ) as ColonizationView;
   }
 
+  getDaughtersJson(countryId: number = this.playerCountryId): DaughtersView {
+    if (!this.exports.sim_get_daughters_json) {
+      return {
+        countryId,
+        nCountries: 0,
+        maxCountries: 512,
+        daughters: [],
+        asSubject: null,
+        allDynamic: [],
+        suggestions: [],
+      };
+    }
+    const len = this.exports.sim_get_daughters_json(countryId);
+    if (len <= 0) {
+      return {
+        countryId,
+        nCountries: 0,
+        maxCountries: 512,
+        daughters: [],
+        asSubject: null,
+        allDynamic: [],
+        suggestions: [],
+      };
+    }
+    return JSON.parse(this.readJson(len)) as DaughtersView;
+  }
+
+  spawnDaughterCountry(
+    parentId: number,
+    tier: 0 | 1 | 2 | 3,
+    stateIds: readonly number[],
+    customName?: string,
+  ): number {
+    if (!this.exports.sim_spawn_daughter_country || stateIds.length === 0) {
+      return -1;
+    }
+    const sByteLen = stateIds.length * 2;
+    const sPtr = this.exports.sim_alloc(sByteLen);
+    if (!sPtr) return -1;
+    const nameBytes = customName?.trim()
+      ? new TextEncoder().encode(customName.trim().slice(0, 48))
+      : null;
+    const nPtr = nameBytes && nameBytes.byteLength > 0
+      ? this.exports.sim_alloc(nameBytes.byteLength)
+      : 0;
+    try {
+      const sView = new Uint8Array(this.exports.memory.buffer, sPtr, sByteLen);
+      for (let i = 0; i < stateIds.length; i++) {
+        const sid = stateIds[i] & 0xffff;
+        sView[i * 2] = sid & 0xff;
+        sView[i * 2 + 1] = (sid >> 8) & 0xff;
+      }
+      if (nPtr && nameBytes) {
+        new Uint8Array(this.exports.memory.buffer, nPtr, nameBytes.byteLength).set(nameBytes);
+      }
+      return this.exports.sim_spawn_daughter_country(
+        parentId,
+        tier,
+        sPtr,
+        stateIds.length,
+        nPtr,
+        nameBytes ? nameBytes.byteLength : 0,
+      );
+    } finally {
+      this.exports.sim_free(sPtr, sByteLen);
+      if (nPtr && nameBytes) {
+        this.exports.sim_free(nPtr, nameBytes.byteLength);
+      }
+    }
+  }
+
   getMilitaryJson(countryId: number = this.playerCountryId): MilitaryView {
     return JSON.parse(this.readJson(this.exports.sim_get_military_json(countryId))) as MilitaryView;
   }
 
   getVarnJson(countryId: number = this.playerCountryId): VarnView {
     return JSON.parse(this.readJson(this.exports.sim_get_varn_json(countryId))) as VarnView;
+  }
+
+  getGovMechanics(countryId: number = this.playerCountryId): GovMechanicsView | null {
+    if (!this.exports.sim_get_gov_mechanics_json) return null;
+    try {
+      const len = this.exports.sim_get_gov_mechanics_json(countryId);
+      if (len <= 0) return null;
+      return JSON.parse(this.readJson(len)) as GovMechanicsView;
+    } catch {
+      return null;
+    }
+  }
+
+  getCamps(): CampView[] {
+    if (!this.exports.sim_get_camps_json) return [];
+    try {
+      const len = this.exports.sim_get_camps_json();
+      if (len <= 0) return [];
+      const parsed = JSON.parse(this.readJson(len)) as CampView[] | { camps?: CampView[] };
+      if (Array.isArray(parsed)) return parsed;
+      return Array.isArray(parsed?.camps) ? parsed.camps : [];
+    } catch {
+      return [];
+    }
+  }
+
+  getWorldNews(sinceId = 0): WorldNewsItem[] {
+    if (!this.exports.sim_get_world_news_json) return [];
+    try {
+      const len = this.exports.sim_get_world_news_json(sinceId);
+      if (len <= 0) return [];
+      const parsed = JSON.parse(this.readJson(len)) as WorldNewsItem[] | { items?: WorldNewsItem[] };
+      if (Array.isArray(parsed)) return parsed;
+      return Array.isArray(parsed?.items) ? parsed.items : [];
+    } catch {
+      return [];
+    }
+  }
+
+  setCampName(countryId: number, name: string): boolean {
+    if (!this.exports.sim_set_camp_name) return false;
+    const trimmed = name.trim().slice(0, 64);
+    if (!trimmed) return false;
+    const encoded = new TextEncoder().encode(trimmed);
+    const ptr = this.exports.sim_alloc(encoded.length);
+    if (!ptr) return false;
+    try {
+      new Uint8Array(this.exports.memory.buffer, ptr, encoded.length).set(encoded);
+      return this.exports.sim_set_camp_name(countryId, ptr, encoded.length) === 1;
+    } finally {
+      this.exports.sim_free(ptr, encoded.length);
+    }
+  }
+
+  getCountryNicknameCode(countryId: number = this.playerCountryId): number {
+    if (!this.exports.sim_get_country_nickname) return 0;
+    try {
+      return this.exports.sim_get_country_nickname(countryId) | 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  getCountryNickname(countryId: number = this.playerCountryId): string {
+    const code = this.getCountryNicknameCode(countryId);
+    return code > 0 ? String(code) : '';
   }
 
   getRailEdges(): Float32Array {
@@ -1205,44 +1482,113 @@ export class SimWasmBridge {
     return new Float32Array(this.exports.memory.buffer, ptr, len).slice();
   }
 
-  buildMapModeBuffers(mode: MapMode | ParadoxMapMode): MapModeBuffers {
+  buildMapModeBuffers(
+    mode: MapMode | ParadoxMapMode,
+    options?: { skipUnchanged?: boolean; year?: number },
+  ): MapModeBuffers & { arcsUnchanged?: boolean; ownersUnchanged?: boolean; railsUnchanged?: boolean } {
     const modeIdx = MAP_MODE_TO_NUM[mode] ?? 0;
+    const skipUnchanged = options?.skipUnchanged === true;
+    const year = options?.year;
     this.exports.sim_set_focus_country(this.playerCountryId);
 
-    // Snapshot live per-state GDP/wealth development (mode 4) before filling active mode
-    // so procedural cities reflect live economic development regardless of active map mode.
-    const devLen = this.exports.sim_fill_map_mode(4);
-    const devPtr = this.exports.sim_metric_ptr();
-    const stateDevelopment =
-      devLen > 0
-        ? new Float32Array(this.exports.memory.buffer, devPtr, devLen).slice()
-        : new Float32Array(0);
-
-    const len = this.exports.sim_fill_map_mode(modeIdx);
     const nStates = this.exports.sim_state_count();
-    const ownersPtr = this.exports.sim_owners_ptr();
+    const len = this.exports.sim_fill_map_mode(modeIdx);
     const metricPtr = this.exports.sim_metric_ptr();
+    const stateMetric = new Float32Array(this.exports.memory.buffer, metricPtr, len).slice();
+    const stateMetricMin = this.exports.sim_metric_min();
+    const stateMetricMax = this.exports.sim_metric_max();
+
+    // Only refresh live per-state GDP development (mode 4) when needed:
+    // - On forced/full builds (init, load, mode switch, test callers)
+    // - Once per calendar year (matching renderer.ts's annual visual tier sync)
+    // - Or reuse `stateMetric` directly when active mode is already `gdp` (modeIdx === 4)!
+    let stateDevelopment: Float32Array | undefined;
+    if (modeIdx === 4) {
+      if (!skipUnchanged || year === undefined || year !== this.lastDevYear) {
+        stateDevelopment = stateMetric.slice();
+        if (year !== undefined) this.lastDevYear = year;
+      }
+    } else if (!skipUnchanged || year === undefined || year !== this.lastDevYear) {
+      const devLen = this.exports.sim_fill_map_mode(4);
+      const devPtr = this.exports.sim_metric_ptr();
+      stateDevelopment =
+        devLen > 0
+          ? new Float32Array(this.exports.memory.buffer, devPtr, devLen).slice()
+          : new Float32Array(0);
+      if (year !== undefined) this.lastDevYear = year;
+    }
+
+    const ownersPtr = this.exports.sim_owners_ptr();
+    const ownersView = new Int32Array(this.exports.memory.buffer, ownersPtr, nStates);
+    const ownersHash = hashInt32(ownersView);
+    const ownersUnchanged =
+      skipUnchanged && this.lastOwnersLen === nStates && this.lastOwnersHash === ownersHash;
+    let stateOwners: Int32Array;
+    if (ownersUnchanged) {
+      stateOwners = new Int32Array(0);
+    } else {
+      stateOwners = ownersView.slice();
+      this.lastOwnersLen = nStates;
+      this.lastOwnersHash = ownersHash;
+    }
+
     const arcsPtr = this.exports.sim_arcs_ptr();
     const arcsLen = this.exports.sim_arcs_len();
+    let activeArcs: Float32Array;
+    let arcsUnchanged = false;
+    if (arcsLen === 0) {
+      arcsUnchanged = skipUnchanged && this.lastArcsLen === 0;
+      activeArcs = new Float32Array(0);
+      this.lastArcsLen = 0;
+      this.lastArcsHash = 0;
+    } else {
+      const arcsView = new Float32Array(this.exports.memory.buffer, arcsPtr, arcsLen);
+      const arcsHash = hashFloat32View(arcsView);
+      if (skipUnchanged && this.lastArcsLen === arcsLen && this.lastArcsHash === arcsHash) {
+        arcsUnchanged = true;
+        activeArcs = new Float32Array(0);
+      } else {
+        activeArcs = arcsView.slice();
+        this.lastArcsLen = arcsLen;
+        this.lastArcsHash = arcsHash;
+      }
+    }
 
-    const stateOwners = new Int32Array(this.exports.memory.buffer, ownersPtr, nStates).slice();
-    const stateMetric = new Float32Array(this.exports.memory.buffer, metricPtr, len).slice();
-    const activeArcs =
-      arcsLen > 0
-        ? new Float32Array(this.exports.memory.buffer, arcsPtr, arcsLen).slice()
-        : new Float32Array(0);
-    const railEdges = this.getRailEdges();
+    const railLen = this.exports.sim_rail_edges_len();
+    let railEdges: Float32Array | undefined;
+    let railsUnchanged = false;
+    if (railLen === 0) {
+      if (skipUnchanged && this.lastRailLen === 0) {
+        railsUnchanged = true;
+      } else {
+        railEdges = new Float32Array(0);
+        this.lastRailLen = 0;
+        this.lastRailHash = 0;
+      }
+    } else {
+      const railPtr = this.exports.sim_rail_edges_ptr();
+      const railView = new Float32Array(this.exports.memory.buffer, railPtr, railLen);
+      const railHash = hashFloat32View(railView);
+      if (skipUnchanged && this.lastRailLen === railLen && this.lastRailHash === railHash) {
+        railsUnchanged = true;
+      } else {
+        railEdges = railView.slice();
+        this.lastRailLen = railLen;
+        this.lastRailHash = railHash;
+      }
+    }
 
     return {
       mode: mode as MapMode,
       stateOwners,
       stateMetric,
-      stateMetricMin: this.exports.sim_metric_min(),
-      stateMetricMax: this.exports.sim_metric_max(),
+      stateMetricMin,
+      stateMetricMax,
       activeArcs,
       railEdges,
       stateDevelopment,
       version: this.exports.sim_export_version(),
+      ...(skipUnchanged ? { ownersUnchanged, arcsUnchanged, railsUnchanged } : {}),
     };
   }
 
@@ -1302,7 +1648,18 @@ export class SimWasmBridge {
     if (!ptr) return false;
     try {
       new Uint8Array(this.exports.memory.buffer, ptr, bytes.byteLength).set(bytes);
-      return this.exports.sim_load(ptr, bytes.byteLength) === 1;
+      const ok = this.exports.sim_load(ptr, bytes.byteLength) === 1;
+      if (ok) {
+        if (this.exports.sim_get_player_country_id) {
+          this.playerCountryId = this.exports.sim_get_player_country_id();
+        }
+        if (this.exports.sim_get_start_year) {
+          this.bookmark = this.exports.sim_get_start_year() === 1836 ? '1836' : '1667';
+        }
+        this.rebuildLeaderNameTable(this.bookmark);
+        this.resetBufferCaches();
+      }
+      return ok;
     } finally {
       this.exports.sim_free(ptr, bytes.byteLength);
     }

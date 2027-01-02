@@ -1,4 +1,6 @@
 import type { BookmarkId } from '../types/sim.ts';
+import { ASIA_POLITIES } from './asiaPolities.ts';
+import { WORLD_POLITIES, type WorldPolityMeta } from './worldPolities.ts';
 
 export type GovernanceLawId = number;
 
@@ -56,6 +58,8 @@ export interface FlagSpec {
   readonly identityStripe: string;
   /** Optional subtle border accent color (e.g., Bourbon gold trim on white field). */
   readonly trimAccent?: string;
+  /** Optional parent flag rendered shrunk into the upper-left canton for dynamic daughter countries. */
+  readonly cantonSpec?: FlagSpec;
 }
 
 export interface CountryFlagEntry {
@@ -525,6 +529,193 @@ export const COUNTRY_FLAGS: readonly CountryFlagEntry[] = [
       identityStripe: '#8e3b3e',
     },
   },
+  // 28..92: 65 Asian polities (parametric SVG heraldry — zero external image assets)
+  ...ASIA_POLITIES.map((p, idx): CountryFlagEntry => {
+    const pattern: FlagPatternKind =
+      p.flagMotif === 'stripes' ? 'h-tricolor'
+      : p.flagMotif === 'tri' ? 'v-tricolor'
+      : p.flagMotif === 'chevron' ? 'h-bicolor'
+      : p.flagMotif === 'diamond' ? 'lozenge'
+      : 'bordered';
+    const emblem: FlagEmblemKind =
+      p.flagMotif === 'crescent' ? 'crescent'
+      : p.flagMotif === 'lion' ? 'lion'
+      : p.flagMotif === 'dragon' ? 'double-eagle'
+      : p.flagMotif === 'sun' ? 'gear_star'
+      : p.flagMotif === 'star' ? 'gear_star'
+      : p.flagMotif === 'lotus' ? 'fleur'
+      : p.flagMotif === 'wheel' ? 'republic_wreath'
+      : p.flagMotif === 'sword' ? 'crown'
+      : 'none';
+    const hem: FlagHem = p.region === 'se_asia_maritime' || p.region === 'east_asia' ? 'swallowtail' : 'pointed';
+    return {
+      countryId: 28 + idx,
+      key: p.key,
+      default1667: {
+        pattern,
+        colors: [p.flagPrimary, p.flagSecondary, p.flagAccent],
+        emblem,
+        emblemColor: p.flagSecondary,
+        hem,
+        identityStripe: p.color,
+        trimAccent: p.flagAccent,
+      },
+    };
+  }),
+  // 93..397: 305 global polities across Africa, Americas & Oceania (parametric SVG heraldry)
+  ...WORLD_POLITIES.map((p: WorldPolityMeta, idx: number): CountryFlagEntry => {
+    const pattern: FlagPatternKind =
+      p.flagMotif === 'stripes' ? 'h-tricolor'
+      : p.flagMotif === 'tri' ? 'v-tricolor'
+      : p.flagMotif === 'chevron' ? 'h-bicolor'
+      : p.flagMotif === 'diamond' ? 'lozenge'
+      : p.flagMotif === 'lion' || p.flagMotif === 'star' ? 'solid'
+      : 'bordered';
+    const emblem: FlagEmblemKind =
+      p.flagMotif === 'crescent' ? 'crescent'
+      : p.flagMotif === 'lion' ? 'lion'
+      : p.flagMotif === 'dragon' ? 'double-eagle'
+      : p.flagMotif === 'sun' ? 'gear_star'
+      : p.flagMotif === 'star' ? 'gear_star'
+      : p.flagMotif === 'lotus' ? 'fleur'
+      : p.flagMotif === 'wheel' ? 'republic_wreath'
+      : p.flagMotif === 'sword' ? 'crown'
+      : 'none';
+    const hem: FlagHem =
+      p.continent === 'oceania' ? 'swallowtail'
+      : p.region === 'west_africa' || p.region === 'east_africa' ? 'swallowtail'
+      : 'pointed';
+
+    // Authentic 1836 national flag transitions for major independent Americas polities
+    let modern1836: FlagSpec | undefined;
+    switch (p.key) {
+      case 'new_spain': // Republic of Mexico (green-white-red vertical tricolor + eagle)
+        modern1836 = {
+          pattern: 'v-tricolor',
+          colors: ['#006847', '#f5f2ea', '#ce1126'],
+          emblem: 'eagle',
+          emblemColor: '#7d5228',
+          hem: 'pointed',
+          identityStripe: p.color,
+        };
+        break;
+      case 'rio_de_janeiro': // Empire of Brazil (emerald green + gold lozenge + crown)
+        modern1836 = {
+          pattern: 'lozenge',
+          colors: ['#1e7a42', '#e5c13e', '#1c4488'],
+          emblem: 'crown',
+          emblemColor: '#1c4488',
+          hem: 'pointed',
+          identityStripe: p.color,
+        };
+        break;
+      case 'rio_de_la_plata': // Argentine Confederation (celeste-white-celeste + Sun of May)
+        modern1836 = {
+          pattern: 'h-tricolor',
+          colors: ['#74acdf', '#f6f4ee', '#74acdf'],
+          emblem: 'gear_star',
+          emblemColor: '#d9a426',
+          hem: 'pointed',
+          identityStripe: p.color,
+        };
+        break;
+      case 'new_granada': // Republic of New Granada / Colombia (yellow-blue-red)
+        modern1836 = {
+          pattern: 'h-tricolor',
+          colors: ['#e8bd2e', '#1c3e8a', '#b5222a'],
+          emblem: 'none',
+          emblemColor: '#e8bd2e',
+          hem: 'pointed',
+          identityStripe: p.color,
+        };
+        break;
+      case 'venezuela': // Republic of Venezuela (yellow-blue-red + star)
+        modern1836 = {
+          pattern: 'h-tricolor',
+          colors: ['#e8bd2e', '#1c3e8a', '#b5222a'],
+          emblem: 'gear_star',
+          emblemColor: '#f5f2ea',
+          hem: 'pointed',
+          identityStripe: p.color,
+        };
+        break;
+      case 'chile': // Republic of Chile (white-over-red bicolor + Lone Star)
+        modern1836 = {
+          pattern: 'h-bicolor',
+          colors: ['#f5f2ea', '#b82428', '#1c3f8a'],
+          emblem: 'gear_star',
+          emblemColor: '#1c3f8a',
+          hem: 'pointed',
+          identityStripe: p.color,
+        };
+        break;
+      case 'peru': // Republic of Peru (red-white-red vertical tricolor)
+        modern1836 = {
+          pattern: 'v-tricolor',
+          colors: ['#b81e28', '#f5f2ea', '#b81e28'],
+          emblem: 'republic_wreath',
+          emblemColor: '#2f6a44',
+          hem: 'pointed',
+          identityStripe: p.color,
+        };
+        break;
+      case 'saint_domingue': // Republic of Haiti (blue-over-red horizontal bicolor)
+        modern1836 = {
+          pattern: 'h-bicolor',
+          colors: ['#1c3c84', '#b52028', '#e5bc54'],
+          emblem: 'escutcheon',
+          emblemColor: '#f5f2ea',
+          hem: 'pointed',
+          identityStripe: p.color,
+        };
+        break;
+      case 'paraguay': // Republic of Paraguay (red-white-blue horizontal tricolor)
+        modern1836 = {
+          pattern: 'h-tricolor',
+          colors: ['#b82428', '#f5f2ea', '#1c3f8a'],
+          emblem: 'gear_star',
+          emblemColor: '#d9a426',
+          hem: 'pointed',
+          identityStripe: p.color,
+        };
+        break;
+      case 'banda_oriental': // Republic of Uruguay (blue-white stripes + golden sun)
+        modern1836 = {
+          pattern: 'h-tricolor',
+          colors: ['#f5f2ea', '#1c4f9a', '#f5f2ea'],
+          emblem: 'gear_star',
+          emblemColor: '#d9a426',
+          hem: 'pointed',
+          identityStripe: p.color,
+        };
+        break;
+      case 'texas': // Republic of Texas (blue-red + Lone Star)
+        modern1836 = {
+          pattern: 'v-bicolor',
+          colors: ['#1c356e', '#b82428', '#f5f2ea'],
+          emblem: 'gear_star',
+          emblemColor: '#f5f2ea',
+          hem: 'pointed',
+          identityStripe: p.color,
+        };
+        break;
+    }
+
+    return {
+      countryId: 28 + ASIA_POLITIES.length + idx,
+      key: p.key,
+      default1667: {
+        pattern,
+        colors: [p.flagPrimary, p.flagSecondary, p.flagAccent],
+        emblem,
+        emblemColor: p.flagSecondary,
+        hem,
+        identityStripe: p.color,
+        trimAccent: p.flagAccent,
+      },
+      ...(modern1836 ? { modern1836 } : {}),
+    };
+  }),
 ] as const;
 
 const KEY_ALIASES: Readonly<Record<string, string>> = {
@@ -636,8 +827,12 @@ export function getDynamicRealmTitle(
       };
     case 3:
       return {
-        fullTitle: isMerchantHub ? `Most Serene Republic of ${base}` : `Merchant Republic of ${base}`,
-        governmentLabel: isMerchantHub ? 'Serene Republic' : 'Merchant Oligarchy',
+        fullTitle: isMerchantHub && /^venice$/i.test(base)
+          ? `Most Serene Republic of ${base}`
+          : /republic|confederation|free city/i.test(countryName)
+            ? countryName
+            : `Merchant Republic of ${base}`,
+        governmentLabel: isMerchantHub && /^venice$/i.test(base) ? 'Serene Republic' : 'Merchant Oligarchy',
       };
     case 4:
       if (isStateDirected) {
@@ -657,8 +852,12 @@ export function getDynamicRealmTitle(
       };
     case 6:
       return {
-        fullTitle: `Most Serene Republic of ${base}`,
-        governmentLabel: 'Serene Doge & Council of Ten',
+        fullTitle: /^venice$/i.test(base)
+          ? `Most Serene Republic of ${base}`
+          : /republic|confederation|free city/i.test(countryName)
+            ? countryName
+            : `Merchant Republic of ${base}`,
+        governmentLabel: /^venice$/i.test(base) ? 'Serene Doge & Council of Ten' : 'Merchant Republic',
       };
     case 7:
       return {
@@ -1243,6 +1442,11 @@ export function getCountryFlagSpec(
   bookmark: BookmarkId = '1667',
   isRepublic = false,
 ): FlagSpec {
+  const dyn = dynamicDaughterFlags.get(countryId);
+  if (dyn) {
+    const parentSpec = getCountryFlagSpec(dyn.parentId, bookmark, false);
+    return buildDaughterFlagSpec(parentSpec, dyn.childIndex, dyn.tier);
+  }
   const entry = COUNTRY_FLAGS[countryId] ?? COUNTRY_FLAGS[0];
   if (isRepublic && entry.republic) {
     return entry.republic;
@@ -1251,4 +1455,58 @@ export function getCountryFlagSpec(
     return entry.modern1836;
   }
   return entry.default1667;
+}
+
+const dynamicDaughterFlags = new Map<
+  number,
+  { parentId: number; childIndex: number; tier: number }
+>();
+
+/** Registers dynamic daughter heraldry so `CountryFlag` renders its inherited canton flag everywhere. */
+export function registerDynamicDaughterFlag(
+  childId: number,
+  parentId: number,
+  childIndex: number,
+  tier: number,
+): void {
+  dynamicDaughterFlags.set(childId, { parentId, childIndex, tier });
+}
+
+export function clearDynamicDaughterFlags(): void {
+  dynamicDaughterFlags.clear();
+}
+
+const ENSIGN_FIELDS: readonly [string, string, string][] = [
+  ['#1e3a5f', '#2c5282', '#d8aa3c'], // maritime deep blue
+  ['#7f2428', '#9c2d31', '#e5c158'], // classic red ensign
+  ['#24503c', '#2f684e', '#dfb138'], // charter green
+  ['#4e3554', '#67466e', '#e3c46a'], // imperial plum
+  ['#8c5a20', '#ab712c', '#f2e4bd'], // mercantile ochre
+  ['#2e4f5c', '#3c6878', '#d9b55c'], // slate teal
+];
+
+/** Builds a derived SVG `FlagSpec` with the parent flag shrunk into the canton over a crisp ensign field. */
+export function buildDaughterFlagSpec(
+  parentSpec: FlagSpec,
+  childIndex: number,
+  tier: number,
+): FlagSpec {
+  const palette = ENSIGN_FIELDS[(childIndex + tier) % ENSIGN_FIELDS.length];
+  const pattern: FlagPatternKind = tier === 0 ? 'h-bicolor' : tier === 2 ? 'bordered' : 'solid';
+  const colors: readonly [string, string, string] =
+    pattern === 'h-bicolor'
+      ? [palette[0], palette[1], palette[2]]
+      : pattern === 'bordered'
+        ? [palette[0], palette[2], palette[1]]
+        : [palette[0], palette[1], palette[2]];
+  return {
+    pattern,
+    colors,
+    emblem: tier === 0 ? 'gear_star' : tier === 3 ? 'republic_wreath' : 'crown',
+    emblemColor: palette[2],
+    hem: tier === 0 ? 'swallowtail' : 'pointed',
+    identityStripe: palette[0],
+    trimAccent: palette[2],
+    cantonSpec: { ...parentSpec, cantonSpec: undefined },
+  };
 }
