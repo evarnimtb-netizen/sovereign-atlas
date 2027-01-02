@@ -24,6 +24,7 @@ import type {
 import type { AutomationView } from './simV9.ts';
 import type { ColonizationView } from './colonization.ts';
 import type { DaughtersView } from './daughters.ts';
+import type { CampView, GovMechanicsView, WorldNewsItem } from './worldLife.ts';
 
 export interface SimInitPayload {
   graph: EuropeGraphData;
@@ -58,6 +59,10 @@ export type WorkerInboundMessage =
   | { type: 'requestColonization' }
   | { type: 'requestDaughters' }
   | { type: 'spawnDaughter'; parentId: number; tier: 0 | 1 | 2 | 3; stateIds: number[]; customName?: string }
+  | { type: 'requestGovMechanics'; countryId: number }
+  | { type: 'requestCamps' }
+  | { type: 'setCampName'; countryId: number; name: string }
+  | { type: 'requestWorldNews'; sinceId?: number }
   | { type: 'set_envoy_task'; countryId: number; slot: number; taskMode: number }
   | { type: 'set_government_coalition'; countryId: number; coalitionMask: number }
   | { type: 'set_ig_stance'; countryId: number; igId: number; stance: -1 | 0 | 1 }
@@ -118,6 +123,9 @@ export type WorkerOutboundMessage =
   | { type: 'automationView'; data: AutomationView }
   | { type: 'colonizationView'; data: ColonizationView }
   | { type: 'daughtersView'; data: DaughtersView }
+  | { type: 'govMechanicsView'; data: GovMechanicsView | null }
+  | { type: 'campsView'; data: CampView[] }
+  | { type: 'worldNewsView'; data: WorldNewsItem[]; append?: boolean }
   | { type: 'saved'; data: Uint8Array }
   | { type: 'loaded'; clock: SimClock; snapshot: UiSnapshot; mapBuffers: MapModeBuffers }
   | {

@@ -5,15 +5,19 @@ import { getCountryChronicle, type CountryChronicle } from '../data/countryChron
 import { getRegimeFlagSpec, type FlagSpec } from '../data/flags.ts';
 import { LAW_GROUPS_16 } from '../data/laws.ts';
 import { BOOKMARKS, getBookmarkCountries } from '../data/scenario1836.ts';
+import { CAMP_ARCHETYPES, QUICK_START_CAMPS, type QuickStartCampConcept } from '../data/campCatalog.ts';
 import type { BookmarkId } from '../types/sim.ts';
 import {
   flyToState,
   fmtCompact,
   fmtMoney,
   fmtPct,
+  foundCamp,
   loadGame,
+  pushToast,
   requestMapLoad,
   selectRandomNation,
+  setActiveDrawer,
   setBookmark,
   setGraphicsQuality,
   setSelectedState,
@@ -301,6 +305,8 @@ export const LobbyScreen = memo(function LobbyScreen() {
 
   const [peekingGlobe, setPeekingGlobe] = useState(false);
   const [hwBannerDismissed, setHwBannerDismissed] = useState(false);
+  const [setupMode, setSetupMode] = useState<'realms' | 'camps'>('realms');
+  const [selectedCampId, setSelectedCampId] = useState<string>(QUICK_START_CAMPS[0]?.id ?? '');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<RosterFilter>('all');
   const [listScrollTop, setListScrollTop] = useState(0);
@@ -399,6 +405,33 @@ export const LobbyScreen = memo(function LobbyScreen() {
     startCampaign();
   };
 
+  const resolveNearestStateId = (lon: number, lat: number): number => {
+    const states = graph?.states ?? [];
+    if (states.length === 0) return 0;
+    let bestId = 0;
+    let bestDist = Infinity;
+    for (const s of states) {
+      const dx = s.lon - lon;
+      const dy = s.lat - lat;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestDist) {
+        bestDist = d2;
+        bestId = s.id;
+      }
+    }
+    return bestId;
+  };
+
+  const handleLaunchCamp = (camp: QuickStartCampConcept) => {
+    const hostStateId = resolveNearestStateId(camp.lon, camp.lat);
+    setSelectedState(hostStateId);
+    foundCamp(camp.archetype, hostStateId, 0, true, camp.suggestedName);
+    startCampaign();
+    setActiveDrawer('camp', true);
+    flyToState(hostStateId, 3.6);
+    pushToast(`Founded ${camp.suggestedName} in ${camp.regionLabel}`);
+  };
+
   // Collapsed Live Globe Peek Mode: unobstructed 3D globe clicking with sleek bottom return bar
   if (peekingGlobe) {
     return (
@@ -478,6 +511,28 @@ export const LobbyScreen = memo(function LobbyScreen() {
             </div>
           </div>
 
+          {/* Mode Switch: Settled Realms vs Landless Camps */}
+          <div className="lobby-mode-strip" role="tablist" aria-label="Campaign Mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={setupMode === 'realms'}
+              className={`lobby-mode-btn ${setupMode === 'realms' ? 'is-active' : ''}`}
+              onClick={() => setSetupMode('realms')}
+            >
+              Settled Realms
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={setupMode === 'camps'}
+              className={`lobby-mode-btn ${setupMode === 'camps' ? 'is-active' : ''}`}
+              onClick={() => setSetupMode('camps')}
+            >
+              Landless Camps
+            </button>
+          </div>
+
           {/* Side-by-Side Era Bookmark Cards */}
           <div className="lobby-bookmarks-grid">
             {BOOKMARKS.map((bm) => {
@@ -501,7 +556,54 @@ export const LobbyScreen = memo(function LobbyScreen() {
           </div>
         </header>
 
-        {/* 3-Column Widescreen Desktop Setup Body */}
+        {/* Body: Settled Realms (3-Column Setup) OR Landless Camps Quick-Start */}
+        {setupMode === 'camps' ? (
+          <div className="lobby-camps-body">
+            <p className="lobby-camps-intro">
+              Begin without fixed borders: command a roaming steppe horde, Silk Road caravan, free mercenary company, exiled royal court, or polar expedition. Upgrade 6 camp modules, take contracts, raid or trade, and settle down when ready.
+            </p>
+            <div className="lobby-camps-grid">
+              {QUICK_START_CAMPS.map((camp) => {
+                const arch = CAMP_ARCHETYPES[camp.archetype] ?? CAMP_ARCHETYPES[0];
+                const isSel = selectedCampId === camp.id;
+                return (
+                  <article
+                    key={camp.id}
+                    className={`lobby-camp-card ${isSel ? 'is-selected' : ''}`}
+                    onClick={() => setSelectedCampId(camp.id)}
+                  >
+                    <div className="lobby-camp-card-head">
+                      <span
+                        className="camp-archetype-tag"
+                        style={{ borderColor: camp.colorHex }}
+                      >
+                        {arch.shortName}
+                      </span>
+                      <span className="wl-pill is-info">{camp.regionLabel}</span>
+                    </div>
+                    <div className="lobby-camp-title">{camp.suggestedName}</div>
+                    <div className="lobby-camp-desc">{camp.tagline}</div>
+                    <div className="gov-pill-row">
+                      <span className="wl-pill is-effect">{arch.startBonus}</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
+                      <button
+                        type="button"
+                        className="wl-btn wl-btn-md wl-btn-accent"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleLaunchCamp(camp);
+                        }}
+                      >
+                        Begin Journey →
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
         <div className="lobby-columns">
           {/* Left Column: All 398 Playable Global Polities Directory */}
           <section aria-label="Playable Global Polities" className="card lobby-polity-col">
@@ -896,6 +998,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
             </div>
           </section>
         </div>
+        )}
 
         {/* Hardware Auto-Detection Recommendation Banner */}
         {hardwareProfile.isWeak && !hwBannerDismissed && (

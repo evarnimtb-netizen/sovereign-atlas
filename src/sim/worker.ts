@@ -37,6 +37,9 @@ let hasRequestedLedger = false;
 let hasRequestedAutomation = false;
 let hasRequestedColonization = false;
 let hasRequestedDaughters = false;
+let hasRequestedGovMechanics = false;
+let hasRequestedCamps = false;
+let hasRequestedWorldNews = false;
 
 function resetViewGuards(preserveLens = false): void {
   lastInspectedStateId = null;
@@ -58,6 +61,9 @@ function resetViewGuards(preserveLens = false): void {
   hasRequestedAutomation = false;
   hasRequestedColonization = false;
   hasRequestedDaughters = false;
+  hasRequestedGovMechanics = false;
+  hasRequestedCamps = false;
+  hasRequestedWorldNews = false;
 }
 
 /** Synchronously refreshes open panel views immediately after a player command so UI updates in <10ms with zero setTimeout. */
@@ -103,6 +109,15 @@ function pushActiveViewsAfterCommand(hintStateId?: number): void {
   }
   if (hasRequestedDaughters) {
     post({ type: 'daughtersView', data: bridge.getDaughtersJson(pc) });
+  }
+  if (hasRequestedGovMechanics) {
+    post({ type: 'govMechanicsView', data: bridge.getGovMechanics(pc) });
+  }
+  if (hasRequestedCamps) {
+    post({ type: 'campsView', data: bridge.getCamps() });
+  }
+  if (hasRequestedWorldNews) {
+    post({ type: 'worldNewsView', data: bridge.getWorldNews(0) });
   }
   if (lastDiplomacyPair) {
     post({
@@ -500,6 +515,32 @@ self.onmessage = async (ev: MessageEvent<WorkerInboundMessage>) => {
         if (!bridge) return;
         hasRequestedDaughters = true;
         post({ type: 'daughtersView', data: bridge.getDaughtersJson(bridge.getPlayerCountryId()) });
+        break;
+      }
+      case 'requestGovMechanics': {
+        if (!bridge) return;
+        hasRequestedGovMechanics = true;
+        post({ type: 'govMechanicsView', data: bridge.getGovMechanics(msg.countryId) });
+        break;
+      }
+      case 'requestCamps': {
+        if (!bridge) return;
+        hasRequestedCamps = true;
+        post({ type: 'campsView', data: bridge.getCamps() });
+        break;
+      }
+      case 'setCampName': {
+        if (!bridge) return;
+        bridge.setCampName(msg.countryId, msg.name);
+        hasRequestedCamps = true;
+        post({ type: 'campsView', data: bridge.getCamps() });
+        break;
+      }
+      case 'requestWorldNews': {
+        if (!bridge) return;
+        hasRequestedWorldNews = true;
+        const since = msg.sinceId ?? 0;
+        post({ type: 'worldNewsView', data: bridge.getWorldNews(since), append: since > 0 });
         break;
       }
       case 'spawnDaughter': {

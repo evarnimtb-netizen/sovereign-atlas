@@ -46,6 +46,9 @@ pub const V9G_TRAILER_MAGIC: [u8; 4] = *b"V9G1";
 pub const V9R_TRAILER_MAGIC: [u8; 4] = *b"V9R1";
 pub const V9U2_TRAILER_MAGIC: [u8; 4] = *b"V9U2";
 pub const V9D2_TRAILER_MAGIC: [u8; 4] = *b"V9D2";
+pub const V9M2_TRAILER_MAGIC: [u8; 4] = *b"V9M2";
+pub const V9L1_TRAILER_MAGIC: [u8; 4] = *b"V9L1";
+pub const V9C2_TRAILER_MAGIC: [u8; 4] = *b"V9C2";
 
 // Command opcodes strictly matching `src/types/commands.ts`
 pub const OP_BUILD: i32 = 1;
@@ -113,6 +116,12 @@ pub const OP_CANCEL_CONSTRUCTION: i32 = 62;
 pub const OP_CREATE_DAUGHTER_COUNTRY: i32 = 63;
 pub const OP_SET_DAUGHTER_TIER: i32 = 64;
 pub const OP_ANNEX_DAUGHTER: i32 = 65;
+pub const OP_GOV_ACTION: i32 = 66;
+pub const OP_CAMP_FOUND: i32 = 67;
+pub const OP_CAMP_MOVE: i32 = 68;
+pub const OP_CAMP_UPGRADE: i32 = 69;
+pub const OP_CAMP_ACTION: i32 = 70;
+pub const OP_CAMP_SETTLE: i32 = 71;
 
 #[inline]
 fn read_u8(buf: &[u8], off: &mut usize) -> Result<u8, &'static str> {
@@ -1296,6 +1305,40 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
             let child_id = ((arg1 >> 16) & 0xFFFF) as usize;
             let _ = crate::daughters::annex_daughter(state, parent_id, child_id);
         }
+        OP_GOV_ACTION => {
+            let cid = (arg1 & 0xFFFF) as usize;
+            let action_kind = (arg1 >> 16) & 0xFFFF;
+            crate::gov_mech::apply_gov_action(state, cid, action_kind, arg2, val);
+        }
+        OP_CAMP_FOUND => {
+            let parent_or_cid = (arg1 & 0xFFFF) as usize;
+            let archetype = ((arg1 >> 16) & 0xFF) as u8;
+            let host_state = arg2.max(0) as usize;
+            let mode = val.round() as i32;
+            let _ = crate::camps::found_camp(state, parent_or_cid, archetype, host_state, mode);
+        }
+        OP_CAMP_MOVE => {
+            let cid = (arg1 & 0xFFFF) as usize;
+            let target_state = ((arg1 >> 16) & 0xFFFF) as usize;
+            let travel_mode = arg2;
+            let _ = crate::camps::move_camp(state, cid, target_state, travel_mode);
+        }
+        OP_CAMP_UPGRADE => {
+            let cid = (arg1 & 0xFFFF) as usize;
+            let module_id = ((arg1 >> 16) & 0xFFFF) as usize;
+            let _ = crate::camps::upgrade_camp_module(state, cid, module_id);
+        }
+        OP_CAMP_ACTION => {
+            let cid = (arg1 & 0xFFFF) as usize;
+            let action_code = (arg1 >> 16) & 0xFFFF;
+            let _ = crate::camps::camp_action(state, cid, action_code, arg2, val);
+        }
+        OP_CAMP_SETTLE => {
+            let cid = (arg1 & 0xFFFF) as usize;
+            let target_state = ((arg1 >> 16) & 0xFFFF) as usize;
+            let conquest = arg2 != 0;
+            let _ = crate::camps::settle_camp(state, cid, target_state, conquest);
+        }
         _ => {}
     }
     state.export_version = state.export_version.wrapping_add(1);
@@ -1316,6 +1359,8 @@ pub fn step_week(state: &mut SimState) {
     economy::tick_economy_week(state);
     crate::colonization::tick_colonization_week(state);
     crate::daughters::tick_daughters_week(state);
+    crate::gov_mech::tick_gov_mech_week(state);
+    crate::camps::tick_camps_week(state);
     trade::tick_trade_week(state);
     economy::tick_construction_week(state);
     budget::tick_budget_week(state);
@@ -2201,6 +2246,80 @@ pub fn save_full_bytes(state: &SimState) -> Vec<u8> {
         let nlen = nb.len().min(64);
         out.push(nlen as u8);
         out.extend_from_slice(&nb[..nlen]);
+    }
+
+    // Optional Government Mechanics sub-trailer ("V9M2") strictly appended after V9D2.
+    out.extend_from_slice(&V9M2_TRAILER_MAGIC);
+    out.extend_from_slice(&(state.n_countries as u32).to_le_bytes());
+    let default_gm = crate::state::GovMechState::default();
+    for c in 0..state.n_countries {
+        let gm = state.gov_mech.get(c).unwrap_or(&default_gm);
+        out.extend_from_slice(&gm.meter.to_le_bytes());
+        out.extend_from_slice(&gm.pressure.to_le_bytes());
+        out.push(gm.active_decree as u8);
+        out.push(gm.selected_slot);
+        out.extend_from_slice(&gm.decree_weeks_left.to_le_bytes());
+        out.extend_from_slice(&gm.cycle_weeks_left.to_le_bytes());
+        out.extend_from_slice(&gm.transition_progress.to_le_bytes());
+        out.push(gm.transition_target_gov as u8);
+        out.push(if gm.crisis_active { 1 } else { 0 });
+        out.push(gm.nickname_code);
+        out.push(gm.favored_ig_mask);
+        out.push(gm.action_cooldown);
+        out.push(gm.last_note_code);
+    }
+
+    // Optional Landless Camps sub-trailer ("V9L1") strictly appended after V9M2.
+    out.extend_from_slice(&V9L1_TRAILER_MAGIC);
+    out.extend_from_slice(&(state.camps.len() as u32).to_le_bytes());
+    for c in &state.camps {
+        out.extend_from_slice(&c.country_id.to_le_bytes());
+        out.push(c.archetype);
+        out.push(0);
+        out.extend_from_slice(&c.host_state_id.to_le_bytes());
+        out.extend_from_slice(&c.origin_country_id.to_le_bytes());
+        out.extend_from_slice(&c.origin_state_id.to_le_bytes());
+        out.extend_from_slice(&c.exiled_from_country_id.to_le_bytes());
+        out.extend_from_slice(&c.modules);
+        out.extend_from_slice(&c.provisions.to_le_bytes());
+        out.extend_from_slice(&c.renown.to_le_bytes());
+        out.extend_from_slice(&c.morale.to_le_bytes());
+        out.extend_from_slice(&c.contract_employer.to_le_bytes());
+        out.extend_from_slice(&c.contract_target_state.to_le_bytes());
+        out.extend_from_slice(&c.contract_reward.to_le_bytes());
+        out.extend_from_slice(&c.contract_weeks_left.to_le_bytes());
+        out.extend_from_slice(&c.expedition_progress.to_le_bytes());
+        out.extend_from_slice(&c.total_moves.to_le_bytes());
+        out.extend_from_slice(&c.total_raids.to_le_bytes());
+        out.extend_from_slice(&c.total_contracts_won.to_le_bytes());
+        out.extend_from_slice(&c.color_rgb);
+        let nb = c.name.as_bytes();
+        let nlen = nb.len().min(64);
+        out.push(nlen as u8);
+        out.extend_from_slice(&nb[..nlen]);
+    }
+
+    // Optional World News ring buffer sub-trailer ("V9C2") strictly appended after V9L1.
+    out.extend_from_slice(&V9C2_TRAILER_MAGIC);
+    out.extend_from_slice(&(state.world_news.len() as u32).to_le_bytes());
+    for n in &state.world_news {
+        out.extend_from_slice(&n.id.to_le_bytes());
+        out.extend_from_slice(&n.week.to_le_bytes());
+        out.extend_from_slice(&n.year.to_le_bytes());
+        out.push(n.kind);
+        out.push(0);
+        out.extend_from_slice(&n.country_a.to_le_bytes());
+        out.extend_from_slice(&n.country_b.to_le_bytes());
+        out.extend_from_slice(&n.state_id.to_le_bytes());
+        out.extend_from_slice(&n.magnitude.to_le_bytes());
+        let hb = n.headline.as_bytes();
+        let hlen = hb.len().min(128);
+        out.push(hlen as u8);
+        out.extend_from_slice(&hb[..hlen]);
+        let sb = n.subtext.as_bytes();
+        let slen = sb.len().min(200);
+        out.push(slen as u8);
+        out.extend_from_slice(&sb[..slen]);
     }
 
     out
@@ -3280,6 +3399,153 @@ fn load_full_bytes_with_goods(state: &mut SimState, bytes: &[u8], saved_gc: usiz
                 color_rgb: [r, g, b],
                 name,
                 active,
+            });
+        }
+    }
+
+    // Optional Government Mechanics sub-trailer ("V9M2")
+    state.gov_mech.clear();
+    state.gov_mech.resize(state.n_countries, crate::state::GovMechState::default());
+    if off + 8 <= bytes.len() && &bytes[off..off + 4] == &V9M2_TRAILER_MAGIC {
+        off += 4;
+        let nc_saved = read_u32(bytes, &mut off)? as usize;
+        if nc_saved != state.n_countries {
+            return Err("V9M2 country count mismatch");
+        }
+        for c in 0..nc_saved {
+            let meter = read_f32(bytes, &mut off)?.clamp(0.0, 100.0);
+            let pressure = read_f32(bytes, &mut off)?.clamp(0.0, 100.0);
+            let active_decree = read_u8(bytes, &mut off)? as i8;
+            let selected_slot = read_u8(bytes, &mut off)?;
+            let decree_weeks_left = read_u16(bytes, &mut off)?;
+            let cycle_weeks_left = read_u16(bytes, &mut off)?;
+            let transition_progress = read_f32(bytes, &mut off)?.clamp(0.0, 100.0);
+            let transition_target_gov = read_u8(bytes, &mut off)? as i8;
+            let crisis_active = read_u8(bytes, &mut off)? != 0;
+            let nickname_code = read_u8(bytes, &mut off)?;
+            let favored_ig_mask = read_u8(bytes, &mut off)?;
+            let action_cooldown = read_u8(bytes, &mut off)?;
+            let last_note_code = read_u8(bytes, &mut off)?;
+            state.gov_mech[c] = crate::state::GovMechState {
+                meter,
+                pressure,
+                active_decree,
+                decree_weeks_left,
+                cycle_weeks_left,
+                selected_slot,
+                transition_progress,
+                transition_target_gov,
+                crisis_active,
+                nickname_code,
+                favored_ig_mask,
+                action_cooldown,
+                last_note_code,
+            };
+        }
+    }
+
+    // Optional Landless Camps sub-trailer ("V9L1")
+    state.camps.clear();
+    if off + 8 <= bytes.len() && &bytes[off..off + 4] == &V9L1_TRAILER_MAGIC {
+        off += 4;
+        let c_count = read_u32(bytes, &mut off)? as usize;
+        state.camps.reserve(c_count.min(256));
+        for _ in 0..c_count {
+            let country_id = read_u16(bytes, &mut off)?;
+            let archetype = read_u8(bytes, &mut off)?;
+            let _pad = read_u8(bytes, &mut off)?;
+            let host_state_id = read_u16(bytes, &mut off)?;
+            let origin_country_id = read_i16(bytes, &mut off)?;
+            let origin_state_id = read_i16(bytes, &mut off)?;
+            let exiled_from_country_id = read_i16(bytes, &mut off)?;
+            let mut modules = [0u8; 6];
+            for m in &mut modules {
+                *m = read_u8(bytes, &mut off)?;
+            }
+            let provisions = read_f32(bytes, &mut off)?.clamp(0.0, 100.0);
+            let renown = read_f32(bytes, &mut off)?.clamp(0.0, 100.0);
+            let morale = read_f32(bytes, &mut off)?.clamp(0.0, 100.0);
+            let contract_employer = read_i16(bytes, &mut off)?;
+            let contract_target_state = read_i16(bytes, &mut off)?;
+            let contract_reward = read_f32(bytes, &mut off)?.max(0.0);
+            let contract_weeks_left = read_u16(bytes, &mut off)?;
+            let expedition_progress = read_f32(bytes, &mut off)?.clamp(0.0, 100.0);
+            let total_moves = read_u32(bytes, &mut off)?;
+            let total_raids = read_u32(bytes, &mut off)?;
+            let total_contracts_won = read_u32(bytes, &mut off)?;
+            let r = read_u8(bytes, &mut off)?;
+            let g = read_u8(bytes, &mut off)?;
+            let b = read_u8(bytes, &mut off)?;
+            let nlen = read_u8(bytes, &mut off)? as usize;
+            if off + nlen > bytes.len() {
+                return Err("Truncated V9L1 camp name");
+            }
+            let name = String::from_utf8_lossy(&bytes[off..off + nlen]).into_owned();
+            off += nlen;
+            state.camps.push(crate::state::CampState {
+                country_id,
+                archetype,
+                host_state_id,
+                origin_country_id,
+                origin_state_id,
+                exiled_from_country_id,
+                modules,
+                provisions,
+                renown,
+                morale,
+                contract_employer,
+                contract_target_state,
+                contract_reward,
+                contract_weeks_left,
+                expedition_progress,
+                total_moves,
+                total_raids,
+                total_contracts_won,
+                color_rgb: [r, g, b],
+                name,
+            });
+        }
+    }
+
+    // Optional World News ring buffer sub-trailer ("V9C2")
+    state.world_news.clear();
+    if off + 8 <= bytes.len() && &bytes[off..off + 4] == &V9C2_TRAILER_MAGIC {
+        off += 4;
+        let n_count = read_u32(bytes, &mut off)? as usize;
+        state.world_news.reserve(n_count.min(crate::state::WORLD_NEWS_CAP));
+        for _ in 0..n_count {
+            let id = read_u32(bytes, &mut off)?;
+            let week = read_u32(bytes, &mut off)?;
+            let year = read_u16(bytes, &mut off)?;
+            let kind = read_u8(bytes, &mut off)?;
+            let _pad = read_u8(bytes, &mut off)?;
+            let country_a = read_i16(bytes, &mut off)?;
+            let country_b = read_i16(bytes, &mut off)?;
+            let state_id = read_i16(bytes, &mut off)?;
+            let magnitude = read_f32(bytes, &mut off)?;
+            let hlen = read_u8(bytes, &mut off)? as usize;
+            if off + hlen > bytes.len() {
+                return Err("Truncated V9C2 headline");
+            }
+            let headline = String::from_utf8_lossy(&bytes[off..off + hlen]).into_owned();
+            off += hlen;
+            let slen = read_u8(bytes, &mut off)? as usize;
+            if off + slen > bytes.len() {
+                return Err("Truncated V9C2 subtext");
+            }
+            let subtext = String::from_utf8_lossy(&bytes[off..off + slen]).into_owned();
+            off += slen;
+            state.world_news.push(crate::state::WorldNewsEntry {
+                id,
+                week,
+                year,
+                kind,
+                country_a,
+                country_b,
+                state_id,
+                magnitude,
+                headline,
+                subtext,
             });
         }
     }

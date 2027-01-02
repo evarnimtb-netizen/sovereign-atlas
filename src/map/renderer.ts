@@ -8,7 +8,10 @@ import type {
   StateNode,
 } from '../types/map.ts';
 import type { BookmarkId, MapMode, WarRoomView } from '../types/sim.ts';
+import type { CampView } from '../types/worldLife.ts';
 import { ArmyRenderer, type CompactCountryMilitary } from './armyRenderer.ts';
+import { CampRenderer } from './campRenderer.ts';
+import { GlobeAmbient, type AmbientCitySource } from './globeAmbient.ts';
 import { GOODS } from '../data/goods.ts';
 import {
   getBookmarkCountries,
@@ -272,6 +275,12 @@ export interface GlobeTelemetry {
   zoomStage: 1 | 2 | 3;
 }
 
+export interface AudioBiomeHint {
+  zoomRatio: number;
+  lat: number;
+  overWater: boolean;
+}
+
 export type AtmosphereMode = 'auto' | 'day' | 'dusk' | 'night';
 
 export interface GlobeRendererCallbacks {
@@ -339,6 +348,11 @@ export class GlobeRenderer {
   private transportRenderer: TransportRenderer | null = null;
   private cityRenderer: CityRenderer | null = null;
   private armyRenderer: ArmyRenderer | null = null;
+  private campRenderer: CampRenderer | null = null;
+  private readonly globeAmbient = new GlobeAmbient();
+  private oceanProbeFn: ((lon: number, lat: number) => boolean) | null = null;
+  private pendingCamps: readonly CampView[] = [];
+  private explicitSimDatePhase: number | null = null;
   private pendingWarRoom: WarRoomView | null = null;
   private pendingCountriesMilitary: readonly CompactCountryMilitary[] | null = null;
   private cityStateIds: number[] = [];
@@ -995,6 +1009,13 @@ export class GlobeRenderer {
     this.recomputeCapitalStars();
     this.cityRenderer.setCapitals(this.capitalStateIds);
     this.armyRenderer = new ArmyRenderer(this.stateNodes, oceanProbe);
+    this.oceanProbeFn = oceanProbe;
+    this.campRenderer = new CampRenderer(this.stateNodes);
+    if (this.pendingCamps.length > 0) {
+      this.campRenderer.setCamps(this.pendingCamps);
+      this.globeAmbient.setCampSources(this.campRenderer.getSmokeSources());
+    }
+    this.rebuildAmbientCitySources();
     this.armyRenderer.setBookmark(this.activeBookmark);
     this.armyRenderer.setEra(this.techLevel);
     this.armyRenderer.setCapitals(this.capitalStateIds, this.owners);
@@ -1131,6 +1152,7 @@ export class GlobeRenderer {
     this.cityRenderer?.setDevelopment(this.lastStateDevelopment, this.techLevel, this.simYear);
     this.transportRenderer?.setEra(this.techLevel, this.simYear);
     this.armyRenderer?.setEra(this.techLevel);
+    this.rebuildAmbientCitySources();
     this.syncCityMeshes(false);
     this.syncRoadMeshes(false);
     this.sceneDirty = true;
@@ -1262,6 +1284,98 @@ export class GlobeRenderer {
     this.requestRender();
   }
 
+  /** Updates simulation week/date for smooth seasonal cycle uniforms without relying solely on store snapshots. */
+  setSimDate(week: number, month?: number, day?: number, year?: number): void {
+    if (year !== undefined && Number.isFinite(year) && year !== this.simYear) {
+      this.simYear = year;
+    }
+    if (month !== undefined && day !== undefined && Number.isFinite(month) && Number.isFinite(day)) {
+      this.explicitSimDatePhase = computeSeasonPhaseFromDate(month, day);
+    } else if (Number.isFinite(week)) {
+      const w = ((Math.floor(week) % 52) + 52) % 52;
+      this.explicitSimDatePhase = w / 52;
+    }
+    if (this.explicitSimDatePhase !== null && this.manualSeasonPhase === null) {
+      this.targetSeasonPhase = this.explicitSimDatePhase;
+    }
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  /** Convenience helper matching week-based callers. */
+  setSimWeek(week: number): void {
+    this.setSimDate(week);
+  }
+
+  /** Returns lightweight camera/biome hint for dynamic Web Audio ambient soundscapes. */
+  getAudioBiomeHint(): AudioBiomeHint {
+    const [lon, lat] = this.camera.getLonLat();
+    const zoomRatio = this.camera.getZoomRatio();
+    const overWater = this.oceanProbeFn ? this.oceanProbeFn(lon, lat) : false;
+    return { zoomRatio, lat, overWater };
+  }
+
+  /** Updates active landless CampViews rendered as upgradeable 3D miniature encampments. */
+  setCamps(camps: readonly CampView[]): void {
+    this.pendingCamps = camps;
+    if (this.campRenderer) {
+      this.campRenderer.setCamps(camps);
+      this.globeAmbient.setCampSources(this.campRenderer.getSmokeSources());
+    }
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  /** Non-blocking hit-test against visible camp encampments on the overlay. */
+  hitTestCamp(screenX: number, screenY: number): CampView | null {
+    return this.campRenderer ? this.campRenderer.hitTestCamp(screenX, screenY) : null;
+  }
+
+  private rebuildAmbientCitySources(): void {
+    const out: AmbientCitySource[] = [];
+    const seen = new Set<number>();
+    const dev = this.lastStateDevelopment;
+    // Prefer capitals first for smoke & warm dusk/night lanterns across the globe
+    for (const sid of this.capitalStateIds) {
+      const st = this.stateById.get(sid);
+      if (!st) continue;
+      seen.add(sid);
+      const d = dev && sid < dev.length ? dev[sid] : 2.2;
+      out.push({
+        lon: st.lon,
+        lat: st.lat,
+        vec3: st.centroid3d,
+        development: d,
+        isIndustrial: this.techLevel >= 2 && d >= 3.0,
+      });
+    }
+    // Add top high-development / coastal hub states up to 140 sources
+    if (out.length < 140) {
+      const candidates: Array<{ st: StateNode; d: number }> = [];
+      for (let i = 0; i < this.stateNodes.length; i++) {
+        const st = this.stateNodes[i];
+        if (seen.has(st.id)) continue;
+        const d = dev && st.id < dev.length ? dev[st.id] : 1.0;
+        if (d >= 2.1 || st.coastal) {
+          candidates.push({ st, d });
+        }
+      }
+      candidates.sort((a, b) => b.d - a.d);
+      const room = 140 - out.length;
+      for (let i = 0; i < candidates.length && i < room; i++) {
+        const c = candidates[i];
+        out.push({
+          lon: c.st.lon,
+          lat: c.st.lat,
+          vec3: c.st.centroid3d,
+          development: c.d,
+          isIndustrial: this.techLevel >= 2 && c.d >= 3.2,
+        });
+      }
+    }
+    this.globeAmbient.setCitySources(out);
+  }
+
   setPlayerCountry(countryId: number | null): void {
     const next = countryId !== null && countryId >= 0 ? countryId : null;
     if (next === this.playerCountryId) return;
@@ -1326,6 +1440,7 @@ export class GlobeRenderer {
         this.cityRenderer?.setDevelopment(this.lastStateDevelopment, this.techLevel, this.simYear);
         this.transportRenderer?.setDevelopment(this.lastStateDevelopment);
         this.countrysideRenderer?.setDevelopment(this.lastStateDevelopment);
+        this.rebuildAmbientCitySources();
         this.syncCityMeshes(false);
         this.syncRoadMeshes(false);
       }
@@ -2144,6 +2259,8 @@ export class GlobeRenderer {
     let seasonMoving = false;
     if (this.manualSeasonPhase !== null) {
       this.targetSeasonPhase = this.manualSeasonPhase;
+    } else if (this.explicitSimDatePhase !== null) {
+      this.targetSeasonPhase = this.explicitSimDatePhase;
     } else {
       const clk = getStoreSnapshot().clock;
       this.targetSeasonPhase = computeSeasonPhaseFromDate(clk.month, clk.day);
@@ -2178,7 +2295,13 @@ export class GlobeRenderer {
       zoomRatio >= 2.2 &&
       Boolean(this.transportRenderer?.hasAnimatedTrains());
     const hasActiveWars = !this.lensActive && Boolean(this.armyRenderer?.hasActiveWars());
-    const hasLivingAnim = hasTrains || hasActiveWars || (!this.lensActive && zoomRatio >= 3.6);
+    const hasCamps = !this.lensActive && Boolean(this.campRenderer?.hasCamps());
+    const hasAmbient =
+      !this.lensActive &&
+      GRAPHICS_QUALITY_META[this.graphicsQuality].ambientLevel !== 'off' &&
+      zoomRatio >= 1.4;
+    const hasLivingAnim =
+      hasTrains || hasActiveWars || hasCamps || hasAmbient || (!this.lensActive && zoomRatio >= 3.6);
     if (hasArcs) {
       this.arcPhase += dtSec * 34;
     }
@@ -2570,6 +2693,8 @@ export class GlobeRenderer {
       rp.animTimeSec = timeSec;
       rp.dayNightPhase = this.currentAtmoPhase;
       rp.seasonPhase = this.currentSeasonPhase;
+      const qMeta = GRAPHICS_QUALITY_META[this.graphicsQuality];
+      rp.cloudStrength = qMeta.clouds ? (this.graphicsQuality === 'balanced' ? 0.55 : 1.0) : 0.0;
       rp.roadEraStage = this.transportRenderer?.getRoadEraStage() ?? 0;
       this.glGlobe.render(rp);
     }
@@ -3027,6 +3152,38 @@ export class GlobeRenderer {
       this.lensActive,
       this.projectLonLatFn,
       fastSpin,
+    );
+
+    // 2c-quater. Upgradeable 3D-Projected Landless Camp Dioramas (modules 0..5)
+    this.campRenderer?.draw(
+      ctx,
+      camVec,
+      cosCone,
+      zoomRatio,
+      w,
+      h,
+      timeSec,
+      this.lensActive,
+      this.projectLonLatFn,
+      fastSpin,
+      this.currentAtmoPhase,
+    );
+
+    // 2c-quinquies. Living 3D World Ambient FX (smoke wisps, trade ships, caravans, orbital clouds, dusk lanterns)
+    this.globeAmbient.draw(
+      ctx,
+      camVec,
+      cosCone,
+      zoomRatio,
+      w,
+      h,
+      timeSec,
+      this.currentAtmoPhase,
+      this.techLevel,
+      this.lensActive,
+      fastSpin,
+      GRAPHICS_QUALITY_META[this.graphicsQuality].ambientLevel,
+      this.projectLonLatFn,
     );
     if (tp) tp.push(performance.now());
 

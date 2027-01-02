@@ -35,6 +35,7 @@ import type { MapModeBuffers, WorkerInboundMessage, WorkerOutboundMessage } from
 import type { AutomationView } from '../types/simV9.ts';
 import type { ColonizationView } from '../types/colonization.ts';
 import type { DaughtersView } from '../types/daughters.ts';
+import type { CampView, GovMechanicsView, WorldNewsItem } from '../types/worldLife.ts';
 import { clearDynamicDaughterFlags, registerDynamicDaughterFlag } from '../data/flags.ts';
 import { clearDynamicCountryMeta, registerDynamicCountryMeta } from '../map/mapModes.ts';
 import { formatAiDomainLabel, formatAiLogSummary } from '../data/aiLog.ts';
@@ -70,6 +71,17 @@ import {
   playWarHorn,
   toggleSfxMuted,
 } from '../audio/sfx.ts';
+import {
+  ambientAudio,
+  playAmbientWarHorn,
+  playCampDrum,
+  playNewsChime,
+  playParchmentClick,
+  playTelegraphTick,
+  playWaxSeal,
+  setAmbientAudioEnabled,
+  setAmbientAudioVolume,
+} from '../audio/ambientAudio.ts';
 
 export type AtmosphereMode = 'auto' | 'day' | 'dusk' | 'night';
 
@@ -99,6 +111,7 @@ export type DrawerTab =
   | 'ledger'
   | 'budget'
   | 'war'
+  | 'camp'
   | null;
 
 export const FULLSCREEN_DRAWERS: ReadonlySet<DrawerTab> = new Set<DrawerTab>([
@@ -214,6 +227,14 @@ export interface GameStoreState {
   automationView: AutomationView | null;
   colonizationView: ColonizationView | null;
   daughtersView: DaughtersView | null;
+  govMechanics: GovMechanicsView | null;
+  camps: CampView[];
+  worldNews: WorldNewsItem[];
+  worldNewsUnread: number;
+  worldNewsOpen: boolean;
+  lastSeenNewsId: number;
+  audioEnabled: boolean;
+  audioVolume: number;
 
   priceHistory: number[][];
   activeEvent: EventData | null;
@@ -407,6 +428,14 @@ let state: GameStoreState = {
   automationView: null,
   colonizationView: null,
   daughtersView: null,
+  govMechanics: null,
+  camps: [],
+  worldNews: [],
+  worldNewsUnread: 0,
+  worldNewsOpen: false,
+  lastSeenNewsId: 0,
+  audioEnabled: ambientAudio.getEnabled(),
+  audioVolume: ambientAudio.getVolume(),
 
   priceHistory: Array.from({ length: GOOD_COUNT }, () => []),
   activeEvent: null,
@@ -702,6 +731,9 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
       post({ type: 'requestJournal', countryId: cid });
       post({ type: 'requestDiplomacy', actorCountryId: cid, targetCountryId: state.diplomacyTargetId });
       post({ type: 'requestLedger' });
+      post({ type: 'requestGovMechanics', countryId: cid });
+      post({ type: 'requestCamps' });
+      post({ type: 'requestWorldNews', sinceId: 0 });
       const capId = findPlayerCapitalStateId(cid);
       const staleSelected =
         state.selectedStateId === null || !state.graph?.states[state.selectedStateId];
@@ -804,6 +836,15 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
       // Request ledger periodically so rival overtake milestones work passively (lightweight!)
       if (!state.inLobby && msg.clock.totalWeeks > 0 && msg.clock.totalWeeks % 8 === 0) {
         post({ type: 'requestLedger' });
+      }
+      if (!state.inLobby && msg.clock.totalWeeks > 0 && msg.clock.totalWeeks % 2 === 0) {
+        post({ type: 'requestWorldNews', sinceId: state.lastSeenNewsId });
+      }
+      if (!state.inLobby && msg.clock.totalWeeks > 0 && (msg.clock.totalWeeks % 4 === 0 || state.activeDrawer === 'camp')) {
+        post({ type: 'requestCamps' });
+      }
+      if (!state.inLobby && state.activeDrawer === 'politics' && msg.clock.totalWeeks % 4 === 0) {
+        post({ type: 'requestGovMechanics', countryId: state.playerCountryId });
       }
 
       const nextMarket = extMsg.marketView ?? state.marketView;
@@ -1062,6 +1103,72 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
       setState({ daughtersView: dv });
       break;
     }
+    case 'govMechanicsView': {
+      setState({ govMechanics: msg.data });
+      break;
+    }
+    case 'campsView': {
+      const nextCamps = msg.data ?? [];
+      setState({ camps: nextCamps });
+      if (pendingSwitchToNewCamp) {
+        const created =
+          nextCamps.find((c) => !prevCampIdsBeforeFound.has(c.countryId)) ??
+          (nextCamps.length > 0 ? nextCamps[nextCamps.length - 1] : null);
+        if (created) {
+          const desiredName = pendingNewCampName;
+          pendingSwitchToNewCamp = false;
+          pendingNewCampName = null;
+          prevCampIdsBeforeFound.clear();
+          if (desiredName) {
+            post({ type: 'setCampName', countryId: created.countryId, name: desiredName });
+          }
+          switchPlayerCountry(created.countryId);
+          setState({ activeDrawer: 'camp' });
+          post({ type: 'requestGovMechanics', countryId: created.countryId });
+        }
+      }
+      break;
+    }
+    case 'worldNewsView': {
+      const incoming = msg.data;
+      if (!incoming || incoming.length === 0) {
+        if (!msg.append) setState({ worldNews: [] });
+        break;
+      }
+      const existingById = new Map<number, WorldNewsItem>();
+      if (msg.append) {
+        for (const item of state.worldNews) existingById.set(item.id, item);
+      }
+      let newCount = 0;
+      let maxId = state.lastSeenNewsId;
+      for (const item of incoming) {
+        if (!existingById.has(item.id)) {
+          existingById.set(item.id, item);
+          if (item.id > state.lastSeenNewsId) newCount++;
+        }
+        if (item.id > maxId) maxId = item.id;
+      }
+      const merged = Array.from(existingById.values())
+        .sort((a, b) => b.id - a.id)
+        .slice(0, 120);
+      const unread = state.worldNewsOpen
+        ? 0
+        : Math.min(99, state.worldNewsUnread + (msg.append ? newCount : 0));
+      setState({
+        worldNews: merged,
+        lastSeenNewsId: maxId,
+        worldNewsUnread: unread,
+      });
+      if (msg.append && newCount > 0 && !state.inLobby) {
+        const top = merged[0];
+        if (top && (top.kind === 'war_declared' || top.kind === 'crisis_event')) {
+          playAmbientWarHorn();
+        } else {
+          playNewsChime();
+        }
+      }
+      break;
+    }
     case 'automationView': {
       const av = msg.data;
       const g = state.graph;
@@ -1192,6 +1299,11 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
         automationView: null,
         colonizationView: null,
         daughtersView: null,
+        govMechanics: null,
+        camps: [],
+        worldNews: [],
+        worldNewsUnread: 0,
+        lastSeenNewsId: 0,
         prefs: freshPrefs(),
         aiActionLog: [],
         chronicleCards: [],
@@ -1213,6 +1325,9 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
       post({ type: 'requestDiplomacy', actorCountryId: loadedCid, targetCountryId: nextDiploTarget });
       post({ type: 'requestLedger' });
       post({ type: 'requestDaughters' });
+      post({ type: 'requestGovMechanics', countryId: loadedCid });
+      post({ type: 'requestCamps' });
+      post({ type: 'requestWorldNews', sinceId: 0 });
       refreshActivePanelViews(false);
       playPaperRustle();
       pushToast(`Loaded ${msg.clock.year}-${String(msg.clock.month).padStart(2, '0')}`);
@@ -1606,6 +1721,7 @@ export function setGraphicsQuality(q: GraphicsQuality) {
 /* ---------- Simulation Clock & Map Mode Actions ---------- */
 
 export function setSpeed(speed: SimSpeed, paused?: boolean) {
+  playTelegraphTick();
   const nextPaused = paused !== undefined ? paused : speed === 0 ? true : false;
   const nextSpeed: SimSpeed = speed === 0 ? state.clock.speed || 1 : speed;
   setState({
@@ -1615,7 +1731,7 @@ export function setSpeed(speed: SimSpeed, paused?: boolean) {
 }
 
 export function togglePause() {
-  playBrassClick();
+  playTelegraphTick();
   setSpeed(state.clock.speed || 1, !state.clock.paused);
 }
 
@@ -1694,7 +1810,10 @@ export function toggleOutliner() {
 export function setActiveDrawer(tab: DrawerTab, forceOpen = false) {
   const normalized: DrawerTab = tab === 'budget' ? 'market' : tab;
   const next = !forceOpen && state.activeDrawer === normalized ? null : normalized;
-  if (next !== state.activeDrawer) playPaperRustle();
+  if (next !== state.activeDrawer) {
+    playPaperRustle();
+    playParchmentClick();
+  }
   setState({ activeDrawer: next, activeAlertPopover: null });
   const cid = state.playerCountryId;
   if (next === 'state' && state.selectedStateId !== null) {
@@ -1704,6 +1823,9 @@ export function setActiveDrawer(tab: DrawerTab, forceOpen = false) {
   } else if (next === 'politics') {
     post({ type: 'request_politics', countryId: cid });
     post({ type: 'request_leaders', countryId: cid });
+    post({ type: 'requestGovMechanics', countryId: cid });
+  } else if (next === 'camp') {
+    post({ type: 'requestCamps' });
   } else if (next === 'diplomacy') {
     post({
       type: 'requestDiplomacy',
@@ -1840,6 +1962,23 @@ export function sendCommand(command: SimCommand) {
     command.op === CommandOpcode.StartDiplomaticPlay
   ) {
     playWarHorn();
+    playAmbientWarHorn();
+  } else if (
+    command.op === CommandOpcode.GovAction ||
+    command.op === CommandOpcode.StartLawEnactment ||
+    command.op === CommandOpcode.SetStateDecree ||
+    command.op === CommandOpcode.CreateDaughter ||
+    command.op === CommandOpcode.AnnexDaughter
+  ) {
+    playWaxSeal();
+  } else if (
+    command.op === CommandOpcode.CampFound ||
+    command.op === CommandOpcode.CampMove ||
+    command.op === CommandOpcode.CampUpgrade ||
+    command.op === CommandOpcode.CampAction ||
+    command.op === CommandOpcode.CampSettle
+  ) {
+    playCampDrum();
   } else if (
     command.op === CommandOpcode.SelectTech ||
     command.op === CommandOpcode.DiplomaticAction ||
@@ -1848,6 +1987,7 @@ export function sendCommand(command: SimCommand) {
     playDiplomaticChime();
   } else {
     playBrassClick();
+    playParchmentClick();
   }
   post({ type: 'command', command });
 }
@@ -1907,6 +2047,131 @@ export function spawnDaughterCountry(
     stateIds,
     customName,
   });
+}
+
+/* ---------- World Life: Audio, Chronicle, Government Mechanics & Camps ---------- */
+
+export function setAudioEnabled(enabled: boolean) {
+  setAmbientAudioEnabled(enabled);
+  setState({ audioEnabled: enabled });
+  if (enabled) playParchmentClick();
+}
+
+export function toggleAudioEnabled() {
+  setAudioEnabled(!state.audioEnabled);
+}
+
+export function setAudioVolume(volume: number) {
+  const clamped = Math.max(0, Math.min(1, volume));
+  setAmbientAudioVolume(clamped);
+  setState({ audioVolume: clamped });
+}
+
+export function toggleWorldNewsDrawer(forceOpen?: boolean) {
+  const next = forceOpen !== undefined ? forceOpen : !state.worldNewsOpen;
+  if (next !== state.worldNewsOpen) {
+    playParchmentClick();
+  }
+  setState({
+    worldNewsOpen: next,
+    ...(next ? { worldNewsUnread: 0 } : {}),
+  });
+  if (next) {
+    post({ type: 'requestWorldNews', sinceId: 0 });
+  }
+}
+
+export function requestGovMechanics(countryId: number = state.playerCountryId) {
+  post({ type: 'requestGovMechanics', countryId });
+}
+
+export function requestCamps() {
+  post({ type: 'requestCamps' });
+}
+
+export function requestWorldNews(sinceId = 0) {
+  post({ type: 'requestWorldNews', sinceId });
+}
+
+export function sendGovAction(actionKind: number, param: number, value?: number) {
+  sendCommand({
+    op: CommandOpcode.GovAction,
+    countryId: state.playerCountryId,
+    actionKind,
+    param,
+    value,
+  });
+  post({ type: 'requestGovMechanics', countryId: state.playerCountryId });
+}
+
+let pendingSwitchToNewCamp = false;
+let pendingNewCampName: string | null = null;
+const prevCampIdsBeforeFound = new Set<number>();
+
+export function foundCamp(
+  archetype: number,
+  hostStateId: number,
+  mode = 0,
+  switchToNewCamp = false,
+  customName?: string,
+) {
+  if (switchToNewCamp) {
+    prevCampIdsBeforeFound.clear();
+    for (const c of state.camps) {
+      prevCampIdsBeforeFound.add(c.countryId);
+    }
+    pendingSwitchToNewCamp = true;
+    pendingNewCampName = customName?.trim() || null;
+  }
+  sendCommand({
+    op: CommandOpcode.CampFound,
+    countryId: state.playerCountryId,
+    archetype,
+    hostStateId,
+    mode,
+  });
+  post({ type: 'requestCamps' });
+}
+
+export function moveCamp(targetStateId: number, travelMode = 0) {
+  sendCommand({
+    op: CommandOpcode.CampMove,
+    countryId: state.playerCountryId,
+    targetStateId,
+    travelMode,
+  });
+  post({ type: 'requestCamps' });
+}
+
+export function upgradeCamp(moduleId: number, delta = 1) {
+  sendCommand({
+    op: CommandOpcode.CampUpgrade,
+    countryId: state.playerCountryId,
+    moduleId,
+    delta,
+  });
+  post({ type: 'requestCamps' });
+}
+
+export function performCampAction(actionCode: number, targetId: number, extra = 0) {
+  sendCommand({
+    op: CommandOpcode.CampAction,
+    countryId: state.playerCountryId,
+    actionCode,
+    targetId,
+    extra,
+  });
+  post({ type: 'requestCamps' });
+}
+
+export function settleCamp(targetStateId: number, conquest = false) {
+  sendCommand({
+    op: CommandOpcode.CampSettle,
+    countryId: state.playerCountryId,
+    targetStateId,
+    conquest,
+  });
+  post({ type: 'requestCamps' });
 }
 
 export function inspectCountry(countryId: number) {
@@ -2094,6 +2359,8 @@ export function switchPlayerCountry(countryId: number) {
   post({ type: 'request_market', countryId });
   post({ type: 'request_politics', countryId });
   post({ type: 'request_leaders', countryId });
+  post({ type: 'requestGovMechanics', countryId });
+  post({ type: 'requestCamps' });
   post({ type: 'request_war_room' });
   post({ type: 'requestTechTree', countryId });
   post({ type: 'requestJournal', countryId });

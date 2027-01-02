@@ -64,6 +64,12 @@ export const enum CommandOpcode {
   CreateDaughter = 63,
   SetDaughterTier = 64,
   AnnexDaughter = 65,
+  GovAction = 66,
+  CampFound = 67,
+  CampMove = 68,
+  CampUpgrade = 69,
+  CampAction = 70,
+  CampSettle = 71,
 }
 
 export const enum DiplomaticKind {
@@ -145,7 +151,13 @@ export type SimCommand =
   | { op: CommandOpcode.CancelConstruction; countryId: number; stateId: number; buildingId: number; fromPrivate?: boolean }
   | { op: CommandOpcode.CreateDaughter; countryId: number; tier: 0 | 1 | 2 | 3; stateId: number; autoCluster?: boolean }
   | { op: CommandOpcode.SetDaughterTier; countryId: number; childId: number; tier: 0 | 1 | 2 | 3 | 4 }
-  | { op: CommandOpcode.AnnexDaughter; countryId: number; childId: number };
+  | { op: CommandOpcode.AnnexDaughter; countryId: number; childId: number }
+  | { op: CommandOpcode.GovAction; countryId: number; actionKind: number; param: number; value?: number }
+  | { op: CommandOpcode.CampFound; countryId: number; archetype: number; hostStateId: number; mode?: number }
+  | { op: CommandOpcode.CampMove; countryId: number; targetStateId: number; travelMode: number }
+  | { op: CommandOpcode.CampUpgrade; countryId: number; moduleId: number; delta?: number }
+  | { op: CommandOpcode.CampAction; countryId: number; actionCode: number; targetId: number; extra?: number }
+  | { op: CommandOpcode.CampSettle; countryId: number; targetStateId: number; conquest?: boolean };
 
 /** Binary command buffer layout: 16 bytes per command (Int32 + Int32 + Int32 + Float32). */
 export const CMD_STRIDE_BYTES = 16 as const;

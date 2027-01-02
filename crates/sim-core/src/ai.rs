@@ -2034,6 +2034,7 @@ fn run_diplomacy_domain(
     {
         let bs = sc.border_offsets[c];
         let be = sc.border_offsets[c + 1];
+        if bs < be {
         for &nb in &sc.border_neighbors[bs..be] {
             let nu = nb as usize;
             if nu >= state.n_countries || nu == c {
@@ -2072,6 +2073,64 @@ fn run_diplomacy_domain(
                     state.push_ai_log(c, 4, AI_ACT_PLAY, nu as i32, goal as i32);
                 }
                 break;
+            }
+        }
+        }
+    }
+
+    // 5. Rival coalition response when a threatening neighbor grows dominant + occasional trade war.
+    if tier <= 1 && (state.total_weeks.wrapping_add(c as u32 * 7)) % 52 == 0 {
+        let bs = sc.border_offsets[c];
+        let be = sc.border_offsets[c + 1];
+        if bs < be {
+            let mut threat: Option<usize> = None;
+            for &nb in &sc.border_neighbors[bs..be] {
+                let nu = nb as usize;
+                if nu < state.n_countries
+                    && nu != c
+                    && state.country_military_power[nu] > my_pow * 1.65
+                    && get_relation(state, c, nu) < 0.0
+                {
+                    threat = Some(nu);
+                    break;
+                }
+            }
+            if let Some(th_id) = threat {
+                // Seek a defensive pact with another non-rival neighbor against the threat
+                for &nb2 in &sc.border_neighbors[bs..be] {
+                    let ally = nb2 as usize;
+                    if ally != c
+                        && ally != th_id
+                        && ally < state.n_countries
+                        && !is_rival(state, c, ally)
+                        && !sc.has_ag_fast(c, ally, AgreementKind::DefensivePact)
+                        && get_relation(state, c, ally) > 5.0
+                    {
+                        if apply_diplomatic_action(state, c as u16, ally as u16, 5) {
+                            state.push_world_news(
+                                crate::state::NEWS_COALITION_FORMED,
+                                c as i16,
+                                ally as i16,
+                                -1,
+                                0.9,
+                                format!("Defensive Coalition: #{} & #{}", c + 1, ally + 1),
+                                format!("Aligned to deter the rising power of Realm #{}.", th_id + 1),
+                            );
+                        }
+                        break;
+                    }
+                }
+                if state.rng.next_f32() < 0.15 {
+                    state.push_world_news(
+                        crate::state::NEWS_TRADE_WAR,
+                        c as i16,
+                        th_id as i16,
+                        -1,
+                        0.6,
+                        format!("Trade Friction: #{} vs #{}", c + 1, th_id + 1),
+                        "Competing tariffs and merchant restrictions tighten border trade.".to_string(),
+                    );
+                }
             }
         }
     }
@@ -2607,24 +2666,79 @@ pub fn tick_ai_slice(state: &mut SimState, slice_idx: usize, total_slices: usize
         while c < nc {
             let start = sc.offsets[c];
             let end = sc.offsets[c + 1];
-            let mut active_const = sc.const_count[c];
-            let active_routes = sc.route_count[c];
-            // Copy slice range indices via split borrow avoidance (small stack swap impossible for variable size,
-            // so pass sc pointer-free by taking owned slice out temporarily into a reusable local Vec).
-            let owned_tmp = std::mem::take(&mut sc.owned_states);
-            step_ai_country_indexed(
-                state,
-                &mut sc,
-                c,
-                &owned_tmp[start..end],
-                &mut active_const,
-                active_routes,
-            );
-            sc.owned_states = owned_tmp;
-            sc.const_count[c] = active_const;
+            // Micro-perf: skip empty/landless countries without populating scratch context.
+            if start < end {
+                let mut active_const = sc.const_count[c];
+                let active_routes = sc.route_count[c];
+                // Copy slice range indices via split borrow avoidance (small stack swap impossible for variable size,
+                // so pass sc pointer-free by taking owned slice out temporarily into a reusable local Vec).
+                let owned_tmp = std::mem::take(&mut sc.owned_states);
+                step_ai_country_indexed(
+                    state,
+                    &mut sc,
+                    c,
+                    &owned_tmp[start..end],
+                    &mut active_const,
+                    active_routes,
+                );
+                sc.owned_states = owned_tmp;
+                sc.const_count[c] = active_const;
+                if (state.total_weeks.wrapping_add(c as u32)) % 26 == 0 {
+                    crate::gov_mech::refresh_country_nickname(state, c);
+                }
+            }
             c += slices;
         }
     });
+    if slice_idx == 0 && !state.camps.is_empty() {
+        tick_camp_ai(state);
+    }
+}
+
+/// Autonomous behavior for non-player landless camps (move, forage, trade, raid, settle).
+fn tick_camp_ai(state: &mut SimState) {
+    let player_id = state.player_country_id;
+    let camp_ids: Vec<(u16, u8, u16, f32, f32, i16)> = state
+        .camps
+        .iter()
+        .filter(|c| c.country_id != player_id)
+        .map(|c| (c.country_id, c.archetype, c.host_state_id, c.provisions, c.renown, c.contract_employer))
+        .collect();
+    if camp_ids.is_empty() || state.n_states == 0 {
+        return;
+    }
+    for (cid_u16, arch, host, prov, renown, employer) in camp_ids {
+        let cid = cid_u16 as usize;
+        if prov < 35.0 {
+            crate::camps::camp_action(state, cid, crate::camps::CAMP_ACT_FORAGE_PROVISIONS, -1, 0.0);
+            continue;
+        }
+        // Settle automatically on an unclaimed frontier state once renown is strong
+        if renown >= 70.0 {
+            if let Some(unclaimed) = state.state_owner.iter().position(|&o| o < 0) {
+                crate::camps::settle_camp(state, cid, unclaimed, false);
+                continue;
+            }
+        }
+        let roll = state.rng.next_f32();
+        if roll < 0.25 && state.n_states > 1 {
+            let next_s = (host as usize + 1 + (state.rng.next_u32() as usize % 3)) % state.n_states;
+            let mode = match arch {
+                crate::camps::ARCH_MERCHANT_CARAVAN => 1,
+                crate::camps::ARCH_NOMAD_HORDE if roll < 0.10 => 2,
+                _ => 0,
+            };
+            crate::camps::move_camp(state, cid, next_s, mode);
+        } else if arch == crate::camps::ARCH_EXPLORER_EXPEDITION {
+            crate::camps::camp_action(state, cid, crate::camps::CAMP_ACT_EXPEDITION_SURVEY, -1, 0.0);
+        } else if arch == crate::camps::ARCH_MERCHANT_CARAVAN {
+            crate::camps::camp_action(state, cid, crate::camps::CAMP_ACT_TRADE_STOP, -1, 0.0);
+        } else if arch == crate::camps::ARCH_MERCENARY_CO && employer < 0 {
+            crate::camps::camp_action(state, cid, crate::camps::CAMP_ACT_ACCEPT_CONTRACT, -1, 0.0);
+        } else if arch == crate::camps::ARCH_NOMAD_HORDE && roll < 0.55 {
+            crate::camps::camp_action(state, cid, crate::camps::CAMP_ACT_RAID_FRONTIER, host as i32, 0.0);
+        }
+    }
 }
 
 /// Executes periodic utility-driven decisions for all non-player countries.

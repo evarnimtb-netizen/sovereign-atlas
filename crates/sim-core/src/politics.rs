@@ -3207,7 +3207,7 @@ pub fn resolve_event(
                 state.country_legitimacy[country_id] =
                     (state.country_legitimacy[country_id] + 0.05).clamp(0.12, 0.98);
             }
-        } else {
+        } else if ev.kind < crate::events::EVENT_GLOBAL_FIRST_KIND {
             // Stage III climax weathered -> grant major Comeback Momentum (~9 mo).
             if country_id < state.country_comeback_weeks.len() {
                 state.country_comeback_weeks[country_id] =

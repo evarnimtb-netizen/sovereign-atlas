@@ -3341,3 +3341,62 @@ pub extern "C" fn sim_spawn_daughter_country(
         Err(_) => -1,
     }
 }
+
+#[no_mangle]
+pub extern "C" fn sim_get_gov_mechanics_json(country_id: u32) -> i32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let json = crate::gov_mech::write_gov_mechanics_json(s, country_id as usize);
+    store_json(json) as i32
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_camps_json() -> i32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let json = crate::camps::write_camps_json(s);
+    store_json(json) as i32
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_world_news_json(since_week: i32) -> i32 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let json = crate::camps::write_world_news_json(s, since_week);
+    store_json(json) as i32
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_country_nickname(country_id: u32) -> u8 {
+    let guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_ref() else {
+        return 0;
+    };
+    let cid = country_id as usize;
+    s.gov_mech.get(cid).map(|g| g.nickname_code).unwrap_or(0)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_set_camp_name(country_id: u32, name_ptr: u32, name_len: u32) -> i32 {
+    let mut guard = SIM.lock().unwrap();
+    let Some(s) = guard.as_mut() else {
+        return 0;
+    };
+    if name_ptr == 0 || name_len == 0 || name_len > 128 {
+        return 0;
+    }
+    let name = unsafe {
+        let bytes = std::slice::from_raw_parts(name_ptr as *const u8, name_len as usize);
+        match std::str::from_utf8(bytes) {
+            Ok(v) => v,
+            Err(_) => return 0,
+        }
+    };
+    if crate::camps::set_camp_name(s, country_id as usize, name) { 1 } else { 0 }
+}

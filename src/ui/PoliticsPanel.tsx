@@ -47,6 +47,9 @@ import {
 import { AtlasButton, EmptyActionState, ThresholdBar } from './primitives/index.ts';
 import { openLeaderDossier } from './EntityInspectorModal.tsx';
 import { NestedTooltip, type TooltipContent, type TooltipRow } from './NestedTooltip.tsx';
+import { GovMechanicsTab } from './GovMechanicsTab.tsx';
+import { GOV_FAMILY_META } from '../data/govMechanics.ts';
+import type { GovFamilyId } from '../types/worldLife.ts';
 
 const CABINET_ROLES: readonly { code: number; key: string; label: string }[] = [
   { code: 0, key: 'ruler', label: 'Head of State' },
@@ -58,7 +61,7 @@ const CABINET_ROLES: readonly { code: number; key: string; label: string }[] = [
 
 type SkillTone = 'adm' | 'fin' | 'trd' | 'mil';
 type CenterTab = 'parties' | 'activists';
-type RightTab = 'laws' | 'institutions';
+type RightTab = 'laws' | 'institutions' | 'regime';
 
 interface EnactmentFactor {
   label: string;
@@ -351,6 +354,21 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
   const liveVarn = useStoreSlice(
     (s) => (s as unknown as { varnView?: VarnView | null }).varnView ?? null,
   );
+  const govMechanics = useStoreSlice((s) => s.govMechanics);
+  const govLawForTab = useStoreSlice((s) => s.snapshot?.country.laws?.[0] ?? 0);
+  const regimeFamilyId: GovFamilyId =
+    govMechanics?.familyId ??
+    (govLawForTab === 5
+      ? 'sejm'
+      : govLawForTab === 3 || govLawForTab === 4 || govLawForTab === 6
+        ? 'republic'
+        : govLawForTab === 7 || govLawForTab === 8
+          ? 'ideological'
+          : 'monarchy');
+  const regimeTabLabel =
+    regimeFamilyId === 'monarchy'
+      ? 'Regime & Court'
+      : (GOV_FAMILY_META[regimeFamilyId]?.label ?? 'Regime & Court');
 
   if (!politics) {
     return <div className="empty-state">Waiting for Council Chamber snapshot…</div>;
@@ -2083,9 +2101,22 @@ export const PoliticsPanel = memo(function PoliticsPanel() {
             <UiIcon name="control" size={18} />
             <span>Institutions &amp; Cabinet</span>
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={rightTab === 'regime'}
+            className={`pol-col-switch-btn ${rightTab === 'regime' ? 'active' : ''}`}
+            onClick={() => setRightTab('regime')}
+            title="Bespoke regime mechanics, decrees, succession & transitions"
+          >
+            <UiIcon name="legitimacy" size={18} />
+            <span>{regimeTabLabel}</span>
+          </button>
         </div>
 
-        {rightTab === 'laws' ? (
+        {rightTab === 'regime' ? (
+          <GovMechanicsTab />
+        ) : rightTab === 'laws' ? (
           <>
             {/* STATE WILL: Active Parliamentary Veto Vote or Constitutional Referendum */}
             {politics.pendingVote && (() => {

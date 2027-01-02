@@ -14,6 +14,102 @@ pub const ACTIVIST_COUNT: usize = 6; // 6 dynamic organic Political Activist mov
 pub const INSTITUTION_COUNT: usize = 5; // 0=Education, 1=Health, 2=Policing, 3=Social Welfare, 4=Colonial/Admin
 pub const HISTORY_CAP: usize = 120;
 pub const CHRONICLE_CAP: usize = 64;
+pub const WORLD_NEWS_CAP: usize = 48;
+
+pub const NEWS_WAR_DECLARED: u8 = 0;
+pub const NEWS_PEACE_SIGNED: u8 = 1;
+pub const NEWS_REALM_ANNEXED: u8 = 2;
+pub const NEWS_DAUGHTER_FOUNDED: u8 = 3;
+pub const NEWS_DAUGHTER_INDEPENDENT: u8 = 4;
+pub const NEWS_REGIME_TRANSITION: u8 = 5;
+pub const NEWS_CAMP_FOUNDED: u8 = 6;
+pub const NEWS_CAMP_SETTLED: u8 = 7;
+pub const NEWS_CAMP_EXILED: u8 = 8;
+pub const NEWS_EXPEDITION_MILESTONE: u8 = 9;
+pub const NEWS_COALITION_FORMED: u8 = 10;
+pub const NEWS_GREAT_WONDER: u8 = 11;
+pub const NEWS_TRADE_WAR: u8 = 12;
+pub const NEWS_CRISIS_EVENT: u8 = 13;
+pub const NEWS_FESTIVAL: u8 = 14;
+pub const NEWS_PLAGUE: u8 = 15;
+
+/// Compact per-country bespoke government mechanics state (persisted via `V9M2`, zero-alloc weekly tick).
+#[derive(Clone, Copy, Debug)]
+pub struct GovMechState {
+    pub meter: f32,
+    pub pressure: f32,
+    pub active_decree: i8,
+    pub decree_weeks_left: u16,
+    pub cycle_weeks_left: u16,
+    pub selected_slot: u8,
+    pub transition_progress: f32,
+    pub transition_target_gov: i8,
+    pub crisis_active: bool,
+    pub nickname_code: u8,
+    pub favored_ig_mask: u8,
+    pub action_cooldown: u8,
+    pub last_note_code: u8,
+}
+
+impl Default for GovMechState {
+    fn default() -> Self {
+        Self {
+            meter: 55.0,
+            pressure: 18.0,
+            active_decree: -1,
+            decree_weeks_left: 0,
+            cycle_weeks_left: 52,
+            selected_slot: 0,
+            transition_progress: 0.0,
+            transition_target_gov: -1,
+            crisis_active: false,
+            nickname_code: 0,
+            favored_ig_mask: 0,
+            action_cooldown: 0,
+            last_note_code: 0,
+        }
+    }
+}
+
+/// Active landless camp / horde / caravan / exiled court / mercenary / expedition polity (persisted via `V9L1`).
+#[derive(Clone, Debug)]
+pub struct CampState {
+    pub country_id: u16,
+    pub archetype: u8,
+    pub host_state_id: u16,
+    pub origin_country_id: i16,
+    pub origin_state_id: i16,
+    pub exiled_from_country_id: i16,
+    pub modules: [u8; 6],
+    pub provisions: f32,
+    pub renown: f32,
+    pub morale: f32,
+    pub contract_employer: i16,
+    pub contract_target_state: i16,
+    pub contract_reward: f32,
+    pub contract_weeks_left: u16,
+    pub expedition_progress: f32,
+    pub total_moves: u32,
+    pub total_raids: u32,
+    pub total_contracts_won: u32,
+    pub color_rgb: [u8; 3],
+    pub name: String,
+}
+
+/// Ring-buffered global chronicle / World News item (cap `WORLD_NEWS_CAP = 48`, persisted via `V9C2`).
+#[derive(Clone, Debug)]
+pub struct WorldNewsEntry {
+    pub id: u32,
+    pub week: u32,
+    pub year: u16,
+    pub kind: u8,
+    pub country_a: i16,
+    pub country_b: i16,
+    pub state_id: i16,
+    pub magnitude: f32,
+    pub headline: String,
+    pub subtext: String,
+}
 
 /// Fixed 512-bit country bitmask (zero heap allocation, supports up to 512 polities).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -851,6 +947,12 @@ pub struct SimState {
     pub diplomatic_plays: Vec<DiplomaticPlay>,
     pub journal_entries: Vec<JournalEntry>,
     pub chronicle: Vec<ChronicleEntry>,
+    /// Per-country bespoke government mechanics (`len == n_countries`, persisted via `V9M2`).
+    pub gov_mech: Vec<GovMechState>,
+    /// Active landless camp polities (persisted via `V9L1`).
+    pub camps: Vec<CampState>,
+    /// Global World News ring buffer (cap `WORLD_NEWS_CAP = 48`, persisted via `V9C2`).
+    pub world_news: Vec<WorldNewsEntry>,
 
     // Yearly historical time-series (ring / capped at HISTORY_CAP = 120)
     pub history_len: usize,
@@ -1100,6 +1202,9 @@ impl SimState {
             diplomatic_plays: Vec::new(),
             journal_entries: Vec::new(),
             chronicle: Vec::with_capacity(CHRONICLE_CAP),
+            gov_mech: vec![GovMechState::default(); n_countries],
+            camps: Vec::new(),
+            world_news: Vec::with_capacity(WORLD_NEWS_CAP),
 
             history_len: 0,
             history_year: vec![0; HISTORY_CAP],
@@ -1336,6 +1441,37 @@ impl SimState {
             code,
             arg_a,
             arg_b,
+        });
+    }
+
+    /// Appends a World News headline to the bounded ring buffer (`WORLD_NEWS_CAP = 48`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_world_news(
+        &mut self,
+        kind: u8,
+        country_a: i16,
+        country_b: i16,
+        state_id: i16,
+        magnitude: f32,
+        headline: String,
+        subtext: String,
+    ) {
+        let id = self.alloc_id();
+        let (year, _, _) = self.calendar_ymd();
+        if self.world_news.len() >= WORLD_NEWS_CAP {
+            self.world_news.remove(0);
+        }
+        self.world_news.push(WorldNewsEntry {
+            id,
+            week: self.total_weeks,
+            year,
+            kind: kind.min(15),
+            country_a,
+            country_b,
+            state_id,
+            magnitude: if magnitude.is_finite() { magnitude } else { 0.0 },
+            headline,
+            subtext,
         });
     }
 

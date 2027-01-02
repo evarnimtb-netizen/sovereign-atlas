@@ -7,6 +7,7 @@ import './styles/politics-diplo.css';
 import './styles/folios-modals.css';
 import './styles/game-chrome.css';
 import './styles/ornate-chrome.css';
+import './styles/world-life.css';
 import { App } from './App.tsx';
 
 const rootEl = document.getElementById('root');

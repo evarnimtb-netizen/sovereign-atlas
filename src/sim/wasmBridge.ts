@@ -34,6 +34,7 @@ import type {
 import type { AutomationView, FiscalView, MilitaryView, VarnView } from '../types/simV9.ts';
 import type { ColonizationView } from '../types/colonization.ts';
 import type { DaughtersView } from '../types/daughters.ts';
+import type { CampView, GovMechanicsView, WorldNewsItem } from '../types/worldLife.ts';
 import type { MapModeBuffers } from '../types/worker.ts';
 
 interface WasmExports {
@@ -134,6 +135,11 @@ interface WasmExports {
   ): number;
   sim_get_military_json(countryId: number): number;
   sim_get_varn_json(countryId: number): number;
+  sim_get_gov_mechanics_json?: (countryId: number) => number;
+  sim_get_camps_json?: () => number;
+  sim_set_camp_name?: (countryId: number, namePtr: number, nameLen: number) => number;
+  sim_get_world_news_json?: (sinceId: number) => number;
+  sim_get_country_nickname?: (countryId: number) => number;
 }
 
 const TERRAIN_MAP: Record<TerrainKind, number> = {
@@ -1094,6 +1100,35 @@ export class SimWasmBridge {
       case CommandOpcode.AnnexDaughter:
         arg1 = (cmd.countryId & 0xffff) | ((cmd.childId & 0xffff) << 16);
         break;
+      case CommandOpcode.GovAction:
+        arg1 = (cmd.countryId & 0xffff) | ((cmd.actionKind & 0xff) << 16);
+        arg2 = cmd.param;
+        val = cmd.value ?? 0;
+        break;
+      case CommandOpcode.CampFound:
+        arg1 =
+          (cmd.countryId & 0xffff) |
+          ((cmd.archetype & 0xff) << 16) |
+          (((cmd.mode ?? 0) & 0xff) << 24);
+        arg2 = cmd.hostStateId;
+        break;
+      case CommandOpcode.CampMove:
+        arg1 = (cmd.countryId & 0xffff) | ((cmd.travelMode & 0xff) << 16);
+        arg2 = cmd.targetStateId;
+        break;
+      case CommandOpcode.CampUpgrade:
+        arg1 = (cmd.countryId & 0xffff) | ((cmd.moduleId & 0xff) << 16);
+        val = cmd.delta ?? 1;
+        break;
+      case CommandOpcode.CampAction:
+        arg1 = (cmd.countryId & 0xffff) | ((cmd.actionCode & 0xff) << 16);
+        arg2 = cmd.targetId;
+        val = cmd.extra ?? 0;
+        break;
+      case CommandOpcode.CampSettle:
+        arg1 = (cmd.countryId & 0xffff) | ((cmd.conquest ? 1 : 0) << 16);
+        arg2 = cmd.targetStateId;
+        break;
     }
     this.exports.sim_apply_command(cmd.op, arg1, arg2, val);
   }
@@ -1372,6 +1407,72 @@ export class SimWasmBridge {
 
   getVarnJson(countryId: number = this.playerCountryId): VarnView {
     return JSON.parse(this.readJson(this.exports.sim_get_varn_json(countryId))) as VarnView;
+  }
+
+  getGovMechanics(countryId: number = this.playerCountryId): GovMechanicsView | null {
+    if (!this.exports.sim_get_gov_mechanics_json) return null;
+    try {
+      const len = this.exports.sim_get_gov_mechanics_json(countryId);
+      if (len <= 0) return null;
+      return JSON.parse(this.readJson(len)) as GovMechanicsView;
+    } catch {
+      return null;
+    }
+  }
+
+  getCamps(): CampView[] {
+    if (!this.exports.sim_get_camps_json) return [];
+    try {
+      const len = this.exports.sim_get_camps_json();
+      if (len <= 0) return [];
+      const parsed = JSON.parse(this.readJson(len)) as CampView[] | { camps?: CampView[] };
+      if (Array.isArray(parsed)) return parsed;
+      return Array.isArray(parsed?.camps) ? parsed.camps : [];
+    } catch {
+      return [];
+    }
+  }
+
+  getWorldNews(sinceId = 0): WorldNewsItem[] {
+    if (!this.exports.sim_get_world_news_json) return [];
+    try {
+      const len = this.exports.sim_get_world_news_json(sinceId);
+      if (len <= 0) return [];
+      const parsed = JSON.parse(this.readJson(len)) as WorldNewsItem[] | { items?: WorldNewsItem[] };
+      if (Array.isArray(parsed)) return parsed;
+      return Array.isArray(parsed?.items) ? parsed.items : [];
+    } catch {
+      return [];
+    }
+  }
+
+  setCampName(countryId: number, name: string): boolean {
+    if (!this.exports.sim_set_camp_name) return false;
+    const trimmed = name.trim().slice(0, 64);
+    if (!trimmed) return false;
+    const encoded = new TextEncoder().encode(trimmed);
+    const ptr = this.exports.sim_alloc(encoded.length);
+    if (!ptr) return false;
+    try {
+      new Uint8Array(this.exports.memory.buffer, ptr, encoded.length).set(encoded);
+      return this.exports.sim_set_camp_name(countryId, ptr, encoded.length) === 1;
+    } finally {
+      this.exports.sim_free(ptr, encoded.length);
+    }
+  }
+
+  getCountryNicknameCode(countryId: number = this.playerCountryId): number {
+    if (!this.exports.sim_get_country_nickname) return 0;
+    try {
+      return this.exports.sim_get_country_nickname(countryId) | 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  getCountryNickname(countryId: number = this.playerCountryId): string {
+    const code = this.getCountryNicknameCode(countryId);
+    return code > 0 ? String(code) : '';
   }
 
   getRailEdges(): Float32Array {

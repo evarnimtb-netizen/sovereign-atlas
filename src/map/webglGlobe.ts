@@ -641,6 +641,7 @@ uniform vec4 uWorldBounds;
 uniform float uWorldSeaNorm;
 uniform float uHasWorldTerrain;
 uniform float uDayNightPhase;
+uniform float uCloudStrength;
 uniform samplerCube uIblCube;
 uniform float uHasIblCube;
 
@@ -1051,17 +1052,17 @@ void main() {
     ocean = mix(ocean, paperSea, paperT * 0.78);
   }
 
-  // Soft drifting cloud shadows & high-altitude cloud wisps across the sea (1 noise call -> 50% cheaper!)
-  float oceanCloudZoom = smoothstep(1.4, 4.2, uZoomRatio);
+  // Soft drifting cloud shadows & high-altitude cloud wisps across the sea (1 noise call, skipped on Low-Tier PC!)
+  float oceanCloudZoom = smoothstep(1.4, 4.2, uZoomRatio) * uCloudStrength;
   if (oceanCloudZoom > 0.01) {
     vec3 cDrift = vec3(uAnimTime * 0.014, uAnimTime * 0.005, -uAnimTime * 0.003);
     float c1 = vNoise3(p * 13.5 + cDrift);
     float cMask = smoothstep(0.56, 0.86, c1);
     // Subtle dark cloud shadow on ocean surface
-    ocean *= 1.0 - cMask * 0.12 * oceanCloudZoom;
+    ocean *= 1.0 - cMask * 0.10 * oceanCloudZoom;
     // Gossamer sunlit cloud veil mostly at macro/medium altitudes, fading out when deep-zoomed into towns
-    float wispVis = smoothstep(1.1, 2.4, uZoomRatio) * (1.0 - smoothstep(6.5, 16.0, uZoomRatio));
-    ocean = mix(ocean, vec3(0.88, 0.92, 0.95), cMask * wispVis * 0.13);
+    float wispVis = smoothstep(1.1, 2.4, uZoomRatio) * (1.0 - smoothstep(5.5, 12.5, uZoomRatio));
+    ocean = mix(ocean, vec3(0.88, 0.92, 0.95), cMask * wispVis * 0.11 * uCloudStrength);
   }
 
   // Subtle limb darkening & luminous atmospheric Fresnel horizon rim
@@ -1138,6 +1139,9 @@ void main() {
     float wh = texture(uWorldTerrainTex, wuv).r;
     float welev = max(0.0, wh - uWorldSeaNorm);
     hElev = pow(min(welev, 0.88), 0.86) * smoothstep(0.02, 0.14, welev);
+    // Smoothly converge equirectangular polar pinch at South Pole (-89..-82°) to uniform plateau height
+    float southPoleUniform = 1.0 - smoothstep(-89.2, -82.0, latDeg);
+    hElev = mix(hElev, 0.34, southPoleUniform);
   }
   if (uHasEuropeTerrain > 0.5 &&
       lonDeg >= uEuropeBounds.x && lonDeg <= uEuropeBounds.y &&
@@ -1365,11 +1369,14 @@ void main() {
       biome = mix(biome, surfTint, surfKiss * 0.44 * closeT);
     }
 
-    vec3 nrm = normalize(vec3(
+    vec3 rawNrm = normalize(vec3(
       nx * (1.35 + 0.35 * closeT) + (isoMid - 0.5) * 0.18 + duneGrad.x + sastrugiBump,
       ny * (1.35 + 0.35 * closeT) + (isoFine - 0.5) * 0.18 + duneGrad.y - sastrugiBump * 0.65,
       nz
     ));
+    // Smooth tangent normal right across the geographic South Pole to eliminate equirectangular whisper bend
+    float poleNrmSmooth = smoothstep(-86.5, -76.0, asin(clamp(sp.z, -1.0, 1.0)) * 57.2957795);
+    vec3 nrm = normalize(mix(vec3(0.0, 0.0, 1.0), rawNrm, poleNrmSmooth));
     vec3 sunDir = normalize(vec3(-0.62, 0.56, 0.55));
     vec3 viewDir = vec3(0.0, 0.0, 1.0);
     vec3 halfDir = normalize(sunDir + viewDir);
@@ -1591,6 +1598,7 @@ uniform int uMapStyle; // 0=political, 1=terrain, 2=data choropleth, 3=lens
 uniform float uAnimTime;
 uniform float uDayNightPhase;
 uniform float uSeasonPhase;
+uniform float uCloudStrength;
 uniform sampler2D uEuropeTerrainTex;
 uniform sampler2D uRoadMaskTex;
 uniform sampler2D uWorldSdfTex;
@@ -1871,8 +1879,11 @@ void main() {
       // Only blend high-res Asia terrain where Asia actually contains DRY LAND!
       // (Egypt, Sinai & western Nubia are ocean/masked in asia-terrain.bin — blending them paints a sharp olive band!)
       float aLandPresent = inWorldLoc ? smoothstep(uAsiaSeaNorm - 0.001, uAsiaSeaNorm + 0.042, aRawH) : 1.0;
-      // Gently feather the Sinai/Egypt/Levant corner (~32.0..35.8E, lat < 33.6N) into ETOPO 2022 world terrain
-      float sinaiCornerFade = mix(1.0, smoothstep(32.0, 35.8, vLonLatDeg.x), 1.0 - smoothstep(30.5, 33.6, vLonLatDeg.y));
+      // Organic elliptical/radial feather around the Sinai / Port Said / Levant corner (~32.5E, 31N)
+      // Eliminates any straight rectangular seam between asia-terrain.bin and ETOPO 2022 world terrain!
+      float sinaiWarp = (vNoise(geoKm * 0.85 + vec2(3.7, 9.2)) - 0.5) * 1.1;
+      vec2 sinaiDelta = (vLonLatDeg - vec2(31.2 + sinaiWarp, 30.2 + sinaiWarp * 0.55)) / vec2(6.4, 5.4);
+      float sinaiCornerFade = smoothstep(0.55, 1.42, length(sinaiDelta));
       float effAsW = asEdgeW * aLandPresent * sinaiCornerFade;
       if (effAsW > 0.001) {
         vec4 aTd = sampleFastLandTerrain(uAsiaTerrainTex, asUv, uAsiaSeaNorm);
@@ -1997,7 +2008,9 @@ void main() {
     float tiltT = smoothstep(0.04, 0.48, uTiltRad);
 
     // Continuous 4-Season Cycle weights from uSeasonPhase (0=Jan 1 -> 0.29=Spring -> 0.54=Summer -> 0.79=Autumn -> 1.0=Dec 31)
-    float sTheta = (uSeasonPhase - 0.04) * 6.2831853;
+    // Properly inverted for Southern Hemisphere (Jun-Aug winter, Dec-Feb summer!)
+    float hemiSign = vLonLatDeg.y >= 0.0 ? 1.0 : -1.0;
+    float sTheta = (uSeasonPhase - 0.04) * 6.2831853 + (hemiSign < 0.0 ? 3.14159265 : 0.0);
     float winterW = pow(clamp(cos(sTheta), 0.0, 1.0), 1.35);
     float springW = pow(clamp(sin(sTheta), 0.0, 1.0), 1.35);
     float summerW = pow(clamp(-cos(sTheta), 0.0, 1.0), 1.35);
@@ -2198,69 +2211,73 @@ void main() {
     }
 
     // Seamless Land -> Littoral Meadow -> Multi-Band Biome Beach -> Animated Wet Tidal Swash -> Shallow Teal -> Dual Surf Lace!
-    // Outside SDF packs (Bahamas/Florida/Cuba/Africa/Americas/Oceania), require a real ocean neighbor in uWorldTerrainTex
-    // so flat low-elevation interiors NEVER receive speckled yellow beach stippling!
-    float shoreN = (vNoise(geoKm * 12.0 + vec2(4.1, 7.3)) - 0.5) * 0.0034
-                 + (vNoise(geoKm * 24.0 + vec2(15.2, 3.8)) - 0.5) * 0.0012;
+    // Outside SDF packs (Bahamas/Andros/Freeport/Cuba/Africa/Americas/Oceania), use smoothed 8-tap ocean adjacency
+    // and narrow-island detection so flat coral keys (R == 64..66) render silky coastlines with zero rim sparkle!
+    float lowCoralKey = (!hasActiveSdf && inWorldLoc) ? (1.0 - smoothstep(0.008, 0.036, landElev)) : 0.0;
+    float shoreNoiseAmp = mix(1.0, 0.28, lowCoralKey);
+    float shoreN = ((vNoise(geoKm * 12.0 + vec2(4.1, 7.3)) - 0.5) * 0.0030
+                  + (vNoise(geoKm * 22.0 + vec2(15.2, 3.8)) - 0.5) * 0.0009) * shoreNoiseAmp;
     float sdfCoastD = hasActiveSdf ? worldSdf.a * 1.45 : 1.0;
     float coastProximity = 1.0;
+    float narrowIslandMask = 0.0;
     if (!hasActiveSdf && inWorldLoc) {
       vec2 wuvC = clamp(vec2(
         (vLonLatDeg.x - uWorldBounds.x) / (uWorldBounds.y - uWorldBounds.x),
         (uWorldBounds.w - vLonLatDeg.y) / (uWorldBounds.w - uWorldBounds.z)
       ), 0.0, 1.0);
-      float oNear = 0.0;
-      vec2 oStep1 = vec2(0.00026, 0.00052);
-      vec2 oStep2 = vec2(0.00058, 0.00116);
-      float hE1 = texture(uWorldTerrainTex, wuvC + vec2( oStep1.x, 0.0)).r;
-      float hW1 = texture(uWorldTerrainTex, wuvC + vec2(-oStep1.x, 0.0)).r;
-      float hN1 = texture(uWorldTerrainTex, wuvC + vec2(0.0, -oStep1.y)).r;
-      float hS1 = texture(uWorldTerrainTex, wuvC + vec2(0.0,  oStep1.y)).r;
-      float hE2 = texture(uWorldTerrainTex, wuvC + vec2( oStep2.x, 0.0)).r;
-      float hW2 = texture(uWorldTerrainTex, wuvC + vec2(-oStep2.x, 0.0)).r;
-      float hN2 = texture(uWorldTerrainTex, wuvC + vec2(0.0, -oStep2.y)).r;
-      float hS2 = texture(uWorldTerrainTex, wuvC + vec2(0.0,  oStep2.y)).r;
-      float minH1 = min(min(hE1, hW1), min(hN1, hS1));
-      float minH2 = min(min(hE2, hW2), min(hN2, hS2));
-      // True ocean pixels in WTM1/ETOPO 2022 have R <= 63 (<= seaNorm - 0.0039); flat land (Florida/Bahamas) has R == 64!
-      float near1 = 1.0 - smoothstep(uWorldSeaNorm - 0.012, uWorldSeaNorm - 0.0025, minH1);
-      float near2 = 1.0 - smoothstep(uWorldSeaNorm - 0.012, uWorldSeaNorm - 0.0025, minH2);
-      oNear = max(near1, 0.45 * near2);
-      coastProximity = oNear;
+      vec2 oStep1 = vec2(0.00030, 0.00060);
+      vec2 oStep2 = vec2(0.00068, 0.00136);
+      float oE1 = 1.0 - smoothstep(uWorldSeaNorm - 0.014, uWorldSeaNorm - 0.0015, texture(uWorldTerrainTex, wuvC + vec2( oStep1.x, 0.0)).r);
+      float oW1 = 1.0 - smoothstep(uWorldSeaNorm - 0.014, uWorldSeaNorm - 0.0015, texture(uWorldTerrainTex, wuvC + vec2(-oStep1.x, 0.0)).r);
+      float oN1 = 1.0 - smoothstep(uWorldSeaNorm - 0.014, uWorldSeaNorm - 0.0015, texture(uWorldTerrainTex, wuvC + vec2(0.0, -oStep1.y)).r);
+      float oS1 = 1.0 - smoothstep(uWorldSeaNorm - 0.014, uWorldSeaNorm - 0.0015, texture(uWorldTerrainTex, wuvC + vec2(0.0,  oStep1.y)).r);
+      float oE2 = 1.0 - smoothstep(uWorldSeaNorm - 0.014, uWorldSeaNorm - 0.0015, texture(uWorldTerrainTex, wuvC + vec2( oStep2.x, 0.0)).r);
+      float oW2 = 1.0 - smoothstep(uWorldSeaNorm - 0.014, uWorldSeaNorm - 0.0015, texture(uWorldTerrainTex, wuvC + vec2(-oStep2.x, 0.0)).r);
+      float oN2 = 1.0 - smoothstep(uWorldSeaNorm - 0.014, uWorldSeaNorm - 0.0015, texture(uWorldTerrainTex, wuvC + vec2(0.0, -oStep2.y)).r);
+      float oS2 = 1.0 - smoothstep(uWorldSeaNorm - 0.014, uWorldSeaNorm - 0.0015, texture(uWorldTerrainTex, wuvC + vec2(0.0,  oStep2.y)).r);
+      float avg1 = (oE1 + oW1 + oN1 + oS1) * 0.25;
+      float avg2 = (oE2 + oW2 + oN2 + oS2) * 0.25;
+      float max1 = max(max(oE1, oW1), max(oN1, oS1));
+      float max2 = max(max(oE2, oW2), max(oN2, oS2));
+      coastProximity = clamp(mix(max1 * 0.72 + avg1 * 0.28, max2 * 0.36 + avg2 * 0.22, 0.35), 0.0, 1.0);
+      // Detect narrow 1-2 px coral bars (ocean on BOTH opposite sides) so rim/surf shimmer stays calm & painterly
+      narrowIslandMask = clamp(max(min(oE1, oW1), min(oN1, oS1)) * 0.9 + max(min(oE2, oW2), min(oN2, oS2)) * 0.5, 0.0, 1.0) * lowCoralKey;
     }
     float shoreMetric = min(landElev * 2.1, sdfCoastD);
     // 1. Latitude- & geology-aware coastal beach / volcanic basalt / glacial ice shelf palette (NO neon yellow ring!)
     float iceCoastMask = 0.0;
     float volcCoastMask = 0.0;
-    float sandVarN = vNoise(geoKm * 14.0 + vec2(2.7, 8.9));
-    float coastBevel = (1.0 - smoothstep(0.005, 0.072, shoreMetric + shoreN))
-                     * smoothstep(0.0, 0.0025, landElev + 0.0012)
-                     * coastProximity;
+    float sandVarN = vNoise(geoKm * 10.5 + vec2(2.7, 8.9));
+    float coastBevel = (1.0 - smoothstep(0.006, 0.072, shoreMetric + shoreN))
+                     * smoothstep(0.0, 0.0040, landElev + 0.0016)
+                     * coastProximity
+                     * mix(1.0, 0.58, narrowIslandMask);
     vec3 beachSand = cpCoastalSandColor(vLonLatDeg.x, vLonLatDeg.y, sandVarN, iceCoastMask, volcCoastMask);
-    float beachBoost = mix(0.38 + 0.24 * drawnT, 0.72 + 0.20 * drawnT, max(volcCoastMask, (1.0 - highResW) * 0.65));
+    float beachBoost = mix(0.36 + 0.22 * drawnT, 0.64 + 0.16 * drawnT, max(volcCoastMask, (1.0 - highResW) * 0.52));
     biome = mix(biome, beachSand, coastBevel * beachBoost);
     // 2. Dynamic animated wet tidal swash zone advancing/receding gently with uAnimTime (darkens sand + boosts mirror gloss!)
-    float swashPhase = sin(uAnimTime * 1.25 + vNoise(geoKm * 18.0) * 6.28318);
-    float swashReach = 0.022 + 0.011 * swashPhase;
-    float coastWetRim = (1.0 - smoothstep(0.0018, swashReach, shoreMetric + shoreN * 0.45))
-                      * smoothstep(0.0, 0.0012, landElev + 0.001)
+    float swashPhase = sin(uAnimTime * 1.15 + vNoise(geoKm * 14.0) * 6.28318);
+    float swashReach = 0.020 + 0.009 * swashPhase * mix(1.0, 0.35, narrowIslandMask);
+    float coastWetRim = (1.0 - smoothstep(0.0022, swashReach, shoreMetric + shoreN * 0.45))
+                      * smoothstep(0.0, 0.0020, landElev + 0.001)
                       * coastProximity
-                      * (1.0 - iceCoastMask);
-    biome = mix(biome, biome * vec3(0.58, 0.55, 0.50), coastWetRim * 0.56);
+                      * (1.0 - iceCoastMask)
+                      * mix(1.0, 0.45, narrowIslandMask);
+    biome = mix(biome, biome * vec3(0.58, 0.55, 0.50), coastWetRim * 0.52);
     // 3. Seamless translucent waterline color-matched to SPHERE_BG_FS shallow coastal turquoise-cerulean
-    float waterKiss = (1.0 - smoothstep(0.0008, 0.016, landElev + shoreN * 0.35)) * coastProximity * (1.0 - iceCoastMask * 0.60);
+    float waterKiss = (1.0 - smoothstep(0.0010, 0.016, landElev + shoreN * 0.35)) * coastProximity * (1.0 - iceCoastMask * 0.60);
     vec3 shallowSeaEdge = mix(vec3(0.165, 0.345, 0.408), vec3(0.245, 0.585, 0.655), smoothstep(2.4, 10.0, uZoomRatio) * 0.58);
-    biome = mix(biome, shallowSeaEdge, waterKiss * 0.64);
-    // Smooth zoom-matched surf lace (never exceeds Nyquist -> silky coral/golden beaches, zero confetti stipple!)
-    float laceDetailT = smoothstep(10.0, 26.0, uZoomRatio);
-    float surfLaceA = smoothstep(0.32, 0.84, vNoise(geoKm * 22.0 + vec2(uAnimTime * 0.08, -uAnimTime * 0.06)));
-    float surfLaceB = smoothstep(0.36, 0.86, vNoise(geoKm * 38.0 + vec2(-uAnimTime * 0.05, uAnimTime * 0.09)));
-    float surfEdgeMask = hasActiveSdf ? 1.0 : (coastProximity * coastProximity * coastProximity);
-    float surfKiss = (1.0 - smoothstep(0.0005, 0.0075, landElev + shoreN * 0.20))
+    biome = mix(biome, shallowSeaEdge, waterKiss * mix(0.60, 0.40, narrowIslandMask));
+    // Smooth zoom-matched surf lace (dampened on narrow non-SDF coral islands -> zero high-freq sparkle!)
+    float laceDetailT = smoothstep(10.0, 26.0, uZoomRatio) * mix(1.0, 0.25, narrowIslandMask);
+    float surfLaceA = smoothstep(0.34, 0.84, vNoise(geoKm * 16.0 + vec2(uAnimTime * 0.07, -uAnimTime * 0.05)));
+    float surfLaceB = smoothstep(0.38, 0.86, vNoise(geoKm * 28.0 + vec2(-uAnimTime * 0.04, uAnimTime * 0.07)));
+    float surfEdgeMask = hasActiveSdf ? 1.0 : (coastProximity * coastProximity * (1.0 - narrowIslandMask * 0.72));
+    float surfKiss = (1.0 - smoothstep(0.0008, 0.0078, landElev + shoreN * 0.20))
                    * surfEdgeMask
-                   * mix(0.62, max(surfLaceA, surfLaceB * (0.55 + 0.45 * swashPhase)), laceDetailT);
-    vec3 surfCol = mix(vec3(0.92, 0.96, 0.97), vec3(0.78, 0.91, 0.98), iceCoastMask * 0.72);
-    biome = mix(biome, surfCol, surfKiss * 0.36 * smoothstep(2.4, 9.0, uZoomRatio));
+                   * mix(0.54, max(surfLaceA, surfLaceB * (0.50 + 0.45 * swashPhase)), laceDetailT);
+    vec3 surfCol = mix(vec3(0.90, 0.94, 0.96), vec3(0.78, 0.91, 0.98), iceCoastMask * 0.72);
+    biome = mix(biome, surfCol, surfKiss * 0.28 * smoothstep(2.8, 10.0, uZoomRatio));
 
     // 4. Alluvial Riverbank Lush Meadow & Damp Darkened Soil Strip (uses uWorldSdfTex.r so Guadiana/Guadalquivir sit in green wet banks!)
     float riverWetRim = 0.0;
@@ -2378,11 +2395,11 @@ void main() {
         albBase = mix(albBase, albF, fBlend);
       }
 
-      // Smooth Coastal Sand & Pebbles (Layer 6) softly along sea shorelines (fade PBR grain gently below 16x to avoid confetti)
+      // Smooth Coastal Sand & Pebbles (Layer 6) softly along sea shorelines (dampened on narrow coral islands to prevent sparkle)
       if (coastBevel > 0.04) {
         vec4 albC, nrmC;
         samplePbrLayer(6.0, pbrUvA * 0.55, pbrUvB * 0.75, antiTileMix, albC, nrmC);
-        float cBlend = heightBlendFactor(albBase.a, albC.a, coastBevel * 0.52 * smoothstep(8.0, 20.0, uZoomRatio), 0.38);
+        float cBlend = heightBlendFactor(albBase.a, albC.a, coastBevel * 0.44 * smoothstep(9.0, 22.0, uZoomRatio) * mix(1.0, 0.35, narrowIslandMask), 0.38);
         albBase = mix(albBase, albC, cBlend);
         nrmBase = mix(nrmBase, nrmC, cBlend);
       }
@@ -2559,7 +2576,7 @@ void main() {
     float specPow = mix(96.0, 12.0, pbrRough);
     float specStrength = (1.0 - pbrRough) * (0.28 + 0.32 * snowMask + 0.24 * rockWeight) * pbrT * totalShadow;
     float pbrSpec = pow(max(dot(nrm, halfDir), 0.0), specPow) * specStrength * (1.0 - 0.55 * uDayNightPhase);
-    float wetSwashSpec = pow(max(dot(nrm, halfDir), 0.0), 42.0) * coastWetRim * (0.24 + 0.18 * volcCoastMask) * smoothstep(4.0, 14.0, uZoomRatio) * (1.0 - 0.55 * uDayNightPhase);
+    float wetSwashSpec = pow(max(dot(nrm, halfDir), 0.0), 42.0) * coastWetRim * (0.20 + 0.14 * volcCoastMask) * smoothstep(5.0, 16.0, uZoomRatio) * mix(1.0, 0.25, narrowIslandMask) * (1.0 - 0.55 * uDayNightPhase);
     litBiome += vec3(1.00, 0.96, 0.88) * pbrSpec + vec3(0.90, 0.96, 1.00) * wetSwashSpec;
     if (uHasIblCube > 0.5 && pbrT > 0.05) {
       vec3 viewTerrain = normalize(vec3(0.0, -0.45, 0.89));
@@ -2681,17 +2698,27 @@ void main() {
         col = mix(col, snowLit * vec3(0.94, 0.97, 1.02), winterSnowCover * frostGlaze);
       }
 
+      // Subtle seasonal autumn harvest warmth & spring fresh emerald glaze on temperate plains (gentle so realm colors stay crisp!)
+      if (!isLens && (autumnW > 0.02 || springW > 0.02)) {
+        float tempPlain = (1.0 - smoothstep(0.18, 0.36, landElev))
+                        * smoothstep(26.0, 38.0, abs(vLonLatDeg.y))
+                        * (1.0 - smoothstep(56.0, 66.0, abs(vLonLatDeg.y)));
+        float sStrength = isPolitical ? 0.075 : 0.16;
+        col = mix(col, col * vec3(1.10, 1.00, 0.84), autumnW * tempPlain * sStrength);
+        col = mix(col, col * vec3(0.94, 1.08, 0.92), springW * tempPlain * sStrength * 0.85);
+      }
+
       // Let Victoria 3 coastal beaches, coral sands, dark volcanic basalt & surf shine cleanly through political fill!
       if (!isLens && (coastBevel > 0.01 || coastWetRim > 0.01 || surfKiss > 0.01)) {
         float volcanicReveal = volcCoastMask * smoothstep(0.0, 0.20, landElev) * (1.0 - snowMask * 0.72);
-        float coralBand = coastBevel * (1.0 - iceCoastMask * 0.45);
+        float coralBand = coastBevel * (1.0 - iceCoastMask * 0.45) * mix(1.0, 0.48, narrowIslandMask);
         float beachReveal = clamp(
-          coralBand * mix(0.68, 0.90, max(volcCoastMask, drawnT * 0.55))
-          + coastWetRim * 0.88
-          + surfKiss * 0.94
+          coralBand * mix(0.62, 0.82, max(volcCoastMask, drawnT * 0.50))
+          + coastWetRim * 0.78
+          + surfKiss * 0.82
           + volcanicReveal * 0.40,
           0.0,
-          0.95
+          0.90
         );
         col = mix(col, litBiome, beachReveal);
       }
@@ -2823,35 +2850,38 @@ void main() {
     }
 
     // Antarctica serene alabaster polar relief: smooth multi-octave spherical shading + real ETOPO 2022 dome/shelf elevation
-    // (zero equirectangular streaks AND zero lattice-bubble artifacts!)
-    float antarcticaMask = 1.0 - smoothstep(-64.8, -60.8, vLonLatDeg.y);
+    // (derived strictly from unit sphere normal so the South Pole -90° is seamlessly alabaster with ZERO whisper bend!)
+    vec3 spA = normalize(vWorldPos);
+    float poleLat = asin(clamp(spA.z, -1.0, 1.0)) * 57.2957795;
+    float antarcticaMask = 1.0 - smoothstep(-64.8, -60.8, poleLat);
     if (antarcticaMask > 0.005) {
-      vec3 spA = normalize(vWorldPos);
       // Smooth 3-octave FBM (gentle undulating snowdrifts, never puffy cube bubbles!)
       float f1 = cpNoise3(spA * 6.0  + vec3(1.7, 4.3, 2.9));
       float f2 = cpNoise3(spA * 13.5 + vec3(5.1, 1.9, 7.4));
       float f3 = cpNoise3(spA * 29.0 + vec3(9.3, 6.2, 3.1));
       float snowDrift = f1 * 0.56 + f2 * 0.30 + f3 * 0.14;
-      // Subtle screen-space derivative normal for crisp micro-grain sastrugi without grid creases
-      float dSx = clamp(dFdx(snowDrift) * 5.0, -0.35, 0.35);
-      float dSy = clamp(-dFdy(snowDrift) * 5.0, -0.35, 0.35);
-      float poleElevFade = smoothstep(-87.5, -75.0, vLonLatDeg.y);
-      float dEx = clamp(dFdx(landElev) * 18.0, -0.65, 0.65) * poleElevFade;
-      float dEy = clamp(-dFdy(landElev) * 18.0, -0.65, 0.65) * poleElevFade;
-      float poleCenterFlat = smoothstep(-89.2, -83.5, vLonLatDeg.y);
+      // Smoothly converge both elevation & derivative normals well before -86° so no polar seam or whisper bend appears
+      float poleElevFade = smoothstep(-82.5, -70.0, poleLat);
+      float poleCenterFlat = smoothstep(-86.5, -76.0, poleLat);
+      float dSx = clamp(dFdx(snowDrift) * 4.5, -0.30, 0.30);
+      float dSy = clamp(-dFdy(snowDrift) * 4.5, -0.30, 0.30);
+      float dEx = clamp(dFdx(landElev) * 16.0, -0.58, 0.58) * poleElevFade;
+      float dEy = clamp(-dFdy(landElev) * 16.0, -0.58, 0.58) * poleElevFade;
       vec3 aNrm = normalize(mix(vec3(0.0, 0.0, 1.0), vec3(dEx + dSx, dEy + dSy, 1.0), poleCenterFlat));
       float realSlope = clamp(length(vec2(dEx, dEy)) * 1.4, 0.0, 1.0);
       // Flat Ross/Filchner-Ronne ice shelves (very low landElev) get pale glacial cyan tint; high East Antarctic Dome is pure alabaster
-      float shelfTint = 1.0 - smoothstep(0.015, 0.14, landElev);
-      float ridgeRock = smoothstep(0.32, 0.62, realSlope) * smoothstep(0.18, 0.42, landElev) * smoothstep(0.45, 0.78, f2);
+      float shelfTint = (1.0 - smoothstep(0.015, 0.14, landElev)) * poleElevFade;
+      float ridgeRock = smoothstep(0.32, 0.62, realSlope) * smoothstep(0.18, 0.42, landElev) * smoothstep(0.45, 0.78, f2) * poleElevFade;
       vec3 domeSnow = mix(vec3(0.86, 0.90, 0.95), vec3(0.97, 0.98, 0.995), smoothstep(0.12, 0.65, landElev * 0.68 + snowDrift * 0.32));
       vec3 shelfIce = mix(vec3(0.72, 0.84, 0.93), vec3(0.84, 0.91, 0.96), smoothstep(0.25, 0.80, snowDrift));
       vec3 nunatak  = mix(vec3(0.34, 0.36, 0.42), vec3(0.56, 0.56, 0.55), f3);
       vec3 aAlbedo  = mix(domeSnow, shelfIce, shelfTint * 0.68);
       aAlbedo       = mix(aAlbedo, nunatak, ridgeRock * 0.65);
+      // Pure seamless alabaster convergence across the South Pole cap (-86.5..-78°)
+      aAlbedo       = mix(vec3(0.955, 0.972, 0.992), aAlbedo, poleCenterFlat);
       float aDiff   = clamp(dot(aNrm, normalize(vec3(-0.38, 0.48, 0.79))) * 0.52 + 0.48, 0.0, 1.0);
       vec3 aLit     = aAlbedo * mix(vec3(0.66, 0.76, 0.90), vec3(1.04, 1.04, 1.06), aDiff);
-      float aSpec   = pow(max(dot(aNrm, halfDir), 0.0), 48.0) * (shelfTint * 0.12 + 0.04) * (1.0 - 0.55 * uDayNightPhase);
+      float aSpec   = pow(max(dot(aNrm, halfDir), 0.0), 48.0) * (shelfTint * 0.12 + 0.04) * poleCenterFlat * (1.0 - 0.55 * uDayNightPhase);
       aLit += vec3(0.95, 0.98, 1.00) * aSpec;
       col = mix(col, aLit, antarcticaMask);
     }
@@ -2862,25 +2892,24 @@ void main() {
   float sun = 1.04 - 0.09 * clamp(length(sunVec), 0.0, 1.2);
   col = col * shade * sun;
 
-  // Subtle drifting clouds — kept crisp & airy so close-up terrain, towns & farmland are NEVER washed out by white haze!
-  if (!isLens) {
+  // Ultra-subtle drifting clouds (alpha <= 0.14, skipped completely on Low-Tier PC!)
+  if (!isLens && uCloudStrength > 0.01) {
     vec2 cloudDrift = vec2(-uAnimTime * 0.011, uAnimTime * 0.0045);
     vec2 cPos = geoKm * 0.36 + cloudDrift;
     float cBase = vNoise(cPos) * 0.62 + vNoise(cPos * 2.15 + vec2(9.3, 4.7)) * 0.38;
     float cShadow = smoothstep(0.58, 0.86, cBase);
-    float cShFade = 1.0 - smoothstep(6.0, 13.0, uZoomRatio) * 0.65;
-    col = mix(col, col * vec3(0.78, 0.83, 0.91), cShadow * 0.22 * cShFade * (1.0 - 0.35 * uDayNightPhase));
+    float cShFade = (1.0 - smoothstep(5.5, 11.5, uZoomRatio) * 0.80) * uCloudStrength;
+    col = mix(col, col * vec3(0.80, 0.85, 0.92), cShadow * 0.14 * cShFade * (1.0 - 0.35 * uDayNightPhase));
 
-    // Parallax sunlit fluffy cumulus wisps fade completely out by close-up zoom so zero blurry patches obscure towns!
-    float wispZoomFade = (1.0 - smoothstep(5.5, 11.0, uZoomRatio)) * smoothstep(1.2, 2.8, uZoomRatio);
+    // Parallax sunlit gossamer wisps fade out cleanly at close diorama zoom (alpha <= 0.14!)
+    float wispZoomFade = (1.0 - smoothstep(4.5, 9.2, uZoomRatio)) * smoothstep(1.2, 2.6, uZoomRatio) * uCloudStrength;
     if (wispZoomFade > 0.01) {
       vec2 wPos = cPos + vec2(-0.11, 0.09);
-      float wBase = vNoise(wPos) * 0.56 + vNoise(wPos * 2.45 + vec2(3.1, 14.2)) * 0.30 + vNoise(wPos * 5.2 + vec2(8.7, 2.3)) * 0.14;
-      float wSun  = vNoise(wPos + vec2(-0.04, 0.04)) * 0.6 + vNoise(wPos * 2.45 + vec2(3.0, 14.3)) * 0.4;
-      float wisp = smoothstep(0.60, 0.85, wBase) * wispZoomFade;
-      vec3 cloudRim = mix(vec3(0.84, 0.88, 0.95), vec3(1.00, 0.99, 0.96), smoothstep(0.55, 0.82, wSun));
+      float wBase = vNoise(wPos) * 0.58 + vNoise(wPos * 2.45 + vec2(3.1, 14.2)) * 0.42;
+      float wisp = smoothstep(0.60, 0.86, wBase) * wispZoomFade;
+      vec3 cloudRim = mix(vec3(0.86, 0.90, 0.96), vec3(1.00, 0.99, 0.96), smoothstep(0.55, 0.82, wBase));
       vec3 cloudCol = mix(cloudRim, vec3(0.70, 0.78, 0.92), uDayNightPhase * 0.7);
-      col = mix(col, cloudCol, wisp * 0.42);
+      col = mix(col, cloudCol, min(0.14, wisp * 0.14));
     }
 
     // Gentle sunlit Alpine valley mist pooling in tilted mountain valleys for aerial depth
@@ -3558,13 +3587,13 @@ uniform float uZoomRatio;
 void main() {
   if (vCamZ < 0.03) discard;
   float night = smoothstep(0.14, 0.62, uDayNightPhase);
-  float zFade = smoothstep(4.2, 6.2, uZoomRatio);
+  float zFade = smoothstep(3.4, 5.4, uZoomRatio);
   float d = length(vUv);
   if (d > 1.0) discard;
   float core = exp(-d * d * 8.5);
-  float halo = exp(-d * d * 2.8) * 0.24;
-  vec3 amber = mix(vec3(1.0, 0.56, 0.18), vec3(1.0, 0.86, 0.52), core);
-  float alpha = (core + halo) * vIntensity * night * zFade * 0.42;
+  float halo = exp(-d * d * 2.6) * 0.28;
+  vec3 amber = mix(vec3(1.0, 0.56, 0.18), vec3(1.0, 0.88, 0.54), core);
+  float alpha = (core + halo) * vIntensity * night * zFade * 0.58;
   fragColor = vec4(amber * alpha, alpha);
 }
 `;
@@ -7596,6 +7625,7 @@ export interface WebGLRenderParams {
   animTimeSec?: number;    // elapsed animation time for swaying steppe grass & abyssal veil
   dayNightPhase?: number;  // 0 = crisp day, 0.5 = golden dusk, 1.0 = moonlit night (default 0)
   seasonPhase?: number;    // 0..1 continuous calendar year phase (0=Jan 1, 0.29=Spring, 0.54=Summer, 0.79=Autumn)
+  cloudStrength?: number;  // 0..1 subtle orbital cloud strength (0 on Low-Tier PC)
   roadEraStage?: number;   // 0=1667 dirt/post, 1=1750s cobble, 2=1800s Macadam, 3=1840s rail, 4=1900+ asphalt
 }
 
@@ -9136,6 +9166,7 @@ export class WebGLGlobe {
       'uZoomRatio',
       'uAnimTime',
       'uDayNightPhase',
+      'uCloudStrength',
       'uIblCube',
       'uHasIblCube',
       ...europeTerrainUniforms,
@@ -9163,6 +9194,7 @@ export class WebGLGlobe {
       'uAnimTime',
       'uDayNightPhase',
       'uSeasonPhase',
+      'uCloudStrength',
       'uTerrainAlbedoArr',
       'uTerrainNrmRoughArr',
       'uRoadMaskTex',
@@ -12096,6 +12128,7 @@ export class WebGLGlobe {
     gl.uniform1i(this.locProg.uniforms.uMapStyle, p.mapStyle);
     gl.uniform1f(this.locProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
     gl.uniform1f(this.locProg.uniforms.uSeasonPhase, p.seasonPhase ?? 0);
+    gl.uniform1f(this.locProg.uniforms.uCloudStrength, p.cloudStrength ?? 1.0);
     gl.bindVertexArray(this.locVao);
     gl.drawElements(gl.TRIANGLES, this.locTriCount, gl.UNSIGNED_INT, 0);
     drawCalls++;
@@ -12126,6 +12159,7 @@ export class WebGLGlobe {
     this.bindWorldTerrainUniforms(this.bgProg);
     gl.uniform1f(this.bgProg.uniforms.uZoomRatio, p.zoomRatio);
     gl.uniform1f(this.bgProg.uniforms.uAnimTime, p.animTimeSec ?? 0);
+    gl.uniform1f(this.bgProg.uniforms.uCloudStrength, p.cloudStrength ?? 1.0);
     gl.uniform1i(this.bgProg.uniforms.uIblCube, 15);
     gl.uniform1f(this.bgProg.uniforms.uHasIblCube, this.iblCubeTex ? 1.0 : 0.0);
     gl.bindVertexArray(this.emptyVao);
@@ -12251,7 +12285,7 @@ export class WebGLGlobe {
     }
 
     // Pass 2.6: Dusk / Night Warm Amber Carriage Lanterns & Town-Approach Glows (1 additive draw call!)
-    if (this.lanternInstanceCount > 0 && (p.dayNightPhase ?? 0) > 0.14 && p.zoomRatio >= 4.2 && p.mapStyle < 2) {
+    if (this.lanternInstanceCount > 0 && (p.dayNightPhase ?? 0) > 0.14 && p.zoomRatio >= 3.4 && p.mapStyle < 2) {
       gl.disable(gl.DEPTH_TEST);
       gl.depthMask(false);
       gl.enable(gl.BLEND);

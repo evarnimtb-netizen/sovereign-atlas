@@ -278,6 +278,7 @@ pub fn grow_country_arrays(state: &mut SimState, new_n_countries: usize) {
     state.history_pop = remap_history(&state.history_pop);
     state.history_sol = remap_history(&state.history_sol);
     state.history_treasury = remap_history(&state.history_treasury);
+    state.gov_mech.resize(new_n_countries, crate::state::GovMechState::default());
 
     let _ = add;
     state.n_countries = new_n_countries;
@@ -376,6 +377,7 @@ pub fn assert_country_array_lengths(state: &SimState) {
     assert_eq!(state.history_pop.len(), HISTORY_CAP * nc);
     assert_eq!(state.history_sol.len(), HISTORY_CAP * nc);
     assert_eq!(state.history_treasury.len(), HISTORY_CAP * nc);
+    assert_eq!(state.gov_mech.len(), nc);
 }
 
 fn ensure_agreement(state: &mut SimState, a: u16, b: u16, kind: AgreementKind) {
@@ -630,6 +632,16 @@ pub fn spawn_daughter_country(
         child_id as i16,
         tier as i32,
     );
+    let d_name = state.daughters.last().map(|d| d.name.clone()).unwrap_or_default();
+    state.push_world_news(
+        crate::state::NEWS_DAUGHTER_FOUNDED,
+        parent_id as i16,
+        child_id as i16,
+        hub_sid as i16,
+        1.0,
+        format!("{} Chartered", d_name),
+        format!("Realm #{} established a new {} polity.", parent_id + 1, tier_name(tier)),
+    );
     let nid = state.alloc_id();
     state.notifications.push(Notification {
         id: nid,
@@ -685,6 +697,16 @@ pub fn set_daughter_tier(
             parent_id as i16,
             child_id as i16,
             0,
+        );
+        let d_name = state.daughters[idx].name.clone();
+        state.push_world_news(
+            crate::state::NEWS_DAUGHTER_INDEPENDENT,
+            child_id as i16,
+            parent_id as i16,
+            state.country_capital_state.get(child_id).copied().unwrap_or(0) as i16,
+            1.0,
+            format!("{} Gains Independence", d_name),
+            format!("Former subject of Realm #{} is now fully sovereign.", parent_id + 1),
         );
         state.logistics_dirty = true;
         state.export_version = state.export_version.wrapping_add(1);

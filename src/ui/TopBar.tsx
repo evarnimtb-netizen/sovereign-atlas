@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { realmTitleFor } from './realmTitle.ts';
+import { CAMP_ARCHETYPES } from '../data/campCatalog.ts';
 import { TECH_ERAS } from '../data/politics.ts';
 import { getBookmarkCountries } from '../data/scenario1836.ts';
 import {
@@ -8,6 +9,8 @@ import {
   fmtPct,
   isFullScreenDrawer,
   setActiveDrawer,
+  toggleAudioEnabled,
+  toggleWorldNewsDrawer,
   useStoreSlice,
 } from '../store/gameStore.ts';
 import { CountryFlag } from './CountryFlag.tsx';
@@ -152,6 +155,13 @@ export const TopBar = memo(function TopBar({
   const activeDrawer = useStoreSlice((s) => s.activeDrawer);
   const activeLens = useStoreSlice((s) => s.activeLens);
   const hasFullScreenFolio = useStoreSlice((s) => isFullScreenDrawer(s.activeDrawer));
+  const audioEnabled = useStoreSlice((s) => s.audioEnabled);
+  const worldNewsOpen = useStoreSlice((s) => s.worldNewsOpen);
+  const worldNewsUnread = useStoreSlice((s) => s.worldNewsUnread);
+  const activeCamp = useStoreSlice(
+    (s) => s.camps.find((c) => c.countryId === s.playerCountryId) ?? null,
+  );
+  const isPlayingCamp = activeCamp !== null;
   const autoCount = [0, 1, 2, 3, 4, 5, 6].filter((i) => (autoMask & (1 << i)) !== 0).length;
   const historyMapRef = useRef<Map<string, TopBarHistory>>(new Map());
 
@@ -166,13 +176,26 @@ export const TopBar = memo(function TopBar({
   const govLaw = country?.laws[0] ?? seed.laws[0];
   const econLaw = country?.laws[2] ?? seed.laws[2];
   const isRepublic = govLaw >= 3;
-  const realmTitle = realmTitleFor(
-    seed.name,
-    govLaw,
-    false,
-    govLaw === 3,
-    econLaw === 4,
-  );
+  const realmTitle = activeCamp
+    ? {
+        fullTitle: activeCamp.name,
+        governmentLabel: `${CAMP_ARCHETYPES[activeCamp.archetype]?.name ?? 'Landless Camp'} · Mobile`,
+      }
+    : realmTitleFor(
+        seed.name,
+        govLaw,
+        false,
+        govLaw === 3,
+        econLaw === 4,
+      );
+  const headerClickDrawer = activeCamp ? 'camp' : 'politics';
+  const headerFlagId = activeCamp
+    ? activeCamp.exiledFromCountryId >= 0
+      ? activeCamp.exiledFromCountryId
+      : activeCamp.originCountryId >= 0
+        ? activeCamp.originCountryId
+        : seed.id
+    : seed.id;
 
   // Maintain rolling live history series per (bookmark, countryId) for pinnable sparkline charts
   const histKey = `${bookmark}:${playerCountryId}`;
@@ -319,7 +342,7 @@ export const TopBar = memo(function TopBar({
       <div className="topbar-group topbar-left-deck">
         <div className={`topbar-flag-slot ${flagForm}`}>
           <CountryFlag
-            countryId={seed.id}
+            countryId={headerFlagId}
             bookmark={bookmark}
             skin={activeSkin}
             flagForm={flagForm}
@@ -327,16 +350,16 @@ export const TopBar = memo(function TopBar({
             econLaw={econLaw}
             isRepublic={isRepublic}
             size="topbar"
-            onClick={() => setActiveDrawer('politics')}
-            title={`${realmTitle.fullTitle} (${realmTitle.governmentLabel}) · Open Politics (F7)`}
+            onClick={() => setActiveDrawer(headerClickDrawer)}
+            title={`${realmTitle.fullTitle} (${realmTitle.governmentLabel})`}
           />
         </div>
 
         <button
           type="button"
           className="realm-title-btn"
-          onClick={() => setActiveDrawer('politics')}
-          title={`${realmTitle.fullTitle} · ${realmTitle.governmentLabel} — Click to inspect Politics & Laws (F7)`}
+          onClick={() => setActiveDrawer(headerClickDrawer)}
+          title={`${realmTitle.fullTitle} · ${realmTitle.governmentLabel}`}
         >
           <span className="realm-title-main">{realmTitle.fullTitle}</span>
           <span className="realm-title-sub">{realmTitle.governmentLabel}</span>
@@ -818,6 +841,55 @@ export const TopBar = memo(function TopBar({
           aria-label="Open Campaign Menu"
         >
           <OrnateMenuEmblem activeSkin={activeSkin} />
+        </button>
+
+        {isPlayingCamp && (
+          <button
+            type="button"
+            className="topbar-camp-badge"
+            onClick={() => setActiveDrawer('camp', true)}
+            title="Landless Camp — Manage provisions, modules, contracts & settlement"
+          >
+            <span>Camp</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          className={`topbar-icon-btn ${worldNewsOpen ? 'is-active' : ''}`}
+          onClick={() => toggleWorldNewsDrawer()}
+          title="World Chronicle — Live wars, treaties, camps & expeditions"
+          aria-label="Toggle World Chronicle"
+        >
+          <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+          </svg>
+          {worldNewsUnread > 0 && (
+            <span className="topbar-unread-dot">{worldNewsUnread > 9 ? '9+' : worldNewsUnread}</span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          className={`topbar-icon-btn ${!audioEnabled ? 'is-muted' : ''}`}
+          onClick={toggleAudioEnabled}
+          title={audioEnabled ? 'Mute ambient wind & tactile audio' : 'Unmute ambient wind & tactile audio'}
+          aria-label={audioEnabled ? 'Mute audio' : 'Unmute audio'}
+        >
+          {audioEnabled ? (
+            <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+            </svg>
+          ) : (
+            <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <line x1="23" y1="9" x2="17" y2="15" />
+              <line x1="17" y1="9" x2="23" y2="15" />
+            </svg>
+          )}
         </button>
 
         <TimeTelegraph

@@ -1,4 +1,4 @@
-//! Era-aware dynamic historical & political event catalog (`kind = 10..=117`, 108 templates × 3 choices = 324 variants).
+//! Era-aware dynamic historical & political event catalog (`kind = 10..=117`, 108 templates, plus `150..=203` global living-world catalog, 54 templates = 162 × 3 choices = 486 variants).
 //! Supports IG attraction / party popularity shifts, media leader hype, fiscal/trade trade-offs, repeat guards, and distinct banner metadata.
 
 use crate::catalog::{
@@ -13,6 +13,8 @@ pub const EVENT_CHAIN_FIRST_KIND: u8 = 120;
 pub const EVENT_CHAIN_COUNT: usize = 18;
 pub const EVENT_CLIMAX_FIRST_KIND: u8 = 140;
 pub const EVENT_CLIMAX_COUNT: usize = 6;
+pub const EVENT_GLOBAL_FIRST_KIND: u8 = 150;
+pub const EVENT_GLOBAL_COUNT: usize = 54;
 
 /// Visual theme key forwarded to `EventModal.tsx` (maps to existing Canaletto oil-painting banners).
 pub const THEME_COURT: &str = "court";
@@ -1682,7 +1684,15 @@ pub fn category_for(tpl: &EventTemplate) -> &'static str {
         "Culture & Arts"
     } else if k.contains("Constitutional") || k.contains("Passport") || k.contains("Censorship") || k.contains("Judicial") || k.contains("Reform") {
         "Law & Reform"
-    } else if k.contains("Diplomatic") || k.contains("Wedding") || k.contains("Etiquette") || k.contains("Trade Policy") || k.contains("Envoy") {
+    } else if k.contains("Charter") || k.contains("Dominion") || k.contains("Autonomy") || k.contains("Federation") || k.contains("Assembly") || k.contains("Customs Union") {
+        "Charter & Dominion"
+    } else if k.contains("Polar") || k.contains("Auroral") || k.contains("Sledge") || k.contains("Ice") || k.contains("Drift Log") {
+        "Expedition & Polar"
+    } else if k.contains("Steppe") || k.contains("Grazing") || k.contains("Mercenary") || k.contains("Exiled") || k.contains("Mobile Forge") || k.contains("Bardic") || k.contains("Settlement") || k.contains("Nomadic") {
+        "Nomads & Camps"
+    } else if k.contains("Succession") || k.contains("Progress") || k.contains("Lion's Mouth") || k.contains("Liberum") || k.contains("Confederation") || k.contains("Kurultai") || k.contains("Synod") || k.contains("Calculating") || k.contains("Workers' Congress") || k.contains("Palace Coup") || k.contains("Patronage Audit") || k.contains("Grain Dole") {
+        "Government & Regime"
+    } else if k.contains("Diplomatic") || k.contains("Wedding") || k.contains("Etiquette") || k.contains("Trade Policy") || k.contains("Envoy") || k.contains("Treaty") || k.contains("Tariff") || k.contains("Festival") {
         "Diplomacy"
     } else {
         "Crown & Court"
@@ -2550,7 +2560,781 @@ pub fn chain_followup_for(kind: u8, choice_index: u8) -> Option<(u8, u32)> {
     }
 }
 
+/// Global living-world, polar, nomadic, charter, and government-machine events (`kind = 150..=203`, 54 templates × 3 choices = 162 variants).
+/// Kept in a dedicated contiguous band so all existing save kinds (`10..=117`, `120..=137`, `140..=145`) remain unchanged.
+pub const GLOBAL_EVENT_TEMPLATES: [EventTemplate; EVENT_GLOBAL_COUNT] = [
+    // ======================= DAUGHTER COUNTRIES & CHARTERS (kinds 150..=156) =======================
+    EventTemplate {
+        kind: 150, min_year: 1667, max_year: 1936, preferred_ig: 1, highlights_leader: false,
+        theme: THEME_GUILDHALL, kicker: "Charter Renegotiation",
+        title: "Dominion Factors Dispute Revenue Shares",
+        prose: "Merchants representing a distant daughter realm arrive with double-checked shipping books, arguing that metropolitan dues drain the cash needed to widen frontier roads and docks. Their charter comes up for renewal before the next sailing season.",
+        choices: [
+            ch("Lower Tribute & Grant Trade Freedom", "+£3,600 Inv. Pool, +0.03 Legit., -5% Unrest, +10 Merchants", "“Rich partners buy twice as much as squeezed tenants.”",
+               eff(-1800.0, 3600.0, 0.03, -4.0, 6.0, 2.0, 0.0, -0.05, 0.0, 0.10, 0.02, 0, -0.06, 0.0, 0)),
+            ch("Hold the Existing Charter Terms", "+£2,800 Treasury, +6 Auth, +2% Unrest", "“A signed seal stands until its ink fades.”",
+               eff(2800.0, 0.0, 0.0, 6.0, 0.0, 0.0, 0.0, 0.02, 0.0, -0.06, -0.01, 0, 0.06, 0.0, 0)),
+            ch("Tighten Factor Audits & Collect Arrears", "+£5,200 Treasury, +10 Auth, +5% Unrest, -14 Merchants", "“Every bale crossing the quay pays the mother vault.”",
+               eff(5200.0, -1400.0, -0.03, 10.0, -4.0, 0.0, 0.002, 0.05, 0.0, -0.14, -0.02, 0, 0.10, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 151, min_year: 1720, max_year: 1936, preferred_ig: 3, highlights_leader: true,
+        theme: THEME_COURT, kicker: "Autonomy Petition",
+        title: "Overseas Assembly Seeks Home-Rule Charter",
+        prose: "Elected deputies from a thriving frontier dominion petition for the right to levy local taxes and appoint regional magistrates. Crowds across the dominion cheer their delegates as speakers of fair self-rule.",
+        choices: [
+            ch("Grant Responsible Home Rule", "+0.05 Legit., +12 Prestige, -6% Unrest, +1 Diplo", "“Trust distant councils before they become distant enemies.”",
+               eff(-1200.0, 1800.0, 0.05, -8.0, 12.0, 4.0, 0.0, -0.06, 0.006, 0.16, 0.025, 6, -0.08, 0.10, 3)),
+            ch("Share Seats on an Advisory Board", "+0.02 Legit., +4 Prestige, -2% Unrest", "“Give loud voices a desk inside the capital.”",
+               eff(-400.0, 600.0, 0.02, 0.0, 4.0, 2.0, 0.0, -0.02, 0.002, 0.06, 0.01, 6, 0.02, 0.04, 0)),
+            ch("Dissolve the Petitioning Session", "+12 Auth, +5% Unrest, -0.04 Legit., +10 Officers", "“The realm speaks through one indivisible crown.”",
+               eff(0.0, 0.0, -0.04, 12.0, -6.0, 0.0, 0.0, 0.05, 0.0, -0.14, -0.02, 6, 0.10, -0.06, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 152, min_year: 1667, max_year: 1900, preferred_ig: 1, highlights_leader: false,
+        theme: THEME_MARITIME, kicker: "Charter Shipping Boom",
+        title: "Chartered Fleet Opens a New Spice & Timber Line",
+        prose: "Fast merchant hulls returning from a sister colony report brisk profits in cedar masts, resin, indigo, and tea. Rival brokers clamor for a share of the newly charted anchorage.",
+        choices: [
+            ch("Open the Line to Free Merchants", "+£5,400 Inv. Pool, +8 Prestige, +3% Merchants", "“More keels mean richer customs across every dock.”",
+               eff(800.0, 5400.0, 0.01, -2.0, 8.0, 4.0, -0.003, -0.02, 0.0, 0.14, 0.03, 0, -0.04, 0.0, 0)),
+            ch("Expand the Monopoly Fleet", "+£3,800 Treasury, +£2,400 Inv. Pool, -8 Burghers", "“One disciplined company keeps pirates and price-wars at bay.”",
+               eff(3800.0, 2400.0, 0.01, 4.0, 4.0, 0.0, 0.002, 0.01, 0.0, 0.04, 0.01, 4, -0.08, 0.0, 0)),
+            ch("Stockpile Timber for the Battle Fleet", "-£1,800, +12 Officers, +10 Prestige, +6 Innov.", "“Sound masts outlast a single season of spice profit.”",
+               eff(-1800.0, 1200.0, 0.02, 6.0, 10.0, 6.0, 0.0, 0.0, 0.0, -0.06, -0.01, 6, 0.12, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 153, min_year: 1680, max_year: 1936, preferred_ig: 4, highlights_leader: false,
+        theme: THEME_COURT, kicker: "Local Assembly Demand",
+        title: "Frontier Council Rejects Absentee Governors",
+        prose: "Taxpayers along the border province refuse to seat a governor who has never walked their river crossings. Town elders demand a native-born deputy backed by local sureties.",
+        choices: [
+            ch("Appoint a Respected Local Deputy", "+0.04 Legit., -5% Unrest, +12 Burghers", "“Men who drink from the river keep its bridges standing.”",
+               eff(-600.0, 1000.0, 0.04, -4.0, 4.0, 0.0, 0.0, -0.05, 0.004, 0.12, 0.02, 0, -0.08, 0.0, 0)),
+            ch("Pair a Metropolitan Envoy with Local Elders", "+0.02 Legit., -2% Unrest, +4 Auth", "“Two seals check each other's haste.”",
+               eff(-200.0, 400.0, 0.02, 4.0, 2.0, 0.0, 0.0, -0.02, 0.0, 0.04, 0.01, 0, 0.02, 0.0, 0)),
+            ch("Enforce the Absentee Appointment", "+10 Auth, +4% Unrest, +10 Nobles", "“Central rank cannot bend to provincial pride.”",
+               eff(1000.0, 0.0, -0.03, 10.0, -2.0, 0.0, 0.0, 0.04, 0.0, -0.10, -0.015, 0, 0.10, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 154, min_year: 1740, max_year: 1936, preferred_ig: 3, highlights_leader: true,
+        theme: THEME_COURT, kicker: "Frontier Federation",
+        title: "Sister Settlements Propose a Border Union",
+        prose: "Three neighboring daughter territories propose merging their postal roads, militia drills, and customs gates into a single defensive federation. Diplomats debate whether unity strengthens the whole empire or creates an overly proud junior rival.",
+        choices: [
+            ch("Sponsor the Federal Charter", "-£2,400, +16 Prestige, +£3,600 Inv. Pool, +1 Diplo", "“A single arch bears far heavier winters than three lone stones.”",
+               eff(-2400.0, 3600.0, 0.04, -4.0, 16.0, 8.0, 0.0, -0.04, 0.006, 0.14, 0.02, 6, 0.06, 0.10, 3)),
+            ch("Link Trade & Roads Only", "+£2,200 Inv. Pool, +6 Prestige, +2 Auth", "“Share the freight wagons while keeping separate ledgers.”",
+               eff(-600.0, 2200.0, 0.02, 2.0, 6.0, 4.0, -0.002, -0.01, 0.002, 0.06, 0.01, 6, 0.02, 0.04, 0)),
+            ch("Keep Provinces Divided", "+12 Auth, +3% Unrest, -6 Prestige", "“Three modest charters are easier to audit than one league.”",
+               eff(1400.0, -800.0, -0.02, 12.0, -6.0, 0.0, 0.0, 0.03, 0.0, -0.08, -0.015, 0, 0.08, -0.04, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 155, min_year: 1685, max_year: 1936, preferred_ig: 1, highlights_leader: false,
+        theme: THEME_MARITIME, kicker: "Customs Union Friction",
+        title: "Sister Ports Protest Metropolitan Tariffs",
+        prose: "Harbor guilds across the daughter realm complain that high duties on foreign iron and cloth stall local workshops. Smugglers already undercut official warehouses along quiet bays.",
+        choices: [
+            ch("Create a Mutual Free-Trade Zone", "+£4,200 Inv. Pool, -0.006 Infl., -3% Unrest", "“Clear the toll gates and watch every port swell.”",
+               eff(-1200.0, 4200.0, 0.02, -4.0, 6.0, 2.0, -0.006, -0.03, 0.0, 0.14, 0.025, 0, -0.06, 0.0, 0)),
+            ch("Offer Narrow Industrial Rebates", "+£1,600 Treasury, +£1,600 Inv. Pool", "“Lower duties on tools and rails, keep them on luxuries.”",
+               eff(1600.0, 1600.0, 0.01, 0.0, 2.0, 2.0, -0.002, -0.01, 0.0, 0.04, 0.01, 0, 0.02, 0.0, 0)),
+            ch("Double Patrols Against Smuggling", "+£2,600 Treasury, +8 Auth, +4% Unrest", "“Respect for imperial duties starts at the customs buoy.”",
+               eff(2600.0, -1000.0, -0.02, 8.0, -2.0, 0.0, 0.003, 0.04, 0.0, -0.10, -0.015, 6, 0.08, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 156, min_year: 1760, max_year: 1936, preferred_ig: 1, highlights_leader: false,
+        theme: THEME_GUILDHALL, kicker: "Chartered Mint Dispute",
+        title: "Dominion Bank Prints Local Clearing Notes",
+        prose: "Short of silver coin during peak harvest payments, a dominion clearinghouse issues crisp paper notes redeemable at local docks. Treasurers fear inflation while farmers praise easy credit.",
+        choices: [
+            ch("Back the Notes Under Central Reserves", "-£1,800, +£3,400 Inv. Pool, +0.03 Legit., +4 Innov.", "“Unified paper knit by honest bullion steadies both shores.”",
+               eff(-1800.0, 3400.0, 0.03, 4.0, 6.0, 4.0, -0.003, -0.02, 0.0, 0.12, 0.02, 4, 0.04, 0.0, 0)),
+            ch("Allow Limited Local Circulation", "+£1,800 Inv. Pool, +0.004 Infl.", "“Keep the notes small and confined to harvest months.”",
+               eff(400.0, 1800.0, 0.0, 0.0, 0.0, 2.0, 0.004, -0.01, 0.0, 0.04, 0.01, 4, 0.0, 0.0, 0)),
+            ch("Forbid Private Notes & Ship Specie", "+£2,200, -0.008 Infl., -12 Merchants, +2% Unrest", "“Only the central mint stamps promise into legal coin.”",
+               eff(2200.0, -1600.0, 0.01, 8.0, 2.0, 0.0, -0.008, 0.02, 0.0, -0.12, -0.015, 0, 0.08, 0.0, 0)),
+        ],
+    },
+
+    // ======================= ANTARCTICA & POLAR EXPEDITIONS (kinds 157..=163) =======================
+    EventTemplate {
+        kind: 157, min_year: 1815, max_year: 1936, preferred_ig: 3, highlights_leader: false,
+        theme: THEME_MARITIME, kicker: "Polar Ice-Sighting",
+        title: "Whaling Barque Sights an Unknown Ice Shelf",
+        prose: "Salt-crusted captains return from the far southern latitudes with sketches of towering sapphire cliffs and dark volcanic peaks behind the pack ice. Scientists and rival admiralties both race to verify the bearings.",
+        choices: [
+            ch("Equip a Royal Charting Barque", "-£3,400, +20 Prestige, +16 Innovation, +2% Scholars", "“Claim a place on the white frontier before rivals ink their lines.”",
+               eff(-3400.0, 0.0, 0.02, 0.0, 20.0, 16.0, 0.0, -0.01, 0.006, 0.14, 0.02, 6, 0.06, 0.0, 0)),
+            ch("Buy the Captains' Logbooks", "-£900, +8 Prestige, +8 Innovation", "“Quietly secure exact coordinates while fitting future ships.”",
+               eff(-900.0, 0.0, 0.01, 0.0, 8.0, 8.0, 0.0, 0.0, 0.002, 0.06, 0.01, 6, 0.02, 0.0, 0)),
+            ch("Leave the Southern Ice to Sealers", "+£1,400 Inv. Pool, -4 Prestige", "“Profit rides warmer currents than pack-ice glory.”",
+               eff(0.0, 1400.0, 0.0, 0.0, -4.0, 0.0, 0.0, 0.0, 0.0, -0.04, 0.0, 1, 0.06, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 158, min_year: 1860, max_year: 1936, preferred_ig: 3, highlights_leader: true,
+        theme: THEME_OBSERVATORY, kicker: "Auroral Observatory",
+        title: "Winter Party Builds a Geomagnetic Station",
+        prose: "Under green curtains of southern aurora, researchers erect a timber hut stuffed with barometers, compasses, and glass photographic plates. Their continuous winter logs promise breakthroughs in navigation and telegraphy.",
+        choices: [
+            ch("Fund Year-Round Polar Telegraphy", "-£3,600, +24 Innovation, +16 Prestige, +0.008 Lit.", "“Steady winter data guides every ship across the planet.”",
+               eff(-3600.0, 800.0, 0.03, 0.0, 16.0, 24.0, 0.0, -0.01, 0.008, 0.16, 0.025, 1, 0.04, 0.10, 1)),
+            ch("Supply Coal & Precision Chronometers", "-£1,600, +12 Innovation, +8 Prestige", "“Keep the lamps warm and the pendulums true.”",
+               eff(-1600.0, 0.0, 0.01, 0.0, 8.0, 12.0, 0.0, 0.0, 0.004, 0.08, 0.01, 1, 0.02, 0.04, 0)),
+            ch("Recall the Team Before Polar Night", "+£900 Treasury, -6 Prestige, -4 Innovation", "“Bring the men home before the pack seals the bay.”",
+               eff(900.0, 0.0, 0.0, 2.0, -6.0, -4.0, 0.0, 0.0, 0.0, -0.06, -0.01, 0, 0.04, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 159, min_year: 1820, max_year: 1936, preferred_ig: 5, highlights_leader: false,
+        theme: THEME_MARITIME, kicker: "Polar Provisioning",
+        title: "Seal & Penguin Stores Carry the Overwinter Crew",
+        prose: "Late pack-ice traps the supply tender sixty miles offshore, forcing the winter camp to balance canned beef rations against salted coastal game and blubber lamps.",
+        choices: [
+            ch("Send an Emergency Relief Cutter", "-£2,800, +12 Prestige, +0.03 Legit., +10 Scholars", "“No crew flies our flag abandoned on the floe.”",
+               eff(-2800.0, 0.0, 0.03, 2.0, 12.0, 6.0, 0.0, -0.02, 0.002, 0.10, 0.015, 6, 0.08, 0.0, 0)),
+            ch("Rely on Winter Game & Ration Discipline", "+4 Innovation, +4 Prestige, -4 Officer Appr.", "“Resourceful hands outlast the long dark.”",
+               eff(0.0, 0.0, 0.01, 4.0, 4.0, 4.0, 0.0, 0.0, 0.0, 0.04, 0.01, 6, -0.04, 0.0, 0)),
+            ch("Contract Private Whalers for Drop-Offs", "-£1,400, +£1,000 Inv. Pool, +6 Prestige", "“Veteran whalers know every open lead in the ice.”",
+               eff(-1400.0, 1000.0, 0.01, 0.0, 6.0, 2.0, 0.0, 0.0, 0.0, 0.06, 0.01, 1, 0.06, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 160, min_year: 1840, max_year: 1936, preferred_ig: 6, highlights_leader: true,
+        theme: THEME_MILITARY, kicker: "Sledge Rescue",
+        title: "Frostbitten Survey Team Sends Flare Signals",
+        prose: "A relay dog-team spots red signal flares drifting across a crevassed glacier field: three cartographers are marooned with broken runners and priceless altitude plates.",
+        choices: [
+            ch("Launch a Full Naval & Sledge Rescue", "-£2,600, +18 Prestige, +0.04 Legit., Leader +0.12 Loy.", "“Bring back both the explorers and every glass plate.”",
+               eff(-2600.0, 0.0, 0.04, 2.0, 18.0, 10.0, 0.0, -0.03, 0.004, 0.14, 0.02, 3, 0.10, 0.12, 4)),
+            ch("Dispatch Light Volunteer Skiers", "-£900, +10 Prestige, +6 Innovation", "“Speed and light sledges beat heavy iron hulls.”",
+               eff(-900.0, 0.0, 0.02, 0.0, 10.0, 6.0, 0.0, -0.01, 0.002, 0.08, 0.01, 3, 0.04, 0.06, 0)),
+            ch("Wait for the Summer Thaw Window", "+£600 Treasury, -8 Prestige, -0.02 Legit.", "“Don't trade ten good lives for three frozen charts.”",
+               eff(600.0, 0.0, -0.02, 4.0, -8.0, -2.0, 0.0, 0.02, 0.0, -0.10, -0.01, 3, -0.06, -0.04, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 161, min_year: 1830, max_year: 1936, preferred_ig: 3, highlights_leader: false,
+        theme: THEME_OBSERVATORY, kicker: "Polar Shelf Survey",
+        title: "Cartographers Map the Southern Barrier",
+        prose: "After months of sounding depths and measuring drift ice, hydrographers compile the first continuous atlas of an unclaimed polar coastline, opening debate on formal markers.",
+        choices: [
+            ch("Publish the Atlas Openly for All Sailors", "+18 Prestige, +20 Innovation, +0.010 Lit.", "“Shared charts save lives beneath every flag.”",
+               eff(-1200.0, 0.0, 0.03, -2.0, 18.0, 20.0, 0.0, -0.02, 0.010, 0.16, 0.025, 6, -0.04, 0.0, 0)),
+            ch("Stake Sovereign Survey Cairns", "+12 Prestige, +8 Auth, +12 Officers", "“Ink on a map means more with brass markers in rock.”",
+               eff(-2000.0, 0.0, 0.02, 8.0, 12.0, 8.0, 0.0, 0.0, 0.003, -0.04, 0.0, 6, 0.12, 0.0, 0)),
+            ch("Keep Soundings Classified for Whalers", "+£2,800 Inv. Pool, +6 Merchants, -6 Prestige", "“Guard profitable anchorages from rival harpoons.”",
+               eff(400.0, 2800.0, 0.0, 4.0, -6.0, 2.0, 0.0, 0.0, 0.0, -0.06, -0.01, 1, 0.08, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 162, min_year: 1880, max_year: 1936, preferred_ig: 3, highlights_leader: true,
+        theme: THEME_COURT, kicker: "Polar Treaty Debate",
+        title: "Envoys Propose a Neutral Ice Continent",
+        prose: "Several maritime capitals suggest setting aside the far southern continent exclusively for weather stations, wildlife protection, and peaceful science — forbidding guns and coaling forts.",
+        choices: [
+            ch("Champion the Scientific Peace Charter", "+0.05 Legit., +20 Prestige, +16 Innov., +1 Diplo", "“Leave at least one horizon free of cannon smoke.”",
+               eff(-1000.0, 1200.0, 0.05, -2.0, 20.0, 16.0, 0.0, -0.03, 0.008, 0.16, 0.025, 6, -0.10, 0.10, 3)),
+            ch("Back Neutrality With Commercial Fishing", "+£2,600 Inv. Pool, +8 Prestige, +8 Merchants", "“Keep the rifles out while letting honest trawlers work.”",
+               eff(0.0, 2600.0, 0.02, 0.0, 8.0, 6.0, 0.0, -0.01, 0.002, 0.06, 0.01, 1, 0.08, 0.02, 0)),
+            ch("Reject Limits on Sovereign Claims", "+10 Auth, +14 Officers, -8 Prestige", "“Empty ice today may hide iron and oil tomorrow.”",
+               eff(0.0, 1400.0, -0.02, 10.0, -8.0, 0.0, 0.0, 0.02, 0.0, -0.10, -0.015, 6, 0.14, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 163, min_year: 1850, max_year: 1936, preferred_ig: 1, highlights_leader: false,
+        theme: THEME_MARITIME, kicker: "Polar Drift Log",
+        title: "Locked Ice-Ship Returns With Priceless Charts",
+        prose: "Thought lost for two winters, a battered oak research vessel drifts free of the floes and sails calmly into harbor bearing wind-current bottles, fossil ferns, and pristine magnetic logs.",
+        choices: [
+            ch("Stage a Civic Welcome & Museum Wing", "-£2,400, +24 Prestige, +18 Innovation, +0.010 Lit.", "“Stories of grit inspire a generation of navigators.”",
+               eff(-2400.0, 600.0, 0.04, 0.0, 24.0, 18.0, 0.0, -0.03, 0.010, 0.16, 0.025, 0, 0.06, 0.0, 0)),
+            ch("Auction Fossil Specimens to Collectors", "+£3,800 Treasury, +6 Innovation, +4 Prestige", "“Fund the next voyage from the wonders of the last.”",
+               eff(3800.0, 1200.0, 0.01, 0.0, 4.0, 6.0, 0.0, 0.0, 0.002, 0.06, 0.01, 1, 0.06, 0.0, 0)),
+            ch("Commission Naval Refit Blueprints", "-£1,800, +16 Innovation, +10 Officers", "“Double-planked hulls built for ice survive storm and shell.”",
+               eff(-1800.0, 800.0, 0.01, 4.0, 8.0, 16.0, 0.0, 0.0, 0.0, -0.02, 0.0, 6, 0.12, 0.0, 0)),
+        ],
+    },
+
+    // ======================= NOMADIC MIGRATIONS & LANDLESS CAMPS (kinds 164..=171) =======================
+    EventTemplate {
+        kind: 164, min_year: 1667, max_year: 1910, preferred_ig: 5, highlights_leader: false,
+        theme: THEME_AGRARIAN, kicker: "Steppe Horse Fair",
+        title: "Ten Thousand Remounts Gather at the Ford",
+        prose: "Herders from across the open grass drive glossy strings of swift horses to a seasonal river fair, drawing traders, cavalry buyers, and minstrels for two lively weeks of barter.",
+        choices: [
+            ch("Buy Prime Remounts for the Host", "-£2,200, +14 Officers, +10 Prestige, +2% Officers", "“Strong horses cross frontiers twice as fast as coin.”",
+               eff(-2200.0, 0.0, 0.02, 4.0, 10.0, 2.0, 0.0, -0.02, 0.0, 0.06, 0.01, 6, 0.14, 0.0, 0)),
+            ch("Protect Fair Scales & Levy Light Tolls", "+£3,200 Treasury, +£1,800 Inv. Pool, -3% Unrest", "“Fair scales bring twice the herds next spring.”",
+               eff(3200.0, 1800.0, 0.02, 2.0, 4.0, 0.0, -0.002, -0.03, 0.0, 0.10, 0.02, 1, 0.08, 0.0, 0)),
+            ch("Tax Foreign Buyers Heavily", "+£4,200 Treasury, +3% Unrest, -8 Merchants", "“Make outside princes pay dearly for steppe bloodlines.”",
+               eff(4200.0, -600.0, -0.01, 6.0, -2.0, 0.0, 0.002, 0.03, 0.0, -0.08, -0.01, 1, -0.08, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 165, min_year: 1667, max_year: 1915, preferred_ig: 5, highlights_leader: false,
+        theme: THEME_AGRARIAN, kicker: "Grazing Border Pact",
+        title: "Seasonal Pastures Split Neighboring Clans",
+        prose: "A dry spring forces mobile camps and settled villagers toward the same river reeds. Elders from both sides call for a clear boundary mark before herds trample sown wheat.",
+        choices: [
+            ch("Ratify Shared Rotating Grazing Rights", "-£800, -6% Unrest, +0.03 Legit., +14 Peasants", "“Grass grows back when neighbors agree on the moon.”",
+               eff(-800.0, 1200.0, 0.03, -2.0, 4.0, 0.0, 0.0, -0.06, 0.0, 0.14, 0.02, 0, -0.04, 0.0, 0)),
+            ch("Hire Mounted Boundary Wardens", "-£1,600, +8 Auth, -2% Unrest", "“A calm lance keeps flocks out of rye fields.”",
+               eff(-1600.0, 0.0, 0.01, 8.0, 2.0, 0.0, 0.0, -0.02, 0.0, 0.04, 0.0, 6, 0.08, 0.0, 0)),
+            ch("Back Permanent Enclosures & Fences", "+£2,200 Inv. Pool, +6% Unrest, +10 Nobles", "“Fixed fences anchor tax rolls better than drifting tents.”",
+               eff(0.0, 2200.0, -0.02, 6.0, -2.0, 0.0, 0.0, 0.06, 0.0, -0.14, -0.02, 0, 0.10, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 166, min_year: 1667, max_year: 1900, preferred_ig: 6, highlights_leader: true,
+        theme: THEME_MILITARY, kicker: "Mercenary Company",
+        title: "Free-Banner Veterans Offer Their Pike & Horse",
+        prose: "A weathered free company marches to the camp gates trailing patched silk banners and brass field-pieces. Their captain offers a loyal season's service for silver, rations, and salvage rights.",
+        choices: [
+            ch("Retain the Full Company on Payroll", "-£3,200, +16 Officer Appr., +10 Prestige, +1 Mil", "“Hardened steel on loan buys time to train our own.”",
+               eff(-3200.0, 0.0, 0.01, 6.0, 10.0, 4.0, 0.0, -0.02, 0.0, 0.16, 0.025, 1, -0.04, 0.10, 4)),
+            ch("Hire Scouts & Gunners Only", "-£1,400, +8 Officer Appr., +6 Innovation", "“Buy their craft without feeding every camp follower.”",
+               eff(-1400.0, 0.0, 0.01, 2.0, 4.0, 6.0, 0.0, -0.01, 0.0, 0.08, 0.01, 1, 0.0, 0.04, 0)),
+            ch("Refuse & Escort Them Across the Border", "+£800 Treasury, -2% Unrest, +8 Peasants", "“Hired swords grow bold when peace stretches thin.”",
+               eff(800.0, 0.0, 0.02, 4.0, 0.0, 0.0, 0.0, -0.02, 0.0, -0.08, -0.015, 5, 0.08, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 167, min_year: 1667, max_year: 1936, preferred_ig: 0, highlights_leader: true,
+        theme: THEME_COURT, kicker: "Exiled Pretender",
+        title: "Dispossessed Heir Seeks Shelter in Your Camp",
+        prose: "Wrapped in travel-stained wool and clutching a cracked signet ring, an exiled prince begs hospitality from your court or pavilion. Neighboring envoys watch closely to see whether you welcome a useful bargaining chip or avoid a diplomatic storm.",
+        choices: [
+            ch("Grant Honor & Back the Claim", "-£2,000, +16 Prestige, +0.03 Legit., +1 Diplo", "“A crowned debtor remembers the hearth that sheltered him.”",
+               eff(-2000.0, 0.0, 0.03, 2.0, 16.0, 0.0, 0.0, 0.01, 0.0, 0.10, 0.02, 6, 0.06, 0.12, 3)),
+            ch("Offer Quiet Asylum Under Guard", "+4 Prestige, +4 Auth", "“Keep a polite hostage far from frontier banners.”",
+               eff(-400.0, 0.0, 0.01, 4.0, 4.0, 0.0, 0.0, 0.0, 0.0, 0.04, 0.0, 6, 0.02, 0.04, 0)),
+            ch("Return the Heir for Trade Concessions", "+£3,600 Treasury, +£2,200 Inv. Pool, -10 Prestige", "“Silver in the vault beats broken crowns on a shelf.”",
+               eff(3600.0, 2200.0, -0.03, 2.0, -10.0, 0.0, 0.0, 0.01, 0.0, -0.10, -0.015, 1, 0.12, -0.06, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 168, min_year: 1667, max_year: 1895, preferred_ig: 1, highlights_leader: false,
+        theme: THEME_GUILDHALL, kicker: "Oasis Caravan Toll",
+        title: "Desert Masters Set the Oasis Well Dues",
+        prose: "Salt-train guides and camel drovers gather beside stone cisterns disputing rising water fees along the dry trail. One fair charter unlocks rich trade across two basins.",
+        choices: [
+            ch("Repair Cisterns & Fix Fair Tolls", "-£1,800, +£4,000 Inv. Pool, +12 Merchants, -3% Unrest", "“Clear water draws every loaded caravan onto our track.”",
+               eff(-1800.0, 4000.0, 0.02, 0.0, 6.0, 2.0, -0.002, -0.03, 0.0, 0.12, 0.025, 0, -0.04, 0.0, 0)),
+            ch("Farm Well Rights to Local Wardens", "+£3,200 Treasury, +6 Auth, -6 Merchants", "“Let tough guides collect silver and guard the palms.”",
+               eff(3200.0, 0.0, 0.0, 6.0, 0.0, 0.0, 0.0, 0.01, 0.0, -0.06, -0.01, 0, 0.06, 0.0, 0)),
+            ch("Declare Open Water for Pilgrim & Pack", "+0.03 Legit., -5% Unrest, +10 Peasants", "“Nobody hoards rain under a wide sky.”",
+               eff(-600.0, 1200.0, 0.03, -4.0, 6.0, 0.0, 0.0, -0.05, 0.0, 0.06, 0.01, 5, 0.10, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 169, min_year: 1667, max_year: 1925, preferred_ig: 4, highlights_leader: false,
+        theme: THEME_FOUNDRY, kicker: "Mobile Forge Innovation",
+        title: "Traveling Smiths Cast Stronger Cart Axles",
+        prose: "Tinkerers working from folding bellows and clay crucibles perfect a tough, springy iron wheel-rim that halves broken wagons on rutted mountain and steppe trails.",
+        choices: [
+            ch("Standardize the Design Across All Wagons", "-£1,600, +18 Innovation, +£2,800 Inv. Pool", "“Stronger axles carry twice the grain for half the sweat.”",
+               eff(-1600.0, 2800.0, 0.01, 0.0, 6.0, 18.0, -0.002, -0.02, 0.004, 0.14, 0.02, 6, 0.06, 0.0, 0)),
+            ch("Sell Forging Licences to Border Towns", "+£3,000 Treasury, +8 Innovation", "“Turn clever sparks into silver on the counter.”",
+               eff(3000.0, 1000.0, 0.0, 0.0, 4.0, 8.0, 0.0, 0.0, 0.002, 0.06, 0.01, 1, 0.04, 0.0, 0)),
+            ch("Reserve the Alloy for Gun Carriages", "-£1,200, +12 Innovation, +14 Officers", "“Rolling cannon climb hills where rivals bog down.”",
+               eff(-1200.0, 0.0, 0.01, 4.0, 8.0, 12.0, 0.0, 0.0, 0.0, -0.02, 0.0, 6, 0.14, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 170, min_year: 1667, max_year: 1936, preferred_ig: 3, highlights_leader: false,
+        theme: THEME_COURT, kicker: "Bardic Epic of the Camp",
+        title: "Camp Singers Stitch a New Chronicle of Deeds",
+        prose: "Round dusk fires, stringed lutes and rhythmic drums carry a sweeping new ballad recounting long marches, narrow escapes, and generous leaders. Outsiders repeat the verses in distant bazaars.",
+        choices: [
+            ch("Patronize the Bards & Copy the Chronicle", "-£1,000, +16 Prestige, +0.04 Legit., +0.008 Lit.", "“Songs travel faster and further than royal heralds.”",
+               eff(-1000.0, 0.0, 0.04, 0.0, 16.0, 6.0, 0.0, -0.04, 0.008, 0.12, 0.02, 5, 0.08, 0.0, 0)),
+            ch("Reward Practical Record-Keepers Too", "-£600, +8 Prestige, +8 Innovation, +0.006 Lit.", "“Pair vivid verse with honest dates and maps.”",
+               eff(-600.0, 0.0, 0.02, 2.0, 8.0, 8.0, 0.0, -0.02, 0.006, 0.08, 0.015, 3, 0.06, 0.0, 0)),
+            ch("Keep the Camp Fires Modest & Quiet", "+£400 Treasury, +4 Auth", "“Deeds require boots on gravel, not applause.”",
+               eff(400.0, 0.0, 0.0, 4.0, -2.0, 0.0, 0.0, 0.0, 0.0, -0.04, 0.0, 0, 0.04, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 171, min_year: 1667, max_year: 1930, preferred_ig: 4, highlights_leader: false,
+        theme: THEME_AGRARIAN, kicker: "Nomadic Settlement Offer",
+        title: "Elders Debate Permanent Winter Walls",
+        prose: "Families weary of sleet ask permission to build brick storehouses, bathhouses, and a winter school beside a sheltered spring. Traditional riders warn that stone walls soften sharp horsemanship.",
+        choices: [
+            ch("Build Brick Winter Quarters & School", "-£2,800, +£2,800 Inv. Pool, +0.010 Lit., -4% Unrest", "“A warm roof in January keeps the best riders alive.”",
+               eff(-2800.0, 2800.0, 0.03, 2.0, 6.0, 10.0, 0.0, -0.04, 0.010, 0.14, 0.02, 6, -0.06, 0.0, 0)),
+            ch("Permit Storehouses Without Taxes", "-£900, +£1,600 Inv. Pool, -2% Unrest", "“Anchor the grain bags while keeping saddles ready.”",
+               eff(-900.0, 1600.0, 0.02, 0.0, 2.0, 4.0, 0.0, -0.02, 0.004, 0.06, 0.01, 6, 0.0, 0.0, 0)),
+            ch("Keep the Band Entirely Mobile", "+10 Prestige, +10 Officers, +3% Unrest", "“No siege tower ever catches a camp on wheels.”",
+               eff(0.0, -600.0, -0.01, 6.0, 10.0, 0.0, 0.0, 0.03, 0.0, -0.08, -0.015, 6, 0.12, 0.0, 0)),
+        ],
+    },
+
+    // ======================= DISTINCT GOVERNMENT MACHINES (kinds 172..=183) =======================
+    EventTemplate {
+        kind: 172, min_year: 1667, max_year: 1936, preferred_ig: 0, highlights_leader: true,
+        theme: THEME_COURT, kicker: "Succession Rumor",
+        title: "Whispers of a Disputed Heir Stir the Court",
+        prose: "Private letters carried between noble estates question which branch of the ruling house holds the strongest claim. Nervous bankers pause long loans until the throne clarifies the line.",
+        choices: [
+            ch("Proclaim the Heir Before All Estates", "+0.05 Legit., +8 Prestige, +10 Nobles, +0.10 Loy.", "“Clear oaths silence ten rooms full of whispers.”",
+               eff(-1200.0, 1200.0, 0.05, 6.0, 8.0, 0.0, -0.002, -0.04, 0.0, 0.10, 0.02, 3, -0.04, 0.10, 1)),
+            ch("Grant Rival Cousins Foreign Posts", "-£1,800, +6 Auth, -2% Unrest", "“Far embassies turn sharp rivals into polite correspondents.”",
+               eff(-1800.0, 0.0, 0.02, 6.0, 4.0, 0.0, 0.0, -0.02, 0.0, 0.04, 0.0, 3, 0.04, 0.04, 0)),
+            ch("Arrest Loose-Tongued Courtiers", "+12 Auth, +4% Unrest, -0.04 Legit., -10 Nobles", "“Silence rumors at the blade's edge.”",
+               eff(0.0, 0.0, -0.04, 12.0, -6.0, 0.0, 0.0, 0.04, 0.0, -0.10, -0.02, 6, 0.08, -0.06, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 173, min_year: 1667, max_year: 1880, preferred_ig: 0, highlights_leader: false,
+        theme: THEME_COURT, kicker: "Grand Progress",
+        title: "Royal Caravan Feasts Through Three Provinces",
+        prose: "Coaches, trumpeters, and tapestry wagons wind through provincial market towns, letting townsfolk cheer the sovereign in person while local mayors scramble to cover banquet bills.",
+        choices: [
+            ch("Pay the Full Progress From the Crown Vault", "-£3,600, +16 Prestige, -6% Unrest, +0.05 Legit.", "“A monarch who pays for dinner leaves loyal songs behind.”",
+               eff(-3600.0, 800.0, 0.05, 4.0, 16.0, 0.0, 0.0, -0.06, 0.002, 0.12, 0.02, 5, 0.12, 0.0, 0)),
+            ch("Share Expenses With Local Guilds", "-£1,200, +8 Prestige, -2% Unrest", "“Modest feasts honor towns without draining coffers.”",
+               eff(-1200.0, 600.0, 0.02, 2.0, 8.0, 0.0, 0.0, -0.02, 0.0, 0.06, 0.01, 4, 0.04, 0.0, 0)),
+            ch("Billet the Court on Wealthy Estates", "+£1,800 Treasury, -12 Nobles, +3% Unrest", "“Keep the vault closed and let proud peers play host.”",
+               eff(1800.0, 0.0, -0.02, 4.0, 2.0, 0.0, 0.0, 0.03, 0.0, -0.12, -0.015, 5, -0.04, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 174, min_year: 1667, max_year: 1860, preferred_ig: 1, highlights_leader: true,
+        theme: THEME_COURT, kicker: "Lion's Mouth Accusation",
+        title: "Anonymous Scroll Names a Plotting Senator",
+        prose: "A wax-sealed denunciation dropped into the council's marble Lion's Mouth accuses a respected magistrate of selling shipping ciphers to a rival harbor. Panic threatens the entire senate floor.",
+        choices: [
+            ch("Order a Discrete Audit of the Seals", "+0.04 Legit., +8 Auth, +6 Prestige, +0.08 Loy.", "“Weigh ink and coin carefully before swinging the gavel.”",
+               eff(-800.0, 0.0, 0.04, 8.0, 6.0, 2.0, 0.0, -0.02, 0.0, 0.08, 0.01, 3, 0.06, 0.08, 1)),
+            ch("Hold a Public Senate Tribunal", "+0.03 Legit., -2% Unrest, -8 Merchants", "“Open walls prove the republic hides no knives.”",
+               eff(-400.0, -600.0, 0.03, 2.0, 4.0, 0.0, 0.0, -0.02, 0.002, -0.08, -0.01, 3, 0.10, 0.02, 0)),
+            ch("Burn the Scroll & Shield the Patricians", "+12 Merchants, -0.04 Legit., +4% Unrest", "“Unsigned poison rots civic trust faster than treason.”",
+               eff(0.0, 1400.0, -0.04, -4.0, -4.0, 0.0, 0.0, 0.04, 0.0, 0.12, 0.02, 3, -0.10, -0.06, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 175, min_year: 1667, max_year: 1936, preferred_ig: 2, highlights_leader: false,
+        theme: THEME_AGRARIAN, kicker: "Senate Grain Dole",
+        title: "Senate Debates Free Loaves for Harbor Wards",
+        prose: "Dockworkers and porters petition the civic senate for subsidized rye loaves during slack winter shipping months, warning that empty tenements quickly spill into the plaza.",
+        choices: [
+            ch("Fund the Municipal Grain Dole", "-£3,200, -7% Unrest, +0.04 Legit., +16 Workers", "“Full ovens keep republic banners upright in January.”",
+               eff(-3200.0, -400.0, 0.04, 0.0, 4.0, 0.0, -0.003, -0.07, 0.0, 0.16, 0.025, 1, -0.06, 0.0, 0)),
+            ch("Trade Work Days for Discount Flour", "-£1,200, +£1,200 Inv. Pool, -3% Unrest", "“Repair the quays in winter and eat honest bread.”",
+               eff(-1200.0, 1200.0, 0.02, 2.0, 2.0, 0.0, -0.001, -0.03, 0.0, 0.08, 0.01, 1, 0.04, 0.0, 0)),
+            ch("Refuse Subsidies to Guard the Treasury", "+£1,400 Treasury, +6% Unrest, -14 Workers", "“Leave bread prices to honest bakers and competition.”",
+               eff(1400.0, 1000.0, -0.03, 2.0, -4.0, 0.0, 0.004, 0.06, 0.0, -0.14, -0.02, 1, 0.08, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 176, min_year: 1667, max_year: 1890, preferred_ig: 0, highlights_leader: true,
+        theme: THEME_COURT, kicker: "Liberum Veto Walkout",
+        title: "One Noble Voice Freezes the Entire Diet",
+        prose: "A single defiant envoy cries the veto and rides straight out the chamber gates, halting taxes, troop stipends, and road bills until his house's grievance is satisfied.",
+        choices: [
+            ch("Pay Out a Compromise Starostwo", "-£2,600, +0.02 Legit., +10 Nobles, -2% Unrest", "“Golden reins guide a proud horse back to the hall.”",
+               eff(-2600.0, 0.0, 0.02, -4.0, 0.0, 0.0, 0.0, -0.02, 0.0, 0.10, 0.02, 3, -0.08, 0.04, 0)),
+            ch("Rally Majority Backing to Bypass the Veto", "+10 Auth, +0.04 Legit., +6 Innov., -12 Nobles", "“No single voice may starve an entire commonwealth.”",
+               eff(-800.0, 600.0, 0.04, 10.0, 6.0, 6.0, 0.0, 0.02, 0.004, -0.12, -0.02, 3, 0.12, 0.10, 1)),
+            ch("Adjourn the Diet & Rule by Temporary Writs", "+£1,400 Treasury, +6 Auth, +4% Unrest", "“Keep the garrisons fed while tempers chill in the country.”",
+               eff(1400.0, -400.0, -0.03, 6.0, -4.0, 0.0, 0.0, 0.04, 0.0, -0.08, -0.01, 4, 0.06, -0.04, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 177, min_year: 1667, max_year: 1890, preferred_ig: 6, highlights_leader: false,
+        theme: THEME_MILITARY, kicker: "Magnate Confederation",
+        title: "Armed Bannermen Convene Outside the Capital",
+        prose: "Tents of wealthy magnates spread across the outer meadow as cavalry lances glint in the morning mist. They claim the ancient right of confederation to renegotiate army pay and tax ceilings.",
+        choices: [
+            ch("Negotiate Inside a Joint Commission", "-£1,800, -5% Unrest, +0.03 Legit., +8 Nobles", "“Ink is cheaper than cavalry charges over our own wheat.”",
+               eff(-1800.0, 600.0, 0.03, -2.0, 4.0, 0.0, 0.0, -0.05, 0.0, 0.08, 0.015, 0, 0.08, 0.0, 0)),
+            ch("Stand Firm Behind City Walls", "+12 Auth, +8 Prestige, +4% Unrest", "“The law does not bend beneath drawn sabers.”",
+               eff(-1000.0, 0.0, 0.02, 12.0, 8.0, 0.0, 0.0, 0.04, 0.0, -0.08, -0.015, 0, -0.10, 0.0, 0)),
+            ch("Grant Tax Exemptions to Break the League", "+£1,200 Inv. Pool, -4% Unrest, -8 Auth", "“Split a grand coalition by rewarding its quieter wings.”",
+               eff(-2800.0, 1200.0, -0.01, -8.0, -4.0, 0.0, 0.0, -0.04, 0.0, 0.06, 0.01, 0, 0.12, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 178, min_year: 1667, max_year: 1885, preferred_ig: 6, highlights_leader: true,
+        theme: THEME_MILITARY, kicker: "Kurultai Clan Duel",
+        title: "Two Noyans Claim Precedence in the Saddle",
+        prose: "At the seasonal assembly, two celebrated clan leaders challenge each other for command of the vanguard wing. Choosing poorly could split winter pastures and loyal horse banners.",
+        choices: [
+            ch("Award Command by Mounted Contest", "+10 Prestige, +12 Officers, +1 Mil, +0.08 Loy.", "“Let dust and horn decide who rides at the front.”",
+               eff(-400.0, 0.0, 0.02, 4.0, 10.0, 0.0, 0.0, -0.02, 0.0, 0.12, 0.02, 5, 0.04, 0.08, 4)),
+            ch("Divide Vanguard Into Twin Wings", "+0.03 Legit., -4% Unrest, -2 Auth", "“Two proud wings carry the center twice as far.”",
+               eff(-800.0, 0.0, 0.03, -2.0, 4.0, 2.0, 0.0, -0.04, 0.0, 0.08, 0.01, 5, 0.08, 0.04, 0)),
+            ch("Promote a Neutral Captain Over Both", "+10 Auth, +4% Unrest, -8 Officers", "“Rank flows from the center standard, not loud boasts.”",
+               eff(0.0, 0.0, 0.01, 10.0, 2.0, 0.0, 0.0, 0.04, 0.0, -0.08, -0.015, 0, 0.06, -0.04, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 179, min_year: 1667, max_year: 1936, preferred_ig: 7, highlights_leader: false,
+        theme: THEME_COURT, kicker: "Sacred Synod Debate",
+        title: "Clerics Split Over Liturgical & Tax Reform",
+        prose: "Scholars and parish elders debate whether endowed monastery lands should shoulder public schooling and clinics. Pamphlets circulate from cloister libraries to market tea stalls.",
+        choices: [
+            ch("Direct Endowments Into Public Schools", "-£1,400, +0.012 Lit., +14 Innovation, -12 Clergy", "“Faith shines clearest when every child can read.”",
+               eff(-1400.0, 800.0, 0.02, 4.0, 6.0, 14.0, 0.0, -0.02, 0.012, -0.12, -0.02, 3, 0.14, 0.0, 0)),
+            ch("Create Joint Civic-Parish Hospices", "-£1,800, -5% Unrest, +0.04 Legit., +8 Clergy", "“Marry ancient charity with modern medicine.”",
+               eff(-1800.0, 0.0, 0.04, 0.0, 6.0, 6.0, 0.0, -0.05, 0.006, 0.08, 0.015, 3, 0.06, 0.0, 0)),
+            ch("Exempt Cloisters & Uphold Old Rites", "+14 Clergy, +3% Clergy, +6 Auth, -10 Scholars", "“Guard the quiet pillars of the realm's conscience.”",
+               eff(0.0, 0.0, 0.02, 6.0, 2.0, -4.0, 0.0, -0.01, -0.002, 0.14, 0.03, 3, -0.10, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 180, min_year: 1815, max_year: 1936, preferred_ig: 3, highlights_leader: true,
+        theme: THEME_OBSERVATORY, kicker: "Calculating Engine",
+        title: "Academy Unveils a Brass Census Machine",
+        prose: "Engineers demonstrate clicking brass gears and punched-card racks capable of tallying grain taxes and mortality tables in hours instead of months. Traditional clerks eye the machine with alarm.",
+        choices: [
+            ch("Equip Every Ministry With Engines", "-£3,800, +24 Innovation, +14 Auth, +1 Admin", "“Numbers counted cleanly close every hole in the vault.”",
+               eff(-3800.0, 2000.0, 0.03, 14.0, 12.0, 24.0, -0.004, -0.01, 0.008, 0.18, 0.03, 4, -0.06, 0.10, 1)),
+            ch("Trial One Engine in the Census Bureau", "-£1,400, +12 Innovation, +6 Auth", "“Test the gears before retiring a thousand quills.”",
+               eff(-1400.0, 600.0, 0.01, 6.0, 6.0, 12.0, -0.002, 0.0, 0.004, 0.08, 0.015, 4, 0.02, 0.04, 0)),
+            ch("Keep Hand-Written Ledgers", "+£1,000 Treasury, +8 Clerks/Guilds, -6 Innovation", "“Trusted human eyes catch subtler tricks than brass.”",
+               eff(1000.0, 0.0, 0.0, 2.0, -4.0, -6.0, 0.0, -0.01, 0.0, -0.08, -0.015, 4, 0.08, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 181, min_year: 1865, max_year: 1936, preferred_ig: 2, highlights_leader: false,
+        theme: THEME_FOUNDRY, kicker: "Workers' Congress",
+        title: "Foundry Delegates Hail Record Quota Week",
+        prose: "Representatives from mines, yards, and textile halls unfurl red-and-brass banners announcing ahead-of-schedule output. Debates ignite over whether to reinvest the surplus in new machines or shorter shifts.",
+        choices: [
+            ch("Shorten Shifts & Raise Safety Funds", "-£2,600, -7% Unrest, +0.04 Legit., +18 Workers", "“Rested hands keep the furnace roaring longer.”",
+               eff(-2600.0, 800.0, 0.04, -2.0, 6.0, 6.0, 0.0, -0.07, 0.006, 0.18, 0.03, 1, -0.08, 0.0, 0)),
+            ch("Reinvest Surplus in Turbines & Tools", "+£4,800 Inv. Pool, +16 Innovation, +6 Prestige", "“Turn this month's sweat into next decade's ease.”",
+               eff(0.0, 4800.0, 0.02, 4.0, 6.0, 16.0, -0.003, 0.01, 0.004, 0.06, 0.01, 1, 0.08, 0.0, 0)),
+            ch("Award Hero Banners & Raise Quotas", "+£3,200 Treasury, +5% Unrest, +8 Auth", "“Ride peak enthusiasm while rival yards lag behind.”",
+               eff(3200.0, 1800.0, -0.02, 8.0, 4.0, 4.0, 0.0, 0.05, 0.0, -0.10, -0.01, 1, 0.06, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 182, min_year: 1667, max_year: 1936, preferred_ig: 6, highlights_leader: true,
+        theme: THEME_COURT, kicker: "Palace Coup Whisper",
+        title: "Night Guards Exchange Sealed Envelopes",
+        prose: "Loyal messengers intercept a midnight letter hinting that disgruntled officers plan to seize the telegraph office and palace courtyard before dawn. Acting rashly risks igniting a real mutiny.",
+        choices: [
+            ch("Rotate Guards Quietly & Pay Arrears", "-£2,400, +0.03 Legit., +8 Auth, +0.08 Loy.", "“Empty pay chests brew more coups than foreign spies.”",
+               eff(-2400.0, 0.0, 0.03, 8.0, 2.0, 0.0, 0.0, -0.03, 0.0, 0.08, 0.01, 3, 0.02, 0.08, 0)),
+            ch("Strike First & Arrest Plotters", "+14 Auth, +5% Unrest, -14 Officers, -0.02 Legit.", "“Never wait for sunrise to answer midnight treason.”",
+               eff(0.0, 0.0, -0.02, 14.0, -4.0, 0.0, 0.0, 0.05, 0.0, -0.14, -0.02, 3, 0.08, -0.06, 0)),
+            ch("Call Emergency Estate Mediators", "+0.05 Legit., -4 Auth, -4% Unrest", "“Open sunlight kills conspiracies faster than dungeons.”",
+               eff(-600.0, 0.0, 0.05, -4.0, 4.0, 0.0, 0.0, -0.04, 0.002, 0.06, 0.01, 3, 0.10, 0.04, 1)),
+        ],
+    },
+    EventTemplate {
+        kind: 183, min_year: 1667, max_year: 1936, preferred_ig: 3, highlights_leader: false,
+        theme: THEME_GUILDHALL, kicker: "Patronage Audit",
+        title: "Civic Examiners Unseal Harbor Lease Rolls",
+        prose: "Newly appointed auditors publish dry columns of figures showing dockside rents leased for a fraction of market value to well-connected cousins. Citizens demand immediate clarity.",
+        choices: [
+            ch("Re-Auction All Leases Openly", "+£4,600 Treasury, +0.05 Legit., -12 Elites", "“Sunlight doubles the value of every stone quay.”",
+               eff(4600.0, 1400.0, 0.05, 6.0, 6.0, 0.0, -0.004, -0.03, 0.0, 0.12, 0.02, 0, -0.12, 0.0, 0)),
+            ch("Phase In Fair Rents Over Three Years", "+£2,200 Treasury, +0.02 Legit.", "“Correct the books without overturning every wharf.”",
+               eff(2200.0, 800.0, 0.02, 2.0, 2.0, 0.0, -0.002, -0.01, 0.0, 0.04, 0.01, 0, -0.02, 0.0, 0)),
+            ch("Close the Audit Under State Seal", "-0.04 Legit., +10 Nobles/Merchants, +3% Unrest", "“Order among leading houses outweighs a few stale rents.”",
+               eff(0.0, 1200.0, -0.04, -4.0, -4.0, 0.0, 0.002, 0.03, 0.0, -0.08, -0.015, 0, 0.10, 0.0, 0)),
+        ],
+    },
+
+    // ======================= GLOBAL LIVING-WORLD FLAVOR (kinds 184..=203) =======================
+    EventTemplate {
+        kind: 184, min_year: 1667, max_year: 1936, preferred_ig: 5, highlights_leader: false,
+        theme: THEME_AGRARIAN, kicker: "Monsoon Harvest",
+        title: "Abundant Monsoon Fills the Delta Granaries",
+        prose: "Timely rains soak paddies and floodplains across the southern valleys, leaving threshing floors piled high with grain. Prices soften overnight and river barges queue to carry surpluses abroad.",
+        choices: [
+            ch("Fill State Reserve Granaries First", "-£1,400, -6% Unrest, -0.008 Infl., +14 Peasants", "“Remember dry years while the river smiles.”",
+               eff(-1400.0, 1400.0, 0.03, 2.0, 4.0, 0.0, -0.008, -0.06, 0.0, 0.14, 0.02, 1, 0.02, 0.0, 0)),
+            ch("Export Surplus Through Open Ports", "+£4,200 Treasury, +£2,400 Inv. Pool, +8 Merchants", "“Turn green rain into silver ballast.”",
+               eff(4200.0, 2400.0, 0.01, 0.0, 6.0, 0.0, -0.003, -0.02, 0.0, 0.06, 0.01, 1, 0.08, 0.0, 0)),
+            ch("Celebrate With Rural Tax Relief", "+0.04 Legit., -8% Unrest, +18 Peasants", "“Share a fat season with the hands that sowed it.”",
+               eff(-800.0, 1000.0, 0.04, -2.0, 4.0, 0.0, -0.005, -0.08, 0.002, 0.18, 0.025, 0, -0.04, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 185, min_year: 1667, max_year: 1885, preferred_ig: 1, highlights_leader: false,
+        theme: THEME_GUILDHALL, kicker: "Trans-Saharan Gold",
+        title: "Trans-Saharan Caravan Brings Salt & Gold Dust",
+        prose: "Hundreds of laden camels file past the adobe gates carrying rock-salt slabs, fine leather, kola nuts, and leather pouches of gold dust. Moneychangers ring the courtyard with excited bids.",
+        choices: [
+            ch("Back the Caravan Houses With Credit", "+£5,200 Inv. Pool, +10 Prestige, +3% Merchants", "“Golden trails grow wider when trusted merchants lead.”",
+               eff(-800.0, 5200.0, 0.02, 0.0, 10.0, 2.0, 0.002, -0.02, 0.0, 0.14, 0.03, 0, -0.04, 0.0, 0)),
+            ch("Take Mint Dues & Build Stable Coin", "+£4,400 Treasury, -0.007 Infl., +6 Prestige", "“Honest weight stamps gold across ten kingdoms.”",
+               eff(4400.0, 1000.0, 0.02, 4.0, 6.0, 0.0, -0.007, -0.01, 0.0, 0.04, 0.01, 0, 0.04, 0.0, 0)),
+            ch("Endow Market Libraries & Scholars", "-£1,600, +16 Innovation, +0.012 Lit., +8 Scholars", "“Every great caravan carries ink beside its gold.”",
+               eff(-1600.0, 1200.0, 0.03, 0.0, 8.0, 16.0, 0.0, -0.02, 0.012, 0.10, 0.02, 3, 0.12, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 186, min_year: 1667, max_year: 1910, preferred_ig: 1, highlights_leader: false,
+        theme: THEME_MARITIME, kicker: "Swahili Dhow Monsoon",
+        title: "Lateen Dhows Ride the Turning Ocean Wind",
+        prose: "Tall triangular sails crowd the coral bay carrying ivory, cloves, porcelain, and cotton cloth on the predictable seasonal wind. Harbor pilots ask for beacons and fresh cisterns to win next year's fleet.",
+        choices: [
+            ch("Build Stone Beacons & Careening Quays", "-£2,600, +£4,600 Inv. Pool, +10 Prestige, +8 Innov.", "“Safe reefs earn loyalty across the entire ocean.”",
+               eff(-2600.0, 4600.0, 0.02, 2.0, 10.0, 8.0, 0.0, -0.02, 0.002, 0.14, 0.025, 0, -0.04, 0.0, 0)),
+            ch("Standardize Harbor Customs Tables", "+£3,400 Treasury, +4 Auth, +4 Prestige", "“Predictable dues outbid every chaotic rival port.”",
+               eff(3400.0, 1200.0, 0.01, 4.0, 4.0, 0.0, -0.002, 0.0, 0.0, 0.06, 0.01, 0, 0.02, 0.0, 0)),
+            ch("Favor Domestic Shipbuilders", "-£1,200, +£2,200 Inv. Pool, +6 Innov., -6 Merchants", "“Train local carpenters on every incoming hull.”",
+               eff(-1200.0, 2200.0, 0.01, 2.0, 2.0, 6.0, 0.0, -0.01, 0.0, -0.06, -0.01, 4, 0.10, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 187, min_year: 1667, max_year: 1890, preferred_ig: 1, highlights_leader: false,
+        theme: THEME_FOUNDRY, kicker: "Andean Silver Vein",
+        title: "Highland Miners Open a Gleaming Silver Seam",
+        prose: "Surveyors cutting a drainage adit high in the stone cordillera strike a rich silver vein. Mint masters cheer while mountain communities insist on safer timbering and fair mercury wages.",
+        choices: [
+            ch("Invest in Timbering & Safe Ventilation", "-£2,400, +£5,000 Treasury, -3% Unrest, +8 Innov.", "“Safe shafts keep paying long after rushed pits collapse.”",
+               eff(2600.0, 1800.0, 0.03, 0.0, 8.0, 8.0, 0.003, -0.03, 0.002, 0.12, 0.02, 2, 0.10, 0.0, 0)),
+            ch("Maximize Extraction for the Mint", "+£7,200 Treasury, +0.010 Infl., +5% Unrest", "“Coin the vein while foreign wars bid silver high.”",
+               eff(7200.0, 1400.0, -0.02, 4.0, 4.0, 0.0, 0.010, 0.05, 0.0, -0.10, -0.015, 2, -0.12, 0.0, 0)),
+            ch("Reserve Half for Infrastructure Bonds", "+£3,400 Treasury, +£3,400 Inv. Pool, -0.003 Infl.", "“Turn mountain ore into enduring roads and bridges.”",
+               eff(3400.0, 3400.0, 0.02, 2.0, 6.0, 4.0, -0.003, -0.01, 0.0, 0.08, 0.015, 2, 0.04, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 188, min_year: 1667, max_year: 1925, preferred_ig: 5, highlights_leader: false,
+        theme: THEME_AGRARIAN, kicker: "Cacao Revival",
+        title: "Southern Estates Expand Fine Cacao Orchards",
+        prose: "Demand for aromatic roasted cacao surges in teahouses and salons across three continents. Growers debate leasing shade-trees to smallholders or consolidating vast export plantations.",
+        choices: [
+            ch("Back Smallholder Shade-Tree Cooperatives", "-£1,200, +£2,800 Inv. Pool, -5% Unrest, +14 Peasants", "“Small groves survive blights and feed whole valleys.”",
+               eff(-1200.0, 2800.0, 0.03, 0.0, 4.0, 4.0, 0.0, -0.05, 0.004, 0.14, 0.025, 0, -0.04, 0.0, 0)),
+            ch("Expand Large Export Estates", "+£4,800 Inv. Pool, +3% Merchants, +4% Unrest", "“Volume ships straight from drying rack to harbor.”",
+               eff(1000.0, 4800.0, -0.01, 2.0, 4.0, 2.0, 0.0, 0.04, 0.0, -0.08, -0.01, 1, 0.12, 0.0, 0)),
+            ch("Tax Luxury Exports & Fund Roads", "+£3,400 Treasury, +4 Prestige, +2 Innov.", "“Let every sweet cup pave a mountain road.”",
+               eff(3400.0, 800.0, 0.01, 4.0, 4.0, 2.0, -0.002, -0.01, 0.0, 0.02, 0.0, 1, -0.04, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 189, min_year: 1667, max_year: 1910, preferred_ig: 3, highlights_leader: true,
+        theme: THEME_MARITIME, kicker: "Pacific Wayfinder Guild",
+        title: "Star-Canoe Guild Charts an Atoll Chain",
+        prose: "Master navigators who read ocean swell, cloud glow, and southern constellations return in double-hulled voyaging canoes with accurate bearings to fresh anchorages and fishing lagoons.",
+        choices: [
+            ch("Sponsor the Wayfinder Academy", "-£1,800, +16 Prestige, +18 Innovation, +0.008 Lit.", "“Centuries of ocean memory belong beside brass sextants.”",
+               eff(-1800.0, 1000.0, 0.03, 0.0, 16.0, 18.0, 0.0, -0.02, 0.008, 0.14, 0.025, 1, 0.04, 0.08, 3)),
+            ch("Charter Lagoon Fishing & Pearl Lines", "+£3,800 Inv. Pool, +8 Prestige, +8 Merchants", "“Gentle reefs repay patient harvests.”",
+               eff(400.0, 3800.0, 0.01, 0.0, 8.0, 4.0, 0.0, -0.01, 0.0, 0.06, 0.01, 1, 0.10, 0.0, 0)),
+            ch("Establish Outpost Supply Depots", "-£1,600, +10 Officers, +8 Prestige, +6 Auth", "“Fresh water islands anchor every fleet crossing.”",
+               eff(-1600.0, 600.0, 0.01, 6.0, 8.0, 6.0, 0.0, 0.0, 0.0, -0.02, 0.0, 6, 0.12, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 190, min_year: 1667, max_year: 1895, preferred_ig: 3, highlights_leader: false,
+        theme: THEME_OBSERVATORY, kicker: "Woodblock Print Boom",
+        title: "Color-Print Houses Sweep Urban Teahouses",
+        prose: "Master carvers unveil crisp polychrome prints of bridges, actors, travelers, and harbor sails cheap enough for clerks and shopkeepers to paste beside their doors. Satirical sheets quickly slip in among the landscapes.",
+        choices: [
+            ch("Champion the Print Guilds & Booksellers", "-£800, +14 Prestige, +0.014 Lit., +10 Innov.", "“Affordable beauty turns a city of workers into readers.”",
+               eff(-800.0, 1600.0, 0.03, -4.0, 14.0, 10.0, 0.0, -0.03, 0.014, 0.14, 0.025, 0, -0.06, 0.0, 0)),
+            ch("Stamp Official Maps & Almanacs", "+£1,800 Treasury, +6 Innov., +0.006 Lit.", "“Put good star charts and harvest calendars on every wall.”",
+               eff(1800.0, 600.0, 0.02, 4.0, 4.0, 6.0, 0.0, -0.01, 0.006, 0.06, 0.01, 0, 0.02, 0.0, 0)),
+            ch("Censor Political Caricatures", "+10 Auth, +2% Unrest, -12 Scholars", "“Keep humor gentle enough for court ears.”",
+               eff(0.0, 0.0, 0.0, 10.0, -4.0, -2.0, 0.0, 0.02, -0.004, -0.12, -0.02, 0, 0.10, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 191, min_year: 1667, max_year: 1925, preferred_ig: 5, highlights_leader: false,
+        theme: THEME_AGRARIAN, kicker: "Canal Dredging",
+        title: "Grand Inland Canal Demands Silt Clearance",
+        prose: "Spring floods have silted key lock basins along the realm's vital grain canal, stranding flat-bottomed barges carrying flour, timber, and porcelain toward the capital.",
+        choices: [
+            ch("Fund Full Masonry Locks & Dredging", "-£3,800, +£4,600 Inv. Pool, -4% Unrest, +12 Innov.", "“Clear channels move ten times the freight at a tenth of the feed.”",
+               eff(-3800.0, 4600.0, 0.03, 2.0, 8.0, 12.0, -0.004, -0.04, 0.0, 0.14, 0.02, 1, 0.06, 0.0, 0)),
+            ch("Mobilize Paid Seasonal Barge Crews", "-£1,800, +£1,800 Inv. Pool, -2% Unrest", "“Steady wages clear mud faster than sullen corvée.”",
+               eff(-1800.0, 1800.0, 0.02, 0.0, 2.0, 4.0, -0.002, -0.02, 0.0, 0.08, 0.01, 1, 0.02, 0.0, 0)),
+            ch("Delay Works & Use Overland Carts", "+£1,200 Treasury, +0.006 Infl., +4% Unrest", "“Save silver today and watch flour prices climb tomorrow.”",
+               eff(1200.0, -1000.0, -0.02, 2.0, -4.0, 0.0, 0.006, 0.04, 0.0, -0.12, -0.015, 1, -0.08, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 192, min_year: 1667, max_year: 1850, preferred_ig: 3, highlights_leader: false,
+        theme: THEME_OBSERVATORY, kicker: "Stone Observatory",
+        title: "Giant Masonry Sextants Refine the Calendar",
+        prose: "Astronomers unveil towering sandstone arcs and marble sundials that shave minutes off solstice drift and planetary tables, drawing admiring visitors from rival courts.",
+        choices: [
+            ch("Endow an International Star Almanac", "-£2,400, +20 Prestige, +24 Innovation, +0.012 Lit.", "“Measure the sky with precision and the earth answers back.”",
+               eff(-2400.0, 600.0, 0.03, 0.0, 20.0, 24.0, 0.0, -0.02, 0.012, 0.16, 0.03, 7, -0.04, 0.0, 0)),
+            ch("Publish Practical Harvest & Tide Tables", "-£1,000, +10 Innovation, +8 Prestige, +8 Peasants", "“Farmers and pilots prize clean dates over star poetry.”",
+               eff(-1000.0, 800.0, 0.02, 0.0, 8.0, 10.0, 0.0, -0.02, 0.006, 0.08, 0.015, 5, 0.08, 0.0, 0)),
+            ch("Keep the Old Court Calendar", "+£600 Treasury, +6 Clergy, -6 Innovation", "“Familiar feast days steady traditional parishes.”",
+               eff(600.0, 0.0, 0.01, 4.0, -2.0, -6.0, 0.0, 0.0, 0.0, -0.08, -0.015, 7, 0.10, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 193, min_year: 1667, max_year: 1936, preferred_ig: 3, highlights_leader: false,
+        theme: THEME_OBSERVATORY, kicker: "Great Comet Omen",
+        title: "Twin-Tailed Comet Crosses the Midnight Sky",
+        prose: "A brilliant comet blazes low across the constellations for weeks, packing rooftops with awe-struck citizens. Doomsayers preach turmoil while natural philosophers set up brass telescopes.",
+        choices: [
+            ch("Host Open Observatory Nights", "-£800, +12 Prestige, +16 Innovation, +0.010 Lit.", "“Replace trembling whispers with steady lenses.”",
+               eff(-800.0, 0.0, 0.03, -2.0, 12.0, 16.0, 0.0, -0.04, 0.010, 0.14, 0.025, 7, -0.06, 0.0, 0)),
+            ch("Sponsor Prayer & Relief Vigils", "-£1,200, -5% Unrest, +10 Clergy, +0.03 Legit.", "“Comfort worried streets with warm lamps and calm voices.”",
+               eff(-1200.0, 0.0, 0.03, 2.0, 4.0, 0.0, 0.0, -0.05, 0.0, 0.04, 0.0, 7, 0.12, 0.0, 0)),
+            ch("Turn the Omen Into Royal Pageantry", "+10 Auth, +8 Prestige, +2% Unrest", "“Claim the silver tail as a banner for our dynasty.”",
+               eff(-600.0, 0.0, 0.01, 10.0, 8.0, 0.0, 0.0, 0.02, 0.0, -0.06, -0.01, 0, 0.08, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 194, min_year: 1700, max_year: 1936, preferred_ig: 3, highlights_leader: false,
+        theme: THEME_MARITIME, kicker: "Pandemic Quarantine",
+        title: "Coastal Powers Trade Pandemic Port Warnings",
+        prose: "Fast packets carry grim warnings of a sweeping respiratory fever jumping from harbor to harbor. Doctors plead for a coordinated quarantine board before merchants lose whole shipping seasons.",
+        choices: [
+            ch("Join the International Quarantine Pact", "-£3,000, -7% Unrest, +14 Innovation, +10 Prestige", "“Shared flags catch fever before it climbs the docks.”",
+               eff(-3000.0, -600.0, 0.05, 4.0, 10.0, 14.0, 0.0, -0.07, 0.008, 0.14, 0.02, 1, -0.06, 0.0, 0)),
+            ch("Build Local Harbor Inspection Clinics", "-£1,800, -4% Unrest, +6 Innovation", "“Screen incoming hulls fast and keep trade moving.”",
+               eff(-1800.0, 600.0, 0.02, 2.0, 4.0, 6.0, 0.0, -0.04, 0.004, 0.06, 0.01, 1, 0.02, 0.0, 0)),
+            ch("Keep Borders Open to Protect Duties", "+£2,200 Treasury, +7% Unrest, -0.04 Legit.", "“Never lock the customs house on a rumor.”",
+               eff(2200.0, 1800.0, -0.04, -2.0, -6.0, 0.0, 0.004, 0.07, 0.0, -0.10, -0.01, 1, 0.10, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 195, min_year: 1667, max_year: 1936, preferred_ig: 5, highlights_leader: false,
+        theme: THEME_AGRARIAN, kicker: "World Harvest Festival",
+        title: "Twin-Hemisphere Traders Celebrate a Bumper Year",
+        prose: "From wheat plains to rice terraces, unusually gentle weather across both hemispheres fills warehouses simultaneously. Guilds invite foreign musicians and cooks for a grand harvest fair.",
+        choices: [
+            ch("Sponsor the Grand Lantern & Grain Fair", "-£1,800, +16 Prestige, -7% Unrest, +£2,400 Inv. Pool", "“A shared feast melts ten winters of suspicion.”",
+               eff(-1800.0, 2400.0, 0.05, 0.0, 16.0, 4.0, -0.005, -0.07, 0.004, 0.14, 0.02, 1, 0.10, 0.0, 0)),
+            ch("Buy Cheap Grain Into Emergency Vaults", "-£1,600, -0.010 Infl., -4% Unrest", "“Stock up when grain laughs in every market.”",
+               eff(-1600.0, 1000.0, 0.03, 2.0, 4.0, 0.0, -0.010, -0.04, 0.0, 0.08, 0.01, 0, 0.02, 0.0, 0)),
+            ch("Trim Spending & Let Prices Fall", "+£1,400 Treasury, -0.006 Infl., -2% Unrest", "“Cheap bread speaks louder than brass bands.”",
+               eff(1400.0, 1200.0, 0.01, 0.0, 2.0, 0.0, -0.006, -0.02, 0.0, 0.04, 0.0, 1, 0.04, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 196, min_year: 1667, max_year: 1936, preferred_ig: 1, highlights_leader: true,
+        theme: THEME_MARITIME, kicker: "Maritime Treaty Congress",
+        title: "Envoys Rewrite Neutral Shipping Laws",
+        prose: "Delegations gather in a neutral port to agree on free-ship rules, lighthouse fees, and salvage rights in wartime. Your negotiators hold the swing vote between strict blockades and open seas.",
+        choices: [
+            ch("Champion Open Neutral Seas", "+16 Prestige, +£3,400 Inv. Pool, +0.03 Legit., +1 Diplo", "“Safe lanes enrich peaceful ports every year of the century.”",
+               eff(-800.0, 3400.0, 0.03, -2.0, 16.0, 4.0, -0.003, -0.02, 0.0, 0.14, 0.025, 6, -0.08, 0.10, 3)),
+            ch("Reserve Belligerent Search Rights", "+8 Auth, +12 Officers, -6 Merchants", "“War fleets cannot cede the chokepoints.”",
+               eff(0.0, -600.0, 0.01, 8.0, 4.0, 0.0, 0.0, 0.0, 0.0, -0.06, -0.01, 6, 0.12, 0.04, 0)),
+            ch("Propose Neutral Lighthouse Tolls", "+£2,600 Treasury, +8 Prestige, +4 Innov.", "“Fund bright beacons on every rocky cape together.”",
+               eff(2600.0, 1200.0, 0.02, 0.0, 8.0, 4.0, 0.0, -0.01, 0.0, 0.06, 0.01, 1, 0.06, 0.04, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 197, min_year: 1667, max_year: 1936, preferred_ig: 1, highlights_leader: false,
+        theme: THEME_GUILDHALL, kicker: "Trade War Tariff Retaliation",
+        title: "Rival Ports Double Duties on Export Cloth",
+        prose: "Bales of woven wool and silk sit piled beneath rain-swept sheds after a neighboring power abruptly raises import duties. Loom owners demand immediate retaliation.",
+        choices: [
+            ch("Impose Mirror Tariffs on Rival Goods", "+£3,400 Treasury, +8 Auth, +4% Unrest, -8 Merchants", "“Answer a raised gate with an iron latch of our own.”",
+               eff(3400.0, -1000.0, 0.01, 8.0, 4.0, 0.0, 0.006, 0.04, 0.0, -0.08, -0.01, 0, 0.08, 0.0, 0)),
+            ch("Redirect Exports to Neutral Ports", "-£1,800, +£3,600 Inv. Pool, +6 Prestige", "“New buyers outlast old grudges.”",
+               eff(-1800.0, 3600.0, 0.02, 0.0, 6.0, 4.0, -0.002, -0.02, 0.0, 0.12, 0.02, 4, 0.04, 0.0, 0)),
+            ch("Open Emergency Tariff Talks", "-£600, +0.02 Legit., -0.004 Infl., -2% Unrest", "“Both looms and buyers bleed in a tariff duel.”",
+               eff(-600.0, 1200.0, 0.02, -2.0, 4.0, 0.0, -0.004, -0.02, 0.0, 0.06, 0.01, 6, -0.04, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 198, min_year: 1700, max_year: 1936, preferred_ig: 1, highlights_leader: false,
+        theme: THEME_FOUNDRY, kicker: "Banking Panic",
+        title: "Rumors Topple a Regional Acceptance House",
+        prose: "Overnight dispatches report a major trade bank suspending silver payouts on bills of exchange. Shopkeepers freeze credit across the district waiting for a firm signal from the treasury.",
+        choices: [
+            ch("Guarantee Honest Bills & Lend Calmly", "-£4,600, +£4,200 Inv. Pool, -4% Unrest, +0.03 Legit.", "“Steady nerves turn a storm into a passing squall.”",
+               eff(-4600.0, 4200.0, 0.03, 4.0, 4.0, 0.0, 0.004, -0.04, 0.0, 0.12, 0.02, 2, 0.06, 0.0, 0)),
+            ch("Open Receivership & Audit All Vaults", "-£1,200, -0.008 Infl., +0.02 Legit.", "“Separate crooked directors from sound workshops.”",
+               eff(-1200.0, -600.0, 0.02, 6.0, 4.0, 0.0, -0.008, 0.01, 0.0, -0.04, 0.0, 2, 0.08, 0.0, 0)),
+            ch("Refuse Intervention & Let Paper Clear", "+£1,200, -0.010 Infl., +6% Unrest, -14 Merchants", "“Let recklessness pay its own price.”",
+               eff(1200.0, -2800.0, -0.03, 0.0, -4.0, 0.0, -0.010, 0.06, 0.0, -0.14, -0.02, 2, -0.08, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 199, min_year: 1850, max_year: 1936, preferred_ig: 1, highlights_leader: false,
+        theme: THEME_FOUNDRY, kicker: "Transcontinental Spike",
+        title: "Twin Rail Crews Meet on the High Divide",
+        prose: "After years of trestles, rock cuts, and winter camps, two engineering crews hammer the ceremonial brass spike linking distant oceans by steel rail. Telegraph chimes carry the echo into every station.",
+        choices: [
+            ch("Host a Grand Line Jubilee & Freight Cut", "-£2,600, +24 Prestige, +£5,200 Inv. Pool, -4% Unrest", "“A continent shrunk to a timetable.”",
+               eff(-2600.0, 5200.0, 0.04, 0.0, 24.0, 14.0, -0.004, -0.04, 0.006, 0.16, 0.025, 2, 0.10, 0.0, 0)),
+            ch("Reserve Priority Slots for Troop Trains", "-£1,000, +12 Officers, +10 Prestige, +8 Auth", "“Fast steel holds frontiers twice as lightly manned.”",
+               eff(-1000.0, 1800.0, 0.01, 8.0, 10.0, 8.0, 0.0, -0.01, 0.0, -0.02, 0.0, 6, 0.14, 0.0, 0)),
+            ch("Fund Branch Lines Into Rural Valleys", "-£3,200, +£3,400 Inv. Pool, -6% Unrest, +14 Peasants", "“Main lines draw glory; spur lines carry the bread.”",
+               eff(-3200.0, 3400.0, 0.03, 0.0, 8.0, 10.0, -0.002, -0.06, 0.004, 0.10, 0.015, 5, 0.14, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 200, min_year: 1858, max_year: 1936, preferred_ig: 3, highlights_leader: false,
+        theme: THEME_OBSERVATORY, kicker: "Snapped Telegraph Cable",
+        title: "Deep-Sea Storm Severs Oceanic Dispatches",
+        prose: "Market tickers and embassy desks suddenly go quiet after gales snap the gutta-percha telegraph line along a rocky submarine ridge. Engineers prepare a grapple-ship to fish up the broken copper core.",
+        choices: [
+            ch("Deploy Dual Redundant Cable Ships", "-£3,400, +18 Innovation, +10 Prestige, +£2,400 Inv. Pool", "“Two lines beneath the waves keep commerce speaking.”",
+               eff(-3400.0, 2400.0, 0.02, 4.0, 10.0, 18.0, -0.002, -0.02, 0.004, 0.14, 0.02, 1, 0.08, 0.0, 0)),
+            ch("Repair the Existing Core With Divers", "-£1,400, +8 Innovation, +4 Prestige", "“Patch carefully and hold the budget line.”",
+               eff(-1400.0, 800.0, 0.01, 2.0, 4.0, 8.0, 0.0, 0.0, 0.0, 0.06, 0.01, 1, 0.02, 0.0, 0)),
+            ch("Shift Urgent Traffic to Wireless Stations", "-£2,800, +22 Innovation, +12 Prestige", "“Cut the copper leash and trust the open sky.”",
+               eff(-2800.0, 1400.0, 0.02, 2.0, 12.0, 22.0, 0.0, -0.01, 0.006, 0.16, 0.025, 6, 0.06, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 201, min_year: 1780, max_year: 1905, preferred_ig: 1, highlights_leader: false,
+        theme: THEME_MARITIME, kicker: "Monsoon Tea Fleet",
+        title: "Clipper Captains Race the Autumn Winds",
+        prose: "Crowds line the harbor breakwaters wagering on slender tea clippers racing from southern ports before the autumn fogs close in. The winning cargo fetches dizzying prices on opening auction.",
+        choices: [
+            ch("Offer a Silver Cup for the Fastest Keel", "-£1,200, +14 Prestige, +£3,400 Inv. Pool, +8 Innov.", "“Friendly speed breeds smarter hulls and bolder pilots.”",
+               eff(-1200.0, 3400.0, 0.02, 0.0, 14.0, 8.0, 0.0, -0.02, 0.002, 0.14, 0.025, 0, 0.02, 0.0, 0)),
+            ch("Auction First-Day Tea Duties", "+£3,600 Treasury, +4 Prestige", "“Cheer loudly — and tax the winning chest.”",
+               eff(3600.0, 800.0, 0.01, 2.0, 4.0, 0.0, 0.0, 0.0, 0.0, 0.04, 0.01, 1, -0.04, 0.0, 0)),
+            ch("Mandate Safer Reef Routes Over Speed", "-£600, +0.02 Legit., +6 Scholars, -6 Merchants", "“Dry crates beat heroic wrecks on the shoals.”",
+               eff(-600.0, -400.0, 0.02, 4.0, 0.0, 4.0, 0.0, -0.01, 0.002, -0.06, -0.01, 3, 0.08, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 202, min_year: 1667, max_year: 1936, preferred_ig: 5, highlights_leader: false,
+        theme: THEME_AGRARIAN, kicker: "Highland Terraces",
+        title: "Irrigated Stone Terraces Double Mountain Yields",
+        prose: "Stone-masons and village elders stitch narrow stone channels along steep hillsides, turning dry slopes into shimmering green tiers of grain, tea, and tubers.",
+        choices: [
+            ch("Fund Masonry Channels Across All Ridges", "-£2,800, +£3,200 Inv. Pool, -5% Unrest, +10 Innov.", "“Carved water turns stone cliffs into granaries.”",
+               eff(-2800.0, 3200.0, 0.03, 0.0, 6.0, 10.0, -0.004, -0.05, 0.004, 0.14, 0.025, 0, 0.02, 0.0, 0)),
+            ch("Offer Seed & Tool Grants to Villages", "-£1,200, +£1,600 Inv. Pool, -3% Unrest", "“Trust highland hands who know every spring.”",
+               eff(-1200.0, 1600.0, 0.02, 0.0, 2.0, 4.0, -0.002, -0.03, 0.002, 0.08, 0.01, 0, 0.02, 0.0, 0)),
+            ch("Keep Highland Budgets Lean", "+£1,000 Treasury, +2% Unrest", "“Focus capital on lowland rail plains first.”",
+               eff(1000.0, 0.0, -0.01, 0.0, -2.0, 0.0, 0.0, 0.02, 0.0, -0.06, -0.01, 5, -0.06, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 203, min_year: 1750, max_year: 1936, preferred_ig: 3, highlights_leader: true,
+        theme: THEME_OBSERVATORY, kicker: "World Cartographic Atlas",
+        title: "Geographers Unite Sea & Interior Surveys",
+        prose: "Surveyors from every continent exchange coastal soundings, mountain altitudes, and river sketches to print a unified folio atlas at a single honest scale. The crown can fund the grand copperplate press or hoard its finest frontier sheets.",
+        choices: [
+            ch("Publish the Unified World Folio", "-£2,600, +22 Prestige, +20 Innovation, +0.014 Lit.", "“A realm that maps the whole earth reads its own future.”",
+               eff(-2600.0, 1400.0, 0.04, 0.0, 22.0, 20.0, 0.0, -0.02, 0.014, 0.16, 0.03, 1, 0.06, 0.08, 1)),
+            ch("Sell Commercial Harbor Folio Editions", "+£3,200 Treasury, +10 Prestige, +8 Innov.", "“Every captain buys clean charts before clearing the buoy.”",
+               eff(3200.0, 1400.0, 0.01, 2.0, 10.0, 8.0, 0.0, 0.0, 0.006, 0.08, 0.015, 1, 0.08, 0.04, 0)),
+            ch("Seal Strategic Frontier Plates", "+10 Auth, +8 Officers, -4 Prestige", "“Publish the harbors; keep the mountain passes close.”",
+               eff(0.0, 0.0, 0.0, 10.0, -4.0, 4.0, 0.0, 0.0, 0.0, -0.04, 0.0, 6, 0.12, 0.0, 0)),
+        ],
+    },
+];
+
 pub fn find_template(kind: u8) -> Option<&'static EventTemplate> {
+    if kind >= EVENT_GLOBAL_FIRST_KIND {
+        let gidx = (kind - EVENT_GLOBAL_FIRST_KIND) as usize;
+        return GLOBAL_EVENT_TEMPLATES.get(gidx);
+    }
     if kind >= EVENT_CLIMAX_FIRST_KIND {
         let idx = (kind - EVENT_CLIMAX_FIRST_KIND) as usize;
         return CRISIS_CLIMAX_TEMPLATES.get(idx);
@@ -2654,12 +3438,14 @@ fn attr_gate(tpl_kind: u8, attrs: &CountryEventAttrs) -> bool {
     }
 }
 
-/// Picks an era-appropriate catalog event `kind` while avoiding the last 8 fired events.
+/// Picks an era-appropriate event `kind` across both the classic catalog (`10..=117`)
+/// and the global living-world catalog (`150..=203`) while avoiding the last 8 fired events.
 pub fn pick_era_event(state: &mut SimState, year: u16) -> &'static EventTemplate {
+    const TOTAL: usize = EVENT_CATALOG_COUNT + EVENT_GLOBAL_COUNT;
     let attrs = country_event_attrs(state, state.player_country_id as usize);
-    let mut eligible: [usize; EVENT_CATALOG_COUNT] = [0; EVENT_CATALOG_COUNT];
+    let mut eligible: [usize; TOTAL] = [0; TOTAL];
     let mut count = 0usize;
-    for (i, tpl) in EVENT_TEMPLATES.iter().enumerate() {
+    for (i, tpl) in EVENT_TEMPLATES.iter().chain(GLOBAL_EVENT_TEMPLATES.iter()).enumerate() {
         if year >= tpl.min_year && year <= tpl.max_year && attr_gate(tpl.kind, &attrs) {
             let recently_seen = state.recent_event_kinds.iter().any(|&k| k == tpl.kind);
             if !recently_seen {
@@ -2670,7 +3456,7 @@ pub fn pick_era_event(state: &mut SimState, year: u16) -> &'static EventTemplate
     }
     // Fallback if every era-eligible event was somehow in the recent ring.
     if count == 0 {
-        for (i, tpl) in EVENT_TEMPLATES.iter().enumerate() {
+        for (i, tpl) in EVENT_TEMPLATES.iter().chain(GLOBAL_EVENT_TEMPLATES.iter()).enumerate() {
             if year >= tpl.min_year && year <= tpl.max_year && attr_gate(tpl.kind, &attrs) {
                 eligible[count] = i;
                 count += 1;
@@ -2681,7 +3467,12 @@ pub fn pick_era_event(state: &mut SimState, year: u16) -> &'static EventTemplate
         return &EVENT_TEMPLATES[0];
     }
     let pick = state.rng.range_u32(count as u32) as usize;
-    let tpl = &EVENT_TEMPLATES[eligible[pick]];
+    let flat_idx = eligible[pick];
+    let tpl = if flat_idx < EVENT_CATALOG_COUNT {
+        &EVENT_TEMPLATES[flat_idx]
+    } else {
+        &GLOBAL_EVENT_TEMPLATES[flat_idx - EVENT_CATALOG_COUNT]
+    };
     let cur = (state.recent_event_cursor as usize) % state.recent_event_kinds.len();
     state.recent_event_kinds[cur] = tpl.kind;
     state.recent_event_cursor = ((cur + 1) % state.recent_event_kinds.len()) as u8;
@@ -2893,5 +3684,34 @@ mod tests {
         assert_eq!(select_stage2_variant(&st, 0, 38, 0).map(|t| t.0), Some(129)); // Arbitration Congress
         assert_eq!(select_stage3_climax(128, 0).map(|t| t.0), Some(141)); // Labor Accord Climax
         assert_eq!(select_stage3_climax(129, 0), None); // Conciliatory resolves without Stage III
+    }
+
+    #[test]
+    fn global_event_catalog_has_54_templates_and_all_apply_cleanly() {
+        assert_eq!(GLOBAL_EVENT_TEMPLATES.len(), EVENT_GLOBAL_COUNT);
+        assert_eq!(EVENT_GLOBAL_COUNT, 54);
+        for (idx, tpl) in GLOBAL_EVENT_TEMPLATES.iter().enumerate() {
+            let expected_kind = EVENT_GLOBAL_FIRST_KIND + idx as u8;
+            assert_eq!(tpl.kind, expected_kind);
+            assert!(find_template(expected_kind).is_some(), "missing find_template({})", expected_kind);
+            assert!(tpl.min_year <= tpl.max_year, "bad years on kind {}", tpl.kind);
+            assert!(!tpl.title.is_empty() && !tpl.prose.is_empty() && !tpl.kicker.is_empty());
+            assert!(!category_for(tpl).is_empty());
+            assert!(banner_variant_for(tpl) < 8);
+            assert_eq!(crisis_family_for_kind(expected_kind), None);
+            for ci in 0..3u8 {
+                let c = &tpl.choices[ci as usize];
+                assert!(!c.label.is_empty() && !c.hint.is_empty() && !c.quote.is_empty());
+                let mut tmp = SimState::new(2, 1, 200 + idx as u64);
+                tmp.state_owner[0] = 0;
+                tmp.state_owner[1] = 0;
+                apply_catalog_event_choice(&mut tmp, 0, tpl, tpl.preferred_ig.min(7), ci);
+                assert!(tmp.country_treasury[0].is_finite());
+                assert!(tmp.country_legitimacy[0].is_finite());
+                let sum: f32 = (0..IG_COUNT).map(|g| tmp.ig_clout[g]).sum();
+                assert!((sum - 1.0).abs() < 1e-4, "clout unnormalized on kind {}: {}", tpl.kind, sum);
+            }
+        }
+        assert!(find_template(204).is_none());
     }
 }

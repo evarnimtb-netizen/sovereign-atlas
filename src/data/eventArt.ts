@@ -159,4 +159,68 @@ export const EVENT_KIND_ART: Readonly<Record<number, string>> = {
   143: 'assets/ui/events/evt_futurist_salon.webp', // Showcase Climax: Legacy of Grand Exhibition
   144: 'assets/ui/events/evt_star_fortress.webp', // Frontier Climax: Frontier Convention
   145: 'assets/ui/events/evt_medical_college.webp', // Relief Climax: Permanent Public Health Act
+
+  // Global Living-World Events: Daughter Countries & Charters (150..=156)
+  150: 'assets/ui/events/evt_tax_ledgers.webp', // Dominion Factors Dispute Revenue Shares
+  151: 'assets/ui/events/evt_suffrage_sashes.webp', // Overseas Assembly Seeks Home-Rule Charter
+  152: 'assets/ui/events/evt_maritime_trade.webp', // Chartered Fleet Opens New Spice & Timber Line
+  153: 'assets/ui/events/evt_court_gavel.webp', // Frontier Council Rejects Absentee Governors
+  154: 'assets/ui/events/evt_royal_court.webp', // Sister Settlements Propose a Border Union
+  155: 'assets/ui/events/evt_tulip_spice.webp', // Sister Ports Protest Metropolitan Tariffs
+  156: 'assets/ui/events/evt_clipped_coins.webp', // Dominion Bank Prints Local Clearing Notes
+
+  // Antarctica & Polar Expeditions (157..=163)
+  157: 'assets/ui/events/evt_polar_ice.webp', // Whaling Barque Sights an Unknown Ice Shelf
+  158: 'assets/ui/events/evt_academy_science.webp', // Winter Party Builds a Geomagnetic Station
+  159: 'assets/ui/events/evt_polar_ice.webp', // Seal & Penguin Stores Carry the Overwinter Crew
+  160: 'assets/ui/events/evt_wireless_sos.webp', // Frostbitten Survey Team Sends Flare Signals
+  161: 'assets/ui/events/evt_chronometer.webp', // Cartographers Map the Southern Barrier
+  162: 'assets/ui/events/evt_royal_court.webp', // Envoys Propose a Neutral Ice Continent
+  163: 'assets/ui/events/evt_polar_ice.webp', // Locked Ice-Ship Returns With Priceless Charts
+
+  // Nomadic Migrations & Landless Camps (164..=171)
+  164: 'assets/ui/events/evt_war_campaign.webp', // Ten Thousand Remounts Gather at the Ford
+  165: 'assets/ui/events/evt_frost_granary.webp', // Seasonal Pastures Split Neighboring Clans
+  166: 'assets/ui/events/evt_war_campaign.webp', // Free-Banner Veterans Offer Their Pike & Horse
+  167: 'assets/ui/events/evt_dawn_duel.webp', // Dispossessed Heir Seeks Shelter in Your Camp
+  168: 'assets/ui/events/evt_tulip_spice.webp', // Desert Masters Set the Oasis Well Dues
+  169: 'assets/ui/events/evt_industrial_boom.webp', // Traveling Smiths Cast Stronger Cart Axles
+  170: 'assets/ui/events/evt_opera_riot.webp', // Camp Singers Stitch a New Chronicle of Deeds
+  171: 'assets/ui/events/evt_star_fortress.webp', // Elders Debate Permanent Winter Walls
+
+  // Distinct Government Machines (172..=183)
+  172: 'assets/ui/events/evt_royal_court.webp', // Whispers of a Disputed Heir Stir the Court
+  173: 'assets/ui/events/evt_royal_court.webp', // Royal Caravan Feasts Through Three Provinces
+  174: 'assets/ui/events/evt_spy_blueprints.webp', // Anonymous Scroll Names a Plotting Senator
+  175: 'assets/ui/events/evt_frost_granary.webp', // Senate Debates Free Loaves for Harbor Wards
+  176: 'assets/ui/events/evt_popular_unrest.webp', // One Noble Voice Freezes the Entire Diet
+  177: 'assets/ui/events/evt_war_campaign.webp', // Armed Bannermen Convene Outside the Capital
+  178: 'assets/ui/events/evt_dawn_duel.webp', // Two Noyans Claim Precedence in the Saddle
+  179: 'assets/ui/events/evt_court_gavel.webp', // Clerics Split Over Liturgical & Tax Reform
+  180: 'assets/ui/events/evt_academy_science.webp', // Academy Unveils a Brass Census Machine
+  181: 'assets/ui/events/evt_industrial_boom.webp', // Foundry Delegates Hail Record Quota Week
+  182: 'assets/ui/events/evt_spy_blueprints.webp', // Night Guards Exchange Sealed Envelopes
+  183: 'assets/ui/events/evt_tax_ledgers.webp', // Civic Examiners Unseal Harbor Lease Rolls
+
+  // Global Living-World Flavor: Africa, Americas, Asia, Oceania, Europe & World Events (184..=203)
+  184: 'assets/ui/events/evt_frost_granary.webp', // Abundant Monsoon Fills the Delta Granaries
+  185: 'assets/ui/events/evt_clipped_coins.webp', // Trans-Saharan Caravan Brings Salt & Gold Dust
+  186: 'assets/ui/events/evt_maritime_trade.webp', // Lateen Dhows Ride the Turning Ocean Wind
+  187: 'assets/ui/events/evt_fossil_bones.webp', // Highland Miners Open a Gleaming Silver Seam
+  188: 'assets/ui/events/evt_tulip_spice.webp', // Southern Estates Expand Fine Cacao Orchards
+  189: 'assets/ui/events/evt_chronometer.webp', // Star-Canoe Guild Charts an Atoll Chain
+  190: 'assets/ui/events/evt_printing_pamphlets.webp', // Color-Print Houses Sweep Urban Teahouses
+  191: 'assets/ui/events/evt_canal_locks.webp', // Grand Inland Canal Demands Silt Clearance
+  192: 'assets/ui/events/evt_alchemy_lab.webp', // Giant Masonry Sextants Refine the Calendar
+  193: 'assets/ui/events/evt_academy_science.webp', // Twin-Tailed Comet Crosses the Midnight Sky
+  194: 'assets/ui/events/evt_plague_flag.webp', // Coastal Powers Trade Pandemic Port Warnings
+  195: 'assets/ui/events/evt_opera_riot.webp', // Twin-Hemisphere Traders Celebrate a Bumper Year
+  196: 'assets/ui/events/evt_maritime_trade.webp', // Envoys Rewrite Neutral Shipping Laws
+  197: 'assets/ui/events/evt_wharf_fire.webp', // Rival Ports Double Duties on Export Cloth
+  198: 'assets/ui/events/evt_bond_mania.webp', // Rumors Topple a Regional Acceptance House
+  199: 'assets/ui/events/evt_rail_tunnel.webp', // Twin Rail Crews Meet on the High Divide
+  200: 'assets/ui/events/evt_undersea_cable.webp', // Deep-Sea Storm Severs Oceanic Dispatches
+  201: 'assets/ui/events/evt_steamboat_race.webp', // Clipper Captains Race the Autumn Winds
+  202: 'assets/ui/events/evt_rural_electric.webp', // Irrigated Stone Terraces Double Mountain Yields
+  203: 'assets/ui/events/evt_chronometer.webp', // Geographers Unite Sea & Interior Surveys
 };

@@ -27,6 +27,8 @@ export interface GraphicsQualityMeta {
   tree3dMinZoom: number;
   smoke: boolean;
   countryside: boolean;
+  clouds: boolean;
+  ambientLevel: 'off' | 'light' | 'full';
   terrainMatSize: 1024 | 512;
   idleThrottleMs: number;
 }
@@ -46,6 +48,8 @@ export const GRAPHICS_QUALITY_META: Record<GraphicsQuality, GraphicsQualityMeta>
     tree3dMinZoom: 14.0,
     smoke: true,
     countryside: true,
+    clouds: true,
+    ambientLevel: 'full',
     terrainMatSize: 1024,
     idleThrottleMs: 65,
   },
@@ -63,6 +67,8 @@ export const GRAPHICS_QUALITY_META: Record<GraphicsQuality, GraphicsQualityMeta>
     tree3dMinZoom: 18.0,
     smoke: true,
     countryside: true,
+    clouds: true,
+    ambientLevel: 'light',
     terrainMatSize: 1024,
     idleThrottleMs: 85,
   },
@@ -80,6 +86,8 @@ export const GRAPHICS_QUALITY_META: Record<GraphicsQuality, GraphicsQualityMeta>
     tree3dMinZoom: Infinity,
     smoke: false,
     countryside: false,
+    clouds: false,
+    ambientLevel: 'off',
     terrainMatSize: 512,
     idleThrottleMs: 140,
   },

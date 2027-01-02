@@ -13,6 +13,8 @@ pub mod events;
 pub mod varn;
 pub mod leaders;
 pub mod warfare;
+pub mod gov_mech;
+pub mod camps;
 pub mod ai;
 pub mod engine;
 pub mod wasm_api;

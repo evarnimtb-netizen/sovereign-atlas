@@ -509,10 +509,13 @@ pub fn peace_deal_cost(
     let enemy_cap = state.country_capital_state.get(enemy_u).copied().unwrap_or(u16::MAX);
     let req_i = from_country_id as i32;
     let enemy_i = enemy_id as i32;
+    let enemy_owned_count = state.state_owner.iter().filter(|&&o| o == enemy_i).count();
     for (idx, &sid_u16) in ceded_states.iter().enumerate() {
         let sid = sid_u16 as usize;
+        // Forbid taking a multi-state realm's capital; allow annexing an enemy's final rump capital.
+        let forbidden_cap = sid_u16 == enemy_cap && enemy_owned_count > 1;
         if sid >= state.n_states
-            || sid_u16 == enemy_cap
+            || forbidden_cap
             || state.state_owner[sid] != enemy_i
             || ceded_states[..idx].contains(&sid_u16)
         {
@@ -605,12 +608,29 @@ pub fn offer_peace_deal(
 
     let win_id = from_country_id;
     let lose_id = if is_attacker { war.defender_id } else { war.attacker_id };
+    let mut last_ceded_sid: Option<usize> = None;
     for &sid_u16 in ceded_states {
         let sid = sid_u16 as usize;
         if sid < state.n_states && state.state_owner[sid] == lose_id as i32 {
             state.state_owner[sid] = win_id as i32;
             state.state_occupied_by[sid] = -1;
             state.state_control[sid] = 0.55;
+            last_ceded_sid = Some(sid);
+        }
+    }
+    if let Some(last_sid) = last_ceded_sid {
+        let still_owns = state.state_owner.iter().any(|&o| o == lose_id as i32);
+        if !still_owns {
+            state.push_world_news(
+                crate::state::NEWS_REALM_ANNEXED,
+                win_id as i16,
+                lose_id as i16,
+                last_sid as i16,
+                1.0,
+                format!("Realm #{} Annexed", lose_id + 1),
+                format!("Realm #{} absorbed the final province in peace negotiations.", win_id + 1),
+            );
+            crate::camps::convert_country_to_exile(state, lose_id as usize, last_sid, win_id as i16);
         }
     }
     for flag in [
@@ -650,6 +670,15 @@ pub fn offer_peace_deal(
         war.attacker_id as i16,
         war.defender_id as i16,
         (ceded_states.len() as i32).max(1),
+    );
+    state.push_world_news(
+        crate::state::NEWS_PEACE_SIGNED,
+        win_id as i16,
+        lose_id as i16,
+        ceded_states.first().map(|&x| x as i16).unwrap_or(-1),
+        (ceded_states.len() as f32).max(1.0),
+        format!("Peace Treaty: #{} & #{}", war.attacker_id + 1, war.defender_id + 1),
+        format!("Hostilities concluded ({} provinces ceded).", ceded_states.len()),
     );
     let nid = state.alloc_id();
     state.notifications.push(Notification {
@@ -1733,6 +1762,15 @@ pub fn declare_war(
         defender_id as i16,
         goal_kind as i32,
     );
+    state.push_world_news(
+        crate::state::NEWS_WAR_DECLARED,
+        attacker_id as i16,
+        defender_id as i16,
+        focus_state as i16,
+        1.0,
+        format!("War Declared: #{} vs #{}", attacker_id + 1, defender_id + 1),
+        "Armies mobilize along the disputed frontier.".to_string(),
+    );
     let nid = state.alloc_id();
     state.notifications.push(Notification {
         id: nid,
@@ -1852,6 +1890,19 @@ pub fn offer_peace(
         war.attacker_id as i16,
         war.defender_id as i16,
         if white_peace { 0 } else { 1 },
+    );
+    state.push_world_news(
+        crate::state::NEWS_PEACE_SIGNED,
+        war.attacker_id as i16,
+        war.defender_id as i16,
+        -1,
+        if white_peace { 0.5 } else { 1.0 },
+        format!("Peace Signed: #{} & #{}", war.attacker_id + 1, war.defender_id + 1),
+        if white_peace {
+            "Both sides settled on a white peace.".to_string()
+        } else {
+            "War goals enforced across the realm.".to_string()
+        },
     );
     let nid = state.alloc_id();
     state.notifications.push(Notification {
