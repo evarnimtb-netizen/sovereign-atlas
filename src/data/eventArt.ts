@@ -122,6 +122,16 @@ export const EVENT_KIND_ART: Readonly<Record<number, string>> = {
   108: 'assets/ui/events/evt_rural_electric.webp', // Rural Farm Electrification
   109: 'assets/ui/events/evt_stock_ticker.webp', // Coalition Tabloid Storm
 
+  // Universal Eurasian Systemic Events (110..=117)
+  110: 'assets/ui/events/evt_tulip_spice.webp', // Silk & Silver Caravan Charter
+  111: 'assets/ui/events/evt_maritime_trade.webp', // Monsoon & Maritime Harbor Charter
+  112: 'assets/ui/events/evt_academy_science.webp', // Imperial & Civic Examinations
+  113: 'assets/ui/events/evt_frost_granary.webp', // Granary Speculators & Relief
+  114: 'assets/ui/events/evt_star_fortress.webp', // Frontier Fortress Garrison Mutiny
+  115: 'assets/ui/events/evt_clipped_coins.webp', // Debased Coinage vs. Hard Bullion
+  116: 'assets/ui/events/evt_loom_wreckers.webp', // Artisan Guild Walkout
+  117: 'assets/ui/events/evt_royal_court.webp', // Diplomatic Envoy Escapade
+
   // Multi-Stage Crisis Chain Stage II Variants (120..=137: 6 families × 3 distinct branches)
   120: 'assets/ui/events/evt_bond_mania.webp', // Financial A: Exchange Panic & Bailout
   121: 'assets/ui/events/evt_rail_tunnel.webp', // Labor A: General Strike & Charter

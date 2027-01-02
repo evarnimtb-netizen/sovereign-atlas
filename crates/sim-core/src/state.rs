@@ -15,16 +15,21 @@ pub const INSTITUTION_COUNT: usize = 5; // 0=Education, 1=Health, 2=Policing, 3=
 pub const HISTORY_CAP: usize = 120;
 pub const CHRONICLE_CAP: usize = 64;
 
-/// Fixed 256-bit country bitmask (zero heap allocation, supports up to 256 polities).
+/// Fixed 512-bit country bitmask (zero heap allocation, supports up to 512 polities).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct BitSet256(pub [u64; 4]);
+pub struct BitSet512(pub [u64; 8]);
 
-impl BitSet256 {
-    pub const ZERO: Self = Self([0; 4]);
+impl BitSet512 {
+    pub const ZERO: Self = Self([0; 8]);
 
     #[inline]
     pub const fn from_u32(low: u32) -> Self {
-        Self([low as u64, 0, 0, 0])
+        Self([low as u64, 0, 0, 0, 0, 0, 0, 0])
+    }
+
+    #[inline]
+    pub const fn from_bitset256_words(low: [u64; 4]) -> Self {
+        Self([low[0], low[1], low[2], low[3], 0, 0, 0, 0])
     }
 
     #[inline]
@@ -33,22 +38,35 @@ impl BitSet256 {
     }
 
     #[inline]
+    pub const fn is_empty(self) -> bool {
+        (self.0[0]
+            | self.0[1]
+            | self.0[2]
+            | self.0[3]
+            | self.0[4]
+            | self.0[5]
+            | self.0[6]
+            | self.0[7])
+            == 0
+    }
+
+    #[inline]
     pub fn set(&mut self, bit: usize) {
-        if bit < 256 {
+        if bit < 512 {
             self.0[bit >> 6] |= 1u64 << (bit & 63);
         }
     }
 
     #[inline]
     pub fn clear(&mut self, bit: usize) {
-        if bit < 256 {
+        if bit < 512 {
             self.0[bit >> 6] &= !(1u64 << (bit & 63));
         }
     }
 
     #[inline]
     pub fn contains(self, bit: usize) -> bool {
-        bit < 256 && (self.0[bit >> 6] & (1u64 << (bit & 63))) != 0
+        bit < 512 && (self.0[bit >> 6] & (1u64 << (bit & 63))) != 0
     }
 
     #[inline]
@@ -57,6 +75,10 @@ impl BitSet256 {
             + self.0[1].count_ones()
             + self.0[2].count_ones()
             + self.0[3].count_ones()
+            + self.0[4].count_ones()
+            + self.0[5].count_ones()
+            + self.0[6].count_ones()
+            + self.0[7].count_ones()
     }
 
     #[inline]
@@ -64,7 +86,7 @@ impl BitSet256 {
         use std::fmt::Write;
         out.push('[');
         let mut first = true;
-        for word in 0..4 {
+        for word in 0..8 {
             let mut w = self.0[word];
             while w != 0 {
                 let tz = w.trailing_zeros() as usize;
@@ -78,6 +100,95 @@ impl BitSet256 {
             }
         }
         out.push(']');
+    }
+}
+
+impl std::ops::BitOr for BitSet512 {
+    type Output = Self;
+    #[inline]
+    fn bitor(self, rhs: Self) -> Self {
+        Self([
+            self.0[0] | rhs.0[0],
+            self.0[1] | rhs.0[1],
+            self.0[2] | rhs.0[2],
+            self.0[3] | rhs.0[3],
+            self.0[4] | rhs.0[4],
+            self.0[5] | rhs.0[5],
+            self.0[6] | rhs.0[6],
+            self.0[7] | rhs.0[7],
+        ])
+    }
+}
+
+impl std::ops::BitOrAssign for BitSet512 {
+    #[inline]
+    fn bitor_assign(&mut self, rhs: Self) {
+        for i in 0..8 {
+            self.0[i] |= rhs.0[i];
+        }
+    }
+}
+
+impl std::ops::BitAnd for BitSet512 {
+    type Output = Self;
+    #[inline]
+    fn bitand(self, rhs: Self) -> Self {
+        Self([
+            self.0[0] & rhs.0[0],
+            self.0[1] & rhs.0[1],
+            self.0[2] & rhs.0[2],
+            self.0[3] & rhs.0[3],
+            self.0[4] & rhs.0[4],
+            self.0[5] & rhs.0[5],
+            self.0[6] & rhs.0[6],
+            self.0[7] & rhs.0[7],
+        ])
+    }
+}
+
+impl std::ops::BitAndAssign for BitSet512 {
+    #[inline]
+    fn bitand_assign(&mut self, rhs: Self) {
+        for i in 0..8 {
+            self.0[i] &= rhs.0[i];
+        }
+    }
+}
+
+impl std::ops::BitXor for BitSet512 {
+    type Output = Self;
+    #[inline]
+    fn bitxor(self, rhs: Self) -> Self {
+        Self([
+            self.0[0] ^ rhs.0[0],
+            self.0[1] ^ rhs.0[1],
+            self.0[2] ^ rhs.0[2],
+            self.0[3] ^ rhs.0[3],
+            self.0[4] ^ rhs.0[4],
+            self.0[5] ^ rhs.0[5],
+            self.0[6] ^ rhs.0[6],
+            self.0[7] ^ rhs.0[7],
+        ])
+    }
+}
+
+impl std::ops::BitXorAssign for BitSet512 {
+    #[inline]
+    fn bitxor_assign(&mut self, rhs: Self) {
+        for i in 0..8 {
+            self.0[i] ^= rhs.0[i];
+        }
+    }
+}
+
+impl std::ops::Not for BitSet512 {
+    type Output = Self;
+    #[inline]
+    fn not(self) -> Self {
+        Self([
+            !self.0[0], !self.0[1], !self.0[2], !self.0[3],
+            !self.0[4], !self.0[5], !self.0[6], !self.0[7],
+        ])
     }
 }
 
@@ -101,6 +212,19 @@ impl Xoshiro128PlusPlus {
         let a = next64();
         let b = next64();
         let mut s = [a as u32, (a >> 32) as u32, b as u32, (b >> 32) as u32];
+        if s == [0; 4] {
+            s[0] = 1;
+        }
+        Self { s }
+    }
+
+    #[inline]
+    pub const fn raw_state(&self) -> [u32; 4] {
+        self.s
+    }
+
+    #[inline]
+    pub fn from_raw_state(mut s: [u32; 4]) -> Self {
         if s == [0; 4] {
             s[0] = 1;
         }
@@ -402,8 +526,8 @@ pub struct DiplomaticPlay {
     pub stage: u8,
     pub weeks_left: u8,
     pub escalation: f32,
-    pub backers_init: BitSet256,
-    pub backers_targ: BitSet256,
+    pub backers_init: BitSet512,
+    pub backers_targ: BitSet512,
     pub active: bool,
 }
 
@@ -604,7 +728,7 @@ pub struct SimState {
     pub country_tech_unlocked: Vec<u32>,
     pub country_tech_pts: Vec<f32>,
     pub relations: Vec<f32>,
-    pub rival_mask: Vec<BitSet256>,
+    pub rival_mask: Vec<BitSet512>,
     pub country_prestige: Vec<f32>,
     pub country_inflation: Vec<f32>,
     pub country_investment_pool: Vec<f32>,
@@ -711,6 +835,8 @@ pub struct SimState {
     /// In-memory ring of last 8 catalog event kinds (never serialized; avoids repeats).
     pub recent_event_kinds: [u8; 8],
     pub recent_event_cursor: u8,
+    /// Week when the last event fired for the player country (serialized in `V9R1` for deterministic pity cadence).
+    pub last_player_event_week: u32,
     /// Multi-slot Stage II / Stage III crisis chain queue (persisted via optional `V9S1` trailer).
     pub pending_chains: [PendingCrisisChain; MAX_PENDING_CHAINS],
     pub wars: Vec<War>,
@@ -719,6 +845,8 @@ pub struct SimState {
     pub skirmish_log: Vec<SkirmishLogEntry>,
     pub construction_queue: Vec<ConstructionItem>,
     pub colonies: Vec<crate::colonization::ColonyCharter>,
+    pub daughters: Vec<crate::daughters::DaughterRecord>,
+    pub staged_daughter_states: Vec<u16>,
     pub notifications: Vec<Notification>,
     pub diplomatic_plays: Vec<DiplomaticPlay>,
     pub journal_entries: Vec<JournalEntry>,
@@ -866,7 +994,7 @@ impl SimState {
             country_tech_unlocked: vec![0; n_countries],
             country_tech_pts: vec![0.0; n_countries],
             relations: vec![0.0; n_countries * n_countries],
-            rival_mask: vec![BitSet256::ZERO; n_countries],
+            rival_mask: vec![BitSet512::ZERO; n_countries],
             country_prestige: vec![10.0; n_countries],
             country_inflation: vec![0.01; n_countries],
             country_investment_pool: vec![4_000.0; n_countries],
@@ -959,12 +1087,15 @@ impl SimState {
             pending_events: Vec::new(),
             recent_event_kinds: [0; 8],
             recent_event_cursor: 0,
+            last_player_event_week: 0,
             pending_chains: [PendingCrisisChain::default(); MAX_PENDING_CHAINS],
             wars: Vec::new(),
             theaters: Vec::new(),
             skirmish_log: Vec::with_capacity(SKIRMISH_LOG_CAP),
             construction_queue: Vec::new(),
             colonies: Vec::new(),
+            daughters: Vec::new(),
+            staged_daughter_states: Vec::new(),
             notifications: Vec::new(),
             diplomatic_plays: Vec::new(),
             journal_entries: Vec::new(),

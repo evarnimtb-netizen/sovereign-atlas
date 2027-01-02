@@ -267,8 +267,8 @@ describe('baked europe-roads.json smoothness & asset budget', () => {
       if (f.startsWith('.')) continue;
       totalBytes += fs.statSync(new URL(f, mapsDirUrl)).size;
     }
-    // Repo-split Eurasia map budget (europe-* + asia-* + world-*): currently ~13.8 MiB
-    expect(totalBytes).toBeLessThanOrEqual(18 * 1024 * 1024);
+    // Repo-split Global World + South Pole map budget (europe + asia + africa + namerica + samerica + oceania + antarctica + world-terrain): <= 48 MiB
+    expect(totalBytes).toBeLessThanOrEqual(48 * 1024 * 1024);
   });
 
   it('keeps railways separate from roads (never replacing shared road segments) and emits parallel offsets', () => {

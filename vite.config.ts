@@ -30,6 +30,8 @@ export default defineConfig({
   },
   build: {
     target: 'es2022',
+    // Single-file WebGL2 globe shader+renderer (`map-globe`: ~504 kB min / ~149 kB gzip)
+    chunkSizeWarningLimit: 550,
     rollupOptions: {
       output: {
         manualChunks(id) {
@@ -49,8 +51,10 @@ export default defineConfig({
             }
             return 'vendor';
           }
+          if (id.includes('/src/data/worldStateSeeds.ts')) return 'data-world-seeds';
           if (id.includes('/src/data/')) return 'data-catalogs';
           if (id.includes('/src/map/webglGlobe.ts')) return 'map-globe';
+          if (id.includes('/src/map/foliageAtlas.ts') || id.includes('/src/map/trees3d.ts')) return 'map-foliage';
           if (id.includes('/src/sim/')) return 'sim-bridge';
           return undefined;
         },

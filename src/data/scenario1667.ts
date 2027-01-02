@@ -1,6 +1,7 @@
 import { BuildingId } from './buildings.ts';
 import { IgId, IdeologyId, type LawCategoryId } from './politics.ts';
-import { buildAsiaCountrySeeds } from './asiaPolities.ts';
+import { ASIA_POLITIES, buildAsiaCountrySeeds } from './asiaPolities.ts';
+import { buildWorldCountrySeeds } from './worldPolities.ts';
 
 export interface BuildingSeed {
   readonly buildingId: BuildingId;
@@ -46,7 +47,7 @@ export const SCENARIO_1667_MONTH = 1 as const;
 export const SCENARIO_1667_DAY = 1 as const;
 
 /**
- * 28 European polities in 1667 (19 territorial realms + 9 sovereign historic city-states/republics).
+ * 398 Global polities in 1667 (28 Europe + 65 Asia + 305 Africa/Americas/Oceania).
  * IMPORTANT: Zero `nationalSpirits`, zero `countryIdeas`, zero country modifiers!
  * Every polity starts rich/poor strictly via physical buildings, ports, banks, literacy,
  * laws, treasury, and starting cabinet leaders.
@@ -419,6 +420,7 @@ export const COUNTRIES_1667: readonly CountrySeed[] = [
     ],
   },
   ...buildAsiaCountrySeeds(28, 1667),
+  ...buildWorldCountrySeeds(28 + ASIA_POLITIES.length, 1667),
 ] as const;
 
 export const COUNTRY_BY_KEY: Record<string, CountrySeed> = Object.fromEntries(
@@ -925,6 +927,138 @@ export const STATE_ENDOWMENTS_1667: Readonly<Record<string, StateEndowmentSeed>>
     buildings: [
       { buildingId: BuildingId.University, level: 2 },
       { buildingId: BuildingId.TextileMill, level: 2 },
+    ],
+  },
+  // ---- Major Asian Maritime Hubs & Entrepôts (verified against public/maps/asia-graph.json) ----
+  'Canton': {
+    literacy: 0.34, popMult: 1.55,
+    buildings: [
+      { buildingId: BuildingId.PortDock, level: 4 },
+      { buildingId: BuildingId.Warehouse, level: 3 },
+      { buildingId: BuildingId.UrbanMarket, level: 3 },
+      { buildingId: BuildingId.TradeCompany, level: 2 },
+      { buildingId: BuildingId.TextileMill, level: 2 },
+    ],
+  },
+  'Tianjin': {
+    literacy: 0.32, popMult: 1.35,
+    buildings: [
+      { buildingId: BuildingId.PortDock, level: 3 },
+      { buildingId: BuildingId.Warehouse, level: 3 },
+      { buildingId: BuildingId.CanalLock, level: 2 },
+    ],
+  },
+  'Shanghai': {
+    literacy: 0.36, popMult: 1.55,
+    buildings: [
+      { buildingId: BuildingId.PortDock, level: 4 },
+      { buildingId: BuildingId.Warehouse, level: 3 },
+      { buildingId: BuildingId.UrbanMarket, level: 3 },
+      { buildingId: BuildingId.TextileMill, level: 2 },
+    ],
+  },
+  'Ningbo': {
+    literacy: 0.34, popMult: 1.35,
+    buildings: [
+      { buildingId: BuildingId.PortDock, level: 3 },
+      { buildingId: BuildingId.Warehouse, level: 2 },
+      { buildingId: BuildingId.UrbanMarket, level: 2 },
+    ],
+  },
+  'Edo': {
+    literacy: 0.48, popMult: 1.65,
+    buildings: [
+      { buildingId: BuildingId.PortDock, level: 3 },
+      { buildingId: BuildingId.Warehouse, level: 3 },
+      { buildingId: BuildingId.UrbanMarket, level: 4 },
+      { buildingId: BuildingId.AdminCenter, level: 3 },
+      { buildingId: BuildingId.PaperMill, level: 2 },
+    ],
+  },
+  'Osaka': {
+    literacy: 0.46, popMult: 1.50,
+    buildings: [
+      { buildingId: BuildingId.PortDock, level: 4 },
+      { buildingId: BuildingId.Warehouse, level: 4 },
+      { buildingId: BuildingId.BankExchange, level: 3 },
+      { buildingId: BuildingId.UrbanMarket, level: 3 },
+    ],
+  },
+  'Nagasaki': {
+    literacy: 0.44, popMult: 1.30,
+    buildings: [
+      { buildingId: BuildingId.PortDock, level: 3 },
+      { buildingId: BuildingId.Warehouse, level: 3 },
+      { buildingId: BuildingId.TradeCompany, level: 2 },
+    ],
+  },
+  'Surat': {
+    literacy: 0.28, popMult: 1.45,
+    buildings: [
+      { buildingId: BuildingId.PortDock, level: 4 },
+      { buildingId: BuildingId.Warehouse, level: 3 },
+      { buildingId: BuildingId.UrbanMarket, level: 3 },
+      { buildingId: BuildingId.TextileMill, level: 2 },
+    ],
+  },
+  'Gujarat': {
+    literacy: 0.26, popMult: 1.30,
+    buildings: [
+      { buildingId: BuildingId.PortDock, level: 2 },
+      { buildingId: BuildingId.TextileMill, level: 2 },
+      { buildingId: BuildingId.UrbanMarket, level: 2 },
+    ],
+  },
+  'Bombay': {
+    literacy: 0.28, popMult: 1.40,
+    buildings: [
+      { buildingId: BuildingId.PortDock, level: 4 },
+      { buildingId: BuildingId.Warehouse, level: 3 },
+      { buildingId: BuildingId.TradeCompany, level: 2 },
+    ],
+  },
+  'Calcutta': {
+    literacy: 0.30, popMult: 1.55,
+    buildings: [
+      { buildingId: BuildingId.PortDock, level: 4 },
+      { buildingId: BuildingId.Warehouse, level: 3 },
+      { buildingId: BuildingId.UrbanMarket, level: 3 },
+      { buildingId: BuildingId.TextileMill, level: 3 },
+    ],
+  },
+  'Bangkok': {
+    literacy: 0.30, popMult: 1.35,
+    buildings: [
+      { buildingId: BuildingId.PortDock, level: 3 },
+      { buildingId: BuildingId.Warehouse, level: 3 },
+      { buildingId: BuildingId.UrbanMarket, level: 3 },
+      { buildingId: BuildingId.AdminCenter, level: 2 },
+    ],
+  },
+  'Muscat': {
+    literacy: 0.26, popMult: 1.25,
+    buildings: [
+      { buildingId: BuildingId.PortDock, level: 3 },
+      { buildingId: BuildingId.Warehouse, level: 3 },
+      { buildingId: BuildingId.TradeCompany, level: 2 },
+    ],
+  },
+  'Batavia': {
+    literacy: 0.28, popMult: 1.40,
+    buildings: [
+      { buildingId: BuildingId.PortDock, level: 4 },
+      { buildingId: BuildingId.Warehouse, level: 3 },
+      { buildingId: BuildingId.TradeCompany, level: 3 },
+      { buildingId: BuildingId.UrbanMarket, level: 2 },
+    ],
+  },
+  'Manila': {
+    literacy: 0.30, popMult: 1.35,
+    buildings: [
+      { buildingId: BuildingId.PortDock, level: 3 },
+      { buildingId: BuildingId.Warehouse, level: 3 },
+      { buildingId: BuildingId.TradeCompany, level: 2 },
+      { buildingId: BuildingId.UrbanMarket, level: 2 },
     ],
   },
 };

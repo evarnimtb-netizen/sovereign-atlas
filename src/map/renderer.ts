@@ -56,12 +56,12 @@ import {
 } from './pickBuffer.ts';
 import { WebGLGlobe, type WebGLRenderParams } from './webglGlobe.ts';
 import {
-  mergeCorridors,
-  mergeEgmMeshes,
-  mergeEurasiaGraphs,
-  mergeEurasiaLocations,
-  type AsiaGraphData,
-} from './eurasiaMerge.ts';
+  isUnownedCountryId,
+  mergeRegionPacks,
+  type RegionGraphData,
+  type RegionPackId,
+  type RegionPackInput,
+} from './worldMerge.ts';
 import { resolveVerifiedRealCityCoord } from './realCityCoords.ts';
 import { getStoreSnapshot } from '../store/gameStore.ts';
 
@@ -315,6 +315,9 @@ export class GlobeRenderer {
   private readonly mapBaseUrl: string;
 
   private europeTerrain: TerrainPackData | null = null;
+  private asiaTerrain: TerrainPackData | null = null;
+  private worldTerrain: TerrainPackData | null = null;
+  private extraTerrains: TerrainPackData[] = [];
   private lastUploadedCityVersion = -1;
   private lastUploadedRoadVersion = -1;
   private lastRailEdgesSig = '';
@@ -376,7 +379,24 @@ export class GlobeRenderer {
   private lastEmittedZoomStage: 1 | 2 | 3 = 1;
   private lastMeasuredFps = 60;
   private avgFrameMs = 16.6;
-  private readonly perfTelemetry = {
+  private readonly labelWidthCache = new Map<string, number>();
+  private readonly perfTelemetry: {
+    avgFrameMs: number;
+    fps: number;
+    shadowSkipped: number;
+    shadowDrawn: number;
+    drawCalls: number;
+    forestInstances: number;
+    cityInstances: number;
+    terrainMatSize?: number;
+    iblSource?: string;
+    glbLoadedCount?: number;
+    neuralNraoCount?: number;
+    seasonPhase?: number;
+    dpr?: number;
+    zoomRatio?: number;
+    quality?: GraphicsQuality;
+  } = {
     avgFrameMs: 16.6,
     fps: 60,
     shadowSkipped: 0,
@@ -385,6 +405,14 @@ export class GlobeRenderer {
     forestInstances: 0,
     cityInstances: 0,
   };
+  private readonly markerObstacles: CollisionDisc[] = [];
+  private readonly markerObstaclePool: CollisionDisc[] = [];
+  private readonly labelCandidates: LabelCandidate[] = [];
+  private readonly labelCandidatePool: LabelCandidate[] = [];
+  private readonly labelPlacedX1: number[] = [];
+  private readonly labelPlacedY1: number[] = [];
+  private readonly labelPlacedX2: number[] = [];
+  private readonly labelPlacedY2: number[] = [];
   private readonly glRenderParams: WebGLRenderParams = {
     width: 1280,
     height: 720,
@@ -546,6 +574,39 @@ export class GlobeRenderer {
   async init(): Promise<void> {
     if (this.destroyed) return;
 
+    const fetchOptionalBin = async (url: string): Promise<ArrayBuffer | null> => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        const ct = res.headers.get('content-type') || '';
+        if (ct.includes('text/html')) return null;
+        return await res.arrayBuffer();
+      } catch {
+        return null;
+      }
+    };
+
+    const fetchOptionalJson = async <T,>(url: string): Promise<T | null> => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        const ct = res.headers.get('content-type') || '';
+        if (ct.includes('text/html')) return null;
+        return (await res.json()) as T;
+      } catch {
+        return null;
+      }
+    };
+
+    const OPTIONAL_PACK_IDS: readonly RegionPackId[] = [
+      'asia',
+      'africa',
+      'namerica',
+      'samerica',
+      'oceania',
+      'antarctica',
+    ];
+
     const [
       egmRes,
       wcmRes,
@@ -558,11 +619,7 @@ export class GlobeRenderer {
       parcelPngRes,
       asSdfPngRes,
       asParcelPngRes,
-      asEgmRes,
-      asTerRes,
-      asGraphRes,
-      asLocsRes,
-      asRoadsRes,
+      optionalPacksRaw,
     ] = await Promise.all([
       fetch(`${this.mapBaseUrl}/europe-globe-mesh.bin`),
       fetch(`${this.mapBaseUrl}/world-context-mesh.bin`),
@@ -575,11 +632,20 @@ export class GlobeRenderer {
       fetch(`${this.mapBaseUrl}/europe-parcel-map.png`).catch(() => null),
       fetch(`${this.mapBaseUrl}/asia-world-sdf.png`).catch(() => null),
       fetch(`${this.mapBaseUrl}/asia-parcel-map.png`).catch(() => null),
-      fetch(`${this.mapBaseUrl}/asia-globe-mesh.bin`).catch(() => null),
-      fetch(`${this.mapBaseUrl}/asia-terrain.bin`).catch(() => null),
-      fetch(`${this.mapBaseUrl}/asia-graph.json`).catch(() => null),
-      fetch(`${this.mapBaseUrl}/asia-locations.json`).catch(() => null),
-      fetch(`${this.mapBaseUrl}/asia-roads.json`).catch(() => null),
+      Promise.all(
+        OPTIONAL_PACK_IDS.map(async (id) => {
+          const [meshBuf, terBuf, graphData, locsData, roadsData] = await Promise.all([
+            fetchOptionalBin(`${this.mapBaseUrl}/${id}-globe-mesh.bin`),
+            fetchOptionalBin(`${this.mapBaseUrl}/${id}-terrain.bin`),
+            fetchOptionalJson<RegionGraphData>(`${this.mapBaseUrl}/${id}-graph.json`),
+            fetchOptionalJson<EuropeLocationsData>(`${this.mapBaseUrl}/${id}-locations.json`),
+            fetchOptionalJson<{ version: number; corridors: BakedRoadCorridor[] }>(
+              `${this.mapBaseUrl}/${id}-roads.json`,
+            ),
+          ]);
+          return { id, meshBuf, terBuf, graphData, locsData, roadsData };
+        }),
+      ),
     ]);
 
     if (!egmRes.ok || !wcmRes.ok || !graphRes.ok || !locsRes.ok) {
@@ -596,7 +662,7 @@ export class GlobeRenderer {
         const c = document.createElement('canvas');
         c.width = bmp.width;
         c.height = bmp.height;
-        const ctx = c.getContext('2d');
+        const ctx = c.getContext('2d', { willReadFrequently: true });
         if (!ctx) { bmp.close(); return null; }
         ctx.drawImage(bmp, 0, 0);
         const px = ctx.getImageData(0, 0, bmp.width, bmp.height).data;
@@ -622,11 +688,6 @@ export class GlobeRenderer {
       preParcel,
       preAsiaSdf,
       preAsiaParcel,
-      asEgmBuf,
-      asTerBuf,
-      asGraph,
-      asLocsData,
-      asRoadsData,
     ] = await Promise.all([
       egmRes.arrayBuffer(),
       wcmRes.arrayBuffer(),
@@ -643,52 +704,59 @@ export class GlobeRenderer {
       decodePngRgba(parcelPngRes),
       decodePngRgba(asSdfPngRes),
       decodePngRgba(asParcelPngRes),
-      asEgmRes && asEgmRes.ok ? asEgmRes.arrayBuffer().catch(() => null) : Promise.resolve(null),
-      asTerRes && asTerRes.ok ? asTerRes.arrayBuffer().catch(() => null) : Promise.resolve(null),
-      asGraphRes && asGraphRes.ok
-        ? (asGraphRes.json() as Promise<AsiaGraphData>).catch(() => null)
-        : Promise.resolve(null),
-      asLocsRes && asLocsRes.ok
-        ? (asLocsRes.json() as Promise<EuropeLocationsData>).catch(() => null)
-        : Promise.resolve(null),
-      asRoadsRes && asRoadsRes.ok
-        ? (asRoadsRes.json() as Promise<{ version: number; corridors: BakedRoadCorridor[] }>).catch(
-            () => null,
-          )
-        : Promise.resolve(null),
     ]);
 
     if (this.destroyed) return;
 
-    const hasAsiaPack = Boolean(asEgmBuf && asGraph && asLocsData);
     const euEgm = parseEgmMesh(egmBuf);
-    const egm = hasAsiaPack
-      ? mergeEgmMeshes(euEgm, parseEgmMesh(asEgmBuf!), euGraph.states.length, euLocsData.locations.length)
-      : euEgm;
-    const { graph } = hasAsiaPack
-      ? mergeEurasiaGraphs(euGraph, asGraph!, euLocsData.locations.length)
-      : { graph: euGraph };
-    const locsData = hasAsiaPack
-      ? mergeEurasiaLocations(euLocsData, asLocsData!, euGraph.states.length, euLocsData.locations.length)
-      : euLocsData;
-    const roadsData = euRoadsData || asRoadsData
-      ? {
-          version: 1,
-          corridors: mergeCorridors(
-            euRoadsData?.corridors ?? null,
-            asRoadsData?.corridors ?? null,
-            hasAsiaPack ? euGraph.states.length : 0,
-          ),
-        }
-      : null;
+    const packInputs: RegionPackInput<BakedRoadCorridor>[] = [
+      {
+        id: 'europe',
+        mesh: euEgm,
+        graph: euGraph,
+        locations: euLocsData,
+        corridors: euRoadsData?.corridors ?? null,
+      },
+    ];
+    let hasNonEurasiaPack = false;
+    let asTerBuf: ArrayBuffer | null = null;
+    const extraTerBufs: ArrayBuffer[] = [];
+
+    for (const opt of optionalPacksRaw) {
+      if (opt.id === 'asia' && opt.terBuf) {
+        asTerBuf = opt.terBuf;
+      } else if (opt.terBuf) {
+        extraTerBufs.push(opt.terBuf);
+      }
+      if (opt.meshBuf && opt.graphData && opt.locsData) {
+        packInputs.push({
+          id: opt.id,
+          mesh: parseEgmMesh(opt.meshBuf),
+          graph: opt.graphData,
+          locations: opt.locsData,
+          corridors: opt.roadsData?.corridors ?? null,
+        });
+        if (opt.id !== 'asia') hasNonEurasiaPack = true;
+      }
+    }
+
+    const merged = mergeRegionPacks<BakedRoadCorridor>(packInputs);
+    const egm = merged.mesh;
+    const graph = merged.graph;
+    const locsData = merged.locations;
+    const roadsData = merged.corridors.length > 0 ? { version: 1, corridors: merged.corridors } : null;
 
     const wcm = parseWcmMesh(wcmBuf);
-    const [europeTerrain, asiaTerrain, worldTerrain] = await Promise.all([
+    const [europeTerrain, asiaTerrain, worldTerrain, ...extraTerrains] = await Promise.all([
       euTerBuf ? parseTerrainPackAsync(euTerBuf, 'ETM1') : Promise.resolve(null),
       asTerBuf ? parseTerrainPackAsync(asTerBuf, 'ETM1').catch(() => null) : Promise.resolve(null),
       wdTerBuf ? parseTerrainPackAsync(wdTerBuf, 'WTM1') : Promise.resolve(null),
+      ...extraTerBufs.map((buf) => parseTerrainPackAsync(buf, 'ETM1').catch(() => null)),
     ]);
     this.europeTerrain = europeTerrain;
+    this.asiaTerrain = asiaTerrain;
+    this.worldTerrain = worldTerrain;
+    this.extraTerrains = extraTerrains.filter((p): p is TerrainPackData => Boolean(p));
 
     // Snap major European state anchors (Dublin, Edinburgh, Stockholm, York, Manchester, etc.) to true geographic city coordinates
     // so 3D cities, map labels, coastal harbors, and road endpoints all converge on the exact real-world city!
@@ -713,30 +781,32 @@ export class GlobeRenderer {
     this.cityStateIds = graph.states.filter((s) => s.isCityState).map((s) => s.id);
     this.paletteRgb = new Uint8Array(this.stateNodes.length * 3);
 
+    const hiResTerrains: TerrainPackData[] = [
+      ...(europeTerrain ? [europeTerrain] : []),
+      ...(asiaTerrain ? [asiaTerrain] : []),
+      ...this.extraTerrains,
+    ];
+    const allTerrains: TerrainPackData[] = [
+      ...hiResTerrains,
+      ...(worldTerrain ? [worldTerrain] : []),
+    ];
+
     this.riverRenderer = new RiverRenderer(graph.rivers);
     const oceanProbe: ((lon: number, lat: number) => boolean) | null =
-      europeTerrain || asiaTerrain || worldTerrain
+      allTerrains.length > 0
         ? (lon: number, lat: number): boolean => {
-            if (europeTerrain) {
-              const hit = sampleTerrainIsOcean(europeTerrain, lon, lat);
-              if (hit !== null) return hit;
-            }
-            if (asiaTerrain) {
-              const hit = sampleTerrainIsOcean(asiaTerrain, lon, lat);
-              if (hit !== null) return hit;
-            }
-            if (worldTerrain) {
-              const hit = sampleTerrainIsOcean(worldTerrain, lon, lat);
+            for (let i = 0; i < allTerrains.length; i++) {
+              const hit = sampleTerrainIsOcean(allTerrains[i], lon, lat);
               if (hit !== null) return hit;
             }
             return false;
           }
         : null;
     if (oceanProbe) {
-      const elevProbe = europeTerrain || asiaTerrain
+      const elevProbe = allTerrains.length > 0
         ? (lon: number, lat: number): number | null => {
-            for (const pack of [europeTerrain, asiaTerrain]) {
-              if (!pack) continue;
+            for (let i = 0; i < allTerrains.length; i++) {
+              const pack = allTerrains[i];
               const { width, height, minLon, maxLon, minLat, maxLat, rgba } = pack;
               if (lon < minLon || lon > maxLon || lat < minLat || lat > maxLat) continue;
               const px = Math.min(width - 1, Math.max(0, Math.floor(((lon - minLon) / (maxLon - minLon)) * width)));
@@ -768,10 +838,16 @@ export class GlobeRenderer {
     if (oceanProbe) {
       this.transportRenderer.setOceanProbe(oceanProbe);
     }
-    if (europeTerrain) {
-      const euTer = europeTerrain;
-      const elevFactorProbe = (lon: number, lat: number): number =>
-        sampleTerrainElevFactorFromPack(euTer, lon, lat);
+    if (allTerrains.length > 0) {
+      const elevFactorProbe = (lon: number, lat: number): number => {
+        for (let i = 0; i < allTerrains.length; i++) {
+          const p = allTerrains[i];
+          if (lon >= p.minLon && lon <= p.maxLon && lat >= p.minLat && lat <= p.maxLat) {
+            return sampleTerrainElevFactorFromPack(p, lon, lat);
+          }
+        }
+        return 0;
+      };
       this.transportRenderer.setElevationFactorProbe(elevFactorProbe);
       this.countrysideRenderer.setElevationFactorProbe(elevFactorProbe);
     }
@@ -783,8 +859,12 @@ export class GlobeRenderer {
     if (this.owners.length !== this.stateNodes.length) {
       const initOwners = new Int32Array(this.stateNodes.length);
       for (const s of this.stateNodes) {
+        if (isUnownedCountryId(s.initialCountryId)) {
+          initOwners[s.id] = -1;
+          continue;
+        }
         const key = resolveStateOwnerKey(s.name, s.initialCountryId, this.activeBookmark);
-        initOwners[s.id] = getCountryIdByKey(key);
+        initOwners[s.id] = isUnownedCountryId(key) ? -1 : getCountryIdByKey(key);
       }
       this.owners = initOwners;
       this.ownersKeyHash = this.computeOwnersHash(initOwners);
@@ -806,14 +886,16 @@ export class GlobeRenderer {
 
     this.picker = new LocationPickBuffer(
       egm,
-      europeTerrain
-        ? {
-            minLon: europeTerrain.minLon,
-            maxLon: asiaTerrain ? Math.max(europeTerrain.maxLon, asiaTerrain.maxLon) : europeTerrain.maxLon,
-            minLat: asiaTerrain ? Math.min(europeTerrain.minLat, asiaTerrain.minLat) : europeTerrain.minLat,
-            maxLat: europeTerrain.maxLat,
-          }
-        : undefined,
+      hasNonEurasiaPack
+        ? { minLon: -180, maxLon: 180, minLat: -90, maxLat: 90 }
+        : europeTerrain
+          ? {
+              minLon: europeTerrain.minLon,
+              maxLon: asiaTerrain ? Math.max(europeTerrain.maxLon, asiaTerrain.maxLon) : europeTerrain.maxLon,
+              minLat: asiaTerrain ? Math.min(europeTerrain.minLat, asiaTerrain.minLat) : europeTerrain.minLat,
+              maxLat: europeTerrain.maxLat,
+            }
+          : undefined,
     );
 
     this.cityRenderer = new CityRenderer(
@@ -825,11 +907,10 @@ export class GlobeRenderer {
     if (oceanProbe) {
       this.cityRenderer.setOceanProbe(oceanProbe);
     }
-    if (europeTerrain || asiaTerrain) {
-      const packs = [europeTerrain, asiaTerrain].filter((p): p is TerrainPackData => Boolean(p));
+    if (allTerrains.length > 0) {
       this.cityRenderer.setElevationProbe((lon: number, lat: number) => {
-        for (let i = 0; i < packs.length; i++) {
-          const p = packs[i];
+        for (let i = 0; i < allTerrains.length; i++) {
+          const p = allTerrains[i];
           if (lon >= p.minLon && lon <= p.maxLon && lat >= p.minLat && lat <= p.maxLat) {
             return sampleTerrainRawElevFromPack(p, lon, lat);
           }
@@ -962,7 +1043,7 @@ export class GlobeRenderer {
     for (let i = 0; i < n; i++) {
       const s = this.stateNodes[i];
       const ownerId = this.owners[s.id] ?? getCountryIdByKey(resolveStateOwnerKey(s.name, s.initialCountryId, bookmark));
-      const cSeed = countries[ownerId];
+      const cSeed = ownerId >= 0 ? countries[ownerId] : undefined;
       const end = endowments[s.name];
 
       let score = 0.6;
@@ -1002,8 +1083,12 @@ export class GlobeRenderer {
       const nextOwners = new Int32Array(this.stateNodes.length);
       for (let i = 0; i < this.stateNodes.length; i++) {
         const s = this.stateNodes[i];
+        if (isUnownedCountryId(s.initialCountryId)) {
+          nextOwners[s.id] = -1;
+          continue;
+        }
         const key = resolveStateOwnerKey(s.name, s.initialCountryId, bookmark);
-        nextOwners[s.id] = getCountryIdByKey(key);
+        nextOwners[s.id] = isUnownedCountryId(key) ? -1 : getCountryIdByKey(key);
       }
       this.owners = nextOwners;
       this.ownersKeyHash = this.computeOwnersHash(nextOwners);
@@ -1196,6 +1281,7 @@ export class GlobeRenderer {
     arcCount?: number,
     stateDevelopment?: Float32Array | null,
   ): void {
+    let ownersChanged = false;
     const n = this.stateNodes.length || owners.length;
     if (n > 0 && owners.length >= n) {
       if (this.owners.length !== n) {
@@ -1209,6 +1295,7 @@ export class GlobeRenderer {
       }
       if (nextHash !== this.ownersKeyHash) {
         this.ownersKeyHash = nextHash;
+        ownersChanged = true;
         if (this.ready) {
           this.glGlobe?.updateOwnershipBorders(
             this.owners,
@@ -1265,11 +1352,18 @@ export class GlobeRenderer {
       if (anyFinite) {
         this.metricMin = minV;
         this.metricMax = maxV;
-        this.modeMetricsCache.set(this.mode, {
-          values: this.metrics.slice(),
-          min: minV,
-          max: maxV,
-        });
+        const prevCache = this.modeMetricsCache.get(this.mode);
+        if (prevCache && prevCache.values.length === this.metrics.length) {
+          prevCache.values.set(this.metrics);
+          prevCache.min = minV;
+          prevCache.max = maxV;
+        } else {
+          this.modeMetricsCache.set(this.mode, {
+            values: this.metrics.slice(),
+            min: minV,
+            max: maxV,
+          });
+        }
       }
     }
 
@@ -1277,7 +1371,10 @@ export class GlobeRenderer {
       this.updateArcs(arcs, arcCount);
     }
 
-    if (this.ready) this.uploadPalette();
+    // Skip redundant 512+ state palette rebuild & texSubImage2D on Political ticks when ownership didn't change (Speed-5 win!)
+    if (this.ready && (ownersChanged || this.lensActive || this.mode !== 'political')) {
+      this.uploadPalette();
+    }
     this.sceneDirty = true;
     this.requestRender();
   }
@@ -1341,8 +1438,34 @@ export class GlobeRenderer {
     this.requestRender();
   }
 
+  private clearHoverState(): void {
+    this.lastHoverX = -1;
+    this.lastHoverY = -1;
+    if (
+      this.hoveredStateId !== null ||
+      this.hoveredLocId !== null ||
+      this.hoveredArcRef !== null
+    ) {
+      this.hoveredStateId = null;
+      this.hoveredLocId = null;
+      this.hoveredArcRef = null;
+      this.overlayCanvas.style.cursor = 'grab';
+      this.callbacks.onHoverLocation?.(null, null);
+      this.callbacks.onHoverState?.(null);
+    }
+  }
+
   flyTo(lon: number, lat: number, scale?: number): void {
+    this.clearHoverState();
     this.camera.flyTo(lon, lat, scale, 700);
+    this.sceneDirty = true;
+    this.requestRender();
+  }
+
+  flyToZoomRatio(lon: number, lat: number, zoomRatio: number, durationMs = 700): void {
+    this.clearHoverState();
+    const targetScale = this.camera.getGlobeScale() * zoomRatio;
+    this.camera.flyTo(lon, lat, targetScale, durationMs);
     this.sceneDirty = true;
     this.requestRender();
   }
@@ -1350,9 +1473,14 @@ export class GlobeRenderer {
   flyToState(stateId: number, zoomScale?: number): void {
     const state = this.stateById.get(stateId);
     if (!state) return;
-    const targetScale =
-      zoomScale ?? Math.max(this.camera.getEuropeScale() * 1.45, this.camera.getScale());
-    this.camera.flyTo(state.lon, state.lat, targetScale, 680);
+    this.clearHoverState();
+    const resolvedScale =
+      zoomScale !== undefined && Number.isFinite(zoomScale)
+        ? zoomScale < 25
+          ? this.camera.getGlobeScale() * zoomScale
+          : zoomScale
+        : Math.max(this.camera.getEuropeScale() * 1.45, this.camera.getScale());
+    this.camera.flyTo(state.lon, state.lat, resolvedScale, 680);
     this.sceneDirty = true;
     this.requestRender();
   }
@@ -1409,7 +1537,8 @@ export class GlobeRenderer {
     const ownedFirst = new Map<number, number>();
     for (let i = 0; i < this.stateNodes.length; i++) {
       const s = this.stateNodes[i];
-      const ownerId = this.owners[i] ?? 0;
+      const ownerId = this.owners[i] ?? -1;
+      if (ownerId < 0) continue;
       const seed = getCountryById(ownerId);
       if (seed && s.name === seed.capitalHubName) {
         caps.add(s.id);
@@ -1460,7 +1589,7 @@ export class GlobeRenderer {
         rgb = getStateFillRgb({
           mode: this.mode,
           stateId: i,
-          ownerId: this.owners[i] ?? 0,
+          ownerId: this.owners[i] ?? -1,
           metric: this.metrics[i] ?? 0,
           metricMin: this.metricMin,
           metricMax: this.metricMax,
@@ -2070,30 +2199,25 @@ export class GlobeRenderer {
       this.drawFrame((now - this.startTimeMs) / 1000);
       const frameCostMs = performance.now() - t0;
       this.avgFrameMs = this.avgFrameMs * 0.88 + frameCostMs * 0.12;
-      // Adaptive GPU DPR scaler (EMA catches alternating 16.67/33.34 ms vblank drops on Apple M3 Retina!):
-      // Single clean jump between crisp 1.25x and native 1:1 CSS (1.0x) on DPR>=1.5 displays avoids repeated Metal FBO realloc stalls!
+      // Adaptive GPU DPR scaler: High/Balanced stay rock-steady at 1.0x on HiDPI displays (zero transient FBO realloc!).
+      // Falls back cleanly to 0.85x only on genuinely sustained frame pressure (>28ms EMA for 30 frames).
       if (needsImmediate && dtMs > 0 && dtMs < 150 && this.graphicsQuality !== 'low') {
         this.emaDtMs = this.emaDtMs * 0.88 + dtMs * 0.12;
-        const baseDpr = Math.min(GRAPHICS_QUALITY_META[this.graphicsQuality].dprCap, window.devicePixelRatio || 1);
-        const minScale = (window.devicePixelRatio || 1) >= 1.5 ? Math.min(1.0, 1.0 / baseDpr) : 0.72;
-        if (this.emaDtMs > 20.5) {
+        const minScale = 0.85;
+        if (this.emaDtMs > 28.0) {
           this.slowFrameStreak += 1;
           this.fastFrameStreak = 0;
-          if (this.slowFrameStreak >= 20 && this.autoDprScale > minScale + 0.01) {
-            this.autoDprScale = (window.devicePixelRatio || 1) >= 1.5
-              ? minScale
-              : Math.max(minScale, Number((this.autoDprScale - 0.14).toFixed(2)));
+          if (this.slowFrameStreak >= 30 && this.autoDprScale > minScale + 0.01) {
+            this.autoDprScale = minScale;
             this.slowFrameStreak = 0;
             this.emaDtMs = 16.67;
             this.measureCanvas(false);
           }
-        } else if (this.emaDtMs < 17.2) {
+        } else if (this.emaDtMs < 17.5) {
           this.fastFrameStreak += 1;
           this.slowFrameStreak = 0;
-          if (this.fastFrameStreak >= 240 && this.autoDprScale < 1.0) {
-            this.autoDprScale = (window.devicePixelRatio || 1) >= 1.5
-              ? 1.0
-              : Math.min(1.0, Number((this.autoDprScale + 0.14).toFixed(2)));
+          if (this.fastFrameStreak >= 300 && this.autoDprScale < 1.0) {
+            this.autoDprScale = 1.0;
             this.fastFrameStreak = 0;
             this.measureCanvas(false);
           }
@@ -2134,17 +2258,16 @@ export class GlobeRenderer {
           pt.drawCalls = st.drawCalls;
           pt.forestInstances = st.forestInstances;
           pt.cityInstances = st.cityInstances;
-          Object.assign(pt, {
-            terrainMatSize: st.terrainMatSize,
-            iblSource: st.iblSource,
-            glbLoadedCount: st.glbLoadedCount,
-            neuralNraoCount: st.neuralNraoCount,
-          });
+          pt.terrainMatSize = st.terrainMatSize;
+          pt.iblSource = st.iblSource;
+          pt.glbLoadedCount = st.glbLoadedCount;
+          pt.neuralNraoCount = st.neuralNraoCount;
         }
-        (window as unknown as { __SA_PERF__?: typeof pt & { seasonPhase?: number; dpr?: number; zoomRatio?: number; quality?: GraphicsQuality } }).__SA_PERF__ = Object.assign(
-          pt,
-          { seasonPhase: Number(this.currentSeasonPhase.toFixed(3)), dpr: Number(this.dpr.toFixed(2)), zoomRatio: Number(zoomRatio.toFixed(2)), quality: this.graphicsQuality },
-        );
+        pt.seasonPhase = Number(this.currentSeasonPhase.toFixed(3));
+        pt.dpr = Number(this.dpr.toFixed(2));
+        pt.zoomRatio = Number(zoomRatio.toFixed(2));
+        pt.quality = this.graphicsQuality;
+        (window as unknown as { __SA_PERF__?: typeof pt }).__SA_PERF__ = pt;
       }
     }
 
@@ -2273,8 +2396,47 @@ export class GlobeRenderer {
 
   /** Exact CPU elevation radial boost matching WebGLGlobe squeezed LOCATIONS_VS formula. */
   private sampleTerrainRadialBoost(lon: number, lat: number): number {
-    if (!this.europeTerrain) return 0;
-    const elevFactor = sampleTerrainElevFactorFromPack(this.europeTerrain, lon, lat);
+    let elevFactor = 0;
+    const eu = this.europeTerrain;
+    const as = this.asiaTerrain;
+    const wd = this.worldTerrain;
+    if (
+      eu &&
+      lon >= eu.minLon &&
+      lon <= eu.maxLon &&
+      lat >= eu.minLat &&
+      lat <= eu.maxLat
+    ) {
+      elevFactor = sampleTerrainElevFactorFromPack(eu, lon, lat);
+    } else if (
+      as &&
+      lon >= as.minLon &&
+      lon <= as.maxLon &&
+      lat >= as.minLat &&
+      lat <= as.maxLat
+    ) {
+      elevFactor = sampleTerrainElevFactorFromPack(as, lon, lat);
+    } else {
+      let matchedExtra = false;
+      for (let i = 0; i < this.extraTerrains.length; i++) {
+        const p = this.extraTerrains[i];
+        if (lon >= p.minLon && lon <= p.maxLon && lat >= p.minLat && lat <= p.maxLat) {
+          elevFactor = sampleTerrainElevFactorFromPack(p, lon, lat);
+          matchedExtra = true;
+          break;
+        }
+      }
+      if (
+        !matchedExtra &&
+        wd &&
+        lon >= wd.minLon &&
+        lon <= wd.maxLon &&
+        lat >= wd.minLat &&
+        lat <= wd.maxLat
+      ) {
+        elevFactor = sampleTerrainElevFactorFromPack(wd, lon, lat);
+      }
+    }
     if (elevFactor <= 0) return 0;
     const tiltT = smoothstep(0.04, 0.48, this.camera.getTiltRad());
     const reliefAmp = 0.0036 + tiltT * 0.0040;
@@ -2325,9 +2487,11 @@ export class GlobeRenderer {
     if (!this.cityRenderer || this.owners.length === 0) return;
     const countryKeys: string[] = [];
     const govByCountry: Record<number, number> = {};
-    for (let cid = 0; cid < 64; cid++) {
-      const seed = getCountryById(cid);
-      if (!seed) break;
+    const countries = getBookmarkCountries(this.activeBookmark);
+    const maxCid = countries.length;
+    for (let cid = 0; cid < maxCid; cid++) {
+      const seed = countries[cid] ?? getCountryById(cid);
+      if (!seed) continue;
       countryKeys[cid] = seed.key;
       govByCountry[cid] = this.countryGovernanceOverrides.get(cid) ?? seed.laws[0] ?? 0;
     }
@@ -2381,6 +2545,10 @@ export class GlobeRenderer {
       this.hoveredStateId !== null ? (this.owners[this.hoveredStateId] ?? -1) : -1;
 
     // 1. WebGL2 Sphere Globe (zero-alloc reusable params struct)
+    const profOn =
+      typeof window !== 'undefined' &&
+      Boolean((window as unknown as { __SA_ENABLE_GPU_PROFILE__?: boolean }).__SA_ENABLE_GPU_PROFILE__);
+    const glT0 = profOn ? performance.now() : 0;
     if (this.glGlobe) {
       const rp = this.glRenderParams;
       rp.width = w;
@@ -2405,6 +2573,7 @@ export class GlobeRenderer {
       rp.roadEraStage = this.transportRenderer?.getRoadEraStage() ?? 0;
       this.glGlobe.render(rp);
     }
+    const c2dT0 = profOn ? performance.now() : 0;
 
     // 2. Transparent Living World Canvas 2D Overlay
     const ctx = this.ctx;
@@ -2464,6 +2633,7 @@ export class GlobeRenderer {
     }
 
     const fastSpin = this.camera.isFastSpinning();
+    const tp = profOn ? [performance.now()] : null;
 
     // 2a. Curved Cartographic River Labels & Uncarved Minor Lakes (3D animated river water renders natively in WebGL2 Pass 2.2!)
     this.riverRenderer?.draw(
@@ -2477,6 +2647,7 @@ export class GlobeRenderer {
       fastSpin,
       this.glGlobe !== null,
     );
+    if (tp) tp.push(performance.now());
 
     // 2a-water. Curved Cartographic Sea, Ocean, Gulf, Bay, Strait & Lake Names (etched beneath trade pills, cities & realm labels)
     drawWaterLabels(
@@ -2493,6 +2664,7 @@ export class GlobeRenderer {
       this.currentAtmoPhase,
       fastSpin,
     );
+    if (tp) tp.push(performance.now());
 
     // 2a-bis. Living Provincial Countryside Diorama (skip 2D wagons when WebGL2 renders ground-synced 3D wagons!)
     if (!this.lensActive && GRAPHICS_QUALITY_META[this.graphicsQuality].countryside) {
@@ -2506,6 +2678,7 @@ export class GlobeRenderer {
         this.glGlobe !== null,
       );
     }
+    if (tp) tp.push(performance.now());
 
     // 2b. Subtle Stone/Iron Bridges & Animated Trains (3D ground roads/rails rendered in WebGL2 Pass 2.5)
     this.transportRenderer?.draw(
@@ -2519,6 +2692,7 @@ export class GlobeRenderer {
       this.elevationBoostFn,
       this.glGlobe !== null,
     );
+    if (tp) tp.push(performance.now());
 
     // 2c. Player top-10 Trade / Warfare arcs (curved Bezier corridors, direction chevrons, good pills & hover dossier!)
     const visibleArcs = this.getVisibleArcs();
@@ -2697,7 +2871,13 @@ export class GlobeRenderer {
               : '→ ';
         const volStr = arc.volume >= 100 ? `${Math.round(arc.volume)}` : arc.volume.toFixed(arc.volume >= 10 ? 0 : 1);
         const label = arc.kind === 2 ? `Blockade · ${volStr}` : `${arrow}${good!.name} · ${volStr}`;
-        const textW = ctx.measureText(label).width;
+        const arcWKey = `arc|${label}`;
+        let textW = this.labelWidthCache.get(arcWKey);
+        if (textW === undefined) {
+          textW = ctx.measureText(label).width;
+          if (this.labelWidthCache.size > 2048) this.labelWidthCache.clear();
+          this.labelWidthCache.set(arcWKey, textW);
+        }
         const totalW = textW + (good ? 11 : 0);
 
         // Keep label readable left-to-right and always right-side-up along the Bezier tangent at t = 0.5
@@ -2817,6 +2997,7 @@ export class GlobeRenderer {
     }
 
     // 2c-bis. Foreshortened City Ground Plazas, Moored Harbor Boats & Smoke under WebGL2 3D Cities
+    if (tp) tp.push(performance.now());
     this.cityRenderer?.draw(
       ctx,
       this.dioramaProjection,
@@ -2832,6 +3013,7 @@ export class GlobeRenderer {
       this.glGlobe !== null,
       fastSpin,
     );
+    if (tp) tp.push(performance.now());
 
     // 2c-ter. Living 3D-Projected Peacetime Garrisons, Naval Squadrons & Wartime Field Armies + Battle FX
     this.armyRenderer?.draw(
@@ -2846,9 +3028,13 @@ export class GlobeRenderer {
       this.projectLonLatFn,
       fastSpin,
     );
+    if (tp) tp.push(performance.now());
 
     // 2d. Gold Capital Stars & City-State Harbor Diamonds (registered in unified collision obstacles!)
-    const markerObstacles: CollisionDisc[] = [];
+    const markerObstacles = this.markerObstacles;
+    const obstaclePool = this.markerObstaclePool;
+    markerObstacles.length = 0;
+    let obstacleCount = 0;
     if (zoomRatio >= 1.8 && !this.lensActive) {
       const starScale = Math.max(3.6, Math.min(6.4, 2.8 + zoomRatio * 0.45));
       for (const sid of this.capitalStateIds) {
@@ -2864,7 +3050,16 @@ export class GlobeRenderer {
         if (pt[0] < 8 || pt[0] > w - 8 || pt[1] < 8 || pt[1] > h - 8) continue;
         const sy = pt[1] - (zoomRatio >= 2.6 ? 9 : 0);
         drawGoldStar(ctx, pt[0], sy, starScale, starScale * 0.46);
-        markerObstacles.push({ x: pt[0], y: sy, r: starScale + 7 });
+        let obs = obstaclePool[obstacleCount];
+        if (!obs) {
+          obs = { x: 0, y: 0, r: 0 };
+          obstaclePool[obstacleCount] = obs;
+        }
+        obs.x = pt[0];
+        obs.y = sy;
+        obs.r = starScale + 7;
+        markerObstacles.push(obs);
+        obstacleCount++;
       }
     }
 
@@ -2896,7 +3091,16 @@ export class GlobeRenderer {
         ctx.strokeStyle = '#1c140e';
         ctx.lineWidth = 1.25;
         ctx.stroke();
-        markerObstacles.push({ x: mx, y: my, r: dSize + 6 });
+        let obs = obstaclePool[obstacleCount];
+        if (!obs) {
+          obs = { x: 0, y: 0, r: 0 };
+          obstaclePool[obstacleCount] = obs;
+        }
+        obs.x = mx;
+        obs.y = my;
+        obs.r = dSize + 6;
+        markerObstacles.push(obs);
+        obstacleCount++;
       }
     }
 
@@ -2958,9 +3162,47 @@ export class GlobeRenderer {
     }
 
     // 2g. Collision-culled Capitals, City-States & close-zoom Administrative Center labels
+    if (tp) tp.push(performance.now());
     this.drawLabels(ctx, zoomRatio, camVec, cosCone, markerObstacles);
+    if (tp) tp.push(performance.now());
 
     ctx.restore();
+    if (profOn && typeof window !== 'undefined') {
+      const c2dEnd = performance.now();
+      const wObj = window as unknown as {
+        __SA_GPU_PROFILE__?: {
+          glRenderMs?: number;
+          c2dMs?: number;
+          c2dParts?: Record<string, number>;
+        };
+      };
+      if (wObj.__SA_GPU_PROFILE__) {
+        const glMs = c2dT0 - glT0;
+        const c2dMs = c2dEnd - c2dT0;
+        wObj.__SA_GPU_PROFILE__.glRenderMs = Number((((wObj.__SA_GPU_PROFILE__.glRenderMs ?? glMs) * 0.86) + glMs * 0.14).toFixed(3));
+        wObj.__SA_GPU_PROFILE__.c2dMs = Number((((wObj.__SA_GPU_PROFILE__.c2dMs ?? c2dMs) * 0.86) + c2dMs * 0.14).toFixed(3));
+        if (tp && tp.length >= 10) {
+          const prevParts = wObj.__SA_GPU_PROFILE__.c2dParts ?? {};
+          const keys = ['river', 'water', 'country', 'transport', 'city', 'army', 'realm', 'labels'] as const;
+          const samples = [
+            tp[1] - tp[0],
+            tp[2] - tp[1],
+            tp[3] - tp[2],
+            tp[4] - tp[3],
+            tp[6] - tp[5],
+            tp[7] - tp[6],
+            tp[8] - tp[7],
+            tp[9] - tp[8],
+          ];
+          for (let ki = 0; ki < keys.length; ki++) {
+            const k = keys[ki];
+            const v = samples[ki];
+            prevParts[k] = Number((((prevParts[k] ?? v) * 0.86) + v * 0.14).toFixed(3));
+          }
+          wObj.__SA_GPU_PROFILE__.c2dParts = prevParts;
+        }
+      }
+    }
   }
 
   private drawLabels(
@@ -2970,7 +3212,10 @@ export class GlobeRenderer {
     cosCone: number,
     markerObstacles: readonly CollisionDisc[] = [],
   ): void {
-    const candidates: LabelCandidate[] = [];
+    const candidates = this.labelCandidates;
+    const candidatePool = this.labelCandidatePool;
+    candidates.length = 0;
+    let candIdx = 0;
 
     // Determine dynamic development threshold (cached until stateDevelopment changes — zero per-frame sort!)
     if (this.cachedDevThresholdDirty && this.lastStateDevelopment && this.lastStateDevelopment.length > 0) {
@@ -3031,31 +3276,47 @@ export class GlobeRenderer {
           dev * 6 +
           s.harborQuality * 25;
 
-        candidates.push({
-          text: s.name,
-          subText: isHov && isElig && this.lensLabel ? this.lensLabel : undefined,
-          x: pt[0],
-          y: pt[1] + cityOffsetY,
-          priority,
-          kind,
-          alpha,
-          isCityState: isCS,
-          color: isSel
-            ? '#f7dca0'
-            : isHov
-              ? isElig
-                ? '#95e2b0'
-                : '#fffbf0'
-              : isCap
-                ? '#fbf0d4'
-                : '#efe6d0',
-        });
+        let cand = candidatePool[candIdx];
+        if (!cand) {
+          cand = {
+            text: '',
+            subText: undefined,
+            x: 0,
+            y: 0,
+            priority: 0,
+            kind: 'majorCity',
+            alpha: 1,
+            color: undefined,
+            isCityState: false,
+          };
+          candidatePool[candIdx] = cand;
+        }
+        candIdx++;
+        cand.text = s.name;
+        cand.subText = isHov && isElig && this.lensLabel ? this.lensLabel : undefined;
+        cand.x = pt[0];
+        cand.y = pt[1] + cityOffsetY;
+        cand.priority = priority;
+        cand.kind = kind;
+        cand.alpha = alpha;
+        cand.isCityState = isCS;
+        cand.color = isSel
+          ? '#f7dca0'
+          : isHov
+            ? isElig
+              ? '#95e2b0'
+              : '#fffbf0'
+            : isCap
+              ? '#fbf0d4'
+              : '#efe6d0';
+        candidates.push(cand);
       }
     }
 
     // 2. Show selected/hovered sub-location label ONLY at deep Stage 3 close zoom (>= 5.5) so country picking stays spotless!
     if (!this.lensActive && zoomRatio >= 5.5 && (this.hoveredLocId !== null || this.selectedLocId !== null)) {
-      for (const lid of [this.selectedLocId, this.hoveredLocId]) {
+      for (let li = 0; li < 2; li++) {
+        const lid = li === 0 ? this.selectedLocId : this.hoveredLocId;
         if (lid === null) continue;
         const loc = this.locationById.get(lid);
         if (!loc || loc.terrain === 'mountains') continue;
@@ -3071,46 +3332,83 @@ export class GlobeRenderer {
         if (dot < 0.05) continue;
         const pt = this.projectLonLatFn(loc.lon, loc.lat);
         if (!pt) continue;
-        candidates.push({
-          text: loc.name,
-          x: pt[0],
-          y: pt[1] - 24,
-          priority: lid === this.selectedLocId ? 620 : 560,
-          kind: 'subLoc',
-          alpha: 0.92,
-          color: lid === this.selectedLocId ? '#f7dfa0' : '#f4eedd',
-        });
+        let cand = candidatePool[candIdx];
+        if (!cand) {
+          cand = {
+            text: '',
+            subText: undefined,
+            x: 0,
+            y: 0,
+            priority: 0,
+            kind: 'majorCity',
+            alpha: 1,
+            color: undefined,
+            isCityState: false,
+          };
+          candidatePool[candIdx] = cand;
+        }
+        candIdx++;
+        cand.text = loc.name;
+        cand.subText = undefined;
+        cand.x = pt[0];
+        cand.y = pt[1] - 24;
+        cand.priority = lid === this.selectedLocId ? 620 : 560;
+        cand.kind = 'subLoc';
+        cand.alpha = 0.92;
+        cand.isCityState = false;
+        cand.color = lid === this.selectedLocId ? '#f7dfa0' : '#f4eedd';
+        candidates.push(cand);
       }
     }
 
     candidates.sort((a, b) => b.priority - a.priority);
 
-    const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+    const placedX1 = this.labelPlacedX1;
+    const placedY1 = this.labelPlacedY1;
+    const placedX2 = this.labelPlacedX2;
+    const placedY2 = this.labelPlacedY2;
+    placedX1.length = 0;
+    placedY1.length = 0;
+    placedX2.length = 0;
+    placedY2.length = 0;
     for (let mi = 0; mi < markerObstacles.length; mi++) {
       const m = markerObstacles[mi];
-      placed.push({ x1: m.x - m.r, y1: m.y - m.r, x2: m.x + m.r, y2: m.y + m.r });
+      placedX1.push(m.x - m.r);
+      placedY1.push(m.y - m.r);
+      placedX2.push(m.x + m.r);
+      placedY2.push(m.y + m.r);
     }
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
+    let lastFont = '';
 
     for (let i = 0; i < candidates.length; i++) {
       const c = candidates[i];
       if (c.x < 24 || c.x > this.cssWidth - 24 || c.y < 64 || c.y > this.cssHeight - 64) continue;
 
-      if (c.kind === 'capital') {
-        ctx.font = '700 12.5px "Crimson Pro", "Georgia", serif';
-      } else if (c.kind === 'selected') {
-        ctx.font = '600 12px "Crimson Pro", "Georgia", serif';
-      } else if (c.kind === 'subLoc') {
-        ctx.font = 'italic 600 11px "Crimson Pro", "Georgia", serif';
-      } else {
-        ctx.font = '600 11px "Crimson Pro", "Georgia", serif';
+      const nextFont =
+        c.kind === 'capital'
+          ? '700 12.5px "Crimson Pro", "Georgia", serif'
+          : c.kind === 'selected'
+            ? '600 12px "Crimson Pro", "Georgia", serif'
+            : c.kind === 'subLoc'
+              ? 'italic 600 11px "Crimson Pro", "Georgia", serif'
+              : '600 11px "Crimson Pro", "Georgia", serif';
+      if (nextFont !== lastFont) {
+        ctx.font = nextFont;
+        lastFont = nextFont;
       }
 
       const displayText = c.kind === 'capital' ? c.text.toUpperCase() : c.text;
       // Generous screen breathing clearance so 3D forests, lakes, rivers & cities stay unobstructed!
-      const rawW = ctx.measureText(displayText).width;
+      const cacheKey = `${lastFont}|${displayText}`;
+      let rawW = this.labelWidthCache.get(cacheKey);
+      if (rawW === undefined) {
+        rawW = ctx.measureText(displayText).width;
+        if (this.labelWidthCache.size > 2048) this.labelWidthCache.clear();
+        this.labelWidthCache.set(cacheKey, rawW);
+      }
       const boxW = c.kind === 'capital' ? Math.max(rawW + 40, 110) : Math.max(rawW + 52, 136);
       const boxH = c.kind === 'capital' ? 46 : 64;
       const x1 = c.x - boxW * 0.5;
@@ -3120,16 +3418,19 @@ export class GlobeRenderer {
 
       if (c.kind !== 'selected') {
         let collides = false;
-        for (let j = 0; j < placed.length; j++) {
-          const p = placed[j];
-          if (x1 < p.x2 && x2 > p.x1 && y1 < p.y2 && y2 > p.y1) {
+        const pLen = placedX1.length;
+        for (let j = 0; j < pLen; j++) {
+          if (x1 < placedX2[j] && x2 > placedX1[j] && y1 < placedY2[j] && y2 > placedY1[j]) {
             collides = true;
             break;
           }
         }
         if (collides) continue;
       }
-      placed.push({ x1, y1, x2, y2 });
+      placedX1.push(x1);
+      placedY1.push(y1);
+      placedX2.push(x2);
+      placedY2.push(y2);
 
       ctx.globalAlpha = c.alpha;
 
@@ -3142,7 +3443,11 @@ export class GlobeRenderer {
       ctx.fillText(displayText, c.x, c.y);
 
       if (c.subText) {
-        ctx.font = '600 10px "Source Code Pro", monospace';
+        const subFont = '600 10px "Source Code Pro", monospace';
+        if (subFont !== lastFont) {
+          ctx.font = subFont;
+          lastFont = subFont;
+        }
         ctx.strokeStyle = 'rgba(16, 12, 8, 0.90)';
         ctx.lineWidth = 2.6;
         ctx.strokeText(c.subText, c.x, c.y + 14);

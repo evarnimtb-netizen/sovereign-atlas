@@ -1268,10 +1268,10 @@ export const DiplomacyPanel = memo(function DiplomacyPanel() {
             <input
               type="text"
               className="atlas-input u-flex-1"
-              placeholder="Search any European realm…"
+              placeholder="Search any global realm…"
               value={rosterSearch}
               onChange={(e) => setRosterSearch(e.target.value)}
-              aria-label="Filter European powers"
+              aria-label="Filter global powers"
             />
             <button
               type="button"

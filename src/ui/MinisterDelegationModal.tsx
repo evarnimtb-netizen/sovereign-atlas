@@ -50,7 +50,6 @@ export const MinisterDelegationModal = memo(function MinisterDelegationModal({
     const next = mask ^ (1 << bit);
     setAiAutoMaskLocal(next);
     onMaskChange(next);
-    setTimeout(requestAutomationView, 120);
   };
 
   const setAll = (on: boolean) => {
@@ -58,7 +57,6 @@ export const MinisterDelegationModal = memo(function MinisterDelegationModal({
     if (on) next |= 0x7f;
     setAiAutoMaskLocal(next);
     onMaskChange(next);
-    setTimeout(requestAutomationView, 120);
   };
 
   const doc = automation?.doctrine;

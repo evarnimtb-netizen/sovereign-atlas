@@ -1,6 +1,12 @@
 import { useSyncExternalStore, useRef } from 'react';
 import { CommandOpcode, type DiplomaticKind, type SimCommand } from '../types/commands.ts';
-import { mergeEurasiaGraphs, type AsiaGraphData } from '../map/eurasiaMerge.ts';
+import {
+  mergeRegionPacks,
+  type RegionGraphData,
+  type RegionPackId,
+  type RegionPackInput,
+} from '../map/worldMerge.ts';
+import type { EgmMeshData } from '../map/pickBuffer.ts';
 import type { EuropeGraphData, EuropeLocationsData, LocationNode } from '../types/map.ts';
 import type {
   BookmarkId,
@@ -28,6 +34,9 @@ import type {
 import type { MapModeBuffers, WorkerInboundMessage, WorkerOutboundMessage } from '../types/worker.ts';
 import type { AutomationView } from '../types/simV9.ts';
 import type { ColonizationView } from '../types/colonization.ts';
+import type { DaughtersView } from '../types/daughters.ts';
+import { clearDynamicDaughterFlags, registerDynamicDaughterFlag } from '../data/flags.ts';
+import { clearDynamicCountryMeta, registerDynamicCountryMeta } from '../map/mapModes.ts';
 import { formatAiDomainLabel, formatAiLogSummary } from '../data/aiLog.ts';
 import { BUILDINGS } from '../data/buildings.ts';
 import { GOOD_COUNT, GOODS } from '../data/goods.ts';
@@ -204,6 +213,7 @@ export interface GameStoreState {
   ledgerView: LedgerView | null;
   automationView: AutomationView | null;
   colonizationView: ColonizationView | null;
+  daughtersView: DaughtersView | null;
 
   priceHistory: number[][];
   activeEvent: EventData | null;
@@ -396,6 +406,7 @@ let state: GameStoreState = {
   ledgerView: null,
   automationView: null,
   colonizationView: null,
+  daughtersView: null,
 
   priceHistory: Array.from({ length: GOOD_COUNT }, () => []),
   activeEvent: null,
@@ -418,6 +429,9 @@ const listeners = new Set<() => void>();
 let worker: Worker | null = null;
 let lastTickWallMs = 0;
 let lastTickWeeks = 0;
+let lastPanelRefreshMs = 0;
+let lastRecordedPriceWeek = -1;
+let lastRecordedPriceCountry = -1;
 let toastSeq = 1;
 let lastEventPollWeek = -1;
 let mapBufferCallback: ((buffers: MapModeBuffers) => void) | null = null;
@@ -585,6 +599,15 @@ function post(msg: WorkerInboundMessage) {
 
 function recordPriceHistory(market: MarketView) {
   if (market.countryId !== state.playerCountryId) return;
+  if (
+    state.clock.totalWeeks === lastRecordedPriceWeek &&
+    market.countryId === lastRecordedPriceCountry &&
+    state.priceHistory[0]?.length > 0
+  ) {
+    return;
+  }
+  lastRecordedPriceWeek = state.clock.totalWeeks;
+  lastRecordedPriceCountry = market.countryId;
   const nextHist = state.priceHistory.map((arr) => arr.slice());
   for (const row of market.goods) {
     if (row.goodId >= 0 && row.goodId < GOOD_COUNT) {
@@ -599,7 +622,15 @@ function recordPriceHistory(market: MarketView) {
   state = { ...state, priceHistory: nextHist };
 }
 
-function refreshActivePanelViews() {
+function refreshActivePanelViews(force = false) {
+  const now = performance.now();
+  if (!force && !state.clock.paused) {
+    const minInterval = state.clock.speed >= 5 ? 350 : state.clock.speed >= 3 ? 200 : 0;
+    if (minInterval > 0 && now - lastPanelRefreshMs < minInterval) {
+      return;
+    }
+  }
+  lastPanelRefreshMs = now;
   const cid = state.playerCountryId;
   if (state.selectedStateId !== null && state.activeDrawer === 'state') {
     post({ type: 'inspect_state', stateId: state.selectedStateId });
@@ -671,14 +702,15 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
       post({ type: 'requestJournal', countryId: cid });
       post({ type: 'requestDiplomacy', actorCountryId: cid, targetCountryId: state.diplomacyTargetId });
       post({ type: 'requestLedger' });
-      const countries = getBookmarkCountries(state.bookmark);
-      const capName = countries[cid]?.capitalHubName;
-      if (state.graph && capName) {
-        const capState = state.graph.states.find((s) => s.name === capName);
-        if (capState) {
-          setState({ selectedStateId: capState.id });
-          post({ type: 'inspect_state', stateId: capState.id });
-        }
+      const capId = findPlayerCapitalStateId(cid);
+      const staleSelected =
+        state.selectedStateId === null || !state.graph?.states[state.selectedStateId];
+      const nextSelected = staleSelected ? capId : state.selectedStateId;
+      if (staleSelected) {
+        setState({ selectedStateId: capId });
+      }
+      if (nextSelected !== null) {
+        post({ type: 'inspect_state', stateId: nextSelected });
       }
       break;
     }
@@ -697,8 +729,40 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
       lastTickWallMs = now;
       lastTickWeeks = msg.clock.totalWeeks;
 
-      const rails = msg.railEdges ?? msg.mapBuffers.railEdges ?? state.railEdges;
-      const railsChanged = !railEdgesEqual(rails, state.railEdges);
+      const rawBufs = msg.mapBuffers as MapModeBuffers & {
+        ownersUnchanged?: boolean;
+        arcsUnchanged?: boolean;
+        railsUnchanged?: boolean;
+      };
+      const prevBufs = state.mapBuffers;
+      const ownersChanged = !rawBufs.ownersUnchanged && rawBufs.stateOwners.length > 0;
+      const arcsChanged = !rawBufs.arcsUnchanged;
+      const devChanged = rawBufs.stateDevelopment !== undefined;
+      const incomingRails = msg.railEdges ?? rawBufs.railEdges;
+      const railsChanged =
+        !rawBufs.railsUnchanged && incomingRails !== undefined && !railEdgesEqual(incomingRails, state.railEdges);
+      const rails = railsChanged ? incomingRails! : state.railEdges;
+      const mergedMapBuffers: MapModeBuffers = prevBufs
+        ? {
+            mode: rawBufs.mode,
+            stateOwners: ownersChanged ? rawBufs.stateOwners : prevBufs.stateOwners,
+            stateMetric: rawBufs.stateMetric,
+            stateMetricMin: rawBufs.stateMetricMin,
+            stateMetricMax: rawBufs.stateMetricMax,
+            activeArcs: arcsChanged ? rawBufs.activeArcs : prevBufs.activeArcs,
+            railEdges: rails ?? undefined,
+            stateDevelopment: devChanged ? rawBufs.stateDevelopment : prevBufs.stateDevelopment,
+            version: rawBufs.version,
+          }
+        : rawBufs;
+      const modeChanged = prevBufs === null || prevBufs.mode !== mergedMapBuffers.mode;
+      const needGlobeSync =
+        modeChanged ||
+        mergedMapBuffers.mode !== 'political' ||
+        ownersChanged ||
+        arcsChanged ||
+        devChanged ||
+        railsChanged;
       const extMsg = msg as unknown as {
         stateInspector?: StateInspectorData;
         marketView?: MarketView;
@@ -802,7 +866,7 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
         ...state,
         clock: msg.clock,
         snapshot: msg.snapshot,
-        mapBuffers: msg.mapBuffers,
+        mapBuffers: mergedMapBuffers,
         railEdges: railsChanged ? rails : state.railEdges,
         simMsPerWeek: nextMs,
         aiActionLog: nextAiLog,
@@ -817,7 +881,9 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
         ...(extMsg.journalView ? { journalView: extMsg.journalView } : {}),
         ...(extMsg.ledgerView ? { ledgerView: extMsg.ledgerView } : {}),
       };
-      mapBufferCallback?.(msg.mapBuffers);
+      if (needGlobeSync) {
+        mapBufferCallback?.(mergedMapBuffers);
+      }
       if (railsChanged) {
         railEdgesCallback?.(rails);
       }
@@ -868,8 +934,12 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
             : {}),
         };
       }
+      const prevOwner = state.inspectedCountryProfile?.countryId;
       setState({ stateInspector: msg.data, prefs: nextPrefs });
-      if (msg.data.ownerId >= 0) {
+      if (
+        msg.data.ownerId >= 0 &&
+        (state.clock.paused || state.clock.speed < 3 || prevOwner !== msg.data.ownerId)
+      ) {
         post({ type: 'request_country_profile', countryId: msg.data.ownerId });
       }
       break;
@@ -978,6 +1048,20 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
       setState({ colonizationView: msg.data });
       break;
     }
+    case 'daughtersView': {
+      const dv = msg.data;
+      clearDynamicDaughterFlags();
+      clearDynamicCountryMeta();
+      const childCounters = new Map<number, number>();
+      for (const d of dv.allDynamic) {
+        const idx = childCounters.get(d.parentId) ?? 0;
+        childCounters.set(d.parentId, idx + 1);
+        registerDynamicDaughterFlag(d.childId, d.parentId, idx, d.tier);
+        registerDynamicCountryMeta(d.childId, d.parentId, d.name, d.colorRgb);
+      }
+      setState({ daughtersView: dv });
+      break;
+    }
     case 'automationView': {
       const av = msg.data;
       const g = state.graph;
@@ -1010,40 +1094,126 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
       break;
     }
     case 'saved': {
-      try {
-        const b64 = uint8ToBase64(msg.data);
-        localStorage.setItem(SAVE_STORAGE_KEY, b64);
-        playPaperRustle();
-        pushToast(`Saved campaign (${Math.round(msg.data.byteLength / 1024)} KB)`);
-      } catch {
-        downloadBytes(msg.data, `sovereign-atlas-${state.clock.year}.sav`);
-        pushToast('Downloaded save file (storage quota full)', 'warn');
-      }
+      void (async () => {
+        const rawBytes = msg.data;
+        const payload = await compressSaveBytes(rawBytes);
+        const compressed = isSaz1Bytes(payload);
+        const rawKb = Math.round(rawBytes.byteLength / 1024);
+        const savedKb = Math.round(payload.byteLength / 1024);
+        try {
+          const b64 = uint8ToBase64(payload);
+          localStorage.setItem(SAVE_STORAGE_KEY, b64);
+          playPaperRustle();
+          pushToast(
+            compressed
+              ? `Saved campaign (${savedKb} KB · ${rawKb} KB raw)`
+              : `Saved campaign (${rawKb} KB)`,
+          );
+        } catch {
+          downloadBytes(rawBytes, `sovereign-atlas-${state.clock.year}.sav`);
+          pushToast('Downloaded save file (storage quota full)', 'warn');
+        }
+      })();
       break;
     }
     case 'loaded': {
       lastTickWallMs = performance.now();
       lastTickWeeks = msg.clock.totalWeeks;
+      lastRecordedPriceWeek = -1;
+      lastRecordedPriceCountry = -1;
+      lastEventPollWeek = -1;
+      lastPanelRefreshMs = 0;
       resetLoopTracking();
+      const extLoaded = msg as typeof msg & { bookmark?: BookmarkId; railEdges?: Float32Array };
+      const nextBookmark: BookmarkId =
+        extLoaded.bookmark ?? (msg.clock.year >= 1836 ? '1836' : '1667');
+      const bookmarkChanged = nextBookmark !== state.bookmark;
+      const loadedCid = msg.snapshot.playerCountryId;
+      const loadedCountries = getBookmarkCountries(nextBookmark);
+      const nextDiploTarget =
+        state.diplomacyTargetId === loadedCid
+          ? (loadedCid + 1) % Math.max(1, loadedCountries.length)
+          : state.diplomacyTargetId;
+      const rails = extLoaded.railEdges ?? msg.mapBuffers.railEdges ?? null;
+      const prevSelectedValid =
+        state.selectedStateId !== null &&
+        Boolean(state.graph?.states[state.selectedStateId]) &&
+        !bookmarkChanged &&
+        loadedCid === state.playerCountryId;
+      let nextSelectedStateId = state.selectedStateId;
+      if (!prevSelectedValid && state.graph) {
+        const capName = loadedCountries[loadedCid]?.capitalHubName;
+        const capState = capName ? state.graph.states.find((s) => s.name === capName) : undefined;
+        if (capState) {
+          nextSelectedStateId = capState.id;
+        } else {
+          const owners = msg.mapBuffers.stateOwners;
+          let fallbackId = 0;
+          for (let i = 0; i < owners.length; i++) {
+            if (owners[i] === loadedCid) {
+              fallbackId = i;
+              break;
+            }
+          }
+          nextSelectedStateId = fallbackId;
+        }
+      }
+
       setState({
         inLobby: false,
+        bookmark: nextBookmark,
         clock: msg.clock,
         snapshot: msg.snapshot,
-        playerCountryId: msg.snapshot.playerCountryId,
+        playerCountryId: loadedCid,
+        diplomacyTargetId: nextDiploTarget,
+        selectedStateId: nextSelectedStateId,
         mapBuffers: msg.mapBuffers,
+        railEdges: rails,
+        priceHistory: Array.from({ length: GOOD_COUNT }, () => []),
         activeEvent: null,
         activeGoodModalId: null,
         activeAlertPopover: null,
         dismissedEventIds: new Set<number>(),
         entityRefStack: [],
         inspectedCountryProfile: null,
+        stateInspector: null,
+        marketView: null,
+        politicsView: null,
+        cabinet: [],
+        leaderPool: [],
+        warRoomView: null,
+        techTreeView: null,
+        journalView: null,
+        diplomacyView: null,
+        goodDetailView: null,
+        buildLensDetails: null,
+        tradeLensDetails: null,
+        ledgerView: null,
+        automationView: null,
+        colonizationView: null,
+        daughtersView: null,
         prefs: freshPrefs(),
         aiActionLog: [],
         chronicleCards: [],
         campaignMilestones: [],
       });
+      if (bookmarkChanged) {
+        bookmarkCallback?.(nextBookmark);
+      }
+      clearDynamicDaughterFlags();
+      clearDynamicCountryMeta();
       mapBufferCallback?.(msg.mapBuffers);
-      refreshActivePanelViews();
+      railEdgesCallback?.(rails);
+      post({ type: 'request_market', countryId: loadedCid });
+      post({ type: 'request_politics', countryId: loadedCid });
+      post({ type: 'request_leaders', countryId: loadedCid });
+      post({ type: 'request_war_room' });
+      post({ type: 'requestJournal', countryId: loadedCid });
+      post({ type: 'requestTechTree', countryId: loadedCid });
+      post({ type: 'requestDiplomacy', actorCountryId: loadedCid, targetCountryId: nextDiploTarget });
+      post({ type: 'requestLedger' });
+      post({ type: 'requestDaughters' });
+      refreshActivePanelViews(false);
       playPaperRustle();
       pushToast(`Loaded ${msg.clock.year}-${String(msg.clock.month).padStart(2, '0')}`);
       break;
@@ -1054,6 +1224,54 @@ function handleWorkerMessage(evt: MessageEvent<WorkerOutboundMessage>) {
       break;
     }
   }
+}
+
+/** 4-byte ASCII magic header ("SAZ1") marking deflate-compressed save payloads in localStorage. */
+export const SAVE_ZIP_MAGIC = new Uint8Array([0x53, 0x41, 0x5a, 0x31]);
+
+export function isSaz1Bytes(bytes: Uint8Array): boolean {
+  return (
+    bytes.byteLength >= 4 &&
+    bytes[0] === SAVE_ZIP_MAGIC[0] &&
+    bytes[1] === SAVE_ZIP_MAGIC[1] &&
+    bytes[2] === SAVE_ZIP_MAGIC[2] &&
+    bytes[3] === SAVE_ZIP_MAGIC[3]
+  );
+}
+
+/**
+ * Compresses raw save bytes with native `CompressionStream('deflate')` and prefixes `"SAZ1"`.
+ * Gracefully falls back to raw bytes when `CompressionStream` is unavailable.
+ */
+export async function compressSaveBytes(raw: Uint8Array): Promise<Uint8Array> {
+  if (typeof CompressionStream === 'undefined') return raw;
+  try {
+    const copy = new Uint8Array(raw.byteLength);
+    copy.set(raw);
+    const stream = new Blob([copy]).stream().pipeThrough(new CompressionStream('deflate'));
+    const compressed = new Uint8Array(await new Response(stream).arrayBuffer());
+    const out = new Uint8Array(SAVE_ZIP_MAGIC.byteLength + compressed.byteLength);
+    out.set(SAVE_ZIP_MAGIC, 0);
+    out.set(compressed, SAVE_ZIP_MAGIC.byteLength);
+    return out;
+  } catch {
+    return raw;
+  }
+}
+
+/**
+ * Decompresses `"SAZ1"`-prefixed deflate save payloads via native `DecompressionStream('deflate')`.
+ * Passes legacy uncompressed `"SATL"` payloads through unchanged.
+ */
+export async function decompressSaveBytes(bytes: Uint8Array): Promise<Uint8Array> {
+  if (!isSaz1Bytes(bytes)) return bytes;
+  if (typeof DecompressionStream === 'undefined') {
+    throw new Error('This browser cannot decompress SAZ1 saves (DecompressionStream unavailable)');
+  }
+  const payload = new Uint8Array(bytes.byteLength - SAVE_ZIP_MAGIC.byteLength);
+  payload.set(bytes.subarray(SAVE_ZIP_MAGIC.byteLength));
+  const stream = new Blob([payload]).stream().pipeThrough(new DecompressionStream('deflate'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
 function uint8ToBase64(bytes: Uint8Array): string {
@@ -1098,19 +1316,70 @@ export async function bootGameEngine(bookmark: BookmarkId = state.bookmark) {
   if (bootStarted) return;
   bootStarted = true;
   try {
-    setState({ loadingStatus: 'Loading Eurasian province graph…' });
-    const [euRes, asRes, euLocsRes] = await Promise.all([
+    setState({ loadingStatus: 'Loading global province graph…' });
+    const OPTIONAL_PACKS: readonly RegionPackId[] = [
+      'asia',
+      'africa',
+      'namerica',
+      'samerica',
+      'oceania',
+      'antarctica',
+    ];
+    const [euRes, euLocsRes, ...optPackResults] = await Promise.all([
       fetch(resolvePublicUrl('maps/europe-graph.json')),
-      fetch(resolvePublicUrl('maps/asia-graph.json')).catch(() => null),
       fetch(resolvePublicUrl('maps/europe-locations.json')).catch(() => null),
+      ...OPTIONAL_PACKS.map(async (id) => {
+        const [gRes, lRes] = await Promise.all([
+          fetch(resolvePublicUrl(`maps/${id}-graph.json`)).catch(() => null),
+          fetch(resolvePublicUrl(`maps/${id}-locations.json`)).catch(() => null),
+        ]);
+        const gOk = gRes && gRes.ok && !(gRes.headers.get('content-type') || '').includes('text/html');
+        if (!gOk) return null;
+        const graphData = (await gRes.json().catch(() => null)) as RegionGraphData | null;
+        if (!graphData) return null;
+        const lOk = lRes && lRes.ok && !(lRes.headers.get('content-type') || '').includes('text/html');
+        const locData = lOk ? ((await lRes.json().catch(() => null)) as EuropeLocationsData | null) : null;
+        return { id, graphData, locData };
+      }),
     ]);
     if (!euRes.ok) throw new Error(`Failed to fetch europe-graph.json (${euRes.status})`);
-    const euGraph = (await euRes.json()) as EuropeGraphData;
-    const asGraph = asRes && asRes.ok ? ((await asRes.json().catch(() => null)) as AsiaGraphData | null) : null;
-    const euLocs = euLocsRes && euLocsRes.ok ? ((await euLocsRes.json()) as EuropeLocationsData) : null;
-    const graph = asGraph
-      ? mergeEurasiaGraphs(euGraph, asGraph, euLocs?.locations.length ?? 0).graph
-      : euGraph;
+    const euGraph = (await euRes.json()) as RegionGraphData;
+    const euLocs =
+      (euLocsRes && euLocsRes.ok ? ((await euLocsRes.json().catch(() => null)) as EuropeLocationsData | null) : null) ??
+      { version: 1, locations: [] };
+    const mkEmptyMesh = (stateCount: number, locationCount: number): EgmMeshData => ({
+      version: 3,
+      vertexCount: 0,
+      triIndexCount: 0,
+      locBorderVertCount: 0,
+      stateBorderVertCount: 0,
+      coastBorderVertCount: 0,
+      locationCount,
+      stateCount,
+      vertices: new Float32Array(0),
+      lonLat: new Float32Array(0),
+      vertexLocId: new Uint16Array(0),
+      vertexStateId: new Uint16Array(0),
+      triIndices: new Uint32Array(0),
+      locBorders: new Float32Array(0),
+      stateBorders: new Float32Array(0),
+      stateBorderPairs: new Uint16Array(0),
+      coastBorders: new Float32Array(0),
+    });
+    const packs: RegionPackInput[] = [
+      { id: 'europe', mesh: mkEmptyMesh(euGraph.states.length, euLocs.locations.length), graph: euGraph, locations: euLocs },
+    ];
+    for (const entry of optPackResults) {
+      if (!entry) continue;
+      const locs = entry.locData ?? { version: 1, locations: [] };
+      packs.push({
+        id: entry.id,
+        mesh: mkEmptyMesh(entry.graphData.states.length, locs.locations.length),
+        graph: entry.graphData,
+        locations: locs,
+      });
+    }
+    const graph = mergeRegionPacks(packs).graph;
     setState({ graph, bookmark, loadingStatus: 'Initializing Rust/WASM simulation kernel…' });
 
     worker = new Worker(new URL('../sim/worker.ts', import.meta.url), { type: 'module' });
@@ -1150,6 +1419,8 @@ export function setBookmark(bookmark: BookmarkId) {
   resetLoopTracking();
   setState({
     bookmark,
+    selectedStateId: null,
+    stateInspector: null,
     clock: { ...state.clock, year: nextYear, month: 1, day: 1, totalWeeks: 0, paused: true },
     railEdges: null,
     priceHistory: Array.from({ length: GOOD_COUNT }, () => []),
@@ -1169,7 +1440,10 @@ export function setBookmark(bookmark: BookmarkId) {
     ledgerView: null,
     automationView: null,
     colonizationView: null,
+    daughtersView: null,
   });
+  clearDynamicDaughterFlags();
+  clearDynamicCountryMeta();
   railEdgesCallback?.(null);
   bookmarkCallback?.(bookmark);
   if (state.graph && worker) {
@@ -1441,6 +1715,7 @@ export function setActiveDrawer(tab: DrawerTab, forceOpen = false) {
     post({ type: 'requestTechTree', countryId: cid });
   } else if (next === 'colonies') {
     post({ type: 'requestColonization' });
+    post({ type: 'requestDaughters' });
   } else if (next === 'journal') {
     post({ type: 'requestJournal', countryId: cid });
   } else if (next === 'ledger') {
@@ -1581,13 +1856,6 @@ export function setEnvoyTask(slot: number, taskMode: number) {
   playDiplomaticChime();
   const cid = state.playerCountryId;
   post({ type: 'set_envoy_task', countryId: cid, slot, taskMode });
-  window.setTimeout(() => {
-    post({
-      type: 'requestDiplomacy',
-      actorCountryId: cid,
-      targetCountryId: state.diplomacyTargetId,
-    });
-  }, 25);
 }
 
 export function setGovernmentCoalition(coalitionMask: number) {
@@ -1595,36 +1863,24 @@ export function setGovernmentCoalition(coalitionMask: number) {
   const cid = state.playerCountryId;
   post({ type: 'set_government_coalition', countryId: cid, coalitionMask });
   pushToast('Formed new government coalition');
-  window.setTimeout(() => {
-    post({ type: 'request_politics', countryId: cid });
-  }, 25);
 }
 
 export function setIgStance(igId: number, stance: -1 | 0 | 1) {
   playBrassClick();
   const cid = state.playerCountryId;
   post({ type: 'set_ig_stance', countryId: cid, igId, stance });
-  window.setTimeout(() => {
-    post({ type: 'request_politics', countryId: cid });
-  }, 25);
 }
 
 export function setPartyStance(partyId: number, stance: -1 | 0 | 1) {
   playBrassClick();
   const cid = state.playerCountryId;
   post({ type: 'set_party_stance', countryId: cid, partyId, stance });
-  window.setTimeout(() => {
-    post({ type: 'request_politics', countryId: cid });
-  }, 25);
 }
 
 export function setActivistStance(movementId: number, stance: -1 | 0 | 1) {
   playBrassClick();
   const cid = state.playerCountryId;
   post({ type: 'set_activist_stance', countryId: cid, movementId, stance });
-  window.setTimeout(() => {
-    post({ type: 'request_politics', countryId: cid });
-  }, 25);
 }
 
 export function requestAutomationView() {
@@ -1633,6 +1889,24 @@ export function requestAutomationView() {
 
 export function requestColonizationView() {
   post({ type: 'requestColonization' });
+}
+
+export function requestDaughtersView() {
+  post({ type: 'requestDaughters' });
+}
+
+export function spawnDaughterCountry(
+  tier: 0 | 1 | 2 | 3,
+  stateIds: number[],
+  customName?: string,
+) {
+  post({
+    type: 'spawnDaughter',
+    parentId: state.playerCountryId,
+    tier,
+    stateIds,
+    customName,
+  });
 }
 
 export function inspectCountry(countryId: number) {
@@ -1840,16 +2114,29 @@ export function loadGame() {
       pushToast('No saved campaign found in browser storage', 'warn');
       return;
     }
-    post({ type: 'load', data: base64ToUint8(b64) });
+    const raw = base64ToUint8(b64);
+    void decompressSaveBytes(raw)
+      .then((data) => {
+        post({ type: 'load', data });
+      })
+      .catch((err) => {
+        pushToast(err instanceof Error ? err.message : 'Failed to decompress save', 'alert');
+      });
   } catch (err) {
     pushToast(err instanceof Error ? err.message : 'Failed to load save', 'alert');
   }
 }
 
 export function loadGameFromFile(file: File) {
-  file.arrayBuffer().then((buf) => {
-    post({ type: 'load', data: new Uint8Array(buf) });
-  });
+  void file
+    .arrayBuffer()
+    .then((buf) => decompressSaveBytes(new Uint8Array(buf)))
+    .then((data) => {
+      post({ type: 'load', data });
+    })
+    .catch((err) => {
+      pushToast(err instanceof Error ? err.message : 'Failed to load save file', 'alert');
+    });
 }
 
 export function resolveEventChoice(

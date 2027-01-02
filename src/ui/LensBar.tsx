@@ -34,23 +34,36 @@ const QUICK_LENSES: readonly { id: LensIconKey; label: string }[] = [
   { id: 'trade', label: 'Trade' },
 ];
 
+const CONTINENT_JUMPS: readonly { id: string; label: string; lon: number; lat: number; scale: number }[] = [
+  { id: 'europe', label: 'Europe', lon: 12, lat: 50, scale: 2.15 },
+  { id: 'asia', label: 'Asia', lon: 92, lat: 30, scale: 1.45 },
+  { id: 'africa', label: 'Africa', lon: 20, lat: 2, scale: 1.40 },
+  { id: 'namerica', label: 'N. America', lon: -96, lat: 38, scale: 1.45 },
+  { id: 'samerica', label: 'S. America', lon: -60, lat: -18, scale: 1.45 },
+  { id: 'oceania', label: 'Oceania', lon: 145, lat: -24, scale: 1.65 },
+  { id: 'antarctica', label: 'South Pole', lon: 0, lat: -80, scale: 1.45 },
+];
+
 interface LensBarProps {
   onFocusEurope: () => void;
   onFocusGlobe: () => void;
+  onFocusRegion?: (lon: number, lat: number, scale?: number) => void;
 }
 
-export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: LensBarProps) {
+export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe, onFocusRegion }: LensBarProps) {
   const activeLens = useStoreSlice((s) => s.activeLens);
   const lensBuildingId = useStoreSlice((s) => s.lensBuildingId);
   const activeMode = useStoreSlice((s) => s.globeMode);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [jumpOpen, setJumpOpen] = useState(false);
   const dockRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!moreOpen) return;
+    if (!moreOpen && !jumpOpen) return;
     const onDocDown = (e: MouseEvent) => {
       if (dockRef.current && !dockRef.current.contains(e.target as Node)) {
         setMoreOpen(false);
+        setJumpOpen(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
@@ -58,6 +71,7 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
         e.preventDefault();
         e.stopImmediatePropagation();
         setMoreOpen(false);
+        setJumpOpen(false);
       }
     };
     document.addEventListener('mousedown', onDocDown);
@@ -66,7 +80,7 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
       document.removeEventListener('mousedown', onDocDown);
       window.removeEventListener('keydown', onKey, true);
     };
-  }, [moreOpen]);
+  }, [moreOpen, jumpOpen]);
 
   const currentMeta = MAP_MODE_META.find((m) => m.id === activeMode) ?? MAP_MODE_META[0];
   // NEVER show a POLITICAL ATLAS or Terrain legend strip — show compact color scale ONLY for analytical choropleth modes!
@@ -99,6 +113,36 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
               <span className="legend-swatch" style={{ background: st.color }} />
               <span>{st.label}</span>
             </span>
+          ))}
+        </div>
+      )}
+
+      {/* Compact Continent Jump Popover */}
+      {jumpOpen && (
+        <div role="menu" aria-label="Jump to Continent" className="lens-more-popover">
+          {CONTINENT_JUMPS.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              role="menuitem"
+              className="dock-btn lens-more-item"
+              onClick={() => {
+                if (onFocusRegion) {
+                  onFocusRegion(r.lon, r.lat, r.scale);
+                } else if (r.id === 'europe') {
+                  onFocusEurope();
+                } else {
+                  onFocusGlobe();
+                }
+                setJumpOpen(false);
+              }}
+              title={`Jump camera to ${r.label}`}
+            >
+              <span className="lens-more-item-lead">
+                <UiIcon name={r.id === 'europe' ? 'europe' : 'globe'} size={16} />
+                <span>{r.label}</span>
+              </span>
+            </button>
           ))}
         </div>
       )}
@@ -187,7 +231,10 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
         <button
           type="button"
           className={`dock-btn dock-icon-btn ${moreOpen || isExtraActive ? 'active' : ''}`}
-          onClick={() => setMoreOpen((v) => !v)}
+          onClick={() => {
+            setJumpOpen(false);
+            setMoreOpen((v) => !v);
+          }}
           title={isExtraActive ? `Map Mode: ${currentMeta.label} (More Modes)` : 'More Map Modes (Control, GDP, SoL, Ideology, Resources)'}
           aria-expanded={moreOpen}
           aria-label="More Map Modes"
@@ -197,7 +244,19 @@ export const LensBar = memo(function LensBar({ onFocusEurope, onFocusGlobe }: Le
 
         <div className="dock-sep" />
 
-        {/* Compact Europe / Whole Globe Camera Toggles */}
+        {/* Compact Continent Jump Menu / Whole Globe Camera Toggles */}
+        <button
+          type="button"
+          className={`dock-cam-btn dock-cam-btn-compact ${jumpOpen ? 'active' : ''}`}
+          onClick={() => {
+            setMoreOpen(false);
+            setJumpOpen((v) => !v);
+          }}
+          aria-expanded={jumpOpen}
+          title="Jump to Continent (Europe, Asia, Africa, Americas, Oceania, South Pole)"
+        >
+          Regions
+        </button>
         <button
           type="button"
           className="dock-cam-btn dock-cam-btn-compact"

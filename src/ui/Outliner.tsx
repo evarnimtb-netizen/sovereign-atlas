@@ -75,6 +75,9 @@ const OutlinerBody = memo(function OutlinerBody() {
     ? LAW_GROUPS_16[activeEnact.category]?.options[activeEnact.targetLaw]?.name ?? 'Law'
     : null;
 
+  const topJournalEntry =
+    journal?.entries.find((e) => e.active && !e.completed) ?? null;
+
   return (
     <aside className="outliner" aria-label="Empire Outliner">
       <div className="outliner-header">
@@ -91,6 +94,38 @@ const OutlinerBody = memo(function OutlinerBody() {
       </div>
 
       <div className="outliner-body">
+        {/* Top Active Campaign Objective / Journal Situation Hook */}
+        {topJournalEntry && (
+          <div className="outliner-section outliner-objective-card">
+            <div className="section-label">
+              <span className="outliner-sec-title">
+                <span className="outliner-sec-icon">
+                  <UiIcon name="decree" size={14} />
+                </span>
+                <span>Current Objective</span>
+              </span>
+              <span className="num outliner-brass-cta">{Math.round(topJournalEntry.progress)}%</span>
+            </div>
+            <button
+              type="button"
+              className="outliner-queue-item"
+              onClick={() => setActiveDrawer('journal', true)}
+              title="Open Journal & Chronicle (F3)"
+            >
+              <div className="outliner-queue-top">
+                <span className="outliner-wrap-title">{topJournalEntry.title}</span>
+                <span className="num outliner-action-cta">Open →</span>
+              </div>
+              <ThresholdBar
+                value={Math.max(0, Math.min(100, topJournalEntry.progress))}
+                thresholds={[33, 66]}
+                tone="pos"
+                height={4}
+                ariaLabel={`${topJournalEntry.title} progress`}
+              />
+            </button>
+          </div>
+        )}
         {/* Active Diplomatic Envoys */}
         <div className="outliner-section">
           <div className="section-label">

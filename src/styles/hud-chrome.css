@@ -100,6 +100,26 @@
   width: 468px;
 }
 
+@media (max-width: 1240px) {
+  .drawer-panel.side-war,
+  .drawer-panel.side-journal,
+  .drawer-panel.side-diplo {
+    width: min(410px, calc(100vw - 380px));
+    max-width: calc(100vw - 380px);
+  }
+
+  .alert-bar-root {
+    left: min(var(--ab-left, 92px), calc(100vw - 440px));
+    right: 260px;
+    max-width: calc(100vw - min(var(--ab-left, 92px), calc(100vw - 440px)) - 260px);
+  }
+
+  .alert-popover {
+    width: min(390px, calc(100vw - min(var(--ab-left, 92px), calc(100vw - 440px)) - 16px));
+    max-width: calc(100vw - min(var(--ab-left, 92px), calc(100vw - 440px)) - 16px);
+  }
+}
+
 .drawer-title {
   font-size: 17px;
 }
@@ -187,15 +207,17 @@
 
 .topbar-hint {
   position: fixed;
-  top: calc(var(--topbar-h) + 8px);
+  top: calc(var(--topbar-h) + 72px);
   right: 300px;
   left: auto;
   transform: none;
-  z-index: 45;
+  z-index: 23;
   padding: 4px 12px;
   width: max-content;
-  max-width: calc(100vw - 392px);
+  max-width: calc(100vw - 780px);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .realm-title-main {
@@ -776,10 +798,10 @@
 
 .alert-pennant-badge {
   position: absolute;
-  right: -3px;
-  bottom: 6px;
-  min-width: 20px;
-  height: 20px;
+  right: 0;
+  bottom: 4px;
+  min-width: 18px;
+  height: 18px;
   padding: 0 4px;
   border-radius: 10px;
   background: #241a12;

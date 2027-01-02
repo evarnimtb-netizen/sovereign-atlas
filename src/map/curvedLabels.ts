@@ -155,6 +155,7 @@ export function buildCurvedRealmLabels(
   const results: CurvedRealmLabel[] = [];
 
   for (const [countryId, list] of grouped.entries()) {
+    if (countryId < 0) continue;
     if (list.length === 0) continue;
     const seed = getCountryById(countryId);
     const text = (seed?.shortName ?? `Realm ${countryId}`).toUpperCase();

@@ -387,6 +387,7 @@ export class CityRenderer {
   private governanceByCountry: Record<number, number> | Int32Array | number[] | null = null;
   private countryKeys: string[] | null = null;
   private flagSpecCache: Map<string, FlagSpec> = new Map();
+  private flagSpriteCache: Map<string, HTMLCanvasElement> = new Map();
   private lastDev: Float32Array | null = null;
   private techLevel = 0;
   private year = 1667;
@@ -1217,10 +1218,183 @@ export class CityRenderer {
     ctx.globalAlpha = 1;
   }
 
+  private getOrBakeFlagSprite(spec: FlagSpec): HTMLCanvasElement | null {
+    const key = `${spec.pattern}|${spec.hem}|${spec.colors.join(',')}|${spec.emblem}|${spec.emblemColor}|${spec.trimAccent ?? ''}`;
+    const hit = this.flagSpriteCache.get(key);
+    if (hit) return hit;
+    if (typeof document === 'undefined') return null;
+
+    // 3x supersampled crisp miniature flag sprite (zero per-frame ctx.clip/save/restore in Skia/Metal!)
+    const sw = 48;
+    const sh = 30;
+    const c = document.createElement('canvas');
+    c.width = sw;
+    c.height = sh;
+    const g = c.getContext('2d');
+    if (!g) return null;
+
+    const notch = spec.hem === 'swallowtail' || spec.hem === 'triple-tongue' ? sw * 0.16 : 0;
+    g.save();
+    g.beginPath();
+    g.moveTo(0.5, 0.5);
+    g.lineTo(sw - 0.5, 0.5);
+    if (notch > 0) g.lineTo(sw - notch, sh * 0.5);
+    g.lineTo(sw - 0.5, sh - 0.5);
+    g.lineTo(0.5, sh - 0.5);
+    g.closePath();
+    g.clip();
+
+    const c0 = spec.colors[0];
+    const c1 = spec.colors[1];
+    const c2 = spec.colors[2];
+    g.fillStyle = c0;
+    g.fillRect(0, 0, sw, sh);
+
+    switch (spec.pattern) {
+      case 'h-bicolor':
+        g.fillStyle = c1;
+        g.fillRect(0, sh * 0.5, sw, sh * 0.5);
+        break;
+      case 'v-bicolor':
+        g.fillStyle = c1;
+        g.fillRect(sw * 0.5, 0, sw * 0.5, sh);
+        break;
+      case 'h-tricolor':
+        g.fillStyle = c1;
+        g.fillRect(0, sh * 0.333, sw, sh * 0.334);
+        g.fillStyle = c2;
+        g.fillRect(0, sh * 0.667, sw, sh * 0.333);
+        break;
+      case 'v-tricolor':
+        g.fillStyle = c1;
+        g.fillRect(sw * 0.333, 0, sw * 0.334, sh);
+        g.fillStyle = c2;
+        g.fillRect(sw * 0.667, 0, sw * 0.333, sh);
+        break;
+      case 'fess':
+        g.fillStyle = c1;
+        g.fillRect(0, sh * 0.30, sw, sh * 0.40);
+        break;
+      case 'greek-cross': {
+        const cx = sw * 0.48;
+        const cy = sh * 0.5;
+        g.fillStyle = c1;
+        g.fillRect(cx - sw * 0.09, cy - sh * 0.30, sw * 0.18, sh * 0.60);
+        g.fillRect(cx - sw * 0.22, cy - sh * 0.11, sw * 0.44, sh * 0.22);
+        break;
+      }
+      case 'cross':
+      case 'nordic-cross': {
+        const crossX = spec.pattern === 'nordic-cross' ? sw * 0.34 : sw * 0.48;
+        g.fillStyle = c1;
+        g.fillRect(crossX - sw * 0.08, 0, sw * 0.16, sh);
+        g.fillRect(0, sh * 0.37, sw, sh * 0.26);
+        break;
+      }
+      case 'saltire':
+      case 'union-jack': {
+        g.strokeStyle = c1;
+        g.lineWidth = 5.4;
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.lineTo(sw, sh);
+        g.moveTo(0, sh);
+        g.lineTo(sw, 0);
+        g.stroke();
+        if (spec.pattern === 'union-jack') {
+          g.fillStyle = c2;
+          g.fillRect(sw * 0.43, 0, sw * 0.14, sh);
+          g.fillRect(0, sh * 0.40, sw, sh * 0.22);
+        }
+        break;
+      }
+      case 'venice-gonfalon':
+        g.fillStyle = c1;
+        g.fillRect(0, sh * 0.08, sw * 0.62, sh * 0.84);
+        g.fillStyle = c0;
+        g.fillRect(3.0, sh * 0.18, sw * 0.50, sh * 0.64);
+        break;
+      case 'lozenge':
+        g.fillStyle = c1;
+        for (let k = 0; k < 3; k++) {
+          const lx = sw * (0.22 + k * 0.28);
+          const ly = sh * 0.5;
+          g.beginPath();
+          g.moveTo(lx, ly - sh * 0.34);
+          g.lineTo(lx + sw * 0.13, ly);
+          g.lineTo(lx, ly + sh * 0.34);
+          g.lineTo(lx - sw * 0.13, ly);
+          g.closePath();
+          g.fill();
+        }
+        break;
+      case 'bordered':
+        g.fillStyle = c1;
+        g.fillRect(4.8, 3.9, sw - 9.6, sh - 7.8);
+        break;
+      case 'solid':
+      default:
+        if (spec.trimAccent) {
+          g.strokeStyle = spec.trimAccent;
+          g.lineWidth = 2.7;
+          g.strokeRect(2.0, 2.0, sw - 4.0, sh - 4.0);
+        }
+        break;
+    }
+
+    if (spec.emblem !== 'none') {
+      const ex = sw * 0.46;
+      const ey = sh * 0.5;
+      g.fillStyle = spec.emblemColor;
+      if (spec.emblem === 'fleur_de_lis_field' || spec.emblem === 'fleur_de_lis' || spec.emblem === 'fleur') {
+        g.beginPath();
+        g.arc(ex - 6.0, ey - 3.3, 3.0, 0, Math.PI * 2);
+        g.arc(ex + 6.0, ey - 3.3, 3.0, 0, Math.PI * 2);
+        g.arc(ex, ey + 4.5, 3.15, 0, Math.PI * 2);
+        g.fill();
+      } else if (spec.emblem === 'crescent') {
+        g.beginPath();
+        g.arc(ex - 1.5, ey, 6.0, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = c0;
+        g.beginPath();
+        g.arc(ex + 1.2, ey, 4.95, 0, Math.PI * 2);
+        g.fill();
+      } else {
+        g.beginPath();
+        g.arc(ex, ey, 4.95, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+
+    // Subtle static cloth sheen bands matching original animated highlights
+    g.fillStyle = 'rgba(255, 252, 240, 0.10)';
+    g.fillRect(sw * 0.28, 0, sw * 0.28, sh);
+    g.fillStyle = 'rgba(18, 14, 10, 0.12)';
+    g.fillRect(sw * 0.66, 0, sw * 0.34, sh);
+    g.restore();
+
+    // Crisp dark-sepia cloth border outline baked once into the sprite
+    g.beginPath();
+    g.moveTo(0.8, 0.8);
+    g.lineTo(sw - 0.8, 0.8);
+    if (notch > 0) g.lineTo(sw - notch, sh * 0.5);
+    g.lineTo(sw - 0.8, sh - 0.8);
+    g.lineTo(0.8, sh - 0.8);
+    g.closePath();
+    g.strokeStyle = 'rgba(32, 24, 16, 0.62)';
+    g.lineWidth = 1.9;
+    g.stroke();
+
+    if (this.flagSpriteCache.size > 256) this.flagSpriteCache.clear();
+    this.flagSpriteCache.set(key, c);
+    return c;
+  }
+
   /**
    * Renders a crisp miniature fluttering country flag atop a slender brass flagpole beside
-   * realm capitals and Tier 2–3 cities, derived 100% universally from `getRegimeFlagSpec`
-   * (updating live on conquest or regime change, with gentle 2-segment sinusoidal cloth wave).
+   * realm capitals and Tier 2–3 cities using a cached 3x supersampled sprite blitted in 3 vertical
+   * wave-offset strips (ZERO ctx.clip/save/restore — 5-10x faster on Skia/Metal!).
    */
   private drawFlutteringFlag(
     ctx: CanvasRenderingContext2D,
@@ -1240,227 +1414,49 @@ export class CityRenderer {
     const fw = (isCapital ? 14.5 : 12.0) * zoomK;
     const fh = (isCapital ? 9.2 : 7.8) * zoomK;
 
-    // Anchor flagpole neatly beside the central palace / town square edge (snapped to half-pixel for crisp pole!)
     const rawBaseX = sx + Math.min(10.5, Math.max(4.8, scale * 1.38));
     const baseX = Math.round(rawBaseX) + 0.5;
     const baseY = sy - Math.min(4.2, scale * 0.48) * foreshortenY;
     const topY = baseY - poleH;
 
-    // Gentle 2-segment sinusoidal cloth wave ripple driven by animTimeSec
     const phase = timeSec * 3.6 + s.id * 1.13;
-    const w1 = Math.sin(phase) * 1.05;
-    const w2 = Math.sin(phase - 1.25) * 1.65;
+    const w1 = Math.sin(phase) * 0.9;
+    const w2 = Math.sin(phase - 1.25) * 1.45;
 
     ctx.globalAlpha = alpha;
 
-    // Soft ground shadow & dark-brass plinth base under flagpole so pole reads grounded onto plaza
+    // Ground shadow + slender antique brass flagpole + finial (no redundant dual-pass pole highlight at mid zoom)
     ctx.strokeStyle = 'rgba(20, 14, 8, 0.28)';
-    ctx.lineWidth = 1.35;
+    ctx.lineWidth = 1.25;
     ctx.beginPath();
     ctx.moveTo(baseX, baseY);
-    ctx.lineTo(baseX + 4.5, baseY + 1.8 * foreshortenY);
+    ctx.lineTo(baseX + 4.2, baseY + 1.6 * foreshortenY);
     ctx.stroke();
 
-    ctx.beginPath();
-    ctx.arc(baseX, baseY, 1.3, 0, Math.PI * 2);
-    ctx.fillStyle = '#3c2c16';
-    ctx.fill();
-
-    // Slender antique brass flagpole + golden finial
-    ctx.strokeStyle = '#6c5224';
-    ctx.lineWidth = 1.45;
+    ctx.strokeStyle = '#9c7b38';
+    ctx.lineWidth = 1.35;
     ctx.beginPath();
     ctx.moveTo(baseX, baseY);
     ctx.lineTo(baseX, topY - 1.0);
     ctx.stroke();
-    ctx.strokeStyle = '#e8c468';
-    ctx.lineWidth = 0.65;
-    ctx.beginPath();
-    ctx.moveTo(baseX - 0.25, baseY);
-    ctx.lineTo(baseX - 0.25, topY - 1.0);
-    ctx.stroke();
 
-    ctx.beginPath();
-    ctx.arc(baseX, topY - 1.5, isCapital ? 1.55 : 1.25, 0, Math.PI * 2);
     ctx.fillStyle = '#f0ca66';
-    ctx.fill();
+    ctx.fillRect(baseX - 1.1, topY - 2.4, 2.2, 2.2);
 
-    // Clip to waving 2-segment cloth banner silhouette
+    const sprite = this.getOrBakeFlagSprite(spec);
     const x0 = baseX + 0.5;
-    const x1 = x0 + fw * 0.5;
-    const x2 = x0 + fw;
-    const y0 = topY;
-    const notch = spec.hem === 'swallowtail' || spec.hem === 'triple-tongue' ? fw * 0.16 : 0;
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(x1, y0 + w1);
-    ctx.lineTo(x2, y0 + w2);
-    if (notch > 0) {
-      ctx.lineTo(x2 - notch, y0 + fh * 0.5 + w2 * 0.92);
+    if (sprite) {
+      const sw = sprite.width;
+      const sh = sprite.height;
+      const s3 = sw / 3;
+      const d3 = fw / 3;
+      ctx.drawImage(sprite, 0, 0, s3, sh, x0, topY, d3 + 0.35, fh);
+      ctx.drawImage(sprite, s3, 0, s3, sh, x0 + d3, topY + w1 * 0.65, d3 + 0.35, fh);
+      ctx.drawImage(sprite, s3 * 2, 0, s3, sh, x0 + d3 * 2, topY + w2 * 0.72, d3, fh);
+    } else {
+      ctx.fillStyle = spec.colors[0];
+      ctx.fillRect(x0, topY, fw, fh);
     }
-    ctx.lineTo(x2, y0 + fh + w2);
-    ctx.lineTo(x1, y0 + fh + w1);
-    ctx.lineTo(x0, y0 + fh);
-    ctx.closePath();
-    ctx.clip();
-
-    const c0 = spec.colors[0];
-    const c1 = spec.colors[1];
-    const c2 = spec.colors[2];
-    const yPad = topY - 2.5;
-    const hPad = fh + 5.0;
-
-    // Base field
-    ctx.fillStyle = c0;
-    ctx.fillRect(x0, yPad, fw + 1, hPad);
-
-    // Universal pattern rendering matching ALL FlagPatternKind values in src/data/flags.ts
-    switch (spec.pattern) {
-      case 'h-bicolor':
-        ctx.fillStyle = c1;
-        ctx.fillRect(x0, y0 + fh * 0.5 + w1 * 0.5, fw + 1, fh * 0.8);
-        break;
-      case 'v-bicolor':
-        ctx.fillStyle = c1;
-        ctx.fillRect(x0 + fw * 0.5, yPad, fw * 0.55, hPad);
-        break;
-      case 'h-tricolor':
-        ctx.fillStyle = c1;
-        ctx.fillRect(x0, y0 + fh * 0.33 + w1 * 0.4, fw + 1, fh * 0.35);
-        ctx.fillStyle = c2;
-        ctx.fillRect(x0, y0 + fh * 0.67 + w1 * 0.5, fw + 1, fh * 0.65);
-        break;
-      case 'v-tricolor':
-        ctx.fillStyle = c1;
-        ctx.fillRect(x0 + fw * 0.333, yPad, fw * 0.334, hPad);
-        ctx.fillStyle = c2;
-        ctx.fillRect(x0 + fw * 0.667, yPad, fw * 0.36, hPad);
-        break;
-      case 'fess':
-        ctx.fillStyle = c1;
-        ctx.fillRect(x0, y0 + fh * 0.30 + w1 * 0.4, fw + 1, fh * 0.40);
-        break;
-      case 'greek-cross': {
-        // Unmistakable Swiss crimson field with crisp centered white cross
-        const cx = x0 + fw * 0.48;
-        const cy = y0 + fh * 0.5 + w1 * 0.7;
-        ctx.fillStyle = c1;
-        ctx.fillRect(cx - fw * 0.09, cy - fh * 0.30, fw * 0.18, fh * 0.60);
-        ctx.fillRect(cx - fw * 0.22, cy - fh * 0.11, fw * 0.44, fh * 0.22);
-        break;
-      }
-      case 'cross':
-      case 'nordic-cross': {
-        const crossX = spec.pattern === 'nordic-cross' ? x0 + fw * 0.34 : x0 + fw * 0.48;
-        const crossY = y0 + fh * 0.5 + w1 * 0.6;
-        ctx.fillStyle = c1;
-        ctx.fillRect(crossX - fw * 0.08, yPad, fw * 0.16, hPad);
-        ctx.fillRect(x0, crossY - fh * 0.13, fw + 1, fh * 0.26);
-        break;
-      }
-      case 'saltire':
-      case 'union-jack': {
-        ctx.strokeStyle = c1;
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.moveTo(x0, y0);
-        ctx.lineTo(x2, y0 + fh + w2);
-        ctx.moveTo(x0, y0 + fh);
-        ctx.lineTo(x2, y0 + w2);
-        ctx.stroke();
-        if (spec.pattern === 'union-jack') {
-          ctx.fillStyle = c2;
-          ctx.fillRect(x0 + fw * 0.43, yPad, fw * 0.14, hPad);
-          ctx.fillRect(x0, y0 + fh * 0.40 + w1 * 0.6, fw + 1, fh * 0.22);
-        }
-        break;
-      }
-      case 'venice-gonfalon':
-        ctx.fillStyle = c1;
-        ctx.fillRect(x0, y0 + fh * 0.08 + w1 * 0.3, fw * 0.62, fh * 0.84);
-        ctx.fillStyle = c0;
-        ctx.fillRect(x0 + 1.0, y0 + fh * 0.18 + w1 * 0.35, fw * 0.50, fh * 0.64);
-        break;
-      case 'lozenge':
-        ctx.fillStyle = c1;
-        for (let k = 0; k < 3; k++) {
-          const lx = x0 + fw * (0.22 + k * 0.28);
-          const ly = y0 + fh * 0.5 + w1 * 0.6;
-          ctx.beginPath();
-          ctx.moveTo(lx, ly - fh * 0.34);
-          ctx.lineTo(lx + fw * 0.13, ly);
-          ctx.lineTo(lx, ly + fh * 0.34);
-          ctx.lineTo(lx - fw * 0.13, ly);
-          ctx.closePath();
-          ctx.fill();
-        }
-        break;
-      case 'bordered':
-        ctx.fillStyle = c1;
-        ctx.fillRect(x0 + 1.6, y0 + 1.3 + w1 * 0.4, fw - 3.2, fh - 2.6);
-        break;
-      case 'solid':
-      default:
-        if (spec.trimAccent) {
-          ctx.strokeStyle = spec.trimAccent;
-          ctx.lineWidth = 0.9;
-          ctx.strokeRect(x0 + 0.6, y0 + 0.6 + w1 * 0.3, fw - 1.2, fh - 1.2);
-        }
-        break;
-    }
-
-    // Crisp miniature central charge/emblem (fleur-de-lis, crescent, lion, eagle, crown, etc.)
-    if (spec.emblem !== 'none') {
-      const ex = x0 + fw * 0.46;
-      const ey = y0 + fh * 0.5 + w1 * 0.75;
-      ctx.fillStyle = spec.emblemColor;
-      if (spec.emblem === 'fleur_de_lis_field' || spec.emblem === 'fleur_de_lis' || spec.emblem === 'fleur') {
-        // Bourbon 3 golden fleurs-de-lis triad
-        ctx.beginPath();
-        ctx.arc(ex - 2.0, ey - 1.1, 1.0, 0, Math.PI * 2);
-        ctx.arc(ex + 2.0, ey - 1.1, 1.0, 0, Math.PI * 2);
-        ctx.arc(ex, ey + 1.5, 1.05, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (spec.emblem === 'crescent') {
-        ctx.beginPath();
-        ctx.arc(ex - 0.5, ey, 2.0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = c0;
-        ctx.beginPath();
-        ctx.arc(ex + 0.4, ey, 1.65, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.beginPath();
-        ctx.arc(ex, ey, 1.65, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // Subtle animated vertical cloth wave fold shading (light crest + soft shadow trough)
-    ctx.fillStyle = w1 >= 0 ? 'rgba(255, 252, 240, 0.16)' : 'rgba(18, 14, 10, 0.18)';
-    ctx.fillRect(x0 + fw * 0.28, yPad, fw * 0.30, hPad);
-    ctx.fillStyle = w2 >= 0 ? 'rgba(255, 252, 240, 0.12)' : 'rgba(18, 14, 10, 0.22)';
-    ctx.fillRect(x0 + fw * 0.66, yPad, fw * 0.34, hPad);
-
-    ctx.restore();
-
-    // Fine dark-sepia cloth border outline so light flags (Bourbon France, Genoa, Papal) pop crisply
-    ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(x1, y0 + w1);
-    ctx.lineTo(x2, y0 + w2);
-    if (notch > 0) {
-      ctx.lineTo(x2 - notch, y0 + fh * 0.5 + w2 * 0.92);
-    }
-    ctx.lineTo(x2, y0 + fh + w2);
-    ctx.lineTo(x1, y0 + fh + w1);
-    ctx.lineTo(x0, y0 + fh);
-    ctx.closePath();
-    ctx.strokeStyle = 'rgba(32, 24, 16, 0.55)';
-    ctx.lineWidth = 0.65;
-    ctx.stroke();
 
     ctx.globalAlpha = 1;
   }

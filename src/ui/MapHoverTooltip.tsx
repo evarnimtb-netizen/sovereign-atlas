@@ -202,11 +202,21 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
 
   const st = graph.states[hoveredStateId];
   const countries = getBookmarkCountries(bookmark);
-  const ownerId = mapBuffers?.stateOwners[hoveredStateId];
-  const owner =
-    ownerId !== undefined && countries[ownerId]
-      ? countries[ownerId]
+  const rawOwnerId = mapBuffers?.stateOwners[hoveredStateId];
+  const isUnowned =
+    rawOwnerId !== undefined
+      ? rawOwnerId < 0
+      : !st.initialCountryId || st.initialCountryId === 'antarctica_unclaimed';
+  const owner = isUnowned
+    ? null
+    : rawOwnerId !== undefined && countries[rawOwnerId]
+      ? countries[rawOwnerId]
       : countries.find((c) => c.key === st.initialCountryId) ?? null;
+  const isPolarUnclaimed =
+    isUnowned &&
+    (st.initialCountryId === 'antarctica_unclaimed' ||
+      st.lat <= -52 ||
+      /^(ice_sheet|tundra|glacier)$/i.test(String(hoveredLoc?.terrain ?? st.terrain)));
 
   const ownerFlagSpec = owner
     ? getRegimeFlagSpec(owner.key, owner.laws[0], bookmark, owner.laws[2])
@@ -219,7 +229,11 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
       ? st.name === owner.capitalHubName
         ? `Capital: ${owner.capitalHubName}`
         : `${st.name} · Capital: ${owner.capitalHubName}`
-      : st.name;
+      : isPolarUnclaimed
+        ? 'Glacial Ice Shelf · Unclaimed Polar Territory'
+        : isUnowned
+          ? 'Unclaimed Territory'
+          : st.name;
 
     return (
       <div
@@ -239,9 +253,11 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
           <span className="muted map-hover-lobby-region">
             {regionSubtitle}
           </span>
-          <span className="map-hover-lobby-cta">
-            Click to select realm
-          </span>
+          {!isUnowned && (
+            <span className="map-hover-lobby-cta">
+              Click to select realm
+            </span>
+          )}
         </div>
       </div>
     );
@@ -291,6 +307,11 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
   } else {
     switch (globeMode) {
       case 'political': {
+        if (isUnowned) {
+          line2Label = isPolarUnclaimed ? 'Glacial Ice Shelf' : capFirst(hoveredLoc?.terrain ?? st.terrain);
+          line2Val = isPolarUnclaimed ? 'Unclaimed Polar Territory' : 'Unclaimed Territory';
+          break;
+        }
         const terrain = capFirst(hoveredLoc?.terrain ?? st.terrain);
         if (st.coastal && st.harborQuality >= 0.45) {
           line2Label = `${terrain} · Coastal`;
@@ -302,6 +323,11 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
         break;
       }
       case 'terrain': {
+        if (isPolarUnclaimed) {
+          line2Label = 'Glacial Ice Shelf';
+          line2Val = 'Unclaimed Polar Territory';
+          break;
+        }
         line2Label = capFirst(hoveredLoc?.terrain ?? st.terrain);
         line2Val = st.riverId
           ? `River ${st.riverId}`
@@ -341,6 +367,11 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
         break;
       }
       case 'resources': {
+        if (isUnowned) {
+          line2Label = isPolarUnclaimed ? 'Glacial Ice Shelf' : capFirst(st.terrain);
+          line2Val = isPolarUnclaimed ? 'Unclaimed Polar Territory' : 'Unclaimed Territory';
+          break;
+        }
         line2Label = `Local Resource: ${rgoName}`;
         line2Val = metric > 0.1 ? `Trade ${metric.toFixed(1)}` : capFirst(st.terrain);
         break;
@@ -395,7 +426,15 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
           {owner && <span className="map-hover-minimal-realm">· {owner.shortName}</span>}
         </div>
         <div className="map-hover-minimal-line2">
-          {globeMode === 'political' ? (
+          {isUnowned ? (
+            <span className="map-hover-rgo-inline">
+              <span>
+                {isPolarUnclaimed
+                  ? 'Glacial Ice Shelf · Unclaimed Polar Territory'
+                  : `${terrainTxt} · Unclaimed Territory`}
+              </span>
+            </span>
+          ) : globeMode === 'political' ? (
             <span className="map-hover-rgo-inline">
               {isAlpineBarrier && <MapModeIcon mode="terrain" size={22} />}
               <span>{terrainTxt} ·</span>
@@ -409,7 +448,7 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
             </span>
           )}
         </div>
-        {isAlpineBarrier && (
+        {isAlpineBarrier && !isUnowned && (
           <div className="map-hover-mountain-barrier">
             <MapModeIcon mode="terrain" size={22} />
             <span>Impassable peaks block roads — use mountain passes</span>
@@ -457,14 +496,14 @@ export const MapHoverTooltip = memo(function MapHoverTooltip() {
         <span className="map-hover-detailed-label map-hover-rgo-inline">
           {activeLens === 'build' ? (
             <BuildingIcon buildingId={lensBuildingId} size={22} />
-          ) : globeMode === 'resources' || globeMode === 'political' ? (
+          ) : !isUnowned && (globeMode === 'resources' || globeMode === 'political') ? (
             <GoodIcon goodId={rgoGoodId} size={28} />
           ) : null}
           <span>{line2Label}</span>
         </span>
         <span className={`num ${line2Tone}`}>{line2Val}</span>
       </div>
-      {isAlpineBarrier && (
+      {isAlpineBarrier && !isUnowned && (
         <div className="map-hover-mountain-barrier">
           <MapModeIcon mode="terrain" size={22} />
           <span>Impassable peaks block roads — use mountain passes</span>

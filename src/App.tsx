@@ -397,7 +397,7 @@ const LeftRail = memo(function LeftRail() {
     const badge = badgeFor(tab);
     const isActive =
       activeDrawer === tab || (tab === 'market' && activeDrawer === 'budget');
-    const tierHint = meta.tier === 'folio' ? 'Full Screen' : 'Side Panel';
+    const tierHint = meta.tier === 'folio' ? 'Full Screen' : 'Map Drawer';
     return (
       <button
         key={tab}
@@ -422,9 +422,9 @@ const LeftRail = memo(function LeftRail() {
 
   return (
     <nav className="left-rail-stack" aria-label="Primary navigation">
-      {/* Pod 1: MAP (Side Panels alongside live globe) */}
-      <div className="rail-pod" aria-label="Map side panels">
-        <div className="rail-pod-head" title="Side Panels — globe stays visible">
+      {/* Pod 1: MAP (Map Drawers alongside live globe) */}
+      <div className="rail-pod" aria-label="Map drawers">
+        <div className="rail-pod-head" title="Map Drawers — globe stays visible">
           <SidePanelPodIcon />
           <span>MAP</span>
         </div>
@@ -854,6 +854,18 @@ export function App() {
           <LensBar
             onFocusEurope={handleFocusEurope}
             onFocusGlobe={handleFocusGlobe}
+            onFocusRegion={(lon, lat, scale) => {
+              const ctrl = globeRef.current as
+                | (GlobeController & {
+                    flyToZoomRatio?: (lon: number, lat: number, zoomRatio?: number) => void;
+                  })
+                | null;
+              if (ctrl?.flyToZoomRatio) {
+                ctrl.flyToZoomRatio(lon, lat, scale ?? 2);
+              } else {
+                ctrl?.flyTo(lon, lat);
+              }
+            }}
           />
           <Suspense fallback={null}>
             <EventModal />

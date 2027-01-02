@@ -109,6 +109,10 @@
   --drawer-w: 368px;
   --drawer-w-wide: 460px;
   --outliner-w: 228px;
+  --btn-h-xs: 24px;
+  --btn-h-sm: 28px;
+  --btn-h-md: 32px;
+  --btn-h-lg: 38px;
 
   /* Tailored Cartographic Corners (zero futuristic capsules) */
   --radius-xs: 2px;
@@ -1023,8 +1027,8 @@ body,
 
 .rail-badge {
   position: absolute;
-  top: -3px;
-  right: -3px;
+  top: 1px;
+  right: 1px;
   min-width: 15px;
   height: 15px;
   padding: 0 3px;
@@ -3684,35 +3688,35 @@ body,
 
 .icon-btn,
 .speed-btn {
-  height: 24px;
-  min-width: 24px;
+  height: var(--btn-h-xs);
+  min-width: var(--btn-h-xs);
   padding: 0 6px;
 }
 
 .btn {
-  min-height: 26px;
+  min-height: var(--btn-h-sm);
   padding: 0 10px;
 }
 
 .btn-xs {
-  min-height: 21px;
+  min-height: var(--btn-h-xs);
   padding: 0 7px;
 }
 
 .dock-btn,
 .lens-btn,
 .dock-cam-btn {
-  height: 24px;
+  height: var(--btn-h-xs);
   padding: 0 8px;
 }
 
 .subtab-btn {
-  min-height: 24px;
+  min-height: var(--btn-h-xs);
   padding: 0 8px;
 }
 
 .pm-pill {
-  min-height: 20px;
+  min-height: var(--btn-h-xs);
   padding: 0 6px;
 }
 
@@ -3722,17 +3726,17 @@ body,
 }
 
 .alert-chip {
-  height: 24px;
+  height: var(--btn-h-xs);
   padding: 0 9px;
 }
 
 .folio-tab-btn {
-  height: 26px;
+  height: var(--btn-h-sm);
   padding: 0 10px;
 }
 
 .folio-return-btn {
-  height: 28px;
+  height: var(--btn-h-md);
   padding: 0 13px 0 10px;
 }
 
@@ -7300,8 +7304,8 @@ body,
 
 .atlas-shell[data-atmo="night"] .atlas-inline-link:hover,
 .atlas-shell[data-atmo="night"] .entity-link:hover,
-.atlas-shell[data-skin="modern"] .atlas-inline-link:hover,
-.atlas-shell[data-skin="modern"] .entity-link:hover {
+.atlas-shell[data-skin="modern-bakelite"] .atlas-inline-link:hover,
+.atlas-shell[data-skin="modern-bakelite"] .entity-link:hover {
   color: var(--brass-highlight);
 }
 

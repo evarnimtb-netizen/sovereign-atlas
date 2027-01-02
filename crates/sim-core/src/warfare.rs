@@ -16,17 +16,25 @@ struct WarfareScratch {
     pop: Vec<f32>,
     officers: Vec<f32>,
     soldiers: Vec<f32>,
+    at_war: Vec<u8>,
     cab_bonuses: Vec<[f32; 4]>,
     supply_cache: Vec<f32>,
     auto_peace: Vec<(u32, u16)>,
     // Zero-allocation scratch buffers for automated envoys (scales to 220+ countries)
     bit_stride: usize,
+    ns: usize,
+    envoy_tables_valid: bool,
+    envoy_tables_week: u32,
+    envoy_tables_edges: usize,
+    envoy_tables_ag_len: usize,
     neighbor_bits: Vec<u64>,
     ally_bits: Vec<u64>,
     trade_bits: Vec<u64>,
+    war_bits: Vec<u64>,
     gp_flags: Vec<u8>,
     state_counts: Vec<u16>,
     gp_scores: Vec<(f32, usize)>,
+    envoy_retry_week: Vec<u32>,
 }
 
 impl WarfareScratch {
@@ -36,16 +44,24 @@ impl WarfareScratch {
             pop: Vec::new(),
             officers: Vec::new(),
             soldiers: Vec::new(),
+            at_war: Vec::new(),
             cab_bonuses: Vec::new(),
             supply_cache: Vec::new(),
             auto_peace: Vec::new(),
             bit_stride: 0,
+            ns: 0,
+            envoy_tables_valid: false,
+            envoy_tables_week: u32::MAX,
+            envoy_tables_edges: 0,
+            envoy_tables_ag_len: 0,
             neighbor_bits: Vec::new(),
             ally_bits: Vec::new(),
             trade_bits: Vec::new(),
+            war_bits: Vec::new(),
             gp_flags: Vec::new(),
             state_counts: Vec::new(),
             gp_scores: Vec::new(),
+            envoy_retry_week: Vec::new(),
         }
     }
 
@@ -55,30 +71,66 @@ impl WarfareScratch {
             self.pop.resize(nc, 0.0);
             self.officers.resize(nc, 0.0);
             self.soldiers.resize(nc, 0.0);
+            self.at_war.resize(nc, 0);
             self.cab_bonuses.resize(nc, [1.0; 4]);
             self.supply_cache.resize(nc, 0.5);
+            self.envoy_retry_week.clear();
+            self.envoy_retry_week.resize(nc * MAX_ENVOYS, 0);
+            self.envoy_tables_valid = false;
         }
         self.barracks.fill(0.0);
         self.pop.fill(0.0);
         self.officers.fill(0.0);
         self.soldiers.fill(0.0);
+        self.at_war.fill(0);
         self.auto_peace.clear();
     }
 
-    fn prepare_envoy_tables(&mut self, state: &SimState) {
+    fn prepare_envoy_tables(&mut self, state: &SimState, force: bool) {
         let nc = state.n_countries;
+        let ns = state.n_states;
         let stride = (nc + 63) / 64;
         let total_words = nc * stride;
-        self.bit_stride = stride;
-        if self.neighbor_bits.len() != total_words {
+        if self.bit_stride != stride || self.neighbor_bits.len() != total_words || self.ns != ns {
+            self.bit_stride = stride;
+            self.ns = ns;
             self.neighbor_bits.resize(total_words, 0);
             self.ally_bits.resize(total_words, 0);
             self.trade_bits.resize(total_words, 0);
+            self.war_bits.resize(total_words, 0);
+            self.envoy_tables_valid = false;
         }
         if self.gp_flags.len() != nc {
             self.gp_flags.resize(nc, 0);
             self.state_counts.resize(nc, 0);
+            self.envoy_tables_valid = false;
         }
+        self.war_bits.fill(0);
+        for w in &state.wars {
+            if !w.active {
+                continue;
+            }
+            let a = w.attacker_id as usize;
+            let b = w.defender_id as usize;
+            if a < nc && b < nc && a != b {
+                self.war_bits[a * stride + (b >> 6)] |= 1u64 << (b & 63);
+                self.war_bits[b * stride + (a >> 6)] |= 1u64 << (a & 63);
+            }
+        }
+        let need_rebuild = force
+            || !self.envoy_tables_valid
+            || self.envoy_tables_edges != state.edges.len()
+            || self.envoy_tables_ag_len != state.agreements.len()
+            || nc <= 40
+            || state.total_weeks.wrapping_sub(self.envoy_tables_week) >= 4;
+        if !need_rebuild {
+            return;
+        }
+        self.envoy_tables_valid = true;
+        self.envoy_tables_week = state.total_weeks;
+        self.envoy_tables_edges = state.edges.len();
+        self.envoy_tables_ag_len = state.agreements.len();
+
         self.neighbor_bits.fill(0);
         self.ally_bits.fill(0);
         self.trade_bits.fill(0);
@@ -179,6 +231,14 @@ thread_local! {
     static WARFARE_SCRATCH: RefCell<WarfareScratch> = const { RefCell::new(WarfareScratch::new()) };
 }
 
+pub fn invalidate_scratch() {
+    WARFARE_SCRATCH.with(|cell| {
+        let mut sc = cell.borrow_mut();
+        sc.envoy_retry_week.fill(0);
+        sc.envoy_tables_valid = false;
+    });
+}
+
 // War Goal kinds
 pub const GOAL_HUMILIATE: u8 = 0;
 pub const GOAL_STATE_CESSION: u8 = 1;
@@ -186,6 +246,7 @@ pub const GOAL_REPARATIONS: u8 = 2;
 pub const GOAL_OPEN_MARKET: u8 = 3;
 pub const GOAL_CUSTOMS_UNION: u8 = 4;
 pub const GOAL_COLONIAL_DISPUTE: u8 = 5;
+pub const GOAL_INDEPENDENCE: u8 = 6;
 
 // Multi-Province Peace Deal clause bitmask
 pub const PEACE_TERM_REPARATIONS: u32 = 1 << 0;
@@ -210,9 +271,9 @@ pub fn peace_term_flag_for_goal(goal_kind: u8) -> u32 {
     }
 }
 
-/// Computes the top-6 Great Power bitmask (up to 256 countries) by composite prestige + GDP score.
-pub fn great_power_mask(state: &SimState) -> crate::state::BitSet256 {
-    let nc = state.n_countries.min(256);
+/// Computes the top-6 Great Power bitmask (up to 512 countries) by composite prestige + GDP score.
+pub fn great_power_mask(state: &SimState) -> crate::state::BitSet512 {
+    let nc = state.n_countries.min(512);
     let mut scores: Vec<(f32, usize)> = Vec::with_capacity(nc);
     for c in 0..nc {
         let sc = state.country_prestige.get(c).copied().unwrap_or(0.0)
@@ -220,7 +281,7 @@ pub fn great_power_mask(state: &SimState) -> crate::state::BitSet256 {
         scores.push((sc, c));
     }
     scores.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-    let mut mask = crate::state::BitSet256::ZERO;
+    let mut mask = crate::state::BitSet512::ZERO;
     for &(_, c) in scores.iter().take(6) {
         mask.set(c);
     }
@@ -611,7 +672,7 @@ pub fn congress_intervene(
     action: u8,
 ) -> bool {
     let actor = actor_country_id as usize;
-    if actor >= state.n_countries || actor >= 256 || action > 3 {
+    if actor >= state.n_countries || actor >= 512 || action > 3 {
         return false;
     }
     let gp_mask = great_power_mask(state);
@@ -704,6 +765,9 @@ pub const CHRON_PLAY_BACKDOWN: u8 = 4;
 pub const CHRON_DIPLO_ACTION: u8 = 5;
 pub const CHRON_JOURNAL_DONE: u8 = 6;
 pub const CHRON_LAW_ENACTED: u8 = 7;
+pub const CHRON_DAUGHTER_CREATED: u8 = 8;
+pub const CHRON_DAUGHTER_RELEASED: u8 = 9;
+pub const CHRON_DAUGHTER_ANNEXED: u8 = 10;
 
 /// Appends a chronicle item, preserving the ring cap `CHRONICLE_CAP` (64).
 pub fn push_chronicle(
@@ -760,7 +824,7 @@ pub fn modify_relation(state: &mut SimState, a: usize, b: usize, delta: f32) {
 
 #[inline]
 pub fn is_rival(state: &SimState, a: usize, b: usize) -> bool {
-    if a >= state.n_countries || b >= state.n_countries || a >= 256 || b >= 256 {
+    if a >= state.n_countries || b >= state.n_countries || a >= 512 || b >= 512 {
         return false;
     }
     state.rival_mask[a].contains(b) || state.rival_mask[b].contains(a)
@@ -1066,8 +1130,8 @@ pub fn start_diplomatic_play(
         return None;
     }
     let pid = state.alloc_id();
-    let mut mask_a = crate::state::BitSet256::ZERO;
-    let mut mask_b = crate::state::BitSet256::ZERO;
+    let mut mask_a = crate::state::BitSet512::ZERO;
+    let mut mask_b = crate::state::BitSet512::ZERO;
     mask_a.set(a);
     mask_b.set(b);
     state.diplomatic_plays.push(DiplomaticPlay {
@@ -1106,7 +1170,7 @@ pub fn start_diplomatic_play(
 /// Allows a nation to back a side (`1=initiator`, `2=target`) in an active Diplomatic Play.
 pub fn support_play_side(state: &mut SimState, play_id: u32, country_id: u16, side: u8) -> bool {
     let c = country_id as usize;
-    if c >= state.n_countries || c >= 256 || (side != 1 && side != 2) {
+    if c >= state.n_countries || c >= 512 || (side != 1 && side != 2) {
         return false;
     }
     let Some(play) = state
@@ -1188,7 +1252,7 @@ pub fn back_down_play(state: &mut SimState, play_id: u32, country_id: u16) -> bo
 /// Weekly tick for all active Diplomatic Plays: escalates stage 0 -> 1 -> 2 -> War.
 pub fn tick_diplomatic_plays_week(state: &mut SimState) {
     let mut to_escalate: Vec<(usize, u16, u16, u8, i16)> = Vec::new();
-    let nc = state.n_countries.min(256);
+    let nc = state.n_countries.min(512);
 
     for i in 0..state.diplomatic_plays.len() {
         if !state.diplomatic_plays[i].active {
@@ -1739,7 +1803,15 @@ pub fn offer_peace(
         return false;
     };
 
-    if let Some(win_id) = winner {
+    if war.goal_kind == GOAL_INDEPENDENCE {
+        crate::daughters::on_independence_peace(
+            state,
+            war.attacker_id,
+            war.defender_id,
+            winner,
+            white_peace,
+        );
+    } else if let Some(win_id) = winner {
         let lose_id = if win_id == war.attacker_id {
             war.defender_id
         } else {
@@ -1913,8 +1985,22 @@ pub fn tick_warfare_week(state: &mut SimState) {
             state.state_occupied_by.resize(ns, -1);
         }
 
+        for w in &state.wars {
+            if !w.active {
+                continue;
+            }
+            let a = w.attacker_id as usize;
+            let d = w.defender_id as usize;
+            if a < nc {
+                sc.at_war[a] = 1;
+            }
+            if d < nc {
+                sc.at_war[d] = 1;
+            }
+        }
+
         for c in 0..nc {
-            let at_war = is_country_at_war(state, c as u16);
+            let at_war = sc.at_war[c] != 0;
             if c != state.player_country_id as usize {
                 // AI automatically mobilizes reserves during war and demobilizes in peacetime
                 state.country_mobilized[c] = if at_war { 1 } else { 0 };
@@ -2176,7 +2262,65 @@ pub fn tick_warfare_week(state: &mut SimState) {
         }
     });
 
-    tick_envoys_week(state);
+    // Fuse `tick_envoys_week` inside the same scratch borrow so `compute_all_cabinet_bonuses`
+    // only scans `state.leaders` ONCE per week instead of twice!
+    let do_envoys = nc >= 2
+        && state.envoy_tasks.len() == nc
+        && state.envoy_tasks.iter().any(|t| (t[0] | t[1] | t[2] | t[3]) != 0);
+    if do_envoys {
+        WARFARE_SCRATCH.with(|cell| {
+            let mut sc = cell.borrow_mut();
+            sc.prepare_envoy_tables(state, false);
+            let player_c = state.player_country_id as usize;
+            let wk_u32 = state.total_weeks;
+            let wk = wk_u32 as usize;
+            for c in 0..nc {
+                let t = state.envoy_tasks[c];
+                if (t[0] | t[1] | t[2] | t[3]) == 0 {
+                    continue;
+                }
+                let tg = state.envoy_targets[c];
+                let rbase = c * MAX_ENVOYS;
+                let retry_due = (t[0] != 0 && tg[0] < 0 && wk_u32 >= sc.envoy_retry_week[rbase])
+                    || (t[1] != 0 && tg[1] < 0 && wk_u32 >= sc.envoy_retry_week[rbase + 1])
+                    || (t[2] != 0 && tg[2] < 0 && wk_u32 >= sc.envoy_retry_week[rbase + 2])
+                    || (t[3] != 0 && tg[3] < 0 && wk_u32 >= sc.envoy_retry_week[rbase + 3]);
+                let needs_pick = c == player_c || nc <= 40 || ((c + wk) & 7) == 0 || retry_due;
+                if needs_pick {
+                    assign_country_envoys(state, &sc, c, true);
+                    let tg_after = state.envoy_targets[c];
+                    for s in 0..MAX_ENVOYS {
+                        if t[s] != 0 && tg_after[s] < 0 {
+                            sc.envoy_retry_week[rbase + s] = wk_u32.wrapping_add(16);
+                        }
+                    }
+                } else {
+                    let unlocked = active_envoy_count(state, c);
+                    let diplo_bonus = sc.cab_bonuses[c][2];
+                    for slot in 0..unlocked {
+                        let mode = t[slot];
+                        let target = tg[slot];
+                        if mode == 0 || mode > 6 || target < 0 || (target as usize) >= nc {
+                            continue;
+                        }
+                        let tt = target as usize;
+                        let monthly = envoy_monthly_rate(diplo_bonus, mode);
+                        state.envoy_monthly_delta[c][slot] = monthly;
+                        let weekly = monthly * 0.25;
+                        let cur_rel = get_relation(state, c, tt);
+                        let next_rel = if monthly >= 0.0 {
+                            (cur_rel + weekly).min(75.0)
+                        } else {
+                            (cur_rel + weekly).max(-75.0)
+                        };
+                        if (next_rel - cur_rel).abs() > 1e-5 {
+                            modify_relation(state, c, tt, next_rel - cur_rel);
+                        }
+                    }
+                }
+            }
+        });
+    }
 }
 
 // =============================================================================
@@ -2239,7 +2383,7 @@ fn envoy_target_valid(
     if other >= nc || other == c || sc.state_counts[other] == 0 {
         return false;
     }
-    if are_countries_at_war(state, c as u16, other as u16) {
+    if WarfareScratch::has_bit(&sc.war_bits, sc.bit_stride, c, other) {
         return false;
     }
     let rel = get_relation(state, c, other);
@@ -2283,6 +2427,189 @@ fn pick_best_envoy_target(
     let nc = state.n_countries;
     let mut best_id: i16 = -1;
     let mut best_score = f32::NEG_INFINITY;
+
+    // Fast path for mode 3 (Great Powers): only scan top-6 GP list!
+    if task_mode == 3 {
+        let gp_n = sc.gp_scores.len().min(6);
+        for i in 0..gp_n {
+            let other = sc.gp_scores[i].1;
+            if other == c || sc.state_counts[other] == 0 {
+                continue;
+            }
+            let oid = other as i16;
+            if used[0] == oid || used[1] == oid || used[2] == oid || used[3] == oid {
+                continue;
+            }
+            if WarfareScratch::has_bit(&sc.war_bits, sc.bit_stride, c, other) {
+                continue;
+            }
+            let rel = get_relation(state, c, other);
+            if rel >= 75.0 {
+                continue;
+            }
+            let gdp_w = (state.country_gdp[other] * 0.0005).clamp(0.0, 25.0);
+            let score = (75.0 - rel) + state.country_prestige[other] * 0.35 + gdp_w;
+            if score > best_score {
+                best_score = score;
+                best_id = oid;
+            }
+        }
+        return best_id;
+    }
+
+    // Fast path for mode 1 (Neighbors): scan ONLY set bits of `neighbor_bits` row!
+    if task_mode == 1 {
+        let stride = sc.bit_stride;
+        let row = &sc.neighbor_bits[c * stride..(c + 1) * stride];
+        for (wi, &word0) in row.iter().enumerate() {
+            let mut word = word0;
+            while word != 0 {
+                let b = word.trailing_zeros() as usize;
+                word &= word - 1;
+                let other = wi * 64 + b;
+                if other >= nc || other == c || sc.state_counts[other] == 0 {
+                    continue;
+                }
+                let oid = other as i16;
+                if used[0] == oid || used[1] == oid || used[2] == oid || used[3] == oid {
+                    continue;
+                }
+                if WarfareScratch::has_bit(&sc.war_bits, stride, c, other) {
+                    continue;
+                }
+                let rel = get_relation(state, c, other);
+                if rel >= 75.0 {
+                    continue;
+                }
+                let gdp_w = (state.country_gdp[other] * 0.0005).clamp(0.0, 25.0);
+                let rival = is_rival(state, c, other);
+                let score = (75.0 - rel) + gdp_w + if rival { -15.0 } else { 10.0 };
+                if score > best_score {
+                    best_score = score;
+                    best_id = oid;
+                }
+            }
+        }
+        if best_id >= 0 {
+            return best_id;
+        }
+    }
+
+    // Fast path for mode 2 (Allies & Trade) and mode 6 (Trade Partners): scan set bits first!
+    if task_mode == 2 || task_mode == 6 {
+        let stride = sc.bit_stride;
+        let ally_row = &sc.ally_bits[c * stride..(c + 1) * stride];
+        let trade_row = &sc.trade_bits[c * stride..(c + 1) * stride];
+        for wi in 0..stride {
+            let mut word = trade_row[wi] | if task_mode == 2 { ally_row[wi] } else { 0 };
+            while word != 0 {
+                let b = word.trailing_zeros() as usize;
+                word &= word - 1;
+                let other = wi * 64 + b;
+                if other >= nc || other == c || sc.state_counts[other] == 0 {
+                    continue;
+                }
+                let oid = other as i16;
+                if used[0] == oid || used[1] == oid || used[2] == oid || used[3] == oid {
+                    continue;
+                }
+                if WarfareScratch::has_bit(&sc.war_bits, stride, c, other) || is_rival(state, c, other) {
+                    continue;
+                }
+                let rel = get_relation(state, c, other);
+                if rel >= 75.0 {
+                    continue;
+                }
+                let is_ally = WarfareScratch::has_bit(&sc.ally_bits, stride, c, other);
+                let is_trade = WarfareScratch::has_bit(&sc.trade_bits, stride, c, other);
+                let gdp_w = (state.country_gdp[other] * 0.0005).clamp(0.0, 25.0);
+                let score = if task_mode == 2 {
+                    if is_ally { 140.0 + (75.0 - rel) } else { 60.0 + (75.0 - rel) }
+                } else {
+                    (if is_trade { 130.0 } else { 30.0 }) + (75.0 - rel) * 0.6 + gdp_w * 2.0
+                };
+                if score > best_score {
+                    best_score = score;
+                    best_id = oid;
+                }
+            }
+        }
+        if best_id >= 0 {
+            return best_id;
+        }
+    }
+
+    // Fast path for mode 5 (Undermine Rivals): scan rivals + land neighbors first!
+    if task_mode == 5 {
+        let stride = sc.bit_stride;
+        let nb_row = &sc.neighbor_bits[c * stride..(c + 1) * stride];
+        let mut rival_found = false;
+        if c < state.rival_mask.len() {
+            let rm = state.rival_mask[c];
+            for other in 0..nc.min(512) {
+                if other == c || !rm.contains(other) || sc.state_counts[other] == 0 {
+                    continue;
+                }
+                let oid = other as i16;
+                if used[0] == oid || used[1] == oid || used[2] == oid || used[3] == oid {
+                    continue;
+                }
+                if WarfareScratch::has_bit(&sc.war_bits, stride, c, other)
+                    || WarfareScratch::has_bit(&sc.ally_bits, stride, c, other)
+                {
+                    continue;
+                }
+                let rel = get_relation(state, c, other);
+                if rel <= -75.0 {
+                    continue;
+                }
+                let gdp_w = (state.country_gdp[other] * 0.0005).clamp(0.0, 25.0);
+                let score = 160.0 + (rel + 75.0) * 0.35 + gdp_w;
+                if score > best_score {
+                    best_score = score;
+                    best_id = oid;
+                    rival_found = true;
+                }
+            }
+        }
+        if rival_found {
+            return best_id;
+        }
+        for (wi, &word0) in nb_row.iter().enumerate() {
+            let mut word = word0;
+            while word != 0 {
+                let b = word.trailing_zeros() as usize;
+                word &= word - 1;
+                let other = wi * 64 + b;
+                if other >= nc || other == c || sc.state_counts[other] == 0 {
+                    continue;
+                }
+                let oid = other as i16;
+                if used[0] == oid || used[1] == oid || used[2] == oid || used[3] == oid {
+                    continue;
+                }
+                if WarfareScratch::has_bit(&sc.war_bits, stride, c, other)
+                    || WarfareScratch::has_bit(&sc.ally_bits, stride, c, other)
+                {
+                    continue;
+                }
+                let rel = get_relation(state, c, other);
+                if rel <= -75.0 {
+                    continue;
+                }
+                let gdp_w = (state.country_gdp[other] * 0.0005).clamp(0.0, 25.0);
+                let base = if rel < 15.0 { 70.0 } else { 10.0 };
+                let score = base + (rel + 75.0) * 0.35 + gdp_w;
+                if score > best_score {
+                    best_score = score;
+                    best_id = oid;
+                }
+            }
+        }
+        if best_id >= 0 {
+            return best_id;
+        }
+    }
 
     for other in 0..nc {
         if other == c || sc.state_counts[other] == 0 {
@@ -2376,7 +2703,7 @@ fn pick_best_envoy_target(
             if used[0] == oid || used[1] == oid || used[2] == oid || used[3] == oid {
                 continue;
             }
-            if are_countries_at_war(state, c as u16, other as u16) {
+            if WarfareScratch::has_bit(&sc.war_bits, sc.bit_stride, c, other) {
                 continue;
             }
             let rel = get_relation(state, c, other);
@@ -2483,7 +2810,7 @@ pub fn set_envoy_task(state: &mut SimState, country_id: usize, slot: usize, task
             let mut sc = cell.borrow_mut();
             sc.prepare(state.n_countries);
             compute_all_cabinet_bonuses(state, &mut sc.cab_bonuses);
-            sc.prepare_envoy_tables(state);
+            sc.prepare_envoy_tables(state, true);
             assign_country_envoys(state, &sc, country_id, false);
         });
     }
@@ -2500,7 +2827,7 @@ pub fn refresh_envoy_targets_no_tick(state: &mut SimState) {
         let mut sc = cell.borrow_mut();
         sc.prepare(nc);
         compute_all_cabinet_bonuses(state, &mut sc.cab_bonuses);
-        sc.prepare_envoy_tables(state);
+        sc.prepare_envoy_tables(state, true);
         for c in 0..nc {
             let t = state.envoy_tasks[c];
             if (t[0] | t[1] | t[2] | t[3]) != 0 {
@@ -2528,11 +2855,56 @@ pub fn tick_envoys_week(state: &mut SimState) {
         let mut sc = cell.borrow_mut();
         sc.prepare(nc);
         compute_all_cabinet_bonuses(state, &mut sc.cab_bonuses);
-        sc.prepare_envoy_tables(state);
+        sc.prepare_envoy_tables(state, true);
+        let player_c = state.player_country_id as usize;
+        let wk_u32 = state.total_weeks;
+        let wk = wk_u32 as usize;
         for c in 0..nc {
             let t = state.envoy_tasks[c];
-            if (t[0] | t[1] | t[2] | t[3]) != 0 {
+            if (t[0] | t[1] | t[2] | t[3]) == 0 {
+                continue;
+            }
+            let tg = state.envoy_targets[c];
+            let rbase = c * MAX_ENVOYS;
+            let retry_due = (t[0] != 0 && tg[0] < 0 && wk_u32 >= sc.envoy_retry_week[rbase])
+                || (t[1] != 0 && tg[1] < 0 && wk_u32 >= sc.envoy_retry_week[rbase + 1])
+                || (t[2] != 0 && tg[2] < 0 && wk_u32 >= sc.envoy_retry_week[rbase + 2])
+                || (t[3] != 0 && tg[3] < 0 && wk_u32 >= sc.envoy_retry_week[rbase + 3]);
+            let needs_pick = c == player_c
+                || nc <= 40
+                || ((c + wk) & 7) == 0
+                || retry_due;
+            if needs_pick {
                 assign_country_envoys(state, &sc, c, true);
+                let tg_after = state.envoy_targets[c];
+                for s in 0..MAX_ENVOYS {
+                    if t[s] != 0 && tg_after[s] < 0 {
+                        sc.envoy_retry_week[rbase + s] = wk_u32.wrapping_add(16);
+                    }
+                }
+            } else {
+                let unlocked = active_envoy_count(state, c);
+                let diplo_bonus = sc.cab_bonuses[c][2];
+                for slot in 0..unlocked {
+                    let mode = t[slot];
+                    let target = tg[slot];
+                    if mode == 0 || mode > 6 || target < 0 || (target as usize) >= nc {
+                        continue;
+                    }
+                    let tt = target as usize;
+                    let monthly = envoy_monthly_rate(diplo_bonus, mode);
+                    state.envoy_monthly_delta[c][slot] = monthly;
+                    let weekly = monthly * 0.25;
+                    let cur_rel = get_relation(state, c, tt);
+                    let next_rel = if monthly >= 0.0 {
+                        (cur_rel + weekly).min(75.0)
+                    } else {
+                        (cur_rel + weekly).max(-75.0)
+                    };
+                    if (next_rel - cur_rel).abs() > 1e-5 {
+                        modify_relation(state, c, tt, next_rel - cur_rel);
+                    }
+                }
             }
         }
     });

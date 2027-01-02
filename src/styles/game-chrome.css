@@ -526,20 +526,42 @@
   background: linear-gradient(180deg, rgba(82, 58, 34, 0.86), rgba(46, 32, 19, 0.94));
 }
 
-.atlas-shell .folio-tab-btn.active {
+.atlas-shell:not([data-skin='victorian-monarchy']):not([data-skin='vanguard-steel']):not([data-skin='modern-bakelite']) .folio-tab-btn.active {
   background: linear-gradient(180deg, #e2be6e 0%, #bf923d 58%, #9b7024 100%);
   border-color: #f6df9d;
   border-bottom-color: #5a3c0e;
-  color: #1b1106 !important;
+  color: #1b1106;
   text-shadow: 0 1px 0 rgba(255, 246, 214, 0.45);
   box-shadow:
     inset 0 1px 0 rgba(255, 250, 228, 0.75),
     0 2px 8px rgba(10, 6, 2, 0.46);
 }
 
+.atlas-shell[data-skin='victorian-monarchy'] .folio-tab-btn.active {
+  background: linear-gradient(180deg, #146e66, #0d4a46);
+  border-color: #ecc469;
+  color: #f6f4e8;
+  text-shadow: 0 1px 2px rgba(5, 18, 16, 0.72);
+}
+
+.atlas-shell[data-skin='vanguard-steel'] .folio-tab-btn.active {
+  background: #1b1e23;
+  border-color: #090a0c;
+  border-left: 4px solid #c43225;
+  color: #f4eee4;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+}
+
+.atlas-shell[data-skin='modern-bakelite'] .folio-tab-btn.active {
+  background: linear-gradient(180deg, #8c4d14, #63330a);
+  border-color: #d9dfe6;
+  color: #fff8eb;
+  text-shadow: 0 1px 2px rgba(18, 8, 2, 0.75);
+}
+
 .atlas-shell .folio-tab-btn.active .folio-tab-key {
-  color: #2e1d0a;
-  opacity: 0.9;
+  color: inherit;
+  opacity: 0.92;
 }
 
 .atlas-shell .subtab-btn.active,

@@ -99,7 +99,7 @@ const HistoryChart = memo(function HistoryChart({
           <div className="row-between muted u-fs-xs">
             <span className="u-row u-gap-1">
               <UiIcon name={meta.icon} size={16} />
-              <span>Top European Powers · {meta.label}</span>
+              <span>Top Global Powers · {meta.label}</span>
             </span>
             <span>Time series records as months pass</span>
           </div>
@@ -297,7 +297,7 @@ const MiniSparkCard = memo(function MiniSparkCard({
       ) : (
         <div className="muted num ledger-spark-fallback">
           {fallbackRank && totalPowers
-            ? `European Rank #${fallbackRank} of ${totalPowers}`
+            ? `Global Rank #${fallbackRank} of ${totalPowers}`
             : 'Opening baseline'}
         </div>
       )}
@@ -360,7 +360,7 @@ const OverviewTab = memo(function OverviewTab() {
       <EmptyActionState
         icon="gdp"
         title="Waiting for Grand Ledger"
-        hint="European power rankings and economic indices are loading."
+        hint="Global power rankings and economic indices are loading."
       />
     );
   }
@@ -383,7 +383,7 @@ const OverviewTab = memo(function OverviewTab() {
 
   return (
     <div className="folio-grid-2 ledger-overview-grid">
-      {/* Column 1: 28-Power Sortable European Ledger */}
+      {/* Column 1: 398-Power Sortable Global Ledger */}
       <div className="folio-col">
         <div className="card">
           <div className="row-between ledger-head-row">
@@ -391,7 +391,7 @@ const OverviewTab = memo(function OverviewTab() {
               <span className="folio-icon-badge is-sm">
                 <UiIcon name="europe" size={18} />
               </span>
-              <span>European Powers Ledger ({ledger.year})</span>
+              <span>Global Powers Ledger ({ledger.year})</span>
             </div>
             <input
               type="text"
@@ -399,7 +399,7 @@ const OverviewTab = memo(function OverviewTab() {
               placeholder="Filter polity…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              aria-label="Filter European ledger"
+              aria-label="Filter global ledger"
             />
           </div>
 
@@ -503,7 +503,7 @@ const OverviewTab = memo(function OverviewTab() {
                 </strong>
               </div>
               <span className="badge badge-brass num">
-                {playerRanks.total} European Powers
+                {playerRanks.total} Global Powers
               </span>
             </div>
 

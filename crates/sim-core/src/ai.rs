@@ -1176,16 +1176,44 @@ fn run_economy_domain(
             1
         };
 
+        let is_cmd = crate::catalog::is_command_economy(laws[2]);
+        let inv_pool = state.country_investment_pool[c];
+        let treas = state.country_treasury[c];
+        let mut afford_mask = 0u32;
+        let mut law_mult_arr = [1.0f32; BUILDING_COUNT];
+        let mut pm0_base = [(0.0f32, 0.0f32); 15];
+        for b in 0..BUILDING_COUNT {
+            let def = &BUILDINGS[b];
+            if def.pms[0].tech_req > tech {
+                continue;
+            }
+            let cash_cost = def.construction_cost * crate::economy::CASH_PER_CONST_PT;
+            let use_priv = !is_cmd && inv_pool >= cash_cost * 0.92;
+            let min_cash = if no_debt { cash_cost * 2.8 + 2_000.0 } else { cash_cost * 1.45 };
+            if !is_cmd && !use_priv && treas < min_cash {
+                continue;
+            }
+            let lm = law_building_output_mult(&laws, b);
+            law_mult_arr[b] = lm;
+            if b < 15 && lm < 0.40 && b != BLD_GRAIN_FARM && b != BLD_FIBER_ESTATE {
+                continue;
+            }
+            afford_mask |= 1u32 << b;
+            if b < 15 {
+                pm0_base[b] = estimate_pm_profit(sc, &laws, b, 0, 1.0);
+            }
+        }
         let mut best_score = 0.12f32;
         let mut best_state = 0usize;
         let mut best_bld = BUILDING_COUNT;
 
         let mut idx_s = (state.total_weeks as usize + c) % step.max(1);
-        while idx_s < owned.len() {
+        while idx_s < owned.len() && afford_mask != 0 {
             let s = owned[idx_s] as usize;
             idx_s += step.max(1);
 
             let access = state.state_market_access[s].clamp(0.10, 1.0);
+            let access_mult = 0.65 + 0.35 * access;
             let infra = state.state_infra[s].max(1.0);
             let used = state.state_infra_used[s].max(0.1);
             let infra_pressure = (used / infra).clamp(0.0, 2.5);
@@ -1198,7 +1226,10 @@ fn run_economy_domain(
             let s_queue_pen = 1.0 / (1.0 + sc.state_in_queue[s] as f32 * 0.45);
             let b_base = s * BUILDING_COUNT;
 
-            for b in 0..BUILDING_COUNT {
+            let mut bm = afford_mask;
+            while bm != 0 {
+                let b = bm.trailing_zeros() as usize;
+                bm &= bm - 1;
                 let bidx = b_base + b;
                 if state.bld_locked[bidx] != 0 {
                     continue;
@@ -1210,9 +1241,6 @@ fn run_economy_domain(
                 if def.requires_river && !river {
                     continue;
                 }
-                if def.pms[0].tech_req > tech {
-                    continue;
-                }
                 let cur_lvl = state.bld_level[bidx];
                 if def.resource_cap_idx < 6 {
                     let cap = state.state_res_caps[s * 6 + def.resource_cap_idx as usize];
@@ -1220,24 +1248,11 @@ fn run_economy_domain(
                         continue;
                     }
                 }
-                // Check affordability without heap alloc (Command Economy uses direct material allocation!)
-                let is_cmd = crate::catalog::is_command_economy(laws[2]);
-                let cash_cost = def.construction_cost * crate::economy::CASH_PER_CONST_PT;
-                let use_priv = !is_cmd && state.country_investment_pool[c] >= cash_cost * 0.92;
-                let min_cash = if no_debt { cash_cost * 2.8 + 2_000.0 } else { cash_cost * 1.45 };
-                if !is_cmd && !use_priv && state.country_treasury[c] < min_cash {
-                    continue;
-                }
-
-                // Skip redundant heavy industry if Agrarian Ban on Industry is active!
-                let law_mult = law_building_output_mult(&laws, b);
-                if b < 15 && law_mult < 0.40 && b != BLD_GRAIN_FARM && b != BLD_FIBER_ESTATE {
-                    continue;
-                }
 
                 let mut score = if b <= 14 {
-                    // Extraction & Manufacturing: simulated marginal ROI + chain urgency
-                    let (profit, out_urg) = estimate_pm_profit(sc, &laws, b, 0, access);
+                    // Extraction & Manufacturing: precomputed country-level marginal ROI * access!
+                    let (profit_base, out_urg) = pm0_base[b];
+                    let profit = profit_base * access_mult;
                     let base_roi = (profit / def.construction_cost.max(80.0)).max(-0.08);
                     let mut val = (base_roi * 3.8 + out_urg * 0.95) * (0.55 + 0.45 * access) * (0.85 + 0.15 * pop_k.min(2.5));
 
@@ -1916,7 +1931,7 @@ fn run_diplomacy_domain(
                 play_back_down = Some(p.id);
                 break;
             }
-        } else if tier == 0 && c < 256 && p.initiator != c as u16 && p.target != c as u16 {
+        } else if tier == 0 && c < 512 && p.initiator != c as u16 && p.target != c as u16 {
             if !p.backers_init.contains(c) && !p.backers_targ.contains(c) {
                 if is_rival(state, c, p.initiator as usize)
                     && get_relation(state, c, p.target as usize) > -10.0
@@ -1964,15 +1979,15 @@ fn run_diplomacy_domain(
         // Seek Defensive Pact or Alliance with a strong friendly neighbor/hub (high threshold so Europe stays dynamic).
         if act.is_none() {
             let max_allies = if tier == 0 { 2 } else { 1 };
-            let cur_allies = state
-                .agreements
-                .iter()
-                .filter(|a| {
-                    a.active
-                        && matches!(a.kind, AgreementKind::Alliance | AgreementKind::DefensivePact)
-                        && (a.country_a as usize == c || a.country_b as usize == c)
-                })
-                .count();
+            let as_ = sc.ag_offsets[c];
+            let ae_ = sc.ag_offsets[c + 1];
+            let mut cur_allies = 0usize;
+            for &entry in &sc.ag_partners[as_..ae_] {
+                let k = (entry >> 16) as u8;
+                if k == AgreementKind::Alliance as u8 || k == AgreementKind::DefensivePact as u8 {
+                    cur_allies += 1;
+                }
+            }
             if cur_allies < max_allies {
                 for k in 0..sc.top_partner_count {
                     let p = sc.top_partners[k] as usize;
@@ -2001,7 +2016,7 @@ fn run_diplomacy_domain(
     }
 
     // 4. Opportunistic Diplomatic Play (NEVER suicidal, respects `AUTO_GUARD_NO_WAR`!).
-    let active_wars_total = state.wars.iter().filter(|w| w.active).count();
+    let active_wars_total = sc.at_war.iter().filter(|&&v| v != 0).count() / 2;
     let max_active_wars = (state.n_countries / 22).clamp(3, 5);
     let play_chance = if tier == 0 { 0.018 } else { 0.008 };
     let req_prep = if tier == 0 || w_mil > 0.45 { 125 } else { 140 };
@@ -2041,7 +2056,7 @@ fn run_diplomacy_domain(
                 } else {
                     GOAL_STATE_CESSION
                 };
-                // Pick a border state belonging to `nu` if goal is state cession.
+                // Pick a non-capital border state belonging to `nu` if goal is state cession.
                 let mut goal_state = -1i16;
                 if goal == GOAL_STATE_CESSION {
                     for s in 0..state.n_states {

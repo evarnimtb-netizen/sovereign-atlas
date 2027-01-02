@@ -136,7 +136,7 @@ export const TopBar = memo(function TopBar({
         /* ignore */
       }
     };
-    const t = window.setTimeout(dismiss, 14000);
+    const t = window.setTimeout(dismiss, 12000);
     const onAux = (e: MouseEvent) => {
       if (e.button === 1 || e.button === 2) dismiss();
     };
@@ -310,9 +310,9 @@ export const TopBar = memo(function TopBar({
 
   return (
     <header className="topbar">
-      {showHint && !hasFullScreenFolio && activeDrawer === null && activeLens === 'none' && (
+      {showHint && !hasFullScreenFolio && (activeDrawer === null || activeDrawer === 'state') && activeLens === 'none' && (
         <div className="topbar-hint" role="note">
-          Tip: right-click or middle-click any stat to inspect &amp; pin it
+          Right-click any badge to pin details
         </div>
       )}
       {/* Left-Anchored Deck: Dynamic Flag + Dynamic Realm Title + Two-Tier Victoria 3 Stat Block */}
@@ -497,6 +497,11 @@ export const TopBar = memo(function TopBar({
                     type="button"
                     className={`topbar-stat topbar-stat-btn topbar-treasury-btn ${weeklyToneCls}`}
                     onClick={() => setActiveDrawer('market', true)}
+                    title={
+                      treasuryStatus.effectiveNet < 0
+                        ? 'Weekly deficit — click to open Economy & Budget (F5) · Right-click to pin'
+                        : 'Click to open Economy & Budget (F5) · Right-click to pin'
+                    }
                   >
                     <span className="topbar-stat-icon topbar-kpi-badge">
                       <UiIcon name="treasury" size={18} />
@@ -738,7 +743,7 @@ export const TopBar = memo(function TopBar({
                   value: String(Math.round(country.prestige)),
                   category: 'politics',
                   description:
-                    'Ranks your standing in Europe from GDP, military power, and landmarks.',
+                    'Ranks your standing across Eurasia from GDP, military power, and landmarks.',
                   rows: [
                     { label: 'Prestige Score', value: `${Math.round(country.prestige)}`, tone: 'pos' },
                   ],
@@ -782,9 +787,12 @@ export const TopBar = memo(function TopBar({
               type="button"
               className="era-badge kpi-hide-md"
               onClick={() => setActiveDrawer('tech', true)}
+              title={`Tech Era ${techEra.level + 1}: ${ERA_TITLES[techEra.level] ?? ''} (historical benchmark ${techEra.yearHint}) — Click to open Technology Tree (F8)`}
             >
-              <span>{ERA_TITLES[techEra.level] ?? `Era ${techEra.level}`}</span>
-              <span className="era-year-hint">· {techEra.yearHint}</span>
+              <span>
+                Tech Era {techEra.level + 1}
+                <span className="era-badge-sub"> · {ERA_TITLES[techEra.level] ?? `Era ${techEra.level}`}</span>
+              </span>
             </button>
           </NestedTooltip>
         )}

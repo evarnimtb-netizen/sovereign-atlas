@@ -164,6 +164,11 @@ export class GlobeController {
     this.renderer.flyTo(lon, lat, zoomScale);
   }
 
+  /** Smoothly flies camera to geographic coordinates using a zoom ratio (`1.0` = whole globe). */
+  flyToZoomRatio(lon: number, lat: number, zoomRatio: number, durationMs = 700): void {
+    this.renderer.flyToZoomRatio(lon, lat, zoomRatio, durationMs);
+  }
+
   /** Forces canvas viewport resize measurement. */
   resize(): void {
     this.renderer.resize();

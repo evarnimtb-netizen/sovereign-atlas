@@ -123,11 +123,43 @@ impl Rng {
 }
 
 /// Cheap `tanh` (Padé [3/2], |err| < 2.5 % on [-3, 3]) — SIMD friendly, no `exp`.
+#[allow(dead_code)]
 #[inline]
 fn tanh_pade(x: f32) -> f32 {
     let x = x.clamp(-3.0, 3.0);
     let x2 = x * x;
     x * (27.0 + x2) / (27.0 + 9.0 * x2)
+}
+
+#[inline]
+fn tanh_pade6(v: [f32; K_LIVE]) -> [f32; K_LIVE] {
+    let x0 = v[0].clamp(-3.0, 3.0);
+    let x1 = v[1].clamp(-3.0, 3.0);
+    let x2 = v[2].clamp(-3.0, 3.0);
+    let x3 = v[3].clamp(-3.0, 3.0);
+    let x4 = v[4].clamp(-3.0, 3.0);
+    let x5 = v[5].clamp(-3.0, 3.0);
+    let s0 = x0 * x0;
+    let s1 = x1 * x1;
+    let s2 = x2 * x2;
+    let s3 = x3 * x3;
+    let s4 = x4 * x4;
+    let s5 = x5 * x5;
+    // Independent divisions allow full CPU pipelining / SIMD lane packing.
+    let d0 = 27.0 + 9.0 * s0;
+    let d1 = 27.0 + 9.0 * s1;
+    let d2 = 27.0 + 9.0 * s2;
+    let d3 = 27.0 + 9.0 * s3;
+    let d4 = 27.0 + 9.0 * s4;
+    let d5 = 27.0 + 9.0 * s5;
+    [
+        (x0 * (27.0 + s0)) / d0,
+        (x1 * (27.0 + s1)) / d1,
+        (x2 * (27.0 + s2)) / d2,
+        (x3 * (27.0 + s3)) / d3,
+        (x4 * (27.0 + s4)) / d4,
+        (x5 * (27.0 + s5)) / d5,
+    ]
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -863,6 +895,9 @@ struct VarnScratch {
     t_cache: Vec<[f32; K_LIVE]>,
     t_gen: Vec<u32>,
     cur_gen: u32,
+    x_live: [[f32; K_LIVE]; 320],
+    rel_w: [f32; 320],
+    cen_t: [[[f32; K_LIVE]; N_CLASS]; PARTY_CAP + 1],
 }
 
 impl VarnScratch {
@@ -871,6 +906,9 @@ impl VarnScratch {
             t_cache: Vec::new(),
             t_gen: Vec::new(),
             cur_gen: 0,
+            x_live: [[0.0; K_LIVE]; 320],
+            rel_w: [0.0; 320],
+            cen_t: [[[0.0; K_LIVE]; N_CLASS]; PARTY_CAP + 1],
         }
     }
 
@@ -1514,17 +1552,10 @@ impl VarnCountry {
             debug_assert!(ri < K_LIVE && ci < K_LIVE);
             out[ri] += w * xv[ci];
         }
-        [
-            tanh_pade(out[0]),
-            tanh_pade(out[1]),
-            tanh_pade(out[2]),
-            tanh_pade(out[3]),
-            tanh_pade(out[4]),
-            tanh_pade(out[5]),
-        ]
+        tanh_pade6(out)
     }
 
-    fn step_opinions_cohort(&mut self, ac: &Active, elapsed: u32) {
+    fn step_opinions_cohort(&mut self, ac: &Active, elapsed: u32, sc: &mut VarnScratch) {
         let dt = (DT * elapsed as f32).min(0.5);
         let sq_dt = dt.sqrt();
         let n = self.n;
@@ -1532,7 +1563,9 @@ impl VarnCountry {
         let is_micro = self.tier == Tier::Micro;
         let wn = ac.w_norm;
 
-        let mut x_live = [[0.0f32; K_LIVE]; 20];
+        let cur_gen = sc.begin_country(n * N_CLASS);
+        let x_live = &mut sc.x_live[..n];
+        let rel_w_arr = &mut sc.rel_w[..n];
         let mut cen = [0.0f32; K_LIVE];
         let mut cen_w = 0.0f32;
         let n_over_rep = n as f32 / REPRESENTATIVE_CITIZENS;
@@ -1557,10 +1590,14 @@ impl VarnCountry {
             ];
             x_live[i] = xv;
             let w = self.w[i];
+            rel_w_arr[i] = (w * n_over_rep).clamp(0.2, 3.0);
             cen_w += w;
-            for j in 0..K_LIVE {
-                cen[j] += w * xv[j];
-            }
+            cen[0] += w * xv[0];
+            cen[1] += w * xv[1];
+            cen[2] += w * xv[2];
+            cen[3] += w * xv[3];
+            cen[4] += w * xv[4];
+            cen[5] += w * xv[5];
         }
         let mut cen_t = [[0.0f32; K_LIVE]; N_CLASS];
         if cen_w > 0.0 {
@@ -1602,8 +1639,25 @@ impl VarnCountry {
             (0..K_LIVE).find(|&j| ac.ax[j] == c.axis).map(|j| (j, c.pole as f32 * 0.8))
         });
 
-        let mut t_cache = [[[0.0f32; K_LIVE]; N_CLASS]; 20];
-        let mut t_hit = [[false; N_CLASS]; 20];
+        let t_cache = &mut sc.t_cache;
+        let t_gen = &mut sc.t_gen;
+        let has_cen = cen_w > 0.0;
+        let s_mul = [
+            1.0 + 2.1 * s_live[0],
+            1.0 + 2.1 * s_live[1],
+            1.0 + 2.1 * s_live[2],
+            1.0 + 2.1 * s_live[3],
+            1.0 + 2.1 * s_live[4],
+            1.0 + 2.1 * s_live[5],
+        ];
+        let rr_mul = [
+            RATE_REALITY * (1.0 + 2.6 * s_live[0]),
+            RATE_REALITY * (1.0 + 2.6 * s_live[1]),
+            RATE_REALITY * (1.0 + 2.6 * s_live[2]),
+            RATE_REALITY * (1.0 + 2.6 * s_live[3]),
+            RATE_REALITY * (1.0 + 2.6 * s_live[4]),
+            RATE_REALITY * (1.0 + 2.6 * s_live[5]),
+        ];
 
         for i in 0..n {
             let m = self.mil[i] as usize;
@@ -1612,42 +1666,69 @@ impl VarnCountry {
 
             let mut sum_v = 0.0f32;
             let mut acc = [0.0f32; K_LIVE];
-            if cen_w > 0.0 {
-                let mut d2 = 0.0;
-                for j in 0..K_LIVE {
-                    let t = xi[j] - cen[j];
-                    d2 += wn[j] * t * t;
-                }
+            if has_cen {
+                let d0 = xi[0] - cen[0];
+                let d1 = xi[1] - cen[1];
+                let d2_ = xi[2] - cen[2];
+                let d3 = xi[3] - cen[3];
+                let d4 = xi[4] - cen[4];
+                let d5 = xi[5] - cen[5];
+                let d2 = wn[0] * d0 * d0
+                    + wn[1] * d1 * d1
+                    + wn[2] * d2_ * d2_
+                    + wn[3] * d3 * d3
+                    + wn[4] * d4 * d4
+                    + wn[5] * d5 * d5;
                 let v = 2.90 / (d2 + 0.03);
                 sum_v += v;
                 let ctb = cen_t[b];
-                for j in 0..K_LIVE {
-                    acc[j] += v * ctb[j];
-                }
+                acc[0] += v * ctb[0];
+                acc[1] += v * ctb[1];
+                acc[2] += v * ctb[2];
+                acc[3] += v * ctb[3];
+                acc[4] += v * ctb[4];
+                acc[5] += v * ctb[5];
             }
             let peer_bits = rng.next_u64();
+            let mut p_idx_arr = [0usize; 3];
+            let mut p_den = [1.0f32; 3];
             for p_idx in 0..m_peers {
                 let jx = ((((peer_bits >> (p_idx * 16)) & 0xFFFF) as usize) * n) >> 16;
+                p_idx_arr[p_idx] = jx;
                 let xj = x_live[jx];
-                let mut d2 = 0.0;
-                for j in 0..K_LIVE {
-                    let t = xi[j] - xj[j];
-                    d2 += wn[j] * t * t;
-                }
-                let rel_w = (self.w[jx] * n_over_rep).clamp(0.2, 3.0);
-                let v = rel_w / (d2 + 0.03);
-                let tj = if t_hit[jx][b] {
-                    t_cache[jx][b]
+                let d0 = xi[0] - xj[0];
+                let d1 = xi[1] - xj[1];
+                let d2_ = xi[2] - xj[2];
+                let d3 = xi[3] - xj[3];
+                let d4 = xi[4] - xj[4];
+                let d5 = xi[5] - xj[5];
+                p_den[p_idx] = wn[0] * d0 * d0
+                    + wn[1] * d1 * d1
+                    + wn[2] * d2_ * d2_
+                    + wn[3] * d3 * d3
+                    + wn[4] * d4 * d4
+                    + wn[5] * d5 * d5
+                    + 0.03;
+            }
+            for p_idx in 0..m_peers {
+                let jx = p_idx_arr[p_idx];
+                let v = rel_w_arr[jx] / p_den[p_idx];
+                let ckey = jx * N_CLASS + b;
+                let tj = if t_gen[ckey] == cur_gen {
+                    t_cache[ckey]
                 } else {
-                    let tv = self.transformed(b, &xj, ac);
-                    t_cache[jx][b] = tv;
-                    t_hit[jx][b] = true;
+                    let tv = self.transformed(b, &x_live[jx], ac);
+                    t_cache[ckey] = tv;
+                    t_gen[ckey] = cur_gen;
                     tv
                 };
                 sum_v += v;
-                for j in 0..K_LIVE {
-                    acc[j] += v * tj[j];
-                }
+                acc[0] += v * tj[0];
+                acc[1] += v * tj[1];
+                acc[2] += v * tj[2];
+                acc[3] += v * tj[3];
+                acc[4] += v * tj[4];
+                acc[5] += v * tj[5];
             }
             let inv = if sum_v > 0.0 { 1.0 / sum_v } else { 0.0 };
 
@@ -1661,17 +1742,11 @@ impl VarnCountry {
 
             for j in 0..K_LIVE {
                 let a = ax_u[j];
-                let s_a = s_live[j];
                 let dv = if is_micro { 0.0 } else { dv_m[j] * sign };
-                let mat = (stakes_m[j] + dv * (1.0 + 2.1 * s_a)).clamp(-1.35, 1.35);
+                let mat = (stakes_m[j] + dv * s_mul[j]).clamp(-1.35, 1.35);
                 let xa = xi[j];
                 let pa_old = uq(p_row[a]);
-                let mut dp = RATE_REALITY * (1.0 + 2.6 * s_a) * (mat - pa_old) + RATE_SELF * (xa - pa_old);
-                if let Some((cj, pole_tgt)) = camp_j {
-                    if cj == j {
-                        dp += 0.05 * (pole_tgt - pa_old);
-                    }
-                }
+                let dp = rr_mul[j] * (mat - pa_old) + RATE_SELF * (xa - pa_old);
                 let p_new = (pa_old + dt * dp).clamp(-1.5, 1.5);
                 let influence = acc[j] * inv;
                 let u10 = (((noise_bits >> (j * 10)) & 0x3FF) as i32 - 512) as f32;
@@ -1680,13 +1755,19 @@ impl VarnCountry {
                 p_row[a] = (p_new * Q) as i16;
                 x_row[a] = (x_new * Q) as i16;
             }
+            if let Some((cj, pole_tgt)) = camp_j {
+                let a = ax_u[cj];
+                let pa_old = uq(p_row[a]);
+                let p_new = (pa_old + dt * 0.05 * (pole_tgt - pa_old)).clamp(-1.5, 1.5);
+                p_row[a] = (p_new * Q) as i16;
+            }
         }
         self.rng = rng;
     }
 
     fn step_opinions(&mut self, ac: &Active, elapsed: u32, sc: &mut VarnScratch) {
         if !self.tier.institutions() {
-            self.step_opinions_cohort(ac, elapsed);
+            self.step_opinions_cohort(ac, elapsed, sc);
             return;
         }
         let dt = (DT * elapsed as f32).min(0.5);
@@ -1695,10 +1776,12 @@ impl VarnCountry {
         let m_peers = self.tier.peers();
         let wn = ac.w_norm;
 
-        let mut x_live = [[0.0f32; K_LIVE]; 320];
+        let cur_gen = sc.begin_country(n * N_CLASS);
+        let x_live = &mut sc.x_live[..n];
+        let rel_w_arr = &mut sc.rel_w[..n];
         let mut cen = [[0.0f32; K_LIVE]; PARTY_CAP + 1];
         let mut cen_w = [0.0f32; PARTY_CAP + 1];
-        let mut cen_t = [[[0.0f32; K_LIVE]; N_CLASS]; PARTY_CAP + 1];
+        let cen_t = &mut sc.cen_t;
         let n_over_rep = n as f32 / REPRESENTATIVE_CITIZENS;
         let ax_u = [
             (ac.ax[0] as usize) & 15,
@@ -1722,10 +1805,14 @@ impl VarnCountry {
             x_live[i] = xv;
             let slot = if self.pid[i] >= 0 { self.pid[i] as usize } else { PARTY_CAP };
             let w = self.w[i];
+            rel_w_arr[i] = (w * n_over_rep).clamp(0.2, 3.0);
             cen_w[slot] += w;
-            for j in 0..K_LIVE {
-                cen[slot][j] += w * xv[j];
-            }
+            cen[slot][0] += w * xv[0];
+            cen[slot][1] += w * xv[1];
+            cen[slot][2] += w * xv[2];
+            cen[slot][3] += w * xv[3];
+            cen[slot][4] += w * xv[4];
+            cen[slot][5] += w * xv[5];
         }
         for slot in 0..=PARTY_CAP {
             if cen_w[slot] > 0.0 {
@@ -1769,9 +1856,23 @@ impl VarnCountry {
             (0..K_LIVE).find(|&j| ac.ax[j] == c.axis).map(|j| (j, c.pole as f32 * 0.8))
         });
 
-        let mut t_cache_op = sc.begin_country(n * N_CLASS);
-        let _ = &mut t_cache_op;
-        let cur_gen = t_cache_op;
+        let s_mul = [
+            1.0 + 2.1 * s_live[0],
+            1.0 + 2.1 * s_live[1],
+            1.0 + 2.1 * s_live[2],
+            1.0 + 2.1 * s_live[3],
+            1.0 + 2.1 * s_live[4],
+            1.0 + 2.1 * s_live[5],
+        ];
+        let rr_mul = [
+            RATE_REALITY * (1.0 + 2.6 * s_live[0]),
+            RATE_REALITY * (1.0 + 2.6 * s_live[1]),
+            RATE_REALITY * (1.0 + 2.6 * s_live[2]),
+            RATE_REALITY * (1.0 + 2.6 * s_live[3]),
+            RATE_REALITY * (1.0 + 2.6 * s_live[4]),
+            RATE_REALITY * (1.0 + 2.6 * s_live[5]),
+        ];
+
         let t_cache = &mut sc.t_cache;
         let t_gen = &mut sc.t_gen;
 
@@ -1786,43 +1887,71 @@ impl VarnCountry {
             let mut acc = [0.0f32; K_LIVE];
             if cen_w[slot] > 0.0 {
                 let cs = cen[slot];
-                let mut d2 = 0.0;
-                for j in 0..K_LIVE {
-                    let t = xi[j] - cs[j];
-                    d2 += wn[j] * t * t;
-                }
+                let d0 = xi[0] - cs[0];
+                let d1 = xi[1] - cs[1];
+                let d2_ = xi[2] - cs[2];
+                let d3 = xi[3] - cs[3];
+                let d4 = xi[4] - cs[4];
+                let d5 = xi[5] - cs[5];
+                let d2 = wn[0] * d0 * d0
+                    + wn[1] * d1 * d1
+                    + wn[2] * d2_ * d2_
+                    + wn[3] * d3 * d3
+                    + wn[4] * d4 * d4
+                    + wn[5] * d5 * d5;
                 let v = 2.90 / (d2 + 0.03);
                 sum_v += v;
                 let ctb = cen_t[slot][b];
-                for j in 0..K_LIVE {
-                    acc[j] += v * ctb[j];
-                }
+                acc[0] += v * ctb[0];
+                acc[1] += v * ctb[1];
+                acc[2] += v * ctb[2];
+                acc[3] += v * ctb[3];
+                acc[4] += v * ctb[4];
+                acc[5] += v * ctb[5];
             }
             let peer_bits = rng.next_u64();
+            let mut p_idx_arr = [0usize; 4];
+            let mut p_num = [0.0f32; 4];
+            let mut p_den = [1.0f32; 4];
             for p_idx in 0..m_peers {
                 let jx = ((((peer_bits >> (p_idx * 16)) & 0xFFFF) as usize) * n) >> 16;
+                p_idx_arr[p_idx] = jx;
                 let xj = x_live[jx];
-                let mut d2 = 0.0;
-                for j in 0..K_LIVE {
-                    let t = xi[j] - xj[j];
-                    d2 += wn[j] * t * t;
-                }
+                let d0 = xi[0] - xj[0];
+                let d1 = xi[1] - xj[1];
+                let d2_ = xi[2] - xj[2];
+                let d3 = xi[3] - xj[3];
+                let d4 = xi[4] - xj[4];
+                let d5 = xi[5] - xj[5];
+                let d2 = wn[0] * d0 * d0
+                    + wn[1] * d1 * d1
+                    + wn[2] * d2_ * d2_
+                    + wn[3] * d3 * d3
+                    + wn[4] * d4 * d4
+                    + wn[5] * d5 * d5;
                 let same = pid >= 0 && self.pid[jx] == pid;
-                let rel_w = (self.w[jx] * n_over_rep).clamp(0.2, 3.0);
-                let v = rel_w * if same { 1.45 } else { 1.0 } / (d2 + 0.03);
+                p_num[p_idx] = rel_w_arr[jx] * if same { 1.45 } else { 1.0 };
+                p_den[p_idx] = d2 + 0.03;
+            }
+            for p_idx in 0..m_peers {
+                let jx = p_idx_arr[p_idx];
+                let v = p_num[p_idx] / p_den[p_idx];
                 let ckey = jx * N_CLASS + b;
                 let tj = if t_gen[ckey] == cur_gen {
                     t_cache[ckey]
                 } else {
-                    let tv = self.transformed(b, &xj, ac);
+                    let tv = self.transformed(b, &x_live[jx], ac);
                     t_cache[ckey] = tv;
                     t_gen[ckey] = cur_gen;
                     tv
                 };
                 sum_v += v;
-                for j in 0..K_LIVE {
-                    acc[j] += v * tj[j];
-                }
+                acc[0] += v * tj[0];
+                acc[1] += v * tj[1];
+                acc[2] += v * tj[2];
+                acc[3] += v * tj[3];
+                acc[4] += v * tj[4];
+                acc[5] += v * tj[5];
             }
             let inv = if sum_v > 0.0 { 1.0 / sum_v } else { 0.0 };
 
@@ -1846,28 +1975,44 @@ impl VarnCountry {
             let p_row = &mut self.p[base..base + K];
             let x_row = &mut self.x[base..base + K];
 
-            for j in 0..K_LIVE {
-                let a = ax_u[j];
-                let s_a = s_live[j];
-                let mat = (stakes_m[j] + dv_row[j] * (1.0 + 2.1 * s_a)).clamp(-1.35, 1.35);
-                let xa = xi[j];
+            if let Some((kappa, tgt)) = press {
+                for j in 0..K_LIVE {
+                    let a = ax_u[j];
+                    let mat = (stakes_m[j] + dv_row[j] * s_mul[j]).clamp(-1.35, 1.35);
+                    let xa = xi[j];
+                    let pa_old = uq(p_row[a]);
+                    let dp = rr_mul[j] * (mat - pa_old)
+                        + RATE_SELF * (xa - pa_old)
+                        + kappa * (tgt[a] - pa_old);
+                    let p_new = (pa_old + dt * dp).clamp(-1.5, 1.5);
+                    let influence = acc[j] * inv;
+                    let u10 = (((noise_bits >> (j * 10)) & 0x3FF) as i32 - 512) as f32;
+                    let noise = u10 * noise_scale;
+                    let x_new = (xa + dt * (-2.0 * xa + influence + p_new) + noise).clamp(-1.5, 1.5);
+                    p_row[a] = (p_new * Q) as i16;
+                    x_row[a] = (x_new * Q) as i16;
+                }
+            } else {
+                for j in 0..K_LIVE {
+                    let a = ax_u[j];
+                    let mat = (stakes_m[j] + dv_row[j] * s_mul[j]).clamp(-1.35, 1.35);
+                    let xa = xi[j];
+                    let pa_old = uq(p_row[a]);
+                    let dp = rr_mul[j] * (mat - pa_old) + RATE_SELF * (xa - pa_old);
+                    let p_new = (pa_old + dt * dp).clamp(-1.5, 1.5);
+                    let influence = acc[j] * inv;
+                    let u10 = (((noise_bits >> (j * 10)) & 0x3FF) as i32 - 512) as f32;
+                    let noise = u10 * noise_scale;
+                    let x_new = (xa + dt * (-2.0 * xa + influence + p_new) + noise).clamp(-1.5, 1.5);
+                    p_row[a] = (p_new * Q) as i16;
+                    x_row[a] = (x_new * Q) as i16;
+                }
+            }
+            if let Some((cj, pole_tgt)) = camp_j {
+                let a = ax_u[cj];
                 let pa_old = uq(p_row[a]);
-                let mut dp = RATE_REALITY * (1.0 + 2.6 * s_a) * (mat - pa_old) + RATE_SELF * (xa - pa_old);
-                if let Some((kappa, tgt)) = press {
-                    dp += kappa * (tgt[a] - pa_old);
-                }
-                if let Some((cj, pole_tgt)) = camp_j {
-                    if cj == j {
-                        dp += 0.05 * (pole_tgt - pa_old);
-                    }
-                }
-                let p_new = (pa_old + dt * dp).clamp(-1.5, 1.5);
-                let influence = acc[j] * inv;
-                let u10 = (((noise_bits >> (j * 10)) & 0x3FF) as i32 - 512) as f32;
-                let noise = u10 * noise_scale;
-                let x_new = (xa + dt * (-2.0 * xa + influence + p_new) + noise).clamp(-1.5, 1.5);
+                let p_new = (pa_old + dt * 0.05 * (pole_tgt - pa_old)).clamp(-1.5, 1.5);
                 p_row[a] = (p_new * Q) as i16;
-                x_row[a] = (x_new * Q) as i16;
             }
         }
         self.rng = rng;

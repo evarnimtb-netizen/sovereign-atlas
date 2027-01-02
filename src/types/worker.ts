@@ -23,6 +23,7 @@ import type {
 } from './sim.ts';
 import type { AutomationView } from './simV9.ts';
 import type { ColonizationView } from './colonization.ts';
+import type { DaughtersView } from './daughters.ts';
 
 export interface SimInitPayload {
   graph: EuropeGraphData;
@@ -55,6 +56,8 @@ export type WorkerInboundMessage =
   | { type: 'requestLedger' }
   | { type: 'requestAutomation' }
   | { type: 'requestColonization' }
+  | { type: 'requestDaughters' }
+  | { type: 'spawnDaughter'; parentId: number; tier: 0 | 1 | 2 | 3; stateIds: number[]; customName?: string }
   | { type: 'set_envoy_task'; countryId: number; slot: number; taskMode: number }
   | { type: 'set_government_coalition'; countryId: number; coalitionMask: number }
   | { type: 'set_ig_stance'; countryId: number; igId: number; stance: -1 | 0 | 1 }
@@ -114,6 +117,7 @@ export type WorkerOutboundMessage =
   | { type: 'ledgerView'; data: LedgerView }
   | { type: 'automationView'; data: AutomationView }
   | { type: 'colonizationView'; data: ColonizationView }
+  | { type: 'daughtersView'; data: DaughtersView }
   | { type: 'saved'; data: Uint8Array }
   | { type: 'loaded'; clock: SimClock; snapshot: UiSnapshot; mapBuffers: MapModeBuffers }
   | {

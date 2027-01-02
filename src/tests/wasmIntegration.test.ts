@@ -48,7 +48,7 @@ describe('WASM integration (real public/wasm/sim_core.wasm)', () => {
     expect(bridge.stateCount).toBeGreaterThanOrEqual(260);
     expect(bridge.stateCount).toBeLessThanOrEqual(360);
     expect(bridge.countryCount).toBe(COUNTRIES_1667.length);
-    expect(bridge.countryCount).toBe(93);
+    expect(bridge.countryCount).toBe(398);
     expect(bridge.totalWeeks).toBe(0);
 
     for (let w = 0; w < 52; w++) {
@@ -337,7 +337,7 @@ describe('WASM integration (real public/wasm/sim_core.wasm)', () => {
     // 3. DiplomacyView + BackDownPlay (26)
     const diplo = bridge.getDiplomacy(3, 5);
     expect(diplo.actorCountryId).toBe(3);
-    expect(diplo.relations.length).toBe(93);
+    expect(diplo.relations.length).toBe(398);
     expect(diplo.plays.length).toBeGreaterThanOrEqual(1);
     const activePlay = diplo.plays.find((p) => p.active);
     expect(activePlay).toBeDefined();
@@ -358,7 +358,7 @@ describe('WASM integration (real public/wasm/sim_core.wasm)', () => {
 
     // 5. LedgerView
     const ledger = bridge.getLedger(0);
-    expect(ledger.countries.length).toBe(93);
+    expect(ledger.countries.length).toBe(398);
     expect(ledger.playerHistory.length).toBeGreaterThanOrEqual(1);
     for (const row of ledger.countries) {
       expect(Number.isFinite(row.gdp)).toBe(true);
@@ -579,5 +579,64 @@ describe('WASM integration (real public/wasm/sim_core.wasm)', () => {
 
     const varnAfter = bridge.getVarnJson(0);
     expect(varnAfter.parties.length).toBeGreaterThan(0);
+  });
+
+  it('round-trips Save/Load across country & bookmark switches (1667 <-> 1836) with exact KPI restoration', async () => {
+    const fs = await getNodeFs();
+    const wasmBytes = fs.readFileSync(WASM_URL);
+    const graph = await loadGraph();
+    const bridge = await SimWasmBridge.loadFromBytes(wasmBytes);
+
+    // 1. Start 1667 as France (countryId = 3), step 12 weeks, and save
+    bridge.initScenario(graph, 3, 1667, '1667');
+    for (let w = 0; w < 12; w++) {
+      bridge.stepWeek();
+    }
+    const snap1667 = bridge.getSnapshot(1, true);
+    const save1667 = bridge.save();
+    expect(save1667.byteLength).toBeGreaterThan(24);
+    expect(snap1667.country.countryId).toBe(3);
+
+    // 2. Switch to 1836 as Britain (countryId = 4), step 10 weeks, and save
+    bridge.initScenario(graph, 4, 1836, '1836');
+    for (let w = 0; w < 10; w++) {
+      bridge.stepWeek();
+    }
+    expect(bridge.getBookmark()).toBe('1836');
+    expect(bridge.getPlayerCountryId()).toBe(4);
+    const snap1836 = bridge.getSnapshot(1, true);
+    const save1836 = bridge.save();
+
+    // 3. Load 1667 France save while live WASM holds 1836 Britain
+    expect(bridge.load(save1667)).toBe(true);
+    expect(bridge.getPlayerCountryId()).toBe(3);
+    expect(bridge.getBookmark()).toBe('1667');
+    expect(bridge.totalWeeks).toBe(12);
+
+    const restored1667 = bridge.getSnapshot(1, true);
+    expect(restored1667.clock.year).toBe(snap1667.clock.year);
+    expect(restored1667.country.countryId).toBe(3);
+    expect(restored1667.country.treasury).toBeCloseTo(snap1667.country.treasury, 3);
+    expect(restored1667.country.weeklyBalance).toBeCloseTo(snap1667.country.weeklyBalance, 3);
+    expect(restored1667.country.gdp).toBeCloseTo(snap1667.country.gdp, 3);
+    expect(restored1667.country.legitimacy).toBeCloseTo(snap1667.country.legitimacy, 4);
+
+    // 4. Switch back to 1667 Austria (countryId = 6), step 6 weeks, then load 1836 Britain save
+    bridge.initScenario(graph, 6, 42, '1667');
+    for (let w = 0; w < 6; w++) {
+      bridge.stepWeek();
+    }
+    expect(bridge.load(save1836)).toBe(true);
+    expect(bridge.getPlayerCountryId()).toBe(4);
+    expect(bridge.getBookmark()).toBe('1836');
+    expect(bridge.totalWeeks).toBe(10);
+
+    const restored1836 = bridge.getSnapshot(1, true);
+    expect(restored1836.clock.year).toBe(snap1836.clock.year);
+    expect(restored1836.country.countryId).toBe(4);
+    expect(restored1836.country.treasury).toBeCloseTo(snap1836.country.treasury, 3);
+    expect(restored1836.country.weeklyBalance).toBeCloseTo(snap1836.country.weeklyBalance, 3);
+    expect(restored1836.country.gdp).toBeCloseTo(snap1836.country.gdp, 3);
+    expect(restored1836.country.legitimacy).toBeCloseTo(snap1836.country.legitimacy, 4);
   });
 });

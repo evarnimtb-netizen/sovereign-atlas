@@ -1,11 +1,14 @@
-//! Era-aware dynamic historical & political event catalog (`kind = 10..=109`, 100 templates × 3 choices = 300 variants).
+//! Era-aware dynamic historical & political event catalog (`kind = 10..=117`, 108 templates × 3 choices = 324 variants).
 //! Supports IG attraction / party popularity shifts, media leader hype, fiscal/trade trade-offs, repeat guards, and distinct banner metadata.
 
-use crate::catalog::IG_COUNT;
+use crate::catalog::{
+    BLD_BARRACKS, BLD_FURNITURE, BLD_GRAIN_FARM, BLD_PORT_DOCK, BLD_ROAD_DEPOT, BLD_TEXTILE_MILL,
+    BLD_TOOL_WORKS, BLD_UNIVERSITY, BLD_URBAN_MARKET, IG_COUNT,
+};
 use crate::state::SimState;
 
 pub const EVENT_CATALOG_FIRST_KIND: u8 = 10;
-pub const EVENT_CATALOG_COUNT: usize = 100;
+pub const EVENT_CATALOG_COUNT: usize = 108;
 pub const EVENT_CHAIN_FIRST_KIND: u8 = 120;
 pub const EVENT_CHAIN_COUNT: usize = 18;
 pub const EVENT_CLIMAX_FIRST_KIND: u8 = 140;
@@ -235,7 +238,7 @@ pub const EVENT_TEMPLATES: [EventTemplate; EVENT_CATALOG_COUNT] = [
         title: "Master Clockmakers Seek Asylum",
         prose: "Exiled precision-toolmakers and weavers petition for workshop charters inside your towns, promising fine brass instruments and export cloth if sheltered from local guild monopolies.",
         choices: [
-            ch("Grant Royal Workshop Charters", "-£1,800, +22 Innovation, +£2,400 Inv. Pool, -10 Guilds", "“Talent is the rarest cargo in Europe.”",
+            ch("Grant Royal Workshop Charters", "-£1,800, +22 Innovation, +£2,400 Inv. Pool, -10 Guilds", "“Talent is the rarest cargo on earth.”",
                eff(-1800.0, 2400.0, 0.0, 0.0, 6.0, 22.0, 0.0, 0.01, 0.008, 0.14, 0.02, 2, -0.10, 0.0, 0)),
             ch("Admit Through Existing Guilds", "+£1,400 Inv. Pool, +8 Innovation, +8 Guild Appr.", "“Blend new craft into trusted halls.”",
                eff(0.0, 1400.0, 0.01, 0.0, 2.0, 8.0, 0.0, -0.01, 0.003, 0.06, 0.01, 2, 0.08, 0.0, 0)),
@@ -347,7 +350,7 @@ pub const EVENT_TEMPLATES: [EventTemplate; EVENT_CATALOG_COUNT] = [
         kind: 25, min_year: 1820, max_year: 1936, preferred_ig: 1, highlights_leader: false,
         theme: THEME_FOUNDRY, kicker: "Industrial Showcase",
         title: "Great Exhibition of Craft & Steam",
-        prose: "Foundrymen and architects propose erecting a sunlit glass hall filled with turbines, looms, porcelain, and scientific instruments to astonish Europe.",
+        prose: "Foundrymen and architects propose erecting a sunlit glass hall filled with turbines, looms, porcelain, and scientific instruments to astonish foreign envoys.",
         choices: [
             ch("Spare No Expense", "-£4,800, +20 Prestige, +24 Innovation, +3% Ind. Clout", "“Let the world measure its century by our halls.”",
                eff(-4800.0, 2600.0, 0.04, 0.0, 20.0, 24.0, 0.0, -0.02, 0.008, 0.16, 0.03, 0, -0.04, 0.0, 0)),
@@ -1292,7 +1295,7 @@ pub const EVENT_TEMPLATES: [EventTemplate; EVENT_CATALOG_COUNT] = [
     EventTemplate {
         kind: 92, min_year: 1903, max_year: 1936, preferred_ig: 6, highlights_leader: false,
         theme: THEME_MILITARY, kicker: "Aviation Race",
-        title: "Cross-Channel Air Race Captivates Europe",
+        title: "Trans-Strait Air Race Captivates the Public",
         prose: "Daring pilots fly fragile canvas biplanes over treacherous waters, inspiring crowds to donate for a permanent aviation wing.",
         choices: [
             ch("Found Air Corps & Airfields", "-£4,600, +24 Innovation, +16 Prestige, +3% Officers", "“The high frontier belongs to steel wings.”",
@@ -1541,6 +1544,119 @@ pub const EVENT_TEMPLATES: [EventTemplate; EVENT_CATALOG_COUNT] = [
                eff(0.0, 1200.0, -0.04, 4.0, -4.0, 0.0, 0.0, 0.04, 0.0, -0.12, -0.02, 1, 0.10, -0.06, 0)),
         ],
     },
+    // ======================= UNIVERSAL EURASIAN SYSTEMIC EVENTS (kinds 110..=117) =======================
+    EventTemplate {
+        kind: 110, min_year: 1667, max_year: 1875, preferred_ig: 1, highlights_leader: false,
+        theme: THEME_GUILDHALL, kicker: "Caravan Trade",
+        title: "Silk & Silver Caravan Syndicate",
+        prose: "Long-distance caravan masters and overland factoring houses petition for imperial road passes and standardized silver weights to double seasonal goods volume across the interior.",
+        choices: [
+            ch("Charter the Caravan Syndicate", "-£2,400, +£4,200 Inv. Pool, +3% Merchant Clout, +6 Prestige", "“Guarded relay stations turn desert and steppe into steady revenue.”",
+               eff(-2400.0, 4200.0, 0.02, 2.0, 6.0, 4.0, 0.0, -0.02, 0.0, 0.16, 0.03, 0, -0.06, 0.0, 0)),
+            ch("Levy Transit Customs on Caravans", "+£3,400 Treasury, +4 Auth, -8 Merchant Appr.", "“Every camel string and wagon train owes a gate toll.”",
+               eff(3400.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 0.01, 0.0, -0.08, -0.01, 0, 0.06, 0.0, 0)),
+            ch("Open Free Roadside Bazaars", "+£1,800 Inv. Pool, -3% Unrest, +10 Peasant Appr.", "“Let frontier towns trade freely without monopoly patents.”",
+               eff(0.0, 1800.0, 0.02, -4.0, 2.0, 0.0, -0.003, -0.03, 0.0, 0.06, 0.01, 5, 0.10, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 111, min_year: 1667, max_year: 1915, preferred_ig: 1, highlights_leader: false,
+        theme: THEME_MARITIME, kicker: "Harbor Charter",
+        title: "Monsoon & Sea-Lane Harbor Charter",
+        prose: "Port magistrates and shipmasters request dredging funds, signal beacons, and bonded quays ahead of the seasonal trading winds so foreign merchantmen anchor here rather than rival harbors.",
+        choices: [
+            ch("Dredge & Build Bonded Quays", "-£3,200, +£4,800 Inv. Pool, +10 Prestige, +2.5% Merchants", "“Deep berths and fair tariffs draw every sail on the coast.”",
+               eff(-3200.0, 4800.0, 0.02, 2.0, 10.0, 6.0, 0.0, -0.02, 0.0, 0.16, 0.025, 0, -0.04, 0.0, 0)),
+            ch("Auction Port Farming Concessions", "+£3,600 Treasury, +£1,200 Inv. Pool, -6 Merchants", "“Lease the customs house to the highest coastal syndicate.”",
+               eff(3600.0, 1200.0, -0.01, 4.0, 0.0, 0.0, 0.002, 0.02, 0.0, -0.06, 0.0, 4, 0.06, 0.0, 0)),
+            ch("Tighten Coastal Patrols Only", "-£1,200, +8 Auth, -4 Merchants", "“Secure the anchorage before expanding foreign quarters.”",
+               eff(-1200.0, 0.0, 0.01, 8.0, 2.0, 0.0, 0.0, -0.01, 0.0, -0.04, -0.01, 6, 0.10, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 112, min_year: 1667, max_year: 1920, preferred_ig: 3, highlights_leader: true,
+        theme: THEME_OBSERVATORY, kicker: "Civil Examinations",
+        title: "Imperial & Civic Examination Reforms",
+        prose: "Academy rectors and senior examiners clash over whether state appointments should remain rooted in classical essays or incorporate mathematics, surveying, and fiscal accounting.",
+        choices: [
+            ch("Modernize the Examination Syllabus", "-£2,200, +20 Innovation, +0.012 Lit., +3% Scholars, +1 Admin", "“A magistrate who can audit a canal serves twice as well.”",
+               eff(-2200.0, 0.0, 0.03, 4.0, 6.0, 20.0, 0.0, -0.01, 0.012, 0.16, 0.03, 0, -0.10, 0.10, 1)),
+            ch("Add Practical Electives Beside Classics", "-£1,100, +10 Innovation, +0.006 Lit., +0.02 Legit.", "“Honor ancestral learning while opening a door to calculation.”",
+               eff(-1100.0, 0.0, 0.02, 2.0, 3.0, 10.0, 0.0, -0.01, 0.006, 0.08, 0.015, 0, 0.02, 0.04, 0)),
+            ch("Uphold Classical Orthodoxy", "+8 Auth, +12 Traditionalists, -14 Scholars", "“Tested canon preserves harmony across every province.”",
+               eff(0.0, 0.0, 0.01, 8.0, 0.0, -4.0, 0.0, 0.0, -0.002, -0.14, -0.02, 7, 0.12, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 113, min_year: 1667, max_year: 1936, preferred_ig: 5, highlights_leader: false,
+        theme: THEME_AGRARIAN, kicker: "Granary Speculators",
+        title: "Granary Speculators Corner Provincial Grain",
+        prose: "Provincial factors have bought up autumn grain futures and locked river barges, driving flour prices sharply upward in market towns while rural storehouses stand full.",
+        choices: [
+            ch("Seize Hoards & Replenish Public Granaries", "-£1,800, -7% Unrest, -0.008 Infl., +16 Peasant Appr.", "“The harvest feeds the realm before it fattens speculators.”",
+               eff(-1800.0, -600.0, 0.04, 6.0, 2.0, 0.0, -0.008, -0.07, 0.0, 0.16, 0.025, 1, -0.12, 0.0, 0)),
+            ch("Buy Surplus at Fixed Ceiling Price", "-£3,200, -4% Unrest, +8 Peasant Appr.", "“Respect contracts while keeping bread affordable.”",
+               eff(-3200.0, 800.0, 0.02, 0.0, 0.0, 0.0, -0.004, -0.04, 0.0, 0.08, 0.01, 1, 0.02, 0.0, 0)),
+            ch("Protect Private Warehouse Contracts", "+£2,800 Inv. Pool, +6% Unrest, -16 Peasant Appr.", "“Secure property invites larger plantings next spring.”",
+               eff(0.0, 2800.0, -0.03, 0.0, 0.0, 0.0, 0.006, 0.06, 0.0, -0.16, -0.015, 1, 0.12, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 114, min_year: 1667, max_year: 1936, preferred_ig: 6, highlights_leader: true,
+        theme: THEME_MILITARY, kicker: "Frontier Garrison",
+        title: "Frontier Garrison Demands Arrears & Powder",
+        prose: "Commanders along the outer frontier report delayed stipends, damp powder magazines, and rising desertion unless the capital dispatches silver and fresh artillery stores.",
+        choices: [
+            ch("Dispatch Silver & Modernize Stores", "-£3,400, +16 Officer Appr., +3% Officers, Leader +1 Mil", "“Paid troops hold passes no treaty ever could.”",
+               eff(-3400.0, 0.0, 0.02, 6.0, 6.0, 6.0, 0.0, -0.03, 0.0, 0.16, 0.03, 3, -0.04, 0.12, 4)),
+            ch("Grant Local Land Plots to Garrisons", "-£1,200, +8 Officer Appr., -2% Unrest", "“Soldier-settlers guard the border and feed themselves.”",
+               eff(-1200.0, 600.0, 0.01, 2.0, 2.0, 0.0, 0.0, -0.02, 0.0, 0.08, 0.015, 5, 0.04, 0.04, 0)),
+            ch("Rotate Garrisons & Cut Allowances", "+£1,800 Treasury, +4% Unrest, -14 Officers", "“Trim frontier outlays while peace holds.”",
+               eff(1800.0, 0.0, -0.02, 4.0, -4.0, 0.0, 0.0, 0.04, 0.0, -0.14, -0.02, 3, 0.06, -0.06, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 115, min_year: 1667, max_year: 1905, preferred_ig: 4, highlights_leader: false,
+        theme: THEME_COURT, kicker: "Currency",
+        title: "Coinage Debasement vs. Hard Bullion",
+        prose: "Mint masters propose trimming silver fineness or issuing copper-backed notes to cover rising state expenses, while guild bankers warn clipped coin will shatter merchant trust.",
+        choices: [
+            ch("Recoin at Full Weight & Purity", "-£2,800, -0.014 Infl., +10 Prestige, +12 Burghers", "“Every realm accepts a coin whose ring never lies.”",
+               eff(-2800.0, 1600.0, 0.03, 2.0, 10.0, 0.0, -0.014, -0.02, 0.0, 0.12, 0.02, 0, 0.04, 0.0, 0)),
+            ch("Issue Convertible Paper Receipts", "+£2,200, +£2,400 Inv. Pool, +0.004 Infl., +6 Innov.", "“Paper clearing speeds distant settlements.”",
+               eff(2200.0, 2400.0, 0.01, 0.0, 2.0, 6.0, 0.004, 0.0, 0.0, 0.06, 0.01, 1, 0.08, 0.0, 0)),
+            ch("Mint Light Coin for Immediate Relief", "+£4,800 Treasury, +0.018 Infl., +5% Unrest, -14 Burghers", "“Fill the pay chests today and settle the ledger tomorrow.”",
+               eff(4800.0, -1000.0, -0.03, 2.0, -6.0, 0.0, 0.018, 0.05, 0.0, -0.14, -0.02, 0, 0.04, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 116, min_year: 1667, max_year: 1895, preferred_ig: 4, highlights_leader: false,
+        theme: THEME_GUILDHALL, kicker: "Artisan Guilds",
+        title: "Artisan Guilds Protest New Manufactories",
+        prose: "Weavers, metalworkers, and master craftsmen assemble outside the town hall protesting licensed manufactories that undercut traditional guild apprenticeships and price rolls.",
+        choices: [
+            ch("Mediate Mixed Guild-Manufactory Charters", "-£1,600, +£2,400 Inv. Pool, -3% Unrest, +8 Innovation", "“Bring master artisans into the new workshops as foremen.”",
+               eff(-1600.0, 2400.0, 0.02, 0.0, 3.0, 8.0, 0.0, -0.03, 0.004, 0.10, 0.02, 1, 0.06, 0.0, 0)),
+            ch("Back Mechanized Workshops Fully", "+£4,000 Inv. Pool, +12 Innovation, +4% Unrest, -14 Guilds", "“Output and cheap cloth outweigh old guild bylaws.”",
+               eff(0.0, 4000.0, -0.01, 2.0, 4.0, 12.0, -0.004, 0.04, 0.0, -0.14, -0.02, 1, 0.14, 0.0, 0)),
+            ch("Reaffirm Traditional Guild Monopolies", "+£1,000 Treasury, +14 Guilds, -2% Unrest, -8 Innov.", "“Quality craft keeps towns orderly and loyal.”",
+               eff(1000.0, -800.0, 0.02, 4.0, 0.0, -8.0, 0.002, -0.02, 0.0, 0.14, 0.025, 1, -0.12, 0.0, 0)),
+        ],
+    },
+    EventTemplate {
+        kind: 117, min_year: 1667, max_year: 1936, preferred_ig: 0, highlights_leader: true,
+        theme: THEME_COURT, kicker: "Envoy Escapade",
+        title: "Foreign Envoy Sparks Protocol Crisis",
+        prose: "A senior foreign embassy delegation refuses court precedence rules during treaty talks, turning diplomatic etiquette into a public test of prestige and commercial goodwill.",
+        choices: [
+            ch("Host a Grand Conciliatory Banquet", "-£2,200, +10 Prestige, +0.03 Legit., Leader +1 Diplo", "“Generous hospitality disarms stiff pride without yielding ground.”",
+               eff(-2200.0, 1400.0, 0.03, 0.0, 10.0, 0.0, 0.0, -0.02, 0.0, 0.10, 0.02, 6, 0.04, 0.10, 3)),
+            ch("Insist Strictly on Sovereign Precedence", "+10 Auth, +8 Prestige, +10 Officers, -6 Merchants", "“Courtesy never bends sovereign rank.”",
+               eff(0.0, -600.0, 0.02, 10.0, 8.0, 0.0, 0.0, 0.0, 0.0, 0.06, 0.015, 6, 0.10, 0.04, 0)),
+            ch("Shift Talks to Quiet Merchant Envoys", "+£2,000 Inv. Pool, +8 Merchants, -4 Prestige", "“Let tariff ledgers settle what ribbons could not.”",
+               eff(0.0, 2000.0, 0.0, -2.0, -4.0, 2.0, 0.0, -0.01, 0.0, -0.06, -0.01, 1, 0.12, 0.0, 0)),
+        ],
+    },
 ];
 
 /// Returns a distinct display category label so repeated banners never look like the same event.
@@ -1548,25 +1664,25 @@ pub fn category_for(tpl: &EventTemplate) -> &'static str {
     let k = tpl.kicker;
     if k.contains("Media") || k.contains("Press") || k.contains("Broadcast") || k.contains("Tabloid") || k.contains("Newsreel") || k.contains("Pamphlet") || k.contains("Cinema") || k.contains("Radio") || k.contains("Expose") || k.contains("Sensation") {
         "Press & Media"
-    } else if k.contains("Strike") || k.contains("Union") || k.contains("Labor") || k.contains("Navvies") || k.contains("Wreckers") || k.contains("Apprentices") || k.contains("Demonstration") || k.contains("Pensions") {
+    } else if k.contains("Strike") || k.contains("Union") || k.contains("Labor") || k.contains("Navvies") || k.contains("Wreckers") || k.contains("Apprentices") || k.contains("Demonstration") || k.contains("Pensions") || k.contains("Guild") {
         "Labor & Society"
-    } else if k.contains("Maritime") || k.contains("Steam") || k.contains("Port") || k.contains("Corsair") || k.contains("Privateer") || k.contains("Cable") || k.contains("Wireless") || k.contains("River") || k.contains("Navigation") || k.contains("Quarantine") || k.contains("Coastal") || k.contains("Marine") || k.contains("Polar") || k.contains("Emigration") {
+    } else if k.contains("Maritime") || k.contains("Steam") || k.contains("Port") || k.contains("Corsair") || k.contains("Privateer") || k.contains("Cable") || k.contains("Wireless") || k.contains("River") || k.contains("Navigation") || k.contains("Quarantine") || k.contains("Coastal") || k.contains("Marine") || k.contains("Polar") || k.contains("Emigration") || k.contains("Caravan") || k.contains("Harbor") {
         "Maritime & Trade"
     } else if k.contains("Bank") || k.contains("Bourse") || k.contains("Monetary") || k.contains("Currency") || k.contains("Specul") || k.contains("Monopoly") || k.contains("Financial") || k.contains("Ticker") || k.contains("Scandal") || k.contains("Fiscal") {
         "Finance & Scandal"
-    } else if k.contains("Naval") || k.contains("Military") || k.contains("Fortress") || k.contains("Aviation") || k.contains("Dreadnought") || k.contains("Conscription") || k.contains("Impressment") || k.contains("Intelligence") || k.contains("Broadsheet Celebrity") {
+    } else if k.contains("Naval") || k.contains("Military") || k.contains("Fortress") || k.contains("Aviation") || k.contains("Dreadnought") || k.contains("Conscription") || k.contains("Impressment") || k.contains("Intelligence") || k.contains("Broadsheet Celebrity") || k.contains("Garrison") {
         "Military & Defense"
-    } else if k.contains("Harvest") || k.contains("Agron") || k.contains("Land") || k.contains("Rural") || k.contains("Salt") || k.contains("Forest") || k.contains("Greens") || k.contains("Agricultural") {
+    } else if k.contains("Harvest") || k.contains("Agron") || k.contains("Land") || k.contains("Rural") || k.contains("Salt") || k.contains("Forest") || k.contains("Greens") || k.contains("Agricultural") || k.contains("Granary") {
         "Agrarian & Land"
     } else if k.contains("Canal") || k.contains("Highway") || k.contains("Underground") || k.contains("Hydro") || k.contains("Urban") || k.contains("Standard Time") || k.contains("Fire") || k.contains("Assembly") || k.contains("Resource") || k.contains("Industrial") || k.contains("Synthetic") || k.contains("World") {
         "Industry & Works"
-    } else if k.contains("Science") || k.contains("Academy") || k.contains("Scientific") || k.contains("University") || k.contains("Medical") || k.contains("Geological") || k.contains("Atlas") || k.contains("International Prize") || k.contains("Postal") || k.contains("Communications") || k.contains("Schooling") || k.contains("Skilled") {
+    } else if k.contains("Science") || k.contains("Academy") || k.contains("Scientific") || k.contains("University") || k.contains("Medical") || k.contains("Geological") || k.contains("Atlas") || k.contains("International Prize") || k.contains("Postal") || k.contains("Communications") || k.contains("Schooling") || k.contains("Skilled") || k.contains("Examinations") {
         "Science & Press"
     } else if k.contains("Arts") || k.contains("Cultural") || k.contains("Avant-Garde") || k.contains("Opera") || k.contains("Salons") || k.contains("Modernist") || k.contains("Games") {
         "Culture & Arts"
     } else if k.contains("Constitutional") || k.contains("Passport") || k.contains("Censorship") || k.contains("Judicial") || k.contains("Reform") {
         "Law & Reform"
-    } else if k.contains("Diplomatic") || k.contains("Wedding") || k.contains("Etiquette") || k.contains("Trade Policy") {
+    } else if k.contains("Diplomatic") || k.contains("Wedding") || k.contains("Etiquette") || k.contains("Trade Policy") || k.contains("Envoy") {
         "Diplomacy"
     } else {
         "Crown & Court"
@@ -1662,12 +1778,12 @@ pub const CRISIS_CHAIN_TEMPLATES: [EventTemplate; EVENT_CHAIN_COUNT] = [
         kind: 123, min_year: 1667, max_year: 1936, preferred_ig: 3, highlights_leader: false,
         theme: THEME_OBSERVATORY, kicker: "Crisis Chain · Stage II · World Showcase",
         title: "The International Exposition",
-        prose: "Building on recent technical triumphs, envoys and engineers arrive from across Europe to judge our realm's grand pavilion of craft, energy, and invention.",
+        prose: "Building on recent technical triumphs, envoys and engineers arrive from across the world to judge our realm's grand pavilion of craft, energy, and invention.",
         choices: [
             ch(
                 "Build a Monumental Iron Pavilion",
                 "Huge prestige and research surge for coin",
-                "Sparing no expense, turn the capital into Europe's living showcase.",
+                "Sparing no expense, turn the capital into the world's living showcase.",
                 eff(-20000.0, 12000.0, 0.06, 0.0, 32.0, 18.0, 0.005, -0.04, 0.008, 0.18, 0.022, 4, 0.10, 0.08, 2),
             ),
             ch(
@@ -2167,7 +2283,7 @@ pub const CRISIS_CLIMAX_TEMPLATES: [EventTemplate; EVENT_CLIMAX_COUNT] = [
         kind: 144, min_year: 1667, max_year: 1936, preferred_ig: 6, highlights_leader: true,
         theme: THEME_MILITARY, kicker: "Crisis Chain · Stage III · Climax",
         title: "The Frontier Convention",
-        prose: "After months of alerts, arsenal audits, and diplomatic friction, Europe waits to see whether your realm seals a lasting defensive doctrine or signs a landmark frontier peace.",
+        prose: "After months of alerts, arsenal audits, and diplomatic friction, neighboring courts wait to see whether your realm seals a lasting defensive doctrine or signs a landmark frontier peace.",
         choices: [
             ch(
                 "Ratify the General Staff Doctrine",
@@ -2450,12 +2566,101 @@ pub fn find_template(kind: u8) -> Option<&'static EventTemplate> {
     EVENT_TEMPLATES.get(idx)
 }
 
+#[derive(Clone, Copy, Default)]
+struct CountryEventAttrs {
+    has_coastal_or_port: bool,
+    has_inland_or_caravan: bool,
+    has_academy_or_lit: bool,
+    has_agrarian_heartland: bool,
+    has_frontier_garrison: bool,
+    has_coinage: bool,
+    has_guilds: bool,
+    has_diplomacy: bool,
+}
+
+fn country_event_attrs(state: &SimState, c: usize) -> CountryEventAttrs {
+    let mut attrs = CountryEventAttrs::default();
+    if c >= state.n_countries {
+        return attrs;
+    }
+    let cid = c as i32;
+    let cu = c as u16;
+    let mut farm_lvl = 0.0f32;
+    for s in 0..state.n_states {
+        if state.state_owner[s] != cid {
+            continue;
+        }
+        if state.state_coastal[s] != 0 || state.bld_level[SimState::bld_idx(s, BLD_PORT_DOCK)] >= 1.0 {
+            attrs.has_coastal_or_port = true;
+        }
+        if state.state_coastal[s] == 0
+            || state.bld_level[SimState::bld_idx(s, BLD_URBAN_MARKET)] >= 1.0
+            || state.bld_level[SimState::bld_idx(s, BLD_ROAD_DEPOT)] >= 1.0
+        {
+            attrs.has_inland_or_caravan = true;
+        }
+        if state.bld_level[SimState::bld_idx(s, BLD_UNIVERSITY)] >= 1.0 {
+            attrs.has_academy_or_lit = true;
+        }
+        farm_lvl += state.bld_level[SimState::bld_idx(s, BLD_GRAIN_FARM)];
+        if state.bld_level[SimState::bld_idx(s, BLD_BARRACKS)] >= 1.0 {
+            attrs.has_frontier_garrison = true;
+        }
+        if state.bld_level[SimState::bld_idx(s, BLD_TEXTILE_MILL)] >= 0.5
+            || state.bld_level[SimState::bld_idx(s, BLD_FURNITURE)] >= 0.5
+            || state.bld_level[SimState::bld_idx(s, BLD_TOOL_WORKS)] >= 0.5
+            || state.bld_level[SimState::bld_idx(s, BLD_URBAN_MARKET)] >= 1.0
+        {
+            attrs.has_guilds = true;
+        }
+    }
+    if state.trade_routes.iter().any(|r| r.active && (r.from_country == cu || r.to_country == cu)) {
+        attrs.has_inland_or_caravan = true;
+    }
+    if state.country_literacy[c] >= 0.20 || state.country_tech_level[c] >= 1 {
+        attrs.has_academy_or_lit = true;
+    }
+    if farm_lvl >= 1.5 || state.country_pop[c] >= 150_000.0 {
+        attrs.has_agrarian_heartland = true;
+    }
+    if state.country_military_power[c] >= 15.0
+        || state.wars.iter().any(|w| w.active && (w.attacker_id == cu || w.defender_id == cu))
+    {
+        attrs.has_frontier_garrison = true;
+    }
+    if state.country_gdp[c] >= 200.0 || state.country_debt[c] > 0.0 || state.country_inflation[c] >= 0.005 {
+        attrs.has_coinage = true;
+    }
+    if state.agreements.iter().any(|a| a.active && (a.country_a == cu || a.country_b == cu))
+        || state.n_countries >= 3
+    {
+        attrs.has_diplomacy = true;
+    }
+    attrs
+}
+
+#[inline]
+fn attr_gate(tpl_kind: u8, attrs: &CountryEventAttrs) -> bool {
+    match tpl_kind {
+        110 => attrs.has_inland_or_caravan,
+        111 => attrs.has_coastal_or_port,
+        112 => attrs.has_academy_or_lit,
+        113 => attrs.has_agrarian_heartland,
+        114 => attrs.has_frontier_garrison,
+        115 => attrs.has_coinage,
+        116 => attrs.has_guilds,
+        117 => attrs.has_diplomacy,
+        _ => true,
+    }
+}
+
 /// Picks an era-appropriate catalog event `kind` while avoiding the last 8 fired events.
 pub fn pick_era_event(state: &mut SimState, year: u16) -> &'static EventTemplate {
+    let attrs = country_event_attrs(state, state.player_country_id as usize);
     let mut eligible: [usize; EVENT_CATALOG_COUNT] = [0; EVENT_CATALOG_COUNT];
     let mut count = 0usize;
     for (i, tpl) in EVENT_TEMPLATES.iter().enumerate() {
-        if year >= tpl.min_year && year <= tpl.max_year {
+        if year >= tpl.min_year && year <= tpl.max_year && attr_gate(tpl.kind, &attrs) {
             let recently_seen = state.recent_event_kinds.iter().any(|&k| k == tpl.kind);
             if !recently_seen {
                 eligible[count] = i;
@@ -2466,7 +2671,7 @@ pub fn pick_era_event(state: &mut SimState, year: u16) -> &'static EventTemplate
     // Fallback if every era-eligible event was somehow in the recent ring.
     if count == 0 {
         for (i, tpl) in EVENT_TEMPLATES.iter().enumerate() {
-            if year >= tpl.min_year && year <= tpl.max_year {
+            if year >= tpl.min_year && year <= tpl.max_year && attr_gate(tpl.kind, &attrs) {
                 eligible[count] = i;
                 count += 1;
             }
@@ -2576,9 +2781,9 @@ mod tests {
     use crate::state::Leader;
 
     #[test]
-    fn event_catalog_has_100_era_gated_templates_and_normalizes_clout() {
-        assert_eq!(EVENT_TEMPLATES.len(), 100);
-        // Verify contiguous kinds 10..=109, valid year ranges, and non-empty copy across all 100 templates.
+    fn event_catalog_has_108_era_gated_templates_and_normalizes_clout() {
+        assert_eq!(EVENT_TEMPLATES.len(), 108);
+        // Verify contiguous kinds 10..=117, valid year ranges, and non-empty copy across all 108 templates.
         for (idx, tpl) in EVENT_TEMPLATES.iter().enumerate() {
             assert_eq!(tpl.kind, EVENT_CATALOG_FIRST_KIND + idx as u8);
             assert!(tpl.min_year <= tpl.max_year, "bad years on kind {}", tpl.kind);

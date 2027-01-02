@@ -1,9 +1,11 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ASIA_POLITY_BY_KEY } from '../data/asiaPolities.ts';
+import { WORLD_POLITY_BY_KEY } from '../data/worldPolities.ts';
 import { getCountryChronicle, type CountryChronicle } from '../data/countryChronicles.ts';
 import { getRegimeFlagSpec, type FlagSpec } from '../data/flags.ts';
-import { LAW_CATEGORIES } from '../data/politics.ts';
+import { LAW_GROUPS_16 } from '../data/laws.ts';
 import { BOOKMARKS, getBookmarkCountries } from '../data/scenario1836.ts';
+import type { BookmarkId } from '../types/sim.ts';
 import {
   flyToState,
   fmtCompact,
@@ -26,7 +28,17 @@ import { NestedTooltip } from './NestedTooltip.tsx';
 import { realmTitleFor } from './realmTitle.ts';
 import { resolveAtlasSkin, resolveFlagForm } from './skinResolver.ts';
 
-type RosterFilter = 'all' | 'europe' | 'asia' | 'great' | 'city' | 'republic';
+type RosterFilter =
+  | 'all'
+  | 'europe'
+  | 'asia'
+  | 'africa'
+  | 'namerica'
+  | 'samerica'
+  | 'oceania'
+  | 'great'
+  | 'city'
+  | 'republic';
 
 const GREAT_POWER_KEYS = new Set([
   'france',
@@ -47,6 +59,16 @@ const GREAT_POWER_KEYS = new Set([
   'bengal',
   'joseon',
   'ayutthaya',
+  'morocco',
+  'egypt',
+  'ethiopia',
+  'ashanti',
+  'kongo',
+  'new_spain',
+  'new_france',
+  'peru',
+  'rio_de_janeiro',
+  'rio_de_la_plata',
 ]);
 
 const CITY_STATE_KEYS = new Set([
@@ -253,9 +275,17 @@ function ChronicleProse({ chronicle }: { chronicle: CountryChronicle }) {
   return <p className="lobby-chronicle-prose">{nodes}</p>;
 }
 
-function regimeShortLabel(key: string, govLaw: number): string {
-  if (CITY_STATE_KEYS.has(key)) return 'City-State';
-  if (govLaw === 3 || govLaw === 4) return 'Republic';
+function isCityStateInBookmark(key: string, govLaw: number, bookmark: BookmarkId): boolean {
+  if (!CITY_STATE_KEYS.has(key)) return false;
+  return bookmark === '1667' || govLaw === 3 || govLaw === 6;
+}
+
+function regimeShortLabel(key: string, govLaw: number, bookmark: BookmarkId): string {
+  if (isCityStateInBookmark(key, govLaw, bookmark)) return 'City-State';
+  if (govLaw === 3 || govLaw === 4 || govLaw === 6) return 'Republic';
+  if (govLaw === 5) return 'Commonwealth';
+  if (govLaw === 7) return 'Directorate';
+  if (govLaw === 8) return 'Commune';
   if (govLaw === 2) return 'Constitutional';
   return 'Monarchy';
 }
@@ -315,10 +345,15 @@ export const LobbyScreen = memo(function LobbyScreen() {
     const q = search.trim().toLowerCase();
     return countries.filter((c) => {
       const isAsia = ASIA_POLITY_BY_KEY.has(c.key);
-      if (filter === 'europe' && isAsia) return false;
+      const worldMeta = WORLD_POLITY_BY_KEY.get(c.key);
+      if (filter === 'europe' && (isAsia || worldMeta)) return false;
       if (filter === 'asia' && !isAsia) return false;
+      if (filter === 'africa' && worldMeta?.continent !== 'africa') return false;
+      if (filter === 'namerica' && worldMeta?.continent !== 'namerica') return false;
+      if (filter === 'samerica' && worldMeta?.continent !== 'samerica') return false;
+      if (filter === 'oceania' && worldMeta?.continent !== 'oceania') return false;
       if (filter === 'great' && !GREAT_POWER_KEYS.has(c.key)) return false;
-      if (filter === 'city' && !CITY_STATE_KEYS.has(c.key)) return false;
+      if (filter === 'city' && !isCityStateInBookmark(c.key, c.laws[0], bookmark)) return false;
       if (filter === 'republic' && c.laws[0] !== 3 && c.laws[0] !== 4 && c.laws[0] !== 6) return false;
       if (!q) return true;
       return (
@@ -382,7 +417,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
           />
           <div className="lobby-peek-meta">
             <div className="lobby-peek-kicker u-trunc">
-              Showing Live 3D Globe · Click any European Realm
+              Showing Live 3D Globe · Click any Realm
             </div>
             <div className="lobby-peek-title u-trunc">
               {selectedRealmTitle.fullTitle}{' '}
@@ -429,13 +464,13 @@ export const LobbyScreen = memo(function LobbyScreen() {
       <div className="modal-card lobby-modal-shell">
         {/* Full-Width Top Campaign Masthead */}
         <header className="modal-header lobby-masthead">
-          <div className="lobby-brand-col" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <div className="lobby-brand-col lobby-brand-row">
             <img
               src={`${import.meta.env.BASE_URL}assets/ui/meridian-emblem.webp`}
               alt=""
               width={48}
               height={48}
-              style={{ width: 48, height: 48, flexShrink: 0, filter: 'drop-shadow(0 4px 10px rgba(0,0,0,0.5))' }}
+              className="lobby-brand-emblem"
             />
             <div>
               <div className="lobby-brand-title">Meridian 1667</div>
@@ -468,14 +503,14 @@ export const LobbyScreen = memo(function LobbyScreen() {
 
         {/* 3-Column Widescreen Desktop Setup Body */}
         <div className="lobby-columns">
-          {/* Left Column: All 93 Playable Eurasian Polities Directory */}
-          <section aria-label="Playable Eurasian Polities" className="card lobby-polity-col">
+          {/* Left Column: All 398 Playable Global Polities Directory */}
+          <section aria-label="Playable Global Polities" className="card lobby-polity-col">
             <div className="lobby-col-head">
               <span className="lobby-col-title">
                 <span className="folio-icon-badge is-sm">
-                  <UiIcon name="europe" size={18} />
+                  <UiIcon name="globe" size={18} />
                 </span>
-                <span>Eurasian Polities</span>
+                <span>Global Polities</span>
               </span>
               <span className="badge num">{filteredCountries.length} / {countries.length}</span>
             </div>
@@ -489,7 +524,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search realm or capital…"
-                aria-label="Search Eurasian polities"
+                aria-label="Search global polities"
                 className="lobby-search-input"
               />
             </div>
@@ -499,9 +534,13 @@ export const LobbyScreen = memo(function LobbyScreen() {
                 [
                   ['all', `All (${countries.length})`],
                   ['europe', 'Europe'],
-                  ['asia', 'Asia (65)'],
-                  ['great', 'Great Powers'],
-                  ['city', 'City-States'],
+                  ['asia', 'Asia'],
+                  ['africa', 'Africa'],
+                  ['namerica', 'N. America'],
+                  ['samerica', 'S. America'],
+                  ['oceania', 'Oceania'],
+                  ['great', 'Powers'],
+                  ['city', 'Cities'],
                   ['republic', 'Republics'],
                 ] as const
               ).map(([id, label]) => (
@@ -525,7 +564,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
                 {visibleSlice.map((c, offset) => {
                   const idx = startIdx + offset;
                   const isSel = c.id === playerCountryId;
-                  const reg = regimeShortLabel(c.key, c.laws[0]);
+                  const reg = regimeShortLabel(c.key, c.laws[0], bookmark);
                   return (
                     <button
                       key={c.id}
@@ -706,7 +745,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
                   { catId: 3, label: 'Trade', icon: 'trade' as UiIconName },
                 ] as const
               ).map(({ catId, label, icon }) => {
-                const cat = LAW_CATEGORIES.find((c) => c.id === catId);
+                const cat = LAW_GROUPS_16[catId];
                 const optIdx = selected.laws[catId] ?? 0;
                 const opt = cat?.options[optIdx] ?? cat?.options[0];
                 return (
@@ -927,7 +966,7 @@ export const LobbyScreen = memo(function LobbyScreen() {
               type="button"
               className="icon-btn lobby-footer-action"
               onClick={selectRandomNation}
-              title="Pick a random European polity"
+              title="Pick a random polity"
             >
               <UiIcon name="reset" size={18} />
               <span>Random Nation</span>

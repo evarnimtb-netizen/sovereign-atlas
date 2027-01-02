@@ -61,9 +61,8 @@ function inspectMonumentMesh(mesh: UnitMeshData) {
 }
 
 describe('Historical Monuments Catalog (src/data/monuments.ts)', () => {
-  it('defines unique iconic Eurasian monuments with valid coordinates, lore, and non-zero buffs', () => {
-    expect(HISTORICAL_MONUMENTS.length).toBeGreaterThanOrEqual(44);
-    expect(HISTORICAL_MONUMENTS.length).toBeLessThanOrEqual(60);
+  it('defines unique iconic global monuments with valid coordinates, lore, and non-zero buffs', () => {
+    expect(HISTORICAL_MONUMENTS.length).toBe(69);
 
     const seenIds = new Set<string>();
     const archetypeCounts = [0, 0, 0, 0, 0, 0, 0];
@@ -74,10 +73,10 @@ describe('Historical Monuments Catalog (src/data/monuments.ts)', () => {
 
       expect(m.name.length).toBeGreaterThan(3);
       expect(m.lore.length).toBeGreaterThan(20);
-      expect(m.lon).toBeGreaterThanOrEqual(-12);
-      expect(m.lon).toBeLessThanOrEqual(148);
-      expect(m.lat).toBeGreaterThanOrEqual(-10);
-      expect(m.lat).toBeLessThanOrEqual(64);
+      expect(m.lon).toBeGreaterThanOrEqual(-180);
+      expect(m.lon).toBeLessThanOrEqual(180);
+      expect(m.lat).toBeGreaterThanOrEqual(-90);
+      expect(m.lat).toBeLessThanOrEqual(90);
       expect(m.scale).toBeGreaterThan(0.7);
       expect(m.scale).toBeLessThan(1.4);
 

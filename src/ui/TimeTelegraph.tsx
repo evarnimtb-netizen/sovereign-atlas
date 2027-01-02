@@ -31,7 +31,7 @@ function getSeasonInfo(month: number): SeasonInfo {
       key: 'spring',
       label: 'Spring',
       months: 'Mar – May',
-      summary: 'Thawing passes, fresh green pastures, and spring planting across Europe.',
+      summary: 'Thawing passes, fresh green pastures, and spring planting across the continent.',
       campaignNote: 'Mountain passes clear after winter snows; armies resume full movement.',
     };
   }

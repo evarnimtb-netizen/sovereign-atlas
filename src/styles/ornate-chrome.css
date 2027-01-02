@@ -1,0 +1,1432 @@
+/* ============================================================================
+   MERIDIAN 1667 — ORNATE 5-SKIN HARDWARE & UNIFIED TOKEN ARCHITECTURE
+   (`src/styles/ornate-chrome.css`) — Imported LAST in `src/main.tsx`.
+
+   - Strictly unified button & spacing token scale (gsg-design-ux #7)
+   - True physical material & filigree artistry across all 5 Era Skins:
+     1. baroque-wood       (Carved Walnut, Burnished Gold Filigree & Wax Seals)
+     2. merchant-republic  (Carrara Marble, Crimson Velvet & Maritime Gilt)
+     3. victorian-monarchy (Cloisonne Emerald Enamel & Riveted Brass Gauges)
+     4. vanguard-steel     (Constructivist Gunmetal Plate, Rivets & Vermilion)
+     5. modern-bakelite    (Sculpted Bakelite, Champagne Aluminum & Smoked Glass)
+   - Zero backdrop-filter: blur() (locked 60 FPS on Apple Silicon)
+   - Zero sub-10px fonts · Strict WCAG >= 4.5:1 text / >= 3.0:1 icon contrast
+   - All /assets/ui/* URLs auto-rewritten by vite.config.ts for VITE_BASE
+   ============================================================================ */
+
+/* ----------------------------------------------------------------------------
+   1. UNIFIED DESIGN, SPACING, RADIUS & HARDWARE TOKENS
+   ---------------------------------------------------------------------------- */
+
+:root {
+  /* Strict 4-Tier Button Height Scale */
+  --btn-h-xs: 24px;
+  --btn-h-sm: 28px;
+  --btn-h-md: 32px;
+  --btn-h-lg: 38px;
+
+  /* Explicit Icon-Only Square/Circular Control Tokens */
+  --icon-btn-sm: 24px;
+  --icon-btn-md: 28px;
+  --icon-btn-lg: 36px;
+
+  /* Shared Corner Radii */
+  --btn-r: 4px;
+  --card-r: 6px;
+  --panel-r: 8px;
+
+  /* Strict 4px Spacing Scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+
+  /* Engraved Hairline, Bevel & Elevation Hardware */
+  --orn-hairline: rgba(164, 126, 56, 0.56);
+  --orn-hairline-hi: rgba(247, 224, 158, 0.72);
+  --orn-hairline-dark: rgba(22, 14, 7, 0.68);
+  --orn-bevel-raised: inset 0 1px 0 rgba(255, 248, 222, 0.52), inset 0 -1px 0 rgba(16, 10, 4, 0.28);
+  --orn-bevel-well: inset 0 2px 5px rgba(10, 6, 2, 0.42), inset 0 -1px 0 rgba(255, 240, 198, 0.12);
+  --orn-elev-btn: 0 2px 4px rgba(16, 10, 4, 0.28), inset 0 1px 0 rgba(255, 250, 232, 0.55);
+  --orn-elev-btn-hover: 0 3px 8px rgba(16, 10, 4, 0.36), inset 0 1px 0 rgba(255, 252, 238, 0.76);
+  --orn-focus-ring: 0 0 0 2px rgba(246, 214, 122, 0.92), 0 0 0 4px rgba(24, 16, 8, 0.68);
+
+  /* Pure CSS Corner Bracket Filigree (layered linear gradients, zero heavy SVG) */
+  --orn-corner-color: #d6ac52;
+  --orn-corner-size: 11px;
+  --orn-corner-thick: 2px;
+  --orn-corner-brackets:
+    linear-gradient(var(--orn-corner-color), var(--orn-corner-color)) top left / var(--orn-corner-size) var(--orn-corner-thick) no-repeat,
+    linear-gradient(var(--orn-corner-color), var(--orn-corner-color)) top left / var(--orn-corner-thick) var(--orn-corner-size) no-repeat,
+    linear-gradient(var(--orn-corner-color), var(--orn-corner-color)) top right / var(--orn-corner-size) var(--orn-corner-thick) no-repeat,
+    linear-gradient(var(--orn-corner-color), var(--orn-corner-color)) top right / var(--orn-corner-thick) var(--orn-corner-size) no-repeat,
+    linear-gradient(var(--orn-corner-color), var(--orn-corner-color)) bottom left / var(--orn-corner-size) var(--orn-corner-thick) no-repeat,
+    linear-gradient(var(--orn-corner-color), var(--orn-corner-color)) bottom left / var(--orn-corner-thick) var(--orn-corner-size) no-repeat,
+    linear-gradient(var(--orn-corner-color), var(--orn-corner-color)) bottom right / var(--orn-corner-size) var(--orn-corner-thick) no-repeat,
+    linear-gradient(var(--orn-corner-color), var(--orn-corner-color)) bottom right / var(--orn-corner-thick) var(--orn-corner-size) no-repeat;
+
+  /* Semantic High-Contrast Readout Tokens (on Dark Chrome) */
+  --orn-chrome-pos: #86efa8;
+  --orn-chrome-neg: #ffa49b;
+  --orn-chrome-warn: #fae19a;
+  --orn-chrome-info: #9bdfff;
+  --orn-chrome-ink: #faf2de;
+  --orn-chrome-muted: #dfd0ae;
+
+  /* Default Root Fallbacks (ensures document.body portals like NestedTooltip match) */
+  --orn-trim: #d8ae56;
+  --orn-trim-hi: #f8e2a4;
+  --orn-trim-lo: #6b4c18;
+  --orn-accent: #8f2320;
+  --orn-accent-hi: #b9362e;
+  --orn-accent-lo: #571210;
+  --orn-accent-ink: #fff6e6;
+  --orn-radius-ctrl: var(--btn-r);
+  --orn-radius-card: var(--card-r);
+  --orn-radius-panel: var(--panel-r);
+  --orn-btn-shadow: var(--orn-elev-btn);
+  --orn-btn-shadow-hover: var(--orn-elev-btn-hover);
+  --orn-well-shadow: inset 0 2px 5px rgba(10, 6, 2, 0.56), inset 0 -1px 0 rgba(250, 224, 158, 0.16);
+}
+
+/* ----------------------------------------------------------------------------
+   2. ERA-SKIN MATERIAL & HARDWARE PERSONALITIES (ALL 5 SKINS)
+   ---------------------------------------------------------------------------- */
+
+/* --- Skin 1: BAROQUE WOOD (Carved Walnut, Gold Filigree & Crimson Wax Seals) --- */
+.atlas-shell,
+.atlas-shell[data-skin='baroque-wood'] {
+  --orn-trim: #d8ae56;
+  --orn-trim-hi: #f8e2a4;
+  --orn-trim-lo: #6b4c18;
+  --orn-accent: #8f2320;
+  --orn-accent-hi: #b9362e;
+  --orn-accent-lo: #571210;
+  --orn-accent-ink: #fff6e6;
+  --orn-corner-color: #e6be6a;
+  --orn-corner-size: 13px;
+  --orn-panel-frame: #3e2817;
+  --orn-header-surface:
+    linear-gradient(180deg, rgba(64, 42, 24, 0.78) 0%, rgba(34, 21, 12, 0.90) 100%),
+    url('/assets/ui/tex-baroque-walnut.webp');
+  --orn-well-surface: linear-gradient(180deg, #1b1109 0%, #2a1c11 100%);
+  --orn-card-surface:
+    repeating-linear-gradient(
+      0deg,
+      rgba(92, 66, 36, 0.024) 0px,
+      rgba(92, 66, 36, 0.024) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    linear-gradient(180deg, #fbf4e4 0%, #efe2c4 100%);
+  --orn-radius-ctrl: var(--btn-r);
+  --orn-radius-card: var(--card-r);
+  --orn-radius-panel: var(--panel-r);
+  --orn-btn-shadow: var(--orn-elev-btn);
+  --orn-btn-shadow-hover: var(--orn-elev-btn-hover);
+  --orn-well-shadow: inset 0 2px 5px rgba(10, 6, 2, 0.56), inset 0 -1px 0 rgba(250, 224, 158, 0.16);
+}
+
+/* --- Skin 2: MERCHANT REPUBLIC (Carrara Marble, Crimson Velvet & Gilt Trim) --- */
+.atlas-shell[data-skin='merchant-republic'] {
+  --orn-trim: #e4ba52;
+  --orn-trim-hi: #fff0bd;
+  --orn-trim-lo: #7a5715;
+  --orn-accent: #8e1f27;
+  --orn-accent-hi: #b8323c;
+  --orn-accent-lo: #530e13;
+  --orn-accent-ink: #fff8ea;
+  --orn-corner-color: #f3ce72;
+  --orn-corner-size: 14px;
+  --orn-panel-frame: #6a4a16;
+  --orn-header-surface:
+    linear-gradient(180deg, rgba(104, 22, 30, 0.80) 0%, rgba(56, 11, 16, 0.92) 100%),
+    url('/assets/ui/tex-merchant-velvet.webp');
+  --orn-well-surface: linear-gradient(180deg, #320c10 0%, #4a1319 100%);
+  --orn-card-surface:
+    linear-gradient(180deg, rgba(252, 248, 240, 0.92) 0%, rgba(242, 234, 218, 0.94) 100%),
+    url('/assets/ui/tex-merchant-marble-gold.webp');
+  --orn-radius-ctrl: 3px;
+  --orn-radius-card: 5px;
+  --orn-radius-panel: 6px;
+}
+
+/* --- Skin 3: VICTORIAN MONARCHY (Prussian-Emerald Enamel & Riveted Brass) --- */
+.atlas-shell[data-skin='victorian-monarchy'] {
+  --orn-trim: #e2b858;
+  --orn-trim-hi: #fae6a8;
+  --orn-trim-lo: #6c5019;
+  --orn-accent: #11625b;
+  --orn-accent-hi: #16786f;
+  --orn-accent-lo: #093b37;
+  --orn-accent-ink: #f7f6eb;
+  --orn-corner-color: #f0ca72;
+  --orn-corner-size: 12px;
+  --orn-panel-frame: #134a46;
+  --orn-header-surface:
+    linear-gradient(180deg, rgba(15, 72, 68, 0.82) 0%, rgba(8, 38, 44, 0.93) 100%),
+    url('/assets/ui/tex-victorian-enamel.webp');
+  --orn-well-surface: linear-gradient(180deg, #09262c 0%, #103b40 100%);
+  --orn-card-surface:
+    linear-gradient(180deg, #f8faf3 0%, #e7ece0 100%);
+  --orn-radius-ctrl: 5px;
+  --orn-radius-card: 6px;
+  --orn-radius-panel: 8px;
+}
+
+/* --- Skin 4: VANGUARD STEEL (Constructivist Gunmetal, Rivets & Vermilion) --- */
+.atlas-shell[data-skin='vanguard-steel'] {
+  --orn-trim: #c89d4e;
+  --orn-trim-hi: #f2cf84;
+  --orn-trim-lo: #4a3717;
+  --orn-accent: #9e261b;
+  --orn-accent-hi: #b83022;
+  --orn-accent-lo: #61150e;
+  --orn-accent-ink: #faf4ea;
+  --orn-corner-color: #df4d3a;
+  --orn-corner-size: 12px;
+  --orn-corner-thick: 3px;
+  --orn-panel-frame: #121418;
+  --orn-header-surface:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(201, 56, 40, 0.08) 0px,
+      rgba(201, 56, 40, 0.08) 6px,
+      transparent 6px,
+      transparent 16px
+    ),
+    linear-gradient(180deg, rgba(30, 33, 39, 0.88) 0%, rgba(15, 17, 21, 0.95) 100%),
+    url('/assets/ui/tex-vanguard-steel.webp');
+  --orn-well-surface: linear-gradient(180deg, #0e1014 0%, #181c22 100%);
+  --orn-card-surface:
+    repeating-linear-gradient(
+      0deg,
+      rgba(24, 28, 34, 0.025) 0px,
+      rgba(24, 28, 34, 0.025) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    linear-gradient(180deg, #f2ede3 0%, #e1d9cb 100%);
+  --orn-radius-ctrl: 0px;
+  --orn-radius-card: 0px;
+  --orn-radius-panel: 0px;
+  --orn-btn-shadow: 2px 2px 0 #0a0b0e, inset 0 1px 0 rgba(255, 250, 236, 0.34);
+  --orn-btn-shadow-hover: 3px 3px 0 #0a0b0e, inset 0 1px 0 rgba(255, 250, 236, 0.5);
+  --orn-well-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.72), inset 0 -1px 0 rgba(200, 157, 78, 0.24);
+}
+
+/* --- Skin 5: MODERN BAKELITE (Sculpted Bakelite & Anodized Champagne-Aluminum) --- */
+.atlas-shell[data-skin='modern-bakelite'] {
+  --orn-trim: #cfd6de;
+  --orn-trim-hi: #f2f5f8;
+  --orn-trim-lo: #606c7a;
+  --orn-accent: #824410;
+  --orn-accent-hi: #9a5214;
+  --orn-accent-lo: #502706;
+  --orn-accent-ink: #fff8ec;
+  --orn-corner-color: #dce2e9;
+  --orn-corner-size: 11px;
+  --orn-panel-frame: #3f2617;
+  --orn-header-surface:
+    linear-gradient(180deg, rgba(66, 36, 20, 0.80) 0%, rgba(30, 16, 10, 0.93) 100%),
+    url('/assets/ui/tex-modern-bakelite.webp');
+  --orn-well-surface: linear-gradient(180deg, #1b110c 0%, #2a1a12 100%);
+  --orn-card-surface:
+    linear-gradient(180deg, #f8f4eb 0%, #eae2d4 100%);
+  --orn-radius-ctrl: 6px;
+  --orn-radius-card: 7px;
+  --orn-radius-panel: 9px;
+  --orn-well-shadow: inset 0 2px 5px rgba(8, 4, 2, 0.62), inset 0 -1px 0 rgba(220, 226, 233, 0.22);
+}
+
+/* Night Atmosphere Overrides — Preserves High-Contrast Ivory Ink Across All 5 Skins */
+.atlas-shell[data-atmo='night'] {
+  --orn-card-surface: linear-gradient(180deg, #192233 0%, #121926 100%);
+  --orn-hairline: rgba(222, 190, 118, 0.36);
+  --orn-hairline-hi: rgba(248, 222, 156, 0.56);
+  --orn-elev-btn: 0 2px 5px rgba(2, 5, 12, 0.56), inset 0 1px 0 rgba(244, 214, 146, 0.16);
+  --orn-elev-btn-hover: 0 4px 10px rgba(2, 5, 12, 0.68), inset 0 1px 0 rgba(248, 226, 166, 0.28);
+}
+
+.atlas-shell[data-atmo='dusk'] {
+  --orn-trim-hi: #ffe8ad;
+  --orn-card-surface: linear-gradient(180deg, #f8ecda 0%, #e9d4b4 100%);
+}
+
+/* ----------------------------------------------------------------------------
+   3. NORMALIZED 4-TIER BUTTON SYSTEM (24 / 28 / 32 / 38px)
+      Tactile hover brass-lift, physical press detent, golden focus ring.
+   ---------------------------------------------------------------------------- */
+
+/* Tier XS: 24px — dense ledger, subtabs, action pills, stance toggles */
+.atlas-shell .btn-xs,
+.atlas-shell .outliner-btn,
+.atlas-shell .war-btn,
+.atlas-shell .mkt-btn,
+.atlas-shell .diplo-action-btn,
+.atlas-shell .subtab-btn,
+.atlas-shell .econ-tab-btn,
+.atlas-shell .diplo-subtab-btn,
+.atlas-shell .pol-stance-btn,
+.atlas-shell .pol-col-switch-btn,
+.atlas-shell .pol-law-domain-btn,
+.atlas-shell .envoy-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  height: var(--btn-h-xs);
+  min-height: var(--btn-h-xs);
+  padding: 0 var(--space-2);
+  border-radius: var(--orn-radius-ctrl);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--orn-btn-shadow);
+  transition:
+    transform 100ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    filter 120ms ease;
+}
+
+/* Tier SM: 28px — compact drawer controls, court buttons, filters, menu items */
+.atlas-shell .atlas-btn-sm,
+.atlas-shell .btn-sm,
+.atlas-shell .btn-compact,
+.atlas-shell .drawer-tab,
+.atlas-shell .pol-court-btn,
+.atlas-shell .lobby-filter-btn,
+.atlas-shell .menu-btn,
+.atlas-shell .modal-btn-sm,
+.atlas-shell .topbar-minister-btn,
+.atlas-shell .era-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  height: var(--btn-h-sm);
+  min-height: var(--btn-h-sm);
+  padding: 0 10px;
+  border-radius: var(--orn-radius-ctrl);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--orn-btn-shadow);
+  transition:
+    transform 100ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    filter 120ms ease;
+}
+
+/* Tier MD: 32px — standard buttons, folio tabs, dock, lens, modal actions */
+.atlas-shell .atlas-btn,
+.atlas-shell .atlas-btn-md,
+.atlas-shell .btn,
+.atlas-shell .folio-tab-btn,
+.atlas-shell .folio-return-btn:not(.folio-close-icon-btn),
+.atlas-shell .lens-btn,
+.atlas-shell .topbar-btn,
+.atlas-shell .modal-btn,
+.atlas-shell .lobby-bookmark-btn,
+.atlas-shell .dock-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--btn-h-md);
+  min-height: var(--btn-h-md);
+  padding: 0 var(--space-3);
+  border-radius: var(--orn-radius-ctrl);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.025em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--orn-btn-shadow);
+  transition:
+    transform 100ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    filter 120ms ease;
+}
+
+/* Tier LG: 38px — hero primary CTAs (Start Campaign, modal primary, event action) */
+.atlas-shell .atlas-btn-lg,
+.atlas-shell .lobby-cta,
+.atlas-shell .lobby-start-btn,
+.atlas-shell .modal-btn-lg,
+.atlas-shell .event-choice-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: var(--btn-h-lg);
+  min-height: var(--btn-h-lg);
+  padding: 0 var(--space-4);
+  border-radius: var(--orn-radius-ctrl);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.045em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--orn-btn-shadow);
+  transition:
+    transform 100ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    filter 120ms ease;
+}
+
+/* Keep explicit overrides working when .btn-xs / .btn-sm / .atlas-btn-sm are paired with .btn / .atlas-btn */
+.atlas-shell .btn.btn-xs,
+.atlas-shell .btn-primary.btn-xs,
+.atlas-shell .btn-danger.btn-xs,
+.atlas-shell .btn-sage.btn-xs {
+  height: var(--btn-h-xs);
+  min-height: var(--btn-h-xs);
+  padding: 0 var(--space-2);
+  font-size: 11px;
+}
+
+.atlas-shell .btn.btn-sm,
+.atlas-shell .atlas-btn.atlas-btn-sm {
+  height: var(--btn-h-sm);
+  min-height: var(--btn-h-sm);
+  padding: 0 10px;
+  font-size: 11.5px;
+}
+
+.atlas-shell .atlas-btn.atlas-btn-lg {
+  height: var(--btn-h-lg);
+  min-height: var(--btn-h-lg);
+  padding: 0 var(--space-4);
+  font-size: 13px;
+}
+
+/* Explicit Square/Circular Icon-Only Controls */
+.atlas-shell .nt-close-btn {
+  width: var(--icon-btn-sm);
+  height: var(--icon-btn-sm);
+  min-width: var(--icon-btn-sm);
+  min-height: var(--icon-btn-sm);
+  padding: 0;
+  border-radius: var(--orn-radius-ctrl);
+}
+
+.atlas-shell .drawer-close,
+.atlas-shell .outliner-close-btn,
+.atlas-shell .cq-icon-btn,
+.atlas-shell .folio-close-icon-btn {
+  width: var(--icon-btn-md);
+  height: var(--icon-btn-md);
+  min-width: var(--icon-btn-md);
+  min-height: var(--icon-btn-md);
+  padding: 0;
+  border-radius: var(--orn-radius-ctrl);
+  border: 1px solid rgba(236, 198, 114, 0.52);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 208, 0.22), 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+/* Unified Brass-Lift Hover, Tactile Press Detent & Golden Focus Ring */
+.atlas-shell :is(
+  .btn,
+  .atlas-btn,
+  .btn-xs,
+  .btn-sm,
+  .subtab-btn,
+  .econ-tab-btn,
+  .diplo-subtab-btn,
+  .folio-tab-btn,
+  .drawer-tab,
+  .pol-court-btn,
+  .pol-stance-btn,
+  .pol-col-switch-btn,
+  .pol-law-domain-btn,
+  .envoy-mode-btn,
+  .dock-btn,
+  .lens-btn,
+  .topbar-btn,
+  .topbar-minister-btn,
+  .era-badge,
+  .lobby-bookmark-btn,
+  .lobby-filter-btn,
+  .lobby-start-btn,
+  .lobby-cta,
+  .modal-btn,
+  .event-choice-btn,
+  .menu-btn,
+  .war-btn,
+  .mkt-btn,
+  .diplo-action-btn,
+  .outliner-btn
+):hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--orn-trim-hi);
+  box-shadow: var(--orn-btn-shadow-hover);
+  filter: brightness(1.04);
+}
+
+.atlas-shell :is(
+  .btn,
+  .atlas-btn,
+  .btn-xs,
+  .btn-sm,
+  .subtab-btn,
+  .econ-tab-btn,
+  .diplo-subtab-btn,
+  .folio-tab-btn,
+  .drawer-tab,
+  .pol-court-btn,
+  .pol-stance-btn,
+  .pol-col-switch-btn,
+  .pol-law-domain-btn,
+  .envoy-mode-btn,
+  .dock-btn,
+  .lens-btn,
+  .topbar-btn,
+  .topbar-minister-btn,
+  .era-badge,
+  .lobby-bookmark-btn,
+  .lobby-filter-btn,
+  .lobby-start-btn,
+  .lobby-cta,
+  .modal-btn,
+  .event-choice-btn,
+  .menu-btn,
+  .war-btn,
+  .mkt-btn,
+  .diplo-action-btn,
+  .outliner-btn
+):active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: inset 0 2px 4px rgba(10, 6, 2, 0.36);
+  filter: brightness(0.97);
+}
+
+.atlas-shell button:focus-visible,
+.atlas-shell [role='button']:focus-visible,
+.atlas-shell [tabindex='0']:focus-visible {
+  outline: none;
+  box-shadow: var(--orn-focus-ring);
+}
+
+/* Skin-Distinct Active Folio Tabs (high WCAG contrast, ZERO !important color!) */
+.atlas-shell[data-skin='baroque-wood'] .folio-tab-btn.active {
+  background: linear-gradient(180deg, #ecd084 0%, #cfa149 58%, #b68834 100%);
+  border-color: #fae5a8;
+  border-bottom-color: #5a3c0e;
+  color: #1b1106;
+  text-shadow: 0 1px 0 rgba(255, 248, 224, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 228, 0.78),
+    0 2px 8px rgba(10, 6, 2, 0.46);
+}
+
+.atlas-shell[data-skin='merchant-republic'] .folio-tab-btn.active {
+  background: linear-gradient(180deg, #9a242c 0%, #64141a 60%, #480d12 100%);
+  border-color: #f3ce72;
+  border-bottom-color: #36080c;
+  color: #fff6e4;
+  text-shadow: 0 1px 2px rgba(24, 4, 6, 0.8);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 178, 0.42),
+    0 2px 8px rgba(10, 4, 4, 0.5);
+}
+
+.atlas-shell[data-skin='victorian-monarchy'] .folio-tab-btn.active {
+  background: linear-gradient(180deg, #167a72 0%, #0d4f4a 62%, #083734 100%);
+  border-color: #f2cb72;
+  border-bottom-color: #062826;
+  color: #f8f6eb;
+  text-shadow: 0 1px 2px rgba(4, 18, 16, 0.82);
+  box-shadow:
+    inset 0 1px 0 rgba(210, 250, 244, 0.34),
+    0 2px 8px rgba(4, 14, 14, 0.52);
+}
+
+.atlas-shell[data-skin='vanguard-steel'] .folio-tab-btn.active {
+  background: linear-gradient(180deg, #252931 0%, #16191e 100%);
+  border-color: #090a0c;
+  border-left: 4px solid #d93f2d;
+  border-bottom-color: #d93f2d;
+  color: #f8f2e8;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  box-shadow: 2px 2px 0 #090a0c, inset 0 1px 0 rgba(255, 240, 220, 0.14);
+}
+
+.atlas-shell[data-skin='modern-bakelite'] .folio-tab-btn.active {
+  background: linear-gradient(180deg, #9a5518 0%, #68360b 65%, #4a2506 100%);
+  border-color: #e2e8f0;
+  border-bottom-color: #2e1604;
+  color: #fff9ee;
+  text-shadow: 0 1px 2px rgba(18, 8, 2, 0.82);
+  box-shadow:
+    inset 0 2px 1px rgba(255, 236, 200, 0.32),
+    0 0 0 1px rgba(207, 213, 220, 0.45);
+}
+
+/* Skin-Distinct Primary Wax-Seal / Lacquer CTAs */
+.atlas-shell .lobby-start-btn,
+.atlas-shell .lobby-cta,
+.atlas-shell .atlas-btn-primary {
+  background: linear-gradient(180deg, var(--orn-accent-hi) 0%, var(--orn-accent) 56%, var(--orn-accent-lo) 100%);
+  border: 1.5px solid var(--orn-trim-hi);
+  border-bottom: 2.5px solid var(--orn-trim-lo);
+  color: var(--orn-accent-ink);
+  text-shadow: 0 1px 2px rgba(12, 5, 2, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 238, 204, 0.44),
+    inset 0 -1px 0 rgba(18, 6, 4, 0.42),
+    0 4px 12px rgba(12, 5, 2, 0.45);
+}
+
+.atlas-shell[data-skin='baroque-wood'] .lobby-start-btn,
+.atlas-shell[data-skin='baroque-wood'] .lobby-cta {
+  /* Royal crimson wax-seal ribbon CTA */
+  background:
+    radial-gradient(circle at 22% 28%, rgba(255, 194, 150, 0.24) 0%, transparent 45%),
+    linear-gradient(180deg, #b5322b 0%, #871f1a 56%, #59110d 100%);
+  border-color: #f6dc96;
+  color: #fff7e8;
+}
+
+.atlas-shell[data-skin='vanguard-steel'] .lobby-start-btn,
+.atlas-shell[data-skin='vanguard-steel'] .lobby-cta {
+  border: 2px solid #0e1014;
+  border-bottom: 3px solid #f0be6a;
+  box-shadow: 3px 3px 0 #0a0b0e, inset 0 1px 0 rgba(255, 210, 196, 0.28);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+/* ----------------------------------------------------------------------------
+   4. HERO 1 — TOPBAR (SCULPTED BRASS BEZEL & 6 JEWEL-LIKE STAT WELLS)
+   ---------------------------------------------------------------------------- */
+
+.atlas-shell .topbar {
+  background-image: var(--orn-header-surface);
+  background-size: auto, 256px 256px;
+  border-bottom: 2px solid var(--orn-trim);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 208, 0.26),
+    inset 0 -1px 0 rgba(10, 6, 2, 0.8),
+    0 5px 18px rgba(4, 3, 2, 0.56);
+}
+
+.atlas-shell[data-skin='merchant-republic'] .topbar,
+.atlas-shell[data-skin='modern-bakelite'] .topbar {
+  border-bottom: 3px double var(--orn-trim);
+}
+
+.atlas-shell[data-skin='vanguard-steel'] .topbar {
+  border-bottom: 2.5px solid #c93828;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 200, 0.16),
+    inset 0 -2px 0 rgba(200, 157, 78, 0.42),
+    0 5px 16px rgba(0, 0, 0, 0.65);
+}
+
+/* Sculpted Recessed Jewel Stat Wells */
+.atlas-shell .topbar-stat-btn {
+  position: relative;
+  border: 1px solid rgba(226, 190, 114, 0.34);
+  border-top-color: rgba(10, 6, 2, 0.64);
+  border-bottom-color: rgba(250, 224, 158, 0.32);
+  border-radius: var(--orn-radius-ctrl);
+  background: var(--orn-well-surface);
+  box-shadow: var(--orn-well-shadow);
+  padding: 2px 8px;
+  overflow: hidden;
+  transition: border-color 140ms ease, filter 140ms ease, transform 100ms ease;
+}
+
+.atlas-shell .topbar-stat-btn::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 45%;
+  background: linear-gradient(180deg, rgba(255, 248, 224, 0.11) 0%, transparent 100%);
+  pointer-events: none;
+}
+
+.atlas-shell .topbar-stat-btn:hover {
+  border-color: var(--orn-trim-hi);
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.atlas-shell .topbar-stat-val {
+  color: var(--orn-chrome-ink);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.78);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.atlas-shell .topbar-stat-unit,
+.atlas-shell .topbar-mini-unit {
+  color: var(--orn-chrome-muted);
+}
+
+.atlas-shell .topbar-mini-stat {
+  border: 1px solid rgba(226, 190, 114, 0.22);
+  border-radius: var(--orn-radius-ctrl);
+  background: rgba(10, 7, 4, 0.34);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.44);
+  padding: 1px 6px;
+}
+
+.atlas-shell .topbar-mini-sep {
+  width: 1px;
+  height: 20px;
+  background: linear-gradient(180deg, transparent, var(--orn-trim), transparent);
+  opacity: 0.48;
+}
+
+/* Era Badge & Cabinet Automation Button */
+.atlas-shell .telegraph-step-key {
+  height: 18px;
+  min-height: 18px;
+  padding-top: 0;
+  padding-bottom: 0;
+  line-height: 16px;
+}
+
+.atlas-shell .topbar-stat-btn {
+  height: var(--btn-h-sm);
+  min-height: var(--btn-h-sm);
+  box-sizing: border-box;
+}
+
+.atlas-shell .realm-title-btn {
+  height: 34px;
+  min-height: 34px;
+  box-sizing: border-box;
+}
+
+.atlas-shell .topbar-stat-deck {
+  flex-direction: row !important;
+  align-items: center !important;
+  flex-wrap: nowrap !important;
+  overflow: hidden !important;
+  flex: 0 1 auto !important;
+}
+
+.atlas-shell .topbar-right-cluster {
+  flex: 0 0 auto !important;
+  gap: 8px !important;
+  padding-left: 8px !important;
+}
+
+.atlas-shell .era-badge {
+  background: linear-gradient(180deg, rgba(218, 178, 92, 0.22), rgba(142, 102, 34, 0.26));
+  border: 1px solid var(--orn-trim);
+  color: var(--orn-trim-hi);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+  padding: 0 12px;
+  margin-left: 0;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.atlas-shell .topbar-more-toggle {
+  margin-right: 0;
+  flex-shrink: 0;
+}
+
+.atlas-shell .topbar-minister-btn {
+  background: linear-gradient(180deg, rgba(255, 240, 200, 0.14), rgba(12, 8, 4, 0.42));
+  border: 1px solid rgba(226, 190, 114, 0.48);
+  color: var(--orn-chrome-ink);
+}
+
+.atlas-shell .topbar-minister-btn.is-on {
+  background: linear-gradient(180deg, #1d6b47 0%, #12472f 100%);
+  border-color: #8ee6aa;
+  color: #f4fdf7;
+}
+
+/* Embossed Date / Time Telegraph Plaque */
+.atlas-shell .telegraph-date-plate {
+  border: 1px solid rgba(232, 194, 114, 0.48);
+  background: var(--orn-well-surface);
+  box-shadow: var(--orn-well-shadow);
+  border-radius: var(--orn-radius-ctrl);
+}
+
+.atlas-shell .telegraph-date-text {
+  color: var(--orn-trim-hi);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  letter-spacing: 0.04em;
+}
+
+/* Preserve exact .topbar-hint geometry — ZERO shift, clear of Outliner */
+.atlas-shell .topbar-hint {
+  right: 300px;
+  left: auto;
+  border: 1px solid var(--orn-trim);
+  background: linear-gradient(180deg, rgba(28, 20, 14, 0.94), rgba(16, 12, 8, 0.96));
+  color: var(--orn-trim-hi);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+/* ----------------------------------------------------------------------------
+   5. HERO 2 — LEFT RAIL (CARVED ICON SOCKETS, GLOWING HALOS & WAX PIPS)
+   ---------------------------------------------------------------------------- */
+
+.atlas-shell .rail-pod {
+  position: relative;
+  border: 1.5px solid var(--orn-trim);
+  border-radius: var(--orn-radius-panel);
+  background-image: var(--orn-header-surface);
+  background-size: auto, 256px 256px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 206, 0.28),
+    inset 0 0 0 1px rgba(10, 6, 2, 0.65),
+    0 10px 24px rgba(4, 3, 2, 0.56);
+}
+
+.atlas-shell .rail-pod-realm {
+  border-top: 2px solid var(--orn-trim-hi);
+}
+
+.atlas-shell .rail-pod-head {
+  color: var(--orn-trim-hi);
+  border-bottom: 1px solid rgba(226, 190, 114, 0.34);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+  letter-spacing: 0.08em;
+}
+
+.atlas-shell .rail-icon-socket {
+  position: relative;
+  border: 1px solid rgba(226, 190, 114, 0.38);
+  border-top-color: rgba(8, 5, 2, 0.72);
+  border-radius: var(--orn-radius-ctrl);
+  background: var(--orn-well-surface);
+  box-shadow: var(--orn-well-shadow);
+  transition: border-color 140ms ease, box-shadow 140ms ease, transform 120ms ease;
+}
+
+.atlas-shell .rail-btn:hover .rail-icon-socket {
+  border-color: var(--orn-trim-hi);
+  box-shadow:
+    var(--orn-well-shadow),
+    0 0 10px rgba(242, 206, 122, 0.36);
+  transform: translateY(-1px);
+}
+
+.atlas-shell .rail-btn.active .rail-icon-socket {
+  border-color: var(--orn-trim-hi);
+  background:
+    radial-gradient(circle at 50% 45%, rgba(246, 206, 116, 0.34) 0%, rgba(168, 122, 42, 0.14) 70%, transparent 100%),
+    var(--orn-well-surface);
+  box-shadow:
+    0 0 0 1px var(--orn-trim),
+    0 0 14px rgba(246, 206, 116, 0.48),
+    inset 0 1px 0 rgba(255, 248, 224, 0.44);
+}
+
+.atlas-shell[data-skin='vanguard-steel'] .rail-btn.active .rail-icon-socket {
+  border-left: 3px solid #e04d3a;
+  box-shadow:
+    0 0 0 1px #e04d3a,
+    0 0 12px rgba(224, 77, 58, 0.44);
+}
+
+.atlas-shell[data-skin='victorian-monarchy'] .rail-btn.active .rail-icon-socket {
+  box-shadow:
+    0 0 0 1px #f2cb72,
+    0 0 14px rgba(28, 180, 166, 0.48);
+}
+
+/* Tactile Crimson Wax-Seal Notification Pip */
+.atlas-shell .rail-badge {
+  background: radial-gradient(circle at 35% 30%, #e05044 0%, #a2241c 62%, #6b110b 100%);
+  border: 1.5px solid #f7dc96;
+  color: #fff8ea;
+  font-weight: 800;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.8);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.65);
+}
+
+/* ----------------------------------------------------------------------------
+   6. HERO 3 — STATE INSPECTOR, DRAWERS, FOLIOS & ENGRAVED CARDS
+   ---------------------------------------------------------------------------- */
+
+.atlas-shell .drawer-panel,
+.atlas-shell .fullscreen-folio {
+  border-radius: var(--orn-radius-panel);
+  box-shadow:
+    0 16px 40px rgba(6, 4, 2, 0.62),
+    inset 0 0 0 1px rgba(255, 248, 224, 0.36);
+}
+
+/* Ornate Gilded Header Banner with Pure-CSS Corner Filigree Brackets (::before) */
+.atlas-shell .drawer-header,
+.atlas-shell .folio-header,
+.atlas-shell .modal-header,
+.atlas-shell .outliner-header,
+.atlas-shell .lobby-masthead,
+.atlas-shell .event-modal-header {
+  position: relative;
+  background-image: var(--orn-header-surface);
+  background-size: auto, 256px 256px;
+  border-bottom: 2px solid var(--orn-trim);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 208, 0.28),
+    inset 0 -1px 0 rgba(10, 6, 2, 0.78),
+    0 4px 12px rgba(6, 4, 2, 0.42);
+}
+
+.atlas-shell[data-skin='vanguard-steel'] .drawer-header,
+.atlas-shell[data-skin='vanguard-steel'] .folio-header,
+.atlas-shell[data-skin='vanguard-steel'] .modal-header,
+.atlas-shell[data-skin='vanguard-steel'] .outliner-header,
+.atlas-shell[data-skin='vanguard-steel'] .lobby-masthead,
+.atlas-shell[data-skin='vanguard-steel'] .event-modal-header {
+  background-size: auto, auto, 256px 256px;
+}
+
+.atlas-shell .drawer-header::before,
+.atlas-shell .folio-header::before,
+.atlas-shell .modal-header::before,
+.atlas-shell .outliner-header::before,
+.atlas-shell .lobby-masthead::before,
+.atlas-shell .event-modal-header::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  pointer-events: none;
+  background: var(--orn-corner-brackets);
+  opacity: 0.78;
+}
+
+/* Skin-specific extra corner artistry: Baroque gold dots, Vanguard rivets, Deco stepped trim */
+.atlas-shell[data-skin='baroque-wood'] .drawer-header::before,
+.atlas-shell[data-skin='baroque-wood'] .folio-header::before,
+.atlas-shell[data-skin='baroque-wood'] .lobby-masthead::before,
+.atlas-shell[data-skin='baroque-wood'] .event-modal-header::before {
+  background:
+    radial-gradient(circle at 6px 6px, #f8e2a4 0 2px, #8f2320 2px 3.2px, transparent 3.6px),
+    radial-gradient(circle at calc(100% - 6px) 6px, #f8e2a4 0 2px, #8f2320 2px 3.2px, transparent 3.6px),
+    radial-gradient(circle at 6px calc(100% - 6px), #f8e2a4 0 2px, #8f2320 2px 3.2px, transparent 3.6px),
+    radial-gradient(circle at calc(100% - 6px) calc(100% - 6px), #f8e2a4 0 2px, #8f2320 2px 3.2px, transparent 3.6px),
+    var(--orn-corner-brackets);
+  opacity: 0.92;
+}
+
+.atlas-shell[data-skin='vanguard-steel'] .drawer-header::before,
+.atlas-shell[data-skin='vanguard-steel'] .folio-header::before,
+.atlas-shell[data-skin='vanguard-steel'] .lobby-masthead::before,
+.atlas-shell[data-skin='vanguard-steel'] .event-modal-header::before {
+  background:
+    radial-gradient(circle at 7px 7px, #d8d4c8 0 1.6px, #0b0d10 1.6px 2.8px, transparent 3.2px),
+    radial-gradient(circle at calc(100% - 7px) 7px, #d8d4c8 0 1.6px, #0b0d10 1.6px 2.8px, transparent 3.2px),
+    radial-gradient(circle at 7px calc(100% - 7px), #d8d4c8 0 1.6px, #0b0d10 1.6px 2.8px, transparent 3.2px),
+    radial-gradient(circle at calc(100% - 7px) calc(100% - 7px), #d8d4c8 0 1.6px, #0b0d10 1.6px 2.8px, transparent 3.2px),
+    var(--orn-corner-brackets);
+  opacity: 0.95;
+}
+
+.atlas-shell[data-skin='merchant-republic'] .card,
+.atlas-shell[data-skin='merchant-republic'] .card-brass,
+.atlas-shell[data-skin='merchant-republic'] .state-meter-cell {
+  background-size: auto, 384px 384px;
+}
+
+.atlas-shell[data-skin='merchant-republic'] .drawer-header,
+.atlas-shell[data-skin='merchant-republic'] .folio-header {
+  border-bottom: 3px double var(--orn-trim);
+}
+
+.atlas-shell[data-skin='vanguard-steel'] .drawer-header,
+.atlas-shell[data-skin='vanguard-steel'] .folio-header {
+  border-left: 5px solid #c93828;
+  border-bottom: 2px solid #c89d4e;
+}
+
+/* Double-Rule Ornamental Section Dividers & Embossed KPI Stat Cards */
+.atlas-shell .card,
+.atlas-shell .card-brass {
+  border-radius: var(--orn-radius-card);
+  border: 1px solid var(--orn-hairline);
+  background-image: var(--orn-card-surface);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 240, 0.56),
+    0 2px 6px rgba(24, 15, 6, 0.14);
+}
+
+.atlas-shell[data-atmo='night'] .card,
+.atlas-shell[data-atmo='night'] .card-brass {
+  box-shadow:
+    inset 0 1px 0 rgba(248, 226, 166, 0.12),
+    0 3px 10px rgba(2, 5, 12, 0.52);
+}
+
+.atlas-shell .card-title,
+.atlas-shell .econ-card-heading,
+.atlas-shell .state-section-title {
+  position: relative;
+  padding-bottom: 6px;
+  margin-bottom: var(--space-2);
+  border-bottom: 3px double var(--orn-hairline);
+  letter-spacing: 0.04em;
+}
+
+/* Embossed State Inspector Banner & Meter Cells */
+.atlas-shell .state-scene-frame {
+  border: 2px solid var(--orn-trim);
+  border-radius: var(--orn-radius-card);
+  box-shadow:
+    inset 0 0 0 1px rgba(14, 9, 4, 0.72),
+    0 4px 14px rgba(14, 9, 4, 0.34);
+  overflow: hidden;
+}
+
+.atlas-shell .state-meter-cell {
+  border-radius: var(--orn-radius-ctrl);
+  border: 1px solid var(--orn-hairline);
+  border-top: 2px solid var(--orn-trim);
+  background-image: var(--orn-card-surface);
+  box-shadow:
+    inset 0 2px 4px rgba(32, 20, 8, 0.1),
+    0 1px 0 rgba(255, 252, 240, 0.6);
+}
+
+.atlas-shell[data-atmo='night'] .state-meter-cell {
+  box-shadow:
+    inset 0 2px 5px rgba(2, 5, 12, 0.54),
+    0 1px 0 rgba(244, 214, 146, 0.08);
+}
+
+.atlas-shell .drawer-panel,
+.atlas-shell .drawer-body,
+.atlas-shell .modal-body,
+.atlas-shell .outliner-body {
+  overflow-x: hidden;
+}
+
+/* ----------------------------------------------------------------------------
+   7. HERO 4 — LOBBY SCREEN (GRAND STRATEGY TITLE-SCREEN MAJESTY)
+   ---------------------------------------------------------------------------- */
+
+.atlas-shell .lobby-backdrop {
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(20, 14, 9, 0.18) 0%, rgba(10, 7, 4, 0.72) 100%);
+}
+
+.atlas-shell .lobby-modal-shell {
+  border: 2px solid var(--orn-trim);
+  border-radius: var(--orn-radius-panel);
+  box-shadow:
+    0 0 0 1px rgba(12, 7, 3, 0.85),
+    0 0 0 4px rgba(216, 174, 86, 0.24),
+    0 24px 64px rgba(4, 2, 1, 0.78);
+}
+
+.atlas-shell .lobby-masthead {
+  border-bottom: 3px double var(--orn-trim);
+}
+
+.atlas-shell .lobby-brand-title {
+  color: var(--orn-trim-hi);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.88), 0 0 18px rgba(232, 186, 92, 0.24);
+  letter-spacing: 0.08em;
+}
+
+.atlas-shell .lobby-brand-years {
+  color: var(--orn-chrome-muted);
+  letter-spacing: 0.16em;
+}
+
+.atlas-shell .lobby-brand-emblem {
+  border-radius: 50%;
+  border: 2px solid var(--orn-trim-hi);
+  box-shadow:
+    0 0 0 2px rgba(24, 15, 7, 0.86),
+    0 0 16px rgba(242, 206, 122, 0.34);
+}
+
+.atlas-shell .lobby-country-row {
+  border: 1px solid rgba(154, 118, 52, 0.28);
+  border-left: 3px solid transparent;
+  border-radius: var(--orn-radius-ctrl);
+  transition: transform 110ms ease, border-color 120ms ease, box-shadow 120ms ease, background 120ms ease;
+}
+
+.atlas-shell .lobby-country-row:hover {
+  border-color: var(--orn-trim);
+  border-left-color: var(--orn-trim-hi);
+  transform: translateX(2px);
+  box-shadow: 0 3px 10px rgba(18, 11, 5, 0.22);
+}
+
+.atlas-shell .lobby-country-row.is-selected {
+  border-color: var(--orn-trim);
+  border-left: 4px solid var(--orn-accent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.5),
+    0 3px 12px rgba(22, 13, 5, 0.28);
+}
+
+.atlas-shell .lobby-hero-banner {
+  border: 1.5px solid var(--orn-trim);
+  border-radius: var(--orn-radius-card);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.24),
+    0 4px 12px rgba(14, 9, 4, 0.28);
+}
+
+/* ----------------------------------------------------------------------------
+   8. HERO 5 — EVENT MODAL (MUSEUM PAINTING FRAME & TACTILE CHOICE PLAQUES)
+   ---------------------------------------------------------------------------- */
+
+.atlas-shell .event-modal-card {
+  border: 2px solid var(--orn-trim);
+  border-radius: var(--orn-radius-panel);
+  box-shadow:
+    0 0 0 1px rgba(10, 6, 2, 0.9),
+    0 0 0 5px rgba(220, 178, 92, 0.2),
+    0 24px 60px rgba(2, 1, 0, 0.8);
+}
+
+.atlas-shell .event-modal-header {
+  border-bottom: 3px double var(--orn-trim);
+}
+
+.atlas-shell .event-wax-medallion {
+  border-radius: 50%;
+  border: 1.5px solid var(--orn-trim-hi);
+  box-shadow:
+    0 0 0 2px rgba(22, 10, 8, 0.72),
+    0 3px 10px rgba(0, 0, 0, 0.6);
+}
+
+/* Museum Double-Gold Fillet + Shadowed Mat Board around Event Painting */
+.atlas-shell .event-vignette-frame {
+  position: relative;
+  padding: 5px;
+  border: 2px solid var(--orn-trim);
+  border-radius: var(--orn-radius-ctrl);
+  background: linear-gradient(145deg, #2a1c10 0%, #140d07 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(248, 224, 158, 0.56),
+    inset 0 0 0 4px rgba(14, 9, 4, 0.9),
+    0 6px 18px rgba(8, 5, 2, 0.45);
+}
+
+.atlas-shell .event-vignette-frame::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  pointer-events: none;
+  z-index: 3;
+  background: var(--orn-corner-brackets);
+  opacity: 0.9;
+}
+
+.atlas-shell .event-plaque-btn {
+  border-radius: var(--orn-radius-card);
+  border: 1.5px solid var(--orn-hairline);
+  border-left: 4px solid var(--orn-trim);
+  background-image: var(--orn-card-surface);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 240, 0.62),
+    0 2px 6px rgba(18, 11, 4, 0.16);
+  transition: transform 110ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.atlas-shell .event-plaque-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: var(--orn-trim);
+  border-left-color: var(--orn-accent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 240, 0.8),
+    0 6px 16px rgba(18, 11, 4, 0.28);
+}
+
+.atlas-shell .event-plaque-btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.atlas-shell .event-effect-chip {
+  border-radius: 3px;
+  border: 1px solid rgba(110, 82, 34, 0.34);
+  font-weight: 700;
+  letter-spacing: 0.015em;
+  box-shadow: inset 0 1px 0 rgba(255, 252, 242, 0.45);
+}
+
+/* ----------------------------------------------------------------------------
+   9. HERO 6 — OUTLINER (ENGRAVED BRASS LEDGER SCROLL)
+   ---------------------------------------------------------------------------- */
+
+.atlas-shell .outliner {
+  border: 1.5px solid var(--orn-trim);
+  border-radius: var(--orn-radius-panel);
+  box-shadow:
+    inset 0 0 0 1px rgba(10, 6, 2, 0.65),
+    0 12px 28px rgba(4, 3, 2, 0.56);
+}
+
+.atlas-shell .outliner-header {
+  border-bottom: 2px solid var(--orn-trim);
+}
+
+.atlas-shell .outliner-section .section-label {
+  border-bottom: 1.5px solid var(--orn-hairline);
+  padding-bottom: 3px;
+  margin-bottom: var(--space-1);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.atlas-shell .outliner-row {
+  border-radius: var(--orn-radius-ctrl);
+  border-left: 2px solid transparent;
+  transition: background 110ms ease, border-color 110ms ease;
+}
+
+.atlas-shell .outliner-row:hover {
+  border-left-color: var(--orn-trim-hi);
+}
+
+/* ----------------------------------------------------------------------------
+   10. HERO 7 — TOOLTIPS (BEVELED PLAQUES WITH GILDED CROWN BAR)
+   ---------------------------------------------------------------------------- */
+
+.nt-portal,
+.map-hover-tooltip,
+.map-hover-minimal {
+  border: 1.5px solid var(--orn-trim);
+  border-top: 3px solid var(--orn-trim-hi);
+  border-radius: var(--orn-radius-card);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 232, 0.42),
+    0 12px 30px rgba(6, 4, 2, 0.62);
+}
+
+.nt-portal .nt-header {
+  border-bottom: 1.5px solid var(--orn-hairline);
+  padding-bottom: 5px;
+}
+
+.atlas-shell[data-skin='vanguard-steel'] .nt-portal,
+.atlas-shell[data-skin='vanguard-steel'] .map-hover-tooltip,
+.atlas-shell[data-skin='vanguard-steel'] .map-hover-minimal {
+  border-radius: 0;
+  border-top: 3px solid #c93828;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.72);
+}
+
+.atlas-shell[data-skin='victorian-monarchy'] .nt-portal,
+.atlas-shell[data-skin='victorian-monarchy'] .map-hover-tooltip,
+.atlas-shell[data-skin='victorian-monarchy'] .map-hover-minimal {
+  border-top-color: #f2cb72;
+}
+
+.atlas-shell[data-skin='merchant-republic'] .nt-portal,
+.atlas-shell[data-skin='merchant-republic'] .map-hover-tooltip,
+.atlas-shell[data-skin='merchant-republic'] .map-hover-minimal {
+  border-top: 3px double #f3ce72;
+}
+
+/* ----------------------------------------------------------------------------
+   11. RESPONSIVE SAFETY, CONTRAST, BUTTON TOKENS, LOBBY & COLONIES QA FIXES
+   ---------------------------------------------------------------------------- */
+
+/* WCAG >= 10:1 contrast for Roman era numeral on dark recessed Telegraph plate across ALL 5 skins */
+.atlas-shell .telegraph-era-num {
+  color: #f8eed0;
+  border-left-color: rgba(244, 224, 168, 0.44);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+.atlas-shell[data-skin='vanguard-steel'] .telegraph-era-num {
+  color: #f6e7c4;
+}
+
+.atlas-shell[data-skin='modern-bakelite'] .telegraph-era-num {
+  color: #f4e5bc;
+}
+
+/* Normalized stray button heights to shared --btn-h-* / --icon-btn-* token scale */
+.atlas-shell .tariff-popover .nt-close-btn,
+.atlas-shell .cq-icon-btn,
+.atlas-shell .topbar-more-toggle,
+.atlas-shell .telegraph-atmo-btn {
+  width: var(--icon-btn-sm);
+  height: var(--icon-btn-sm);
+  min-width: var(--icon-btn-sm);
+  min-height: var(--icon-btn-sm);
+  padding: 0;
+}
+
+.atlas-shell .tariff-trigger-btn,
+.atlas-shell .telegraph-play-btn,
+.atlas-shell .lens-trade-row .lens-action-btn,
+.atlas-shell .envoy-mode-btn {
+  height: var(--btn-h-sm);
+  min-height: var(--btn-h-sm);
+}
+
+.atlas-shell .sidebar-mode-btn,
+.atlas-shell .map-dock-bar .dock-cam-btn-compact,
+.atlas-shell .map-dock-bar .dock-icon-btn {
+  height: var(--btn-h-md);
+  min-height: var(--btn-h-md);
+}
+
+.atlas-shell .map-dock-bar .lens-btn-ornate {
+  height: var(--btn-h-lg);
+  min-height: var(--btn-h-lg);
+}
+
+/* Lobby 10 filter tabs arranged in a balanced 5x2 grid (zero orphan full-width row) */
+.atlas-shell .lobby-filter-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.atlas-shell .lobby-filter-tabs .lobby-filter-btn {
+  flex: 0 1 auto;
+  width: 100%;
+  min-width: 0;
+  padding: 0 4px;
+  font-size: 10.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ColoniesPanel: compact wrapping Custom Charter state toggle pills */
+.atlas-shell .daughter-state-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.atlas-shell .daughter-state-chip {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.atlas-shell .daughter-state-chip.is-selected {
+  border-color: var(--orn-trim);
+  background: linear-gradient(180deg, rgba(216, 174, 86, 0.28), rgba(164, 122, 42, 0.18));
+  color: var(--ink);
+  box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.45);
+}
+
+.atlas-shell[data-atmo='night'] .daughter-state-chip.is-selected {
+  border-color: var(--orn-trim-hi);
+  background: linear-gradient(180deg, rgba(216, 174, 86, 0.3), rgba(92, 68, 24, 0.38));
+  color: #faf2de;
+}
+
+/* ColoniesPanel: engraved recessed progress bar trough (fixes collapsed flex: 1 height in column box) */
+.atlas-shell .colonies-bar {
+  flex: 0 0 8px;
+  height: 8px;
+  min-height: 8px;
+  width: 100%;
+  border-radius: 999px;
+  background: rgba(28, 18, 8, 0.22);
+  border: 1px solid rgba(112, 84, 38, 0.48);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+
+.atlas-shell[data-atmo='night'] .colonies-bar {
+  background: rgba(8, 12, 20, 0.72);
+  border-color: rgba(216, 182, 108, 0.42);
+}
+
+@media (max-width: 1520px) {
+  .atlas-shell .era-badge-sub {
+    display: none;
+  }
+
+  .atlas-shell .topbar {
+    gap: 6px;
+  }
+
+  .atlas-shell .topbar-left-deck {
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .atlas-shell .realm-title-btn {
+    max-width: 185px;
+  }
+
+  .atlas-shell .topbar-stat-deck {
+    padding: 2px 6px;
+  }
+
+  .atlas-shell .topbar-stat-btn {
+    padding: 2px 6px;
+  }
+
+  .atlas-shell .topbar-right-cluster {
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .atlas-shell .era-badge {
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
+  .atlas-shell .topbar-minister-btn {
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
+  .atlas-shell .time-telegraph {
+    width: 262px;
+  }
+}
+
+@media (max-width: 1260px) {
+  .atlas-shell .topbar-stat-btn {
+    padding: 2px 5px;
+  }
+
+  .atlas-shell .realm-title-btn {
+    max-width: 150px;
+  }
+
+  .atlas-shell .topbar-minister-state {
+    display: none;
+  }
+
+  .atlas-shell .time-telegraph {
+    width: 236px;
+  }
+
+  .atlas-shell .lobby-modal-shell {
+    max-width: calc(100vw - 24px);
+    overflow-x: hidden;
+  }
+}
+
+.atlas-shell {
+  overflow-x: hidden;
+}

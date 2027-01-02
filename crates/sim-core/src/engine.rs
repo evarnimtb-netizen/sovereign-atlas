@@ -14,7 +14,7 @@ use crate::leaders;
 use crate::logistics;
 use crate::politics;
 use crate::state::{
-    Agreement, AgreementKind, AiLogEntry, BitSet256, ChronicleEntry, ConstructionItem, DiplomaticPlay,
+    Agreement, AgreementKind, AiLogEntry, BitSet512, ChronicleEntry, ConstructionItem, DiplomaticPlay,
     EdgeKind, GraphEdge, JournalEntry, LawEnactment, Leader, PendingEvent, SimState, Theater,
     TradeRoute, War, HISTORY_CAP, MAX_CABINET_ROLES,
 };
@@ -43,6 +43,9 @@ pub const V9B_TRAILER_MAGIC: [u8; 4] = *b"V9B1";
 pub const V9T_TRAILER_MAGIC: [u8; 4] = *b"V9T1";
 pub const V9U_TRAILER_MAGIC: [u8; 4] = *b"V9U1";
 pub const V9G_TRAILER_MAGIC: [u8; 4] = *b"V9G1";
+pub const V9R_TRAILER_MAGIC: [u8; 4] = *b"V9R1";
+pub const V9U2_TRAILER_MAGIC: [u8; 4] = *b"V9U2";
+pub const V9D2_TRAILER_MAGIC: [u8; 4] = *b"V9D2";
 
 // Command opcodes strictly matching `src/types/commands.ts`
 pub const OP_BUILD: i32 = 1;
@@ -107,6 +110,9 @@ pub const OP_CONGRESS_INTERVENE: i32 = 59;
 pub const OP_SET_EXPORT_TARIFF: i32 = 60;
 pub const OP_SET_BULK_EXPORT_TARIFF: i32 = 61;
 pub const OP_CANCEL_CONSTRUCTION: i32 = 62;
+pub const OP_CREATE_DAUGHTER_COUNTRY: i32 = 63;
+pub const OP_SET_DAUGHTER_TIER: i32 = 64;
+pub const OP_ANNEX_DAUGHTER: i32 = 65;
 
 #[inline]
 fn read_u8(buf: &[u8], off: &mut usize) -> Result<u8, &'static str> {
@@ -429,6 +435,9 @@ pub fn init_from_binary(bytes: &[u8]) -> Result<SimState, &'static str> {
     }
     st.varn.hydrate_to_full(st.player_country_id as usize);
     logistics::invalidate_cache();
+    economy::invalidate_scratch();
+    politics::invalidate_scratch();
+    warfare::invalidate_scratch();
     st.logistics_dirty = true;
     logistics::recompute_logistics_if_dirty(&mut st);
     let init_treasury = st.country_treasury.clone();
@@ -1239,6 +1248,54 @@ pub fn apply_command(state: &mut SimState, opcode: i32, arg1: i32, arg2: i32, va
             };
             warfare::set_mobilization(state, cid, val >= 0.5);
         }
+        OP_CREATE_DAUGHTER_COUNTRY => {
+            let parent_id = (arg1 & 0xFFFF) as usize;
+            let tier = ((arg1 >> 16) & 0xFF) as u8;
+            let auto_cluster_flag = ((arg1 >> 24) & 0xFF) != 0;
+            let state_ids: Vec<usize> = if auto_cluster_flag {
+                let clusters = crate::daughters::detect_overseas_clusters(state, parent_id);
+                let idx = if arg2 >= 0 { arg2 as usize } else { 0 };
+                clusters
+                    .get(idx)
+                    .map(|cl| cl.state_ids.iter().map(|&s| s as usize).collect())
+                    .unwrap_or_default()
+            } else if !state.staged_daughter_states.is_empty() {
+                let staged: Vec<usize> = state
+                    .staged_daughter_states
+                    .drain(..)
+                    .map(|s| s as usize)
+                    .collect();
+                if arg2 >= 0 && !staged.contains(&(arg2 as usize)) {
+                    let mut v = staged;
+                    v.push(arg2 as usize);
+                    v
+                } else {
+                    staged
+                }
+            } else if arg2 >= 0 {
+                vec![arg2 as usize]
+            } else {
+                Vec::new()
+            };
+            let _ = crate::daughters::spawn_daughter_country(
+                state,
+                parent_id,
+                &state_ids,
+                tier,
+                None,
+            );
+        }
+        OP_SET_DAUGHTER_TIER => {
+            let parent_id = (arg1 & 0xFFFF) as usize;
+            let child_id = ((arg1 >> 16) & 0xFFFF) as usize;
+            let tier = (val.round().clamp(0.0, 4.0) as u8).min(4);
+            let _ = crate::daughters::set_daughter_tier(state, parent_id, child_id, tier);
+        }
+        OP_ANNEX_DAUGHTER => {
+            let parent_id = (arg1 & 0xFFFF) as usize;
+            let child_id = ((arg1 >> 16) & 0xFFFF) as usize;
+            let _ = crate::daughters::annex_daughter(state, parent_id, child_id);
+        }
         _ => {}
     }
     state.export_version = state.export_version.wrapping_add(1);
@@ -1258,6 +1315,7 @@ pub fn step_week(state: &mut SimState) {
     logistics::recompute_logistics_if_dirty(state);
     economy::tick_economy_week(state);
     crate::colonization::tick_colonization_week(state);
+    crate::daughters::tick_daughters_week(state);
     trade::tick_trade_week(state);
     economy::tick_construction_week(state);
     budget::tick_budget_week(state);
@@ -1293,20 +1351,6 @@ pub fn step_week(state: &mut SimState) {
         }
         if state.diplomatic_plays.len() > 24 {
             state.diplomatic_plays.retain(|p| p.active);
-        }
-    }
-
-    // Clamp all prices strictly inside [0.25 * base, 1.75 * base] & finite as safety invariant.
-    for c in 0..state.n_countries {
-        for g in 0..GOOD_COUNT {
-            let idx = SimState::mkt_idx(c, g);
-            let base = GOODS[g].base_price;
-            let p = state.mkt_price[idx];
-            state.mkt_price[idx] = if p.is_finite() {
-                p.clamp(base * 0.25, base * 1.75)
-            } else {
-                base
-            };
         }
     }
 
@@ -2046,7 +2090,7 @@ pub fn save_full_bytes(state: &SimState) -> Vec<u8> {
         out.extend_from_slice(&v.to_le_bytes());
     }
 
-    // Optional Uncapped BitSet256 sub-trailer ("V9U1"): full 256-bit rival & diplomatic-play backer masks
+    // Optional Uncapped BitSet256 sub-trailer ("V9U1"): low 256 bits kept for legacy readers
     out.extend_from_slice(&V9U_TRAILER_MAGIC);
     for c in 0..state.n_countries {
         for word in 0..4 {
@@ -2068,6 +2112,97 @@ pub fn save_full_bytes(state: &SimState) -> Vec<u8> {
     out.extend_from_slice(&(state.n_states as u32).to_le_bytes());
     out.extend_from_slice(&state.state_climate);
 
+    // Optional Runtime KPI & RNG Determinism sub-trailer ("V9R1")
+    out.extend_from_slice(&V9R_TRAILER_MAGIC);
+    for w in state.rng.raw_state() {
+        out.extend_from_slice(&w.to_le_bytes());
+    }
+    out.extend_from_slice(&state.last_player_event_week.to_le_bytes());
+    out.extend_from_slice(&state.recent_event_kinds);
+    out.push(state.recent_event_cursor);
+    out.extend_from_slice(&(state.n_states as u32).to_le_bytes());
+    for s in 0..state.n_states {
+        out.extend_from_slice(&state.state_gdp.get(s).copied().unwrap_or(1.0).to_le_bytes());
+        out.extend_from_slice(&state.state_devastation.get(s).copied().unwrap_or(0.0).to_le_bytes());
+        out.extend_from_slice(&state.state_trade_vol.get(s).copied().unwrap_or(0.0).to_le_bytes());
+    }
+    out.extend_from_slice(&(state.bld_employment.len() as u32).to_le_bytes());
+    for &v in &state.bld_employment {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(&(state.n_countries as u32).to_le_bytes());
+    for c in 0..state.n_countries {
+        out.extend_from_slice(&state.country_gdp.get(c).copied().unwrap_or(0.0).to_le_bytes());
+        out.extend_from_slice(&state.country_income.get(c).copied().unwrap_or(0.0).to_le_bytes());
+        out.extend_from_slice(&state.country_expense.get(c).copied().unwrap_or(0.0).to_le_bytes());
+        out.extend_from_slice(&state.country_legitimacy.get(c).copied().unwrap_or(0.65).to_le_bytes());
+        out.extend_from_slice(&state.country_prestige.get(c).copied().unwrap_or(10.0).to_le_bytes());
+        out.extend_from_slice(&state.country_innovation.get(c).copied().unwrap_or(1.0).to_le_bytes());
+        out.extend_from_slice(&state.country_authority.get(c).copied().unwrap_or(100.0).to_le_bytes());
+        out.extend_from_slice(&state.country_bureaucracy.get(c).copied().unwrap_or(0.0).to_le_bytes());
+        out.extend_from_slice(&state.country_military_power.get(c).copied().unwrap_or(20.0).to_le_bytes());
+        out.extend_from_slice(&state.country_credit_limit.get(c).copied().unwrap_or(100_000.0).to_le_bytes());
+        out.extend_from_slice(&state.country_interest_rate.get(c).copied().unwrap_or(0.05).to_le_bytes());
+        out.extend_from_slice(&state.country_tariff_collected.get(c).copied().unwrap_or(0.0).to_le_bytes());
+        out.extend_from_slice(&state.country_inflation.get(c).copied().unwrap_or(0.01).to_le_bytes());
+        out.extend_from_slice(&state.country_ship_cost.get(c).copied().unwrap_or(1.0).to_le_bytes());
+        out.extend_from_slice(&state.country_construction_pts.get(c).copied().unwrap_or(10.0).to_le_bytes());
+    }
+    let ig_len = state.n_countries * IG_COUNT;
+    out.extend_from_slice(&(ig_len as u32).to_le_bytes());
+    for i in 0..ig_len {
+        out.push(state.ig_marginalized.get(i).copied().unwrap_or(0));
+        out.push(state.ig_ideology.get(i).copied().unwrap_or(0));
+        out.extend_from_slice(&state.ig_leader_id.get(i).copied().unwrap_or(-1).to_le_bytes());
+    }
+    out.extend_from_slice(&(state.theaters.len() as u32).to_le_bytes());
+    for th in &state.theaters {
+        out.extend_from_slice(&th.attacker_supply.to_le_bytes());
+        out.extend_from_slice(&th.defender_supply.to_le_bytes());
+        out.extend_from_slice(&th.attacker_strength.to_le_bytes());
+        out.extend_from_slice(&th.defender_strength.to_le_bytes());
+        out.extend_from_slice(&th.casualties_a.to_le_bytes());
+        out.extend_from_slice(&th.casualties_b.to_le_bytes());
+    }
+
+    // Optional Uncapped BitSet512 sub-trailer ("V9U2"): full 512-bit rival & diplomatic-play backer masks
+    // Strictly appended after V9R1 so legacy readers stopping at V9U1/V9G1/V9R1 remain 100% compatible.
+    out.extend_from_slice(&V9U2_TRAILER_MAGIC);
+    out.extend_from_slice(&(state.n_countries as u32).to_le_bytes());
+    for c in 0..state.n_countries {
+        for word in 0..8 {
+            out.extend_from_slice(&state.rival_mask[c].0[word].to_le_bytes());
+        }
+    }
+    out.extend_from_slice(&(state.diplomatic_plays.len() as u32).to_le_bytes());
+    for p in &state.diplomatic_plays {
+        for word in 0..8 {
+            out.extend_from_slice(&p.backers_init.0[word].to_le_bytes());
+        }
+        for word in 0..8 {
+            out.extend_from_slice(&p.backers_targ.0[word].to_le_bytes());
+        }
+    }
+
+    // Optional Dynamic Daughter Countries sub-trailer ("V9D2") strictly appended after V9U2.
+    out.extend_from_slice(&V9D2_TRAILER_MAGIC);
+    out.extend_from_slice(&(state.n_countries as u32).to_le_bytes());
+    out.extend_from_slice(&(state.daughters.len() as u32).to_le_bytes());
+    for d in &state.daughters {
+        out.extend_from_slice(&d.child_id.to_le_bytes());
+        out.extend_from_slice(&d.parent_id.to_le_bytes());
+        out.push(d.tier);
+        out.push(if d.active { 1 } else { 0 });
+        out.extend_from_slice(&d.high_liberty_weeks.to_le_bytes());
+        out.extend_from_slice(&d.liberty_desire.to_le_bytes());
+        out.extend_from_slice(&d.formed_week.to_le_bytes());
+        out.extend_from_slice(&d.color_rgb);
+        let nb = d.name.as_bytes();
+        let nlen = nb.len().min(64);
+        out.push(nlen as u8);
+        out.extend_from_slice(&nb[..nlen]);
+    }
+
     out
 }
 
@@ -2080,7 +2215,19 @@ pub fn load_full_bytes(state: &mut SimState, bytes: &[u8]) -> Result<(), &'stati
 }
 
 fn load_full_bytes_with_goods(state: &mut SimState, bytes: &[u8], saved_gc: usize) -> Result<(), &'static str> {
+    if bytes.len() >= 16 && &bytes[0..4] == &crate::state::SAVE_MAGIC {
+        let saved_nc = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        if saved_nc > state.n_countries && saved_nc <= crate::daughters::MAX_DYNAMIC_COUNTRIES {
+            crate::daughters::grow_country_arrays(state, saved_nc);
+        }
+    }
     state.load_header_bytes(bytes)?;
+    // Always invalidate thread-local caches on load (including legacy pre-EXT1 header-only saves)
+    // so incremental caches never reuse another session's distances, laws, IG state, or envoy retries.
+    logistics::invalidate_cache();
+    economy::invalidate_scratch();
+    politics::invalidate_scratch();
+    warfare::invalidate_scratch();
     let header_len = 24
         + state.n_states * 4
         + state.n_countries * 4
@@ -2089,7 +2236,15 @@ fn load_full_bytes_with_goods(state: &mut SimState, bytes: &[u8], saved_gc: usiz
         + state.country_laws.len();
     if bytes.len() < header_len + 8 || &bytes[header_len..header_len + 4] != &EXT_MAGIC {
         state.logistics_dirty = true;
+        state.last_player_event_week = 0;
+        state.recent_event_kinds = [0; 8];
+        state.recent_event_cursor = 0;
+        economy::recompute_state_gdp_readonly(state);
         economy::recompute_aggregates(state);
+        budget::recompute_fiscal_aggregates_readonly(state);
+        for c in 0..state.n_countries {
+            state.country_legitimacy[c] = politics::compute_legitimacy_breakdown(state, c).0;
+        }
         return Ok(());
     }
     let mut off = header_len + 4;
@@ -2295,10 +2450,6 @@ fn load_full_bytes_with_goods(state: &mut SimState, bytes: &[u8], saved_gc: usiz
         });
     }
 
-    // Always invalidate thread-local shortest-path cache on load so incremental Dijkstra
-    // never reuses another session's distances.
-    logistics::invalidate_cache();
-
     // Optional v3 trailer: state_control, state_proximity, & cached logistics/market/occupancy state
     let full_trailer_bytes =
         state.n_states * 20 + state.bld_occupancy.len() * 4 + state.mkt_prev_price.len() * 4 + 1;
@@ -2334,7 +2485,7 @@ fn load_full_bytes_with_goods(state: &mut SimState, bytes: &[u8], saved_gc: usiz
         for s in &mut state.country_tech_unlocked { *s = read_u32(bytes, &mut off)?; }
         for s in &mut state.country_tech_pts { *s = read_f32(bytes, &mut off)?; }
         for s in &mut state.relations { *s = read_f32(bytes, &mut off)?; }
-        for s in &mut state.rival_mask { *s = BitSet256::from_u32(read_u32(bytes, &mut off)?); }
+        for s in &mut state.rival_mask { *s = BitSet512::from_u32(read_u32(bytes, &mut off)?); }
 
         let n_plays = read_u32(bytes, &mut off)? as usize;
         state.diplomatic_plays.clear();
@@ -2348,8 +2499,8 @@ fn load_full_bytes_with_goods(state: &mut SimState, bytes: &[u8], saved_gc: usiz
             let active = read_u8(bytes, &mut off)? != 0;
             let goal_state_id = read_i16(bytes, &mut off)?;
             let escalation = read_f32(bytes, &mut off)?;
-            let backers_init = BitSet256::from_u32(read_u32(bytes, &mut off)?);
-            let backers_targ = BitSet256::from_u32(read_u32(bytes, &mut off)?);
+            let backers_init = BitSet512::from_u32(read_u32(bytes, &mut off)?);
+            let backers_targ = BitSet512::from_u32(read_u32(bytes, &mut off)?);
             state.diplomatic_plays.push(DiplomaticPlay {
                 id, initiator, target, goal_kind, goal_state_id, stage, weeks_left,
                 escalation, backers_init, backers_targ, active,
@@ -2405,7 +2556,20 @@ fn load_full_bytes_with_goods(state: &mut SimState, bytes: &[u8], saved_gc: usiz
         for s in &mut state.bld_own_foreign { *s = read_f32(bytes, &mut off)?; }
         for s in &mut state.bld_foreign_country { *s = read_u16(bytes, &mut off)?; }
         for bi in 0..state.bld_level.len() {
-            state.normalize_building_ownership(bi);
+            let a = state.bld_own_aristocracy[bi];
+            let m = state.bld_own_merchants[bi];
+            let k = state.bld_own_capitalists[bi];
+            let s = state.bld_own_state[bi];
+            let f = state.bld_own_foreign[bi];
+            let sum = a + m + k + s + f;
+            let valid = a.is_finite() && m.is_finite() && k.is_finite() && s.is_finite() && f.is_finite()
+                && a >= 0.0 && m >= 0.0 && k >= 0.0 && s >= 0.0 && f >= 0.0
+                && (sum - 1.0).abs() <= 1e-3
+                && (state.bld_foreign_country[bi] != u16::MAX || f == 0.0)
+                && (f == 0.0 || f >= 0.002);
+            if !valid {
+                state.normalize_building_ownership(bi);
+            }
         }
     } else {
         economy::seed_initial_building_ownership(state);
@@ -2873,7 +3037,7 @@ fn load_full_bytes_with_goods(state: &mut SimState, bytes: &[u8], saved_gc: usiz
         state.mkt_export_tariff.fill(0.0);
     }
 
-    // Optional Uncapped BitSet256 sub-trailer ("V9U1")
+    // Optional Uncapped BitSet256 sub-trailer ("V9U1"): zero-extend into BitSet512
     if off + 4 <= bytes.len() && &bytes[off..off + 4] == &V9U_TRAILER_MAGIC {
         off += 4;
         for c in 0..state.n_countries {
@@ -2883,7 +3047,7 @@ fn load_full_bytes_with_goods(state: &mut SimState, bytes: &[u8], saved_gc: usiz
                 let hi = read_u32(bytes, &mut off)? as u64;
                 words[w] = lo | (hi << 32);
             }
-            state.rival_mask[c] = BitSet256(words);
+            state.rival_mask[c] = BitSet512::from_bitset256_words(words);
         }
         let n_plays = read_u32(bytes, &mut off)? as usize;
         for i in 0..n_plays {
@@ -2900,8 +3064,8 @@ fn load_full_bytes_with_goods(state: &mut SimState, bytes: &[u8], saved_gc: usiz
                 wt[w] = lo | (hi << 32);
             }
             if i < state.diplomatic_plays.len() {
-                state.diplomatic_plays[i].backers_init = BitSet256(wi);
-                state.diplomatic_plays[i].backers_targ = BitSet256(wt);
+                state.diplomatic_plays[i].backers_init = BitSet512::from_bitset256_words(wi);
+                state.diplomatic_plays[i].backers_targ = BitSet512::from_bitset256_words(wt);
             }
         }
     }
@@ -2915,6 +3079,208 @@ fn load_full_bytes_with_goods(state: &mut SimState, bytes: &[u8], saved_gc: usiz
             if s < state.state_climate.len() {
                 state.state_climate[s] = cz;
             }
+        }
+    }
+
+    // Optional Runtime KPI & RNG Determinism sub-trailer ("V9R1")
+    if off + 24 <= bytes.len() && &bytes[off..off + 4] == &V9R_TRAILER_MAGIC {
+        off += 4;
+        let rng_words = [
+            read_u32(bytes, &mut off)?,
+            read_u32(bytes, &mut off)?,
+            read_u32(bytes, &mut off)?,
+            read_u32(bytes, &mut off)?,
+        ];
+        state.rng = crate::state::Xoshiro128PlusPlus::from_raw_state(rng_words);
+        state.last_player_event_week = read_u32(bytes, &mut off)?;
+        for slot in &mut state.recent_event_kinds {
+            *slot = read_u8(bytes, &mut off)?;
+        }
+        state.recent_event_cursor = read_u8(bytes, &mut off)?;
+        let ns_r = read_u32(bytes, &mut off)? as usize;
+        for s in 0..ns_r {
+            let sgdp = read_f32(bytes, &mut off)?;
+            let sdev = read_f32(bytes, &mut off)?;
+            let stvol = read_f32(bytes, &mut off)?;
+            if s < state.n_states {
+                state.state_gdp[s] = sgdp;
+                state.state_devastation[s] = sdev;
+                state.state_trade_vol[s] = stvol;
+            }
+        }
+        let n_be = read_u32(bytes, &mut off)? as usize;
+        for i in 0..n_be {
+            let emp = read_f32(bytes, &mut off)?;
+            if i < state.bld_employment.len() {
+                state.bld_employment[i] = emp;
+            }
+        }
+        let nc_r = read_u32(bytes, &mut off)? as usize;
+        for c in 0..nc_r {
+            let gdp = read_f32(bytes, &mut off)?;
+            let inc = read_f32(bytes, &mut off)?;
+            let exp = read_f32(bytes, &mut off)?;
+            let leg = read_f32(bytes, &mut off)?;
+            let pres = read_f32(bytes, &mut off)?;
+            let innov = read_f32(bytes, &mut off)?;
+            let auth = read_f32(bytes, &mut off)?;
+            let bur = read_f32(bytes, &mut off)?;
+            let mil = read_f32(bytes, &mut off)?;
+            let clim = read_f32(bytes, &mut off)?;
+            let irate = read_f32(bytes, &mut off)?;
+            let tariff = read_f32(bytes, &mut off)?;
+            let infl = read_f32(bytes, &mut off)?;
+            let ship = read_f32(bytes, &mut off)?;
+            let cpts = read_f32(bytes, &mut off)?;
+            if c < state.n_countries {
+                state.country_gdp[c] = gdp;
+                state.country_income[c] = inc;
+                state.country_expense[c] = exp;
+                state.country_legitimacy[c] = leg;
+                state.country_prestige[c] = pres;
+                state.country_innovation[c] = innov;
+                state.country_authority[c] = auth;
+                state.country_bureaucracy[c] = bur;
+                state.country_military_power[c] = mil;
+                state.country_credit_limit[c] = clim;
+                state.country_interest_rate[c] = irate;
+                state.country_tariff_collected[c] = tariff;
+                state.country_inflation[c] = infl;
+                state.country_ship_cost[c] = ship;
+                state.country_construction_pts[c] = cpts;
+            }
+        }
+        let n_ig = read_u32(bytes, &mut off)? as usize;
+        for i in 0..n_ig {
+            let marg = read_u8(bytes, &mut off)?;
+            let idg = read_u8(bytes, &mut off)?;
+            let lid = read_i32(bytes, &mut off)?;
+            if i < state.ig_marginalized.len() {
+                state.ig_marginalized[i] = marg;
+                state.ig_ideology[i] = idg;
+                state.ig_leader_id[i] = lid;
+            }
+        }
+        let n_th = read_u32(bytes, &mut off)? as usize;
+        for i in 0..n_th {
+            let asup = read_f32(bytes, &mut off)?;
+            let dsup = read_f32(bytes, &mut off)?;
+            let astr = read_f32(bytes, &mut off)?;
+            let dstr = read_f32(bytes, &mut off)?;
+            let casa = read_f32(bytes, &mut off)?;
+            let casb = read_f32(bytes, &mut off)?;
+            if i < state.theaters.len() {
+                state.theaters[i].attacker_supply = asup;
+                state.theaters[i].defender_supply = dsup;
+                state.theaters[i].attacker_strength = astr;
+                state.theaters[i].defender_strength = dstr;
+                state.theaters[i].casualties_a = casa;
+                state.theaters[i].casualties_b = casb;
+            }
+        }
+    } else {
+        // Legacy save fallback (`EXT1..V9G1` without `V9R1`): recompute read-only KPIs so
+        // pre-load SIM state never leaks into post-load snapshots.
+        state.last_player_event_week = 0;
+        state.recent_event_kinds = [0; 8];
+        state.recent_event_cursor = 0;
+        economy::recompute_state_gdp_readonly(state);
+        economy::recompute_aggregates(state);
+        budget::recompute_fiscal_aggregates_readonly(state);
+        for c in 0..state.n_countries {
+            state.country_legitimacy[c] = politics::compute_legitimacy_breakdown(state, c).0;
+        }
+    }
+
+    // Optional Uncapped BitSet512 sub-trailer ("V9U2"): full 512-bit rival & diplomatic-play backer masks
+    if off + 8 <= bytes.len() && &bytes[off..off + 4] == &V9U2_TRAILER_MAGIC {
+        off += 4;
+        let nc_saved = read_u32(bytes, &mut off)? as usize;
+        if nc_saved != state.n_countries {
+            return Err("V9U2 country count mismatch");
+        }
+        let need_rivals = nc_saved
+            .checked_mul(64)
+            .and_then(|n| n.checked_add(4))
+            .ok_or("V9U2 rival mask size overflow")?;
+        if off.checked_add(need_rivals).map_or(true, |end| end > bytes.len()) {
+            return Err("Truncated V9U2 rival masks");
+        }
+        for c in 0..nc_saved {
+            let mut words = [0u64; 8];
+            for w in 0..8 {
+                let lo = read_u32(bytes, &mut off)? as u64;
+                let hi = read_u32(bytes, &mut off)? as u64;
+                words[w] = lo | (hi << 32);
+            }
+            state.rival_mask[c] = BitSet512(words);
+        }
+        let n_plays = read_u32(bytes, &mut off)? as usize;
+        if n_plays != state.diplomatic_plays.len() {
+            return Err("V9U2 diplomatic play count mismatch");
+        }
+        let need_plays = n_plays
+            .checked_mul(128)
+            .ok_or("V9U2 play mask size overflow")?;
+        if off.checked_add(need_plays).map_or(true, |end| end > bytes.len()) {
+            return Err("Truncated V9U2 play masks");
+        }
+        for i in 0..n_plays {
+            let mut wi = [0u64; 8];
+            let mut wt = [0u64; 8];
+            for w in 0..8 {
+                let lo = read_u32(bytes, &mut off)? as u64;
+                let hi = read_u32(bytes, &mut off)? as u64;
+                wi[w] = lo | (hi << 32);
+            }
+            for w in 0..8 {
+                let lo = read_u32(bytes, &mut off)? as u64;
+                let hi = read_u32(bytes, &mut off)? as u64;
+                wt[w] = lo | (hi << 32);
+            }
+            state.diplomatic_plays[i].backers_init = BitSet512(wi);
+            state.diplomatic_plays[i].backers_targ = BitSet512(wt);
+        }
+    }
+
+    // Optional Dynamic Daughter Countries sub-trailer ("V9D2")
+    state.daughters.clear();
+    if off + 12 <= bytes.len() && &bytes[off..off + 4] == &V9D2_TRAILER_MAGIC {
+        off += 4;
+        let nc_saved = read_u32(bytes, &mut off)? as usize;
+        if nc_saved != state.n_countries {
+            return Err("V9D2 country count mismatch");
+        }
+        let d_count = read_u32(bytes, &mut off)? as usize;
+        state.daughters.reserve(d_count.min(512));
+        for _ in 0..d_count {
+            let child_id = read_u16(bytes, &mut off)?;
+            let parent_id = read_u16(bytes, &mut off)?;
+            let tier = read_u8(bytes, &mut off)?;
+            let active = read_u8(bytes, &mut off)? != 0;
+            let high_liberty_weeks = read_u16(bytes, &mut off)?;
+            let liberty_desire = read_f32(bytes, &mut off)?.clamp(0.0, 100.0);
+            let formed_week = read_u32(bytes, &mut off)?;
+            let r = read_u8(bytes, &mut off)?;
+            let g = read_u8(bytes, &mut off)?;
+            let b = read_u8(bytes, &mut off)?;
+            let nlen = read_u8(bytes, &mut off)? as usize;
+            if off + nlen > bytes.len() {
+                return Err("Truncated V9D2 daughter name");
+            }
+            let name = String::from_utf8_lossy(&bytes[off..off + nlen]).into_owned();
+            off += nlen;
+            state.daughters.push(crate::daughters::DaughterRecord {
+                child_id,
+                parent_id,
+                tier,
+                liberty_desire,
+                high_liberty_weeks,
+                formed_week,
+                color_rgb: [r, g, b],
+                name,
+                active,
+            });
         }
     }
 
@@ -3877,5 +4243,32 @@ mod tests {
         // Cancel remaining state item explicitly
         apply_command(&mut st, OP_CANCEL_CONSTRUCTION, arg1, 0, 0.0);
         assert!(st.construction_queue.is_empty());
+    }
+
+    #[test]
+    fn v9r1_future_advance_reload_roundtrip_bit_exact() {
+        let mut run_a = build_synthetic_world(24, 6, 1667);
+        let mut run_b = build_synthetic_world(24, 6, 1667);
+        for _ in 0..24 {
+            step_week(&mut run_a);
+            step_week(&mut run_b);
+        }
+        let saved = save_full_bytes(&run_a);
+        for _ in 0..24 {
+            step_week(&mut run_b);
+        }
+        load_full_bytes(&mut run_b, &saved).expect("load V9R1");
+        assert_eq!(run_b.state_gdp, run_a.state_gdp);
+        assert_eq!(run_b.country_gdp, run_a.country_gdp);
+        assert_eq!(run_b.country_legitimacy, run_a.country_legitimacy);
+        assert_eq!(run_b.rng.raw_state(), run_a.rng.raw_state());
+        let resaved = save_full_bytes(&run_b);
+        assert_eq!(saved.len(), resaved.len(), "saved len != resaved len");
+        for w in 0..32 {
+            step_week(&mut run_a);
+            step_week(&mut run_b);
+            assert_eq!(run_b.country_treasury, run_a.country_treasury, "treasury mismatch at +{}w", w + 1);
+            assert_eq!(run_b.state_gdp, run_a.state_gdp, "state_gdp mismatch at +{}w", w + 1);
+        }
     }
 }

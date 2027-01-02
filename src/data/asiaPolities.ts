@@ -42,6 +42,7 @@ export interface AsiaPolityMeta {
   readonly name1836?: string;
   readonly shortName1836?: string;
   readonly color1836?: string;
+  readonly techLevel1836?: number;
   readonly cabinetSeed: readonly [string, string, string, string]; // chancellor, treasurer, marshal, admiral
   /** Starting flag pattern hint used by parametric SVG generator in flags.ts */
   readonly flagPrimary: string;
@@ -415,6 +416,7 @@ export const ASIA_POLITIES: readonly AsiaPolityMeta[] = [
     treasury: 1420, techLevel: 0, baseLiteracy: 0.22, popScale: 1.05,
     laws: [0, 0, 1, 1, 3, 2, 0], taxRate: 0.24, tariffLevel: 0.14,
     ruler1667: 'Wu Sangui', ruler1836: 'Lin Zexu',
+    name1836: 'Yun-Gui Viceroyalty', shortName1836: 'Yun-Gui',
     cabinetSeed: ['Wu Yingxiong', 'Ma Bao', 'Guo Zhuangtu', 'Xia Guoxiang'],
     flagPrimary: '#634878', flagSecondary: '#e2c262', flagAccent: '#f0ece1', flagMotif: 'dragon',
   },
@@ -425,6 +427,7 @@ export const ASIA_POLITIES: readonly AsiaPolityMeta[] = [
     treasury: 1780, techLevel: 0, baseLiteracy: 0.28, popScale: 1.25,
     laws: [0, 0, 1, 2, 3, 3, 0], taxRate: 0.23, tariffLevel: 0.12,
     ruler1667: 'Shang Kexi', ruler1836: 'Deng Tingzhen',
+    name1836: 'Liangguang Viceroyalty', shortName1836: 'Liangguang',
     cabinetSeed: ['Shang Zhixin', 'Shen Shangda', 'Wang Guoguang', 'Li Xi'],
     flagPrimary: '#2d6f6a', flagSecondary: '#e8c458', flagAccent: '#a8342e', flagMotif: 'lotus',
   },
@@ -435,6 +438,7 @@ export const ASIA_POLITIES: readonly AsiaPolityMeta[] = [
     treasury: 1460, techLevel: 0, baseLiteracy: 0.28, popScale: 1.15,
     laws: [0, 0, 1, 2, 3, 2, 0], taxRate: 0.23, tariffLevel: 0.12,
     ruler1667: 'Geng Jimao', ruler1836: 'Chen Huacheng',
+    name1836: 'Min-Zhe Viceroyalty', shortName1836: 'Min-Zhe',
     cabinetSeed: ['Geng Jingzhong', 'Zeng Yangxing', 'Xu Zhen', 'Liu Jinzhong'],
     flagPrimary: '#3e6b90', flagSecondary: '#e8cc6c', flagAccent: '#f2ece1', flagMotif: 'sun',
   },
@@ -444,7 +448,8 @@ export const ASIA_POLITIES: readonly AsiaPolityMeta[] = [
     capitalHubName: 'Tainan', capitalLon: 120.21, capitalLat: 22.99,
     treasury: 1280, techLevel: 0, baseLiteracy: 0.28, popScale: 0.96,
     laws: [0, 0, 1, 3, 2, 2, 1], taxRate: 0.21, tariffLevel: 0.08,
-    ruler1667: 'Zheng Jing', ruler1836: 'Zheng Keshuang',
+    ruler1667: 'Zheng Jing', ruler1836: 'Yao Ying',
+    name1836: 'Taiwan Prefecture', shortName1836: 'Taiwan',
     cabinetSeed: ['Chen Yonghua', 'Liu Guoxuan', 'Feng Xifan', 'Zheng Kexue'],
     flagPrimary: '#94342e', flagSecondary: '#e2bd56', flagAccent: '#f2eadc', flagMotif: 'sun',
   },
@@ -714,6 +719,27 @@ export const ASIA_POLITIES: readonly AsiaPolityMeta[] = [
   },
 ];
 
+const ASIA_1836_TECH1_KEYS = new Set<string>([
+  'qing',
+  'tokugawa',
+  'joseon',
+  'safavid',
+  'mughal',
+  'maratha',
+  'sikh',
+  'bengal',
+  'golconda',
+  'mysore',
+  'ayutthaya',
+  'dai_viet_trinh',
+  'oman',
+  'manila',
+  'banten',
+  'pingnan',
+  'jingnan',
+  'wu_zhou',
+]);
+
 /** Converts `ASIA_POLITIES` into full `CountrySeed[]` matching `scenario1667.ts` / `scenario1836.ts`. */
 export function buildAsiaCountrySeeds(startId: number, year: 1667 | 1836): CountrySeed[] {
   return ASIA_POLITIES.map((p, idx) => {
@@ -733,6 +759,9 @@ export function buildAsiaCountrySeeds(startId: number, year: 1667 | 1836): Count
       { name: p.cabinetSeed[2], role: 'marshal', igId: IgId.ArmedForces, ideologyId: IdeologyId.Militarist, age: 39 + (idx % 16), admin: 4 + (idx % 3), econ: 4 + (idx % 2), diplo: 5 + (idx % 3), military: 6 + (idx % 4) },
       { name: p.cabinetSeed[3], role: 'admiral', igId: IgId.ArmedForces, ideologyId: IdeologyId.Mercantile, age: 37 + (idx % 15), admin: 4 + (idx % 3), econ: 5 + (idx % 3), diplo: 5 + (idx % 3), military: 6 + (idx % 3) },
     ];
+    const techLevel = is1836
+      ? Math.min(2, p.techLevel1836 ?? (p.techLevel + (ASIA_1836_TECH1_KEYS.has(p.key) ? 1 : 0)))
+      : p.techLevel;
     return {
       id,
       key: p.key,
@@ -741,7 +770,7 @@ export function buildAsiaCountrySeeds(startId: number, year: 1667 | 1836): Count
       color,
       capitalHubName: p.capitalHubName,
       treasury,
-      techLevel: is1836 ? Math.min(2, p.techLevel + (p.key === 'manila' || p.key === 'bengal' || p.key === 'banten' ? 1 : 0)) : p.techLevel,
+      techLevel,
       baseLiteracy,
       popScale,
       laws: p.laws,

@@ -92,4 +92,42 @@ describe('UI polish, laws & catalog integrity audit', () => {
       expect(text, f).not.toMatch(/-[£₠]\$\{fmtMoney\(/);
     }
   });
+
+  it('preserves high-contrast active folio tab styling across all 5 era skins and fixes modern-bakelite selector', async () => {
+    const fs = await getNodeFs();
+    const gameChrome = fs.readFileSync(new URL('../styles/game-chrome.css', import.meta.url), 'utf8');
+    const atlasCss = fs.readFileSync(new URL('../styles/atlas.css', import.meta.url), 'utf8');
+
+    // No blanket `color: ... !important;` inside any `.folio-tab-btn.active` rule that overrides dark-tab skins
+    const activeTabBlocks = gameChrome.match(/[^\n{}]*\.folio-tab-btn\.active\s*\{[^}]*\}/g) ?? [];
+    expect(activeTabBlocks.length).toBeGreaterThanOrEqual(1);
+    for (const block of activeTabBlocks) {
+      expect(block, block).not.toMatch(/color\s*:\s*[^;]*!important/i);
+    }
+    expect(gameChrome).toMatch(/\[data-skin=['"]victorian-monarchy['"]\]\s+\.folio-tab-btn\.active\s*\{[^}]*color\s*:/);
+    expect(gameChrome).toMatch(/\[data-skin=['"]vanguard-steel['"]\]\s+\.folio-tab-btn\.active\s*\{[^}]*color\s*:/);
+    expect(gameChrome).toMatch(/\[data-skin=['"]modern-bakelite['"]\]\s+\.folio-tab-btn\.active\s*\{[^}]*color\s*:/);
+
+    // Fix typo `[data-skin="modern"]` -> `[data-skin="modern-bakelite"]`
+    expect(atlasCss).not.toMatch(/\[data-skin=['"]modern['"]\]/);
+    expect(atlasCss).toMatch(/\[data-skin=['"]modern-bakelite['"]\]/);
+  });
+
+  it('keeps UI/map code free of Side Panel dev jargon, pool generals in WarRoom, <64 flag cap, and inline yearHint', async () => {
+    const fs = await getNodeFs();
+    const appTsx = fs.readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+    const warRoomTsx = fs.readFileSync(new URL('../ui/WarRoomPanel.tsx', import.meta.url), 'utf8');
+    const topBarTsx = fs.readFileSync(new URL('../ui/TopBar.tsx', import.meta.url), 'utf8');
+    const rendererTs = fs.readFileSync(new URL('../map/renderer.ts', import.meta.url), 'utf8');
+
+    expect(stripComments(appTsx)).not.toMatch(/\bSide Panels?\b/);
+    expect(warRoomTsx).not.toMatch(/\[\.\.\.cabinet,\s*\.\.\.pool\]/);
+    expect(rendererTs).not.toMatch(/for\s*\(\s*let\s+cid\s*=\s*0\s*;\s*cid\s*<\s*64\b/);
+    expect(rendererTs).toMatch(/sampleTerrainRadialBoost[\s\S]{0,450}asiaTerrain/);
+    expect(topBarTsx).not.toMatch(/·\s*\{techEra\.yearHint\}/);
+  });
 });
+
+function stripComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+}

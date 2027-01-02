@@ -216,13 +216,12 @@ const GoodsModalInner = memo(function GoodsModalInner({ activeGoodId }: { active
           </div>
 
           {(def.origin === 'colonial' || def.syntheticAlt) && (
-            <div className="card" style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div className="card goods-colonial-card">
               <div className="row-between">
                 <span className="badge badge-ochre pd-badge-xs">Colonial / Overseas Resource</span>
                 <button
                   type="button"
-                  className="btn-inline"
-                  style={{ fontSize: 10.5, padding: '2px 7px' }}
+                  className="btn btn-xs goods-colonial-btn"
                   onClick={() => {
                     closeGoodDetail();
                     setActiveDrawer('colonies', true);

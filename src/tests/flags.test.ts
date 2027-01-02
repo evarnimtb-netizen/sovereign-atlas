@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { ASIA_POLITIES } from '../data/asiaPolities.ts';
+import { WORLD_POLITIES } from '../data/worldPolities.ts';
 import { COUNTRY_FLAGS, getRegimeFlagSpec, type FlagSpec } from '../data/flags.ts';
+import { COUNTRIES_1667 } from '../data/scenario1667.ts';
+import { COUNTRIES_1836 } from '../data/scenario1836.ts';
 
 function sig(spec: FlagSpec): string {
   return `${spec.pattern}|${spec.colors.join(',')}|${spec.emblem}|${spec.hem}|${spec.trimAccent ?? ''}`;
@@ -7,9 +11,10 @@ function sig(spec: FlagSpec): string {
 
 const HEX_RE = /^#[0-9a-f]{6}$/i;
 
-describe('Dynamic historical flags across all 93 Eurasian countries & regimes', () => {
+describe('Dynamic historical flags across all 398 global countries & regimes', () => {
   it('returns valid hex colors for every country across every governance law (0..8)', () => {
-    expect(COUNTRY_FLAGS.length).toBe(93);
+    expect(COUNTRY_FLAGS.length).toBe(398);
+    expect(COUNTRIES_1667.length).toBe(398);
     for (const c of COUNTRY_FLAGS) {
       for (const law of [0, 1, 2, 3, 4, 5, 6, 7, 8]) {
         const spec = getRegimeFlagSpec(c.key, law, '1667', law === 4 ? 4 : 0);
@@ -65,5 +70,32 @@ describe('Dynamic historical flags across all 93 Eurasian countries & regimes', 
     expect(getRegimeFlagSpec('spain', 2, '1836').pattern).toBe('fess'); // Rojigualda
     expect(getRegimeFlagSpec('dutch', 3, '1667').colors[0]).toBe('#e0701e'); // Prinsenvlag
     expect(getRegimeFlagSpec('dutch', 2, '1836').colors[0]).toBe('#ae1c28'); // Statenvlag
+  });
+
+  it('covers all 398 global countries (Europe + Asia + World) with zero missing or duplicate keys', () => {
+    expect(COUNTRY_FLAGS.length).toBe(COUNTRIES_1667.length);
+    expect(COUNTRIES_1667.length).toBe(398);
+    expect(COUNTRIES_1836.length).toBe(398);
+
+    const flagKeys = new Set(COUNTRY_FLAGS.map((f) => f.key));
+    expect(flagKeys.size).toBe(398);
+
+    for (let i = 0; i < 398; i++) {
+      expect(COUNTRY_FLAGS[i].key, `index ${i} key mismatch`).toBe(COUNTRIES_1667[i].key);
+      expect(flagKeys.has(COUNTRIES_1836[i].key), `missing 1836 key: ${COUNTRIES_1836[i].key}`).toBe(true);
+    }
+
+    for (const asia of ASIA_POLITIES) {
+      expect(flagKeys.has(asia.key), `missing Asia key in COUNTRY_FLAGS: ${asia.key}`).toBe(true);
+    }
+    for (const wp of WORLD_POLITIES) {
+      expect(flagKeys.has(wp.key), `missing World key in COUNTRY_FLAGS: ${wp.key}`).toBe(true);
+    }
+
+    // Spot-check historic 1836 Americas flag transitions
+    expect(getRegimeFlagSpec('new_spain', 2, '1836').pattern).toBe('v-tricolor');
+    expect(getRegimeFlagSpec('rio_de_janeiro', 2, '1836').pattern).toBe('lozenge');
+    expect(getRegimeFlagSpec('rio_de_la_plata', 2, '1836').colors[0]).toBe('#74acdf');
+    expect(getRegimeFlagSpec('chile', 2, '1836').pattern).toBe('h-bicolor');
   });
 });

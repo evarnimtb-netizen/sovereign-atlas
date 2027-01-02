@@ -1,4 +1,5 @@
-import { buildAsiaCountrySeeds, ASIA_POLITY_BY_KEY } from './asiaPolities.ts';
+import { ASIA_POLITIES, buildAsiaCountrySeeds } from './asiaPolities.ts';
+import { buildWorldCountrySeeds } from './worldPolities.ts';
 import { BuildingId } from './buildings.ts';
 import { IgId, IdeologyId } from './politics.ts';
 import {
@@ -32,7 +33,7 @@ export const BOOKMARKS: readonly BookmarkMeta[] = [
     title: '1836 — Age of Steam',
     subtitle: 'Coal, Trunk Railways & Constitutional Reform',
     description:
-      'Industrial workshops, deep coal shafts, joint-stock banks, and early trunk railways transform Western Europe while empires grapple with mass politics.',
+      'Industrial workshops, deep coal shafts, joint-stock banks, and early trunk railways reshape the globe while empires grapple with reform and mass politics.',
   },
 ] as const;
 
@@ -47,6 +48,20 @@ const ERA0_MASK = techMask([0, 1, 10, 11, 20, 21]);
 const ERA1_MASK = techMask([0, 1, 2, 10, 11, 12, 13, 20, 21, 22]);
 const ERA2_INDUSTRIAL_MASK = techMask([0, 1, 2, 3, 4, 10, 11, 12, 13, 14, 20, 21, 22, 23]);
 const ERA2_LEADING_MASK = techMask([0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24]);
+
+function startingMaskForLevel(techLevel: number): number {
+  if (techLevel >= 2) return ERA2_INDUSTRIAL_MASK;
+  if (techLevel === 1) return ERA1_MASK;
+  return 0;
+}
+
+const ASIA_1836_BY_KEY: ReadonlyMap<string, CountrySeed> = new Map(
+  buildAsiaCountrySeeds(28, 1836).map((c) => [c.key, c]),
+);
+
+const WORLD_1836_BY_KEY: ReadonlyMap<string, CountrySeed> = new Map(
+  buildWorldCountrySeeds(28 + ASIA_POLITIES.length, 1836).map((c) => [c.key, c]),
+);
 
 export interface CountrySeed1836 extends CountrySeed {
   readonly startingTechMask: number;
@@ -268,6 +283,69 @@ export const COUNTRIES_1836: readonly CountrySeed1836[] = COUNTRIES_1667.map((ba
         tariffLevel: 0.08,
         startingTechMask: ERA1_MASK,
       };
+    case 'venice':
+      return {
+        ...base,
+        name: 'Venetia (Lombardy-Venetia)',
+        shortName: 'Venetia',
+        treasury: Math.round(base.treasury * 1.45),
+        techLevel: 2,
+        baseLiteracy: 0.58,
+        popScale: 1.28,
+        laws: [0, 0, 2, 2, 2, 2, 1],
+        taxRate: 0.22,
+        tariffLevel: 0.14,
+        startingTechMask: ERA2_INDUSTRIAL_MASK,
+        cabinet: [
+          { name: 'Rainer Joseph of Austria', role: 'ruler', igId: IgId.Landowners, ideologyId: IdeologyId.Traditionalist, age: 52, admin: 6, econ: 6, diplo: 6, military: 5 },
+          { name: 'Daniele Manin', role: 'chancellor', igId: IgId.Intelligentsia, ideologyId: IdeologyId.Liberal, age: 31, admin: 8, econ: 7, diplo: 8, military: 5 },
+          { name: 'Niccolo Tommaseo', role: 'treasurer', igId: IgId.PetiteBourgeoisie, ideologyId: IdeologyId.Mercantile, age: 33, admin: 7, econ: 8, diplo: 7, military: 3 },
+          { name: 'Guglielmo Pepe', role: 'marshal', igId: IgId.ArmedForces, ideologyId: IdeologyId.Reformist, age: 52, admin: 6, econ: 5, diplo: 5, military: 7 },
+          { name: 'Francesco Bandiera', role: 'admiral', igId: IgId.ArmedForces, ideologyId: IdeologyId.Mercantile, age: 50, admin: 6, econ: 6, diplo: 6, military: 7 },
+        ],
+      };
+    case 'genoa':
+      return {
+        ...base,
+        name: 'Duchy of Genoa',
+        shortName: 'Genoa',
+        treasury: Math.round(base.treasury * 1.45),
+        techLevel: 2,
+        baseLiteracy: 0.54,
+        popScale: 1.22,
+        laws: [0, 1, 2, 3, 2, 2, 1],
+        taxRate: 0.21,
+        tariffLevel: 0.08,
+        startingTechMask: ERA2_INDUSTRIAL_MASK,
+        cabinet: [
+          { name: 'Filippo Paolucci', role: 'ruler', igId: IgId.ArmedForces, ideologyId: IdeologyId.Statist, age: 56, admin: 7, econ: 7, diplo: 6, military: 7 },
+          { name: 'Vincenzo Ricci', role: 'chancellor', igId: IgId.Intelligentsia, ideologyId: IdeologyId.Liberal, age: 31, admin: 8, econ: 8, diplo: 7, military: 4 },
+          { name: 'Raffaele De Ferrari', role: 'treasurer', igId: IgId.Industrialists, ideologyId: IdeologyId.Industrialist, age: 32, admin: 7, econ: 9, diplo: 7, military: 3 },
+          { name: 'Nino Bixio', role: 'marshal', igId: IgId.ArmedForces, ideologyId: IdeologyId.Reformist, age: 25, admin: 5, econ: 5, diplo: 5, military: 7 },
+          { name: 'Giorgio Mameli', role: 'admiral', igId: IgId.ArmedForces, ideologyId: IdeologyId.Mercantile, age: 38, admin: 6, econ: 6, diplo: 6, military: 7 },
+        ],
+      };
+    case 'ragusa':
+      return {
+        ...base,
+        name: 'Dalmatian Circle',
+        shortName: 'Dalmatia',
+        treasury: Math.round(base.treasury * 1.35),
+        techLevel: 1,
+        baseLiteracy: 0.52,
+        popScale: 1.15,
+        laws: [0, 0, 1, 2, 2, 2, 1],
+        taxRate: 0.20,
+        tariffLevel: 0.10,
+        startingTechMask: ERA1_MASK,
+        cabinet: [
+          { name: 'Wetter von Lilienberg', role: 'ruler', igId: IgId.ArmedForces, ideologyId: IdeologyId.Statist, age: 54, admin: 7, econ: 6, diplo: 6, military: 7 },
+          { name: 'Miho Klaić', role: 'chancellor', igId: IgId.Intelligentsia, ideologyId: IdeologyId.Liberal, age: 32, admin: 7, econ: 7, diplo: 8, military: 3 },
+          { name: 'Božo Bošković', role: 'treasurer', igId: IgId.Industrialists, ideologyId: IdeologyId.Mercantile, age: 44, admin: 7, econ: 8, diplo: 7, military: 3 },
+          { name: 'Josip Jelačić', role: 'marshal', igId: IgId.ArmedForces, ideologyId: IdeologyId.Militarist, age: 34, admin: 6, econ: 5, diplo: 6, military: 8 },
+          { name: 'Ivan Buratović', role: 'admiral', igId: IgId.PetiteBourgeoisie, ideologyId: IdeologyId.Mercantile, age: 41, admin: 6, econ: 6, diplo: 6, military: 7 },
+        ],
+      };
     case 'denmark':
     case 'switzerland':
     case 'saxony':
@@ -286,14 +364,20 @@ export const COUNTRIES_1836: readonly CountrySeed1836[] = COUNTRIES_1667.map((ba
         startingTechMask: ERA2_INDUSTRIAL_MASK,
       };
     default: {
-      const asia1836 = ASIA_POLITY_BY_KEY.has(base.key)
-        ? buildAsiaCountrySeeds(28, 1836).find((c) => c.key === base.key)
-        : undefined;
+      const asia1836 = ASIA_1836_BY_KEY.get(base.key);
       if (asia1836) {
         return {
           ...asia1836,
           id: base.id,
-          startingTechMask: asia1836.techLevel >= 1 ? ERA1_MASK : 0,
+          startingTechMask: startingMaskForLevel(asia1836.techLevel),
+        };
+      }
+      const world1836 = WORLD_1836_BY_KEY.get(base.key);
+      if (world1836) {
+        return {
+          ...world1836,
+          id: base.id,
+          startingTechMask: startingMaskForLevel(world1836.techLevel),
         };
       }
       return {
@@ -614,6 +698,10 @@ export function resolveStateOwnerKey(
   baseOwnerKey: string,
   bookmarkId: BookmarkId,
 ): string {
+  const norm = (baseOwnerKey ?? '').trim().toLowerCase();
+  if (!norm || norm === 'antarctica_unclaimed' || norm === 'unclaimed' || norm === 'unowned' || norm === 'none') {
+    return 'antarctica_unclaimed';
+  }
   if (bookmarkId !== '1836') return baseOwnerKey;
   return STATE_OWNER_OVERRIDES_1836[stateName] ?? baseOwnerKey;
 }

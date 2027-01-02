@@ -763,7 +763,12 @@ pub fn recompute_logistics_if_dirty(state: &mut SimState) {
             if can_incremental {
                 let old_w = prev_edge_costs[ei];
                 let delta = new_w - old_w;
-                let thresh = (old_w * 0.02).max(0.02);
+                let rel_tol = if nc > 40 && (new_w / old_w.max(0.05)) < 1.8 && (old_w / new_w.max(0.05)) < 1.8 {
+                    0.12
+                } else {
+                    0.02
+                };
+                let thresh = (old_w * rel_tol).max(0.02);
                 if delta.abs() > thresh {
                     edge_costs[ei] = new_w;
                     let e = &state.edges[ei];
@@ -912,7 +917,11 @@ pub fn recompute_logistics_if_dirty(state: &mut SimState) {
                     }
 
                     let mut fell_back_full = false;
-                    let max_aff = (ns / 3).max(24);
+                    let max_aff = if increased_edges.len() <= 24 {
+                        (ns * 2 / 3).max(64)
+                    } else {
+                        (ns / 3).max(24)
+                    };
                     if !bfs_queue.is_empty() {
                         let adj_off = &state.adj_offset;
                         let adj_nb = &state.adj_neighbors;

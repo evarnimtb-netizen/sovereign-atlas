@@ -328,7 +328,7 @@ export const TechTreePanel = memo(function TechTreePanel() {
               </strong>
             </div>
             <div className="row-center u-gap-1 u-shrink-0">
-              <span className="badge num">{totalUnlocked}/30</span>
+              <span className="badge num">{totalUnlocked} / 30 Techs</span>
               <span className="badge badge-brass num">
                 +{innovationRate.toFixed(2)}/mo
               </span>

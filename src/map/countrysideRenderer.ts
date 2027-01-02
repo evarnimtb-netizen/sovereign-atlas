@@ -418,9 +418,6 @@ export class CountrysideRenderer {
     isMerchant: boolean,
     t: number,
   ): void {
-    ctx.save();
-    ctx.translate(x, y);
-
     const wakeLen = (isMerchant ? 6.5 : 4.8) * s;
     const dx = -Math.cos(heading);
     const dy = -Math.sin(heading);
@@ -429,22 +426,20 @@ export class CountrysideRenderer {
     ctx.strokeStyle = 'rgba(210, 238, 246, 0.42)';
     ctx.lineWidth = Math.max(0.55, 0.7 * s);
     ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(dx * wakeLen + px * 1.9 * s, dy * wakeLen + py * 1.9 * s);
-    ctx.moveTo(0, 0);
-    ctx.lineTo(dx * wakeLen - px * 1.9 * s, dy * wakeLen - py * 1.9 * s);
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + dx * wakeLen + px * 1.9 * s, y + dy * wakeLen + py * 1.9 * s);
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + dx * wakeLen - px * 1.9 * s, y + dy * wakeLen - py * 1.9 * s);
     ctx.stroke();
 
-    const bob = Math.sin(t * 2.1) * 0.45 * s;
-    ctx.translate(0, bob);
-
+    const by = y + Math.sin(t * 2.1) * 0.45 * s;
     const hullHalf = (isMerchant ? 3.2 : 2.3) * s;
     ctx.fillStyle = '#4e3320';
     ctx.beginPath();
-    ctx.moveTo(-hullHalf, 0);
-    ctx.lineTo(hullHalf, 0);
-    ctx.lineTo(hullHalf * 0.68, 1.6 * s);
-    ctx.lineTo(-hullHalf * 0.68, 1.6 * s);
+    ctx.moveTo(x - hullHalf, by);
+    ctx.lineTo(x + hullHalf, by);
+    ctx.lineTo(x + hullHalf * 0.68, by + 1.6 * s);
+    ctx.lineTo(x - hullHalf * 0.68, by + 1.6 * s);
     ctx.closePath();
     ctx.fill();
 
@@ -453,13 +448,11 @@ export class CountrysideRenderer {
     ctx.strokeStyle = 'rgba(72, 58, 42, 0.55)';
     ctx.lineWidth = 0.55;
     ctx.beginPath();
-    ctx.moveTo(0, -sailH);
-    ctx.quadraticCurveTo(2.6 * s, -sailH * 0.45, 0.5 * s, -0.3 * s);
-    ctx.lineTo(-1.2 * s, -0.3 * s);
+    ctx.moveTo(x, by - sailH);
+    ctx.quadraticCurveTo(x + 2.6 * s, by - sailH * 0.45, x + 0.5 * s, by - 0.3 * s);
+    ctx.lineTo(x - 1.2 * s, by - 0.3 * s);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-
-    ctx.restore();
   }
 }
